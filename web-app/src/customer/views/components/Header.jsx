@@ -1,99 +1,133 @@
 import React, { useState } from 'react';
-import { NavLink, Link } from 'react-router-dom';
-import { ArrowUpRight, Menu, X } from 'lucide-react';
+import { Link, NavLink } from 'react-router-dom';
+import {
+  ArrowUpRight,
+  CalendarDays,
+  Coffee,
+  Dumbbell,
+  Home,
+  Info,
+  Mail,
+  Menu,
+  X,
+  Wallet,
+} from 'lucide-react';
 
 const navLinks = [
-  { label: 'Home', href: '/' },
-  { label: 'About Us', href: '/about' },
-  { label: 'Services', href: '/services' },
-  { label: 'Our Pod', href: '/our-pod' },
-  { label: 'Cafe', href: '/cafe' },
-  { label: 'Contact Us', href: '/contact' },
+  { label: 'Home', href: '/', icon: Home, end: true },
+  { label: 'Bookings', href: '/our-pod', icon: CalendarDays },
+  { label: 'Wallet', href: '/wallet', icon: Wallet },
+  { label: 'About Us', href: '/about', icon: Info },
+  { label: 'Services', href: '/services', icon: Dumbbell },
+  { label: 'Cafe', href: '/cafe', icon: Coffee },
+  { label: 'Contact Us', href: '/contact', icon: Mail },
 ];
-
-const buttonPrimary =
-  'inline-flex items-center gap-2 rounded-md bg-[#B6FF00] px-5 py-3 text-[12px] font-bold text-black transition-colors hover:bg-white';
 
 const Header = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const closeMobileMenu = () => setIsMobileMenuOpen(false);
 
-  const toggleMobileMenu = () => {
-    setIsMobileMenuOpen((prev) => !prev);
-  };
-
-  const closeMobileMenu = () => {
-    setIsMobileMenuOpen(false);
-  };
+  const linkClasses = ({ isActive }) =>
+    `group inline-flex items-center gap-2 rounded-full px-3 py-2.5 text-[13px] font-semibold tracking-[0.01em] transition-colors duration-200 ${
+      isActive
+        ? 'bg-[#B6FF00]/10 text-[#B6FF00]'
+        : 'text-white/75 hover:bg-white/[0.06] hover:text-[#B6FF00]'
+    }`;
 
   return (
-    <header className="absolute left-0 top-0 z-40 flex h-[88px] w-full items-center justify-between border-b border-[#303030] bg-[#0A0A0A]/95 px-6 backdrop-blur-xl sm:px-10 lg:px-12">
-
-      {/* LOGO */}
-      <Link
-        to="/"
-        onClick={closeMobileMenu}
-        className="inline-flex items-center gap-3"
-        >
-        <img
-            src="/images/fitpod-logo.jpg"
-            alt="FitPod Logo"
-            className="h-12 w-12 rounded-full border-2 border-[#B6FF00] object-cover"
-        />
-
-        <span className="text-[32px] font-semibold tracking-[-2px] text-white">
-            .fit pod
-        </span>
-        </Link>
-
-      {/* NAVIGATION */}
-      <nav
-        className={`${
-          isMobileMenuOpen ? 'flex' : 'hidden'
-        } absolute left-0 top-[88px] w-full flex-col border-b border-[#303030] bg-[#0A0A0A] px-6 py-5 lg:static lg:flex lg:w-auto lg:flex-row lg:items-center lg:gap-5 lg:border-0 lg:bg-transparent lg:p-0`}
-      >
-        {navLinks.map((link) => (
-          <NavLink
-            key={link.label}
-            to={link.href}
-            end={link.href === '/'}
-            onClick={closeMobileMenu}
-            className={({ isActive }) =>
-              `py-3 text-[13px] font-semibold tracking-[0.3px] transition-colors lg:py-2 ${
-                isActive
-                  ? 'text-[#B6FF00]'
-                  : 'text-white hover:text-[#B6FF00]'
-              }`
-            }
-          >
-            {link.label}
-          </NavLink>
-        ))}
-      </nav>
-
-      {/* DESKTOP ACTIONS */}
-      <div className="hidden items-center gap-6 lg:flex">
+    <header className="absolute inset-x-0 top-0 z-50 border-b border-white/10 bg-[#080908]/95 text-white shadow-[0_12px_35px_rgba(0,0,0,0.22)] backdrop-blur-xl">
+      <div className="mx-auto flex h-[82px] max-w-[1440px] items-center justify-between gap-5 px-5 sm:px-8 xl:px-12">
         <Link
-          to="/customer/login"
-          className="text-[13px] font-semibold text-white transition-colors hover:text-[#B6FF00]"
+          to="/"
+          onClick={closeMobileMenu}
+          aria-label="FitPod home"
+          className="inline-flex shrink-0 items-center gap-2.5"
         >
-          Login
+          <img
+            src="/images/fitpod-logo.jpg"
+            alt=""
+            className="h-10 w-10 rounded-full border border-[#B6FF00]/70 object-cover shadow-[0_0_18px_rgba(182,255,0,0.12)]"
+          />
+          <span className="text-[25px] font-extrabold tracking-[-1.4px] text-white sm:text-[27px]">
+            fitpod<span className="ml-0.5 text-[#B6FF00]">.</span>
+          </span>
         </Link>
 
-        <Link to="/customer/login" className={buttonPrimary}>
-          Book Your Pod <ArrowUpRight size={16} />
-        </Link>
+        <nav
+          aria-label="Main navigation"
+          className="hidden items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.035] p-1 xl:flex"
+        >
+          {navLinks.map(({ label, href, end }) => (
+            <NavLink
+              key={label}
+              to={href}
+              end={end}
+              className={linkClasses}
+            >
+              {label}
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="hidden shrink-0 items-center gap-3 xl:flex">
+          <Link
+            to="/our-pod"
+            className="inline-flex items-center gap-2 rounded-full bg-[#B6FF00] px-5 py-3 text-[12px] font-extrabold text-black shadow-[0_6px_22px_rgba(182,255,0,0.12)] transition hover:bg-white"
+          >
+            Book Your Pod <ArrowUpRight size={15} strokeWidth={2.5} />
+          </Link>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setIsMobileMenuOpen((open) => !open)}
+          aria-label={isMobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          aria-expanded={isMobileMenuOpen}
+          aria-controls="mobile-navigation"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white transition hover:border-[#B6FF00]/50 hover:text-[#B6FF00] xl:hidden"
+        >
+          {isMobileMenuOpen ? <X size={21} /> : <Menu size={21} />}
+        </button>
       </div>
 
-      {/* MOBILE MENU BUTTON */}
-      <button
-        onClick={toggleMobileMenu}
-        aria-label="Toggle navigation"
-        aria-expanded={isMobileMenuOpen}
-        className="rounded-lg p-2 text-white transition-colors hover:bg-[#171717] lg:hidden"
-      >
-        {isMobileMenuOpen ? <X size={25} /> : <Menu size={25} />}
-      </button>
+      {isMobileMenuOpen && (
+        <nav
+          id="mobile-navigation"
+          aria-label="Mobile navigation"
+          className="absolute inset-x-0 top-full border-b border-white/10 bg-[#0A0B09]/[0.98] px-5 pb-5 pt-3 shadow-2xl backdrop-blur-xl sm:px-8 xl:hidden"
+        >
+          <div className="mx-auto grid max-w-[720px] grid-cols-2 gap-2">
+            {navLinks.map(({ label, href, icon: Icon, end }) => (
+              <NavLink
+                key={label}
+                to={href}
+                end={end}
+                onClick={closeMobileMenu}
+                className={({ isActive }) =>
+                  `flex min-h-12 items-center gap-3 rounded-xl border px-3.5 py-3 text-sm font-semibold transition-colors ${
+                    isActive
+                      ? 'border-[#B6FF00]/25 bg-[#B6FF00]/10 text-[#B6FF00]'
+                      : 'border-white/[0.06] bg-white/[0.025] text-white/80 hover:border-white/15 hover:text-white'
+                  }`
+                }
+              >
+                <Icon size={17} strokeWidth={1.9} />
+                {label}
+              </NavLink>
+            ))}
+          </div>
 
+          <div className="mx-auto mt-3 max-w-[720px]">
+            <Link
+              to="/our-pod"
+              onClick={closeMobileMenu}
+              className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#B6FF00] px-4 py-3 text-sm font-extrabold text-black transition hover:bg-white"
+            >
+              Book Your Pod <ArrowUpRight size={17} />
+            </Link>
+          </div>
+        </nav>
+      )}
     </header>
   );
 };

@@ -118,6 +118,52 @@ const getBalance = async (userId) => {
   return result.rows[0] ? Number(result.rows[0].balance) : 0;
 };
 
+const getTransactions = async (userId, limit = 20) => {
+  const customerId = await getCustomerId(pool, userId);
+  if (!customerId) return [];
+
+  const result = await pool.query(
+    `SELECT wt.id,
+            wt.amount,
+            wt.transaction_type,
+            wt.reference_id,
+            wt.description,
+            wt.created_at,
+            p.status AS payment_status,
+            p.merchant_order_id,
+            w.balance AS current_balance
+       FROM wallet_transactions wt
+       JOIN wallets w ON w.id = wt.wallet_id
+       LEFT JOIN payments p ON p.id = wt.payment_id
+      WHERE w.customer_id = $1
+      ORDER BY wt.created_at DESC
+      LIMIT $2`,
+    [customerId, limit]
+  );
+
+  let balanceAfter = Number(result.rows[0]?.current_balance || 0);
+
+  return result.rows.map((row) => {
+    const amount = Number(row.amount);
+    const isCredit = ['TOPUP', 'CREDIT'].includes(
+      String(row.transaction_type).toUpperCase()
+    );
+    const transaction = {
+      id: String(row.id),
+      type: isCredit ? 'credit' : 'debit',
+      title: row.description || (isCredit ? 'Wallet top-up' : 'Wallet payment'),
+      amount,
+      status: String(row.payment_status || 'SUCCESS').toLowerCase(),
+      referenceId: row.merchant_order_id || row.reference_id,
+      createdAt: row.created_at,
+      balanceAfter,
+    };
+
+    balanceAfter += isCredit ? -amount : amount;
+    return transaction;
+  });
+};
+
 /**
  * PENDING -> SUCCESS ekata marukaranawa AND wallet eka credit karanawa, one transaction ekakin.
  * Palaweni parata { credited: true }, already process wela nam { credited: false }
@@ -191,6 +237,7 @@ module.exports = {
   createTopup,
   findTopupByOrderId,
   getBalance,
+  getTransactions,
   markTopupPaid,
   markTopupStatus,
 };
