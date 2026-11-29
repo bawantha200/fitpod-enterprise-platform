@@ -1,8 +1,7 @@
-
 import React from 'react';
+import Text from '../components/AppText';
 import {
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
   StatusBar,
@@ -32,8 +31,9 @@ const WalletScreen = ({ navigation }) => {
     balance,
     updatedAt,
     transactions,
-    openingBalance,
-    openingDate,
+    isLoading,
+    loadError,
+    loadWallet,
     formatPrice,
     handleAddMoney,
     handleViewHistory,
@@ -113,13 +113,22 @@ const WalletScreen = ({ navigation }) => {
             </View>
 
             <Text className="mt-6 text-[36px] font-extrabold text-black">
-              {formatPrice(balance)}
+              {isLoading ? 'Loading…' : formatPrice(balance)}
             </Text>
 
             <Text className="mt-2 text-xs font-medium text-black/60">
               LKR · Updated {updatedAt}
             </Text>
           </View>
+
+          {loadError ? (
+            <View className="mx-6 mt-4 flex-row items-center justify-between rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3">
+              <Text className="mr-3 flex-1 text-xs text-red-200">{loadError}</Text>
+              <TouchableOpacity onPress={loadWallet}>
+                <Text className="text-xs font-bold text-white">Retry</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
 
           {/* Add Money */}
           <TouchableOpacity
@@ -149,6 +158,12 @@ const WalletScreen = ({ navigation }) => {
 
           {/* Transactions Card */}
           <View className="mx-6 rounded-[20px] border border-[#262626] bg-[#111111] p-4">
+            {transactions.length === 0 && !isLoading ? (
+              <Text className="py-8 text-center text-sm text-gray-400">
+                No wallet transactions yet.
+              </Text>
+            ) : null}
+
             {transactions.map((item, index) => {
               const isCredit = item.type === 'credit';
               const Icon = isCredit ? ArrowDownLeft : ArrowUpRight;
@@ -211,10 +226,8 @@ const WalletScreen = ({ navigation }) => {
             })}
           </View>
 
-          {/* Opening Balance */}
           <Text className="mx-6 mt-5 text-center text-xs leading-5 text-gray-500">
-            Opening balance before {openingDate}:{' '}
-            {formatPrice(openingBalance)}
+            Wallet balance is updated after PayHere confirms a payment.
           </Text>
         </ScrollView>
       </View>

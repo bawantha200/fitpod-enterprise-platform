@@ -6,6 +6,7 @@ const router = express.Router();
 
 // App -> backend
 router.get('/', walletController.getWallet);
+router.get('/transactions', walletController.getTransactions);
 router.post('/topups', walletController.createTopup);
 router.get('/topups/:orderId', walletController.getTopupStatus);
 

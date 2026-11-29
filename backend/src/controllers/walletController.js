@@ -29,6 +29,18 @@ const getWallet = async (req, res, next) => {
   }
 };
 
+const getTransactions = async (req, res, next) => {
+  try {
+    const user = getUser(req);
+    const requestedLimit = Number.parseInt(req.query.limit, 10) || 20;
+    const limit = Math.min(Math.max(requestedLimit, 1), 100);
+    const transactions = await walletRepository.getTransactions(user.id, limit);
+    return res.json({ success: true, data: { transactions } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 /**
  * POST /api/wallet/topups   body: { amount }
  * Creates a pending top-up and returns what the app needs for PayHere.
@@ -43,9 +55,23 @@ const createTopup = async (req, res, next) => {
         .json({ success: false, message: 'Invalid top-up amount.' });
     }
 
-    const user = getUser(req);
     const config = payhere.getConfig();
-    const orderId = payhere.generateOrderId();
+    const isWeb = req.body?.platform === 'web';
+    const merchantSecret = isWeb
+      ? config.webMerchantSecret
+      : config.merchantSecret;
+
+    if (!config.merchantId || !merchantSecret || !config.notifyUrl) {
+      return res.status(503).json({
+        success: false,
+        message: isWeb
+          ? 'PayHere web is not configured. Set PAYHERE_WEB_MERCHANT_SECRET on the backend.'
+          : 'PayHere is not configured on the backend.',
+      });
+    }
+
+    const user = getUser(req);
+    const orderId = payhere.generateOrderId(isWeb ? 'WB' : 'WT');
 
     await walletRepository.createTopup({
       orderId,
@@ -54,24 +80,42 @@ const createTopup = async (req, res, next) => {
       currency: 'LKR',
     });
 
+    const data = {
+      orderId,
+      merchantId: config.merchantId,
+      notifyUrl: config.notifyUrl,
+      sandbox: config.sandbox,
+      amount: payhere.formatAmount(amount),
+      currency: 'LKR',
+      items: 'FitPod wallet top-up',
+      firstName: user.firstName,
+      lastName: user.lastName,
+      email: user.email,
+      phone: user.phone,
+      address: user.address,
+      city: user.city,
+      country: 'Sri Lanka',
+    };
+
+    if (isWeb) {
+           data.hash = payhere.generateCheckoutHash({
+      merchantId: config.merchantId,
+      merchantSecret,
+      orderId,
+      amount,
+      currency: 'LKR',
+    });
+
+    if (isWeb) {
+      data.checkoutUrl = config.sandbox
+        ? 'https://sandbox.payhere.lk/pay/checkout'
+        : 'https://www.payhere.lk/pay/checkout';
+    }
+    }
+
     return res.status(201).json({
       success: true,
-      data: {
-        orderId,
-        merchantId: config.merchantId,
-        notifyUrl: config.notifyUrl,
-        sandbox: config.sandbox,
-        amount: payhere.formatAmount(amount),
-        currency: 'LKR',
-        items: 'FitPod wallet top-up',
-        firstName: user.firstName,
-        lastName: user.lastName,
-        email: user.email,
-        phone: user.phone,
-        address: user.address,
-        city: user.city,
-        country: 'Sri Lanka',
-      },
+      data,
     });
   } catch (error) {
     return next(error);
@@ -163,4 +207,10 @@ const payhereNotify = async (req, res, next) => {
   }
 };
 
-module.exports = { getWallet, createTopup, getTopupStatus, payhereNotify };
+module.exports = {
+  getWallet,
+  getTransactions,
+  createTopup,
+  getTopupStatus,
+  payhereNotify,
+};

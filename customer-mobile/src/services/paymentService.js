@@ -6,9 +6,10 @@ export const PAYMENT_MODE = 'payhere';
 
 export const isDemoMode = PAYMENT_MODE === 'demo';
 
-// Your backend's public URL (the same ngrok URL as PUBLIC_BASE_URL in backend .env)
-// TODO: move this to your apiClient / config later. No "/" at the end.
-const API_BASE_URL = 'https://hamstring-wobble-judo.ngrok-free.dev';
+// Share the same backend base URL as the rest of the mobile app.
+const API_BASE_URL = (
+  process.env.EXPO_PUBLIC_API_URL || 'https://hamstring-wobble-judo.ngrok-free.dev'
+).replace(/\/api\/?$/, '');
 
 const POLL_INTERVAL_MS = 1500;
 const POLL_MAX_TRIES = 20; // ~30 seconds
@@ -57,9 +58,16 @@ export const startPayment = async ({ amount }) => {
 };
 
 const openPayHere = (paymentObject) => {
-  // Loaded here (not at the top) so the app still opens in Expo Go
-  // when PAYMENT_MODE is 'demo'.
+  // PayHere is a native module and is unavailable in Expo Go. Load it only
+  // when a real payment is started so demo mode can still run there.
+  const { NativeModules } = require('react-native');
   const PayHere = require('@payhere/payhere-mobilesdk-reactnative').default;
+
+  if (!NativeModules.PayhereOfficial || typeof PayHere?.startPayment !== 'function') {
+    throw new Error(
+      'PayHere is not available in this app build. Open the app in a PayHere-enabled development build, not Expo Go.'
+    );
+  }
 
   return new Promise((resolve) => {
     PayHere.startPayment(
@@ -105,6 +113,7 @@ const startPayHerePayment = async ({ amount }) => {
     items: order.items,
     amount: order.amount,
     currency: order.currency,
+    hash: order.hash,  
     first_name: order.firstName,
     last_name: order.lastName,
     email: order.email,
