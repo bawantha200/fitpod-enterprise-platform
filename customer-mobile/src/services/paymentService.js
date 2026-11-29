@@ -6,9 +6,10 @@ export const PAYMENT_MODE = 'payhere';
 
 export const isDemoMode = PAYMENT_MODE === 'demo';
 
-// Your backend's public URL (the same ngrok URL as PUBLIC_BASE_URL in backend .env)
-// TODO: move this to your apiClient / config later. No "/" at the end.
-const API_BASE_URL = 'https://hamstring-wobble-judo.ngrok-free.dev';
+// Share the same backend base URL as the rest of the mobile app.
+const API_BASE_URL = (
+  process.env.EXPO_PUBLIC_API_URL || 'https://hamstring-wobble-judo.ngrok-free.dev'
+).replace(/\/api\/?$/, '');
 
 const POLL_INTERVAL_MS = 1500;
 const POLL_MAX_TRIES = 20; // ~30 seconds
@@ -112,6 +113,7 @@ const startPayHerePayment = async ({ amount }) => {
     items: order.items,
     amount: order.amount,
     currency: order.currency,
+    hash: order.hash,  
     first_name: order.firstName,
     last_name: order.lastName,
     email: order.email,
