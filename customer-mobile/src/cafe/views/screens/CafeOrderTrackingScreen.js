@@ -1,0 +1,173 @@
+/**
+ * CafeOrderTrackingScreen.js  (View)
+ * ------------------------------------------------------------------
+ * "Order status" (Figma: "Cafe order tracking"): the order number, a
+ * friendly headline, the Received / Preparing / Ready tracker, the
+ * pickup time and the list of what was ordered. It refreshes by itself
+ * while the cafe is working on the order. A customer can cancel an
+ * order until the cafe accepts it.
+ * Covers Track Order Status, View Order Details and Cancel Order.
+ * ------------------------------------------------------------------
+ */
+import React from 'react';
+import { ActivityIndicator, Alert, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Clock } from 'lucide-react-native';
+
+import Text from '../components/CafeText';
+import ItemImage from '../components/ItemImage';
+import OrderStatusTracker from '../components/OrderStatusTracker';
+import ScreenHeader from '../components/ScreenHeader';
+import useCafeOrderTrackingViewModel from '../../viewmodels/useCafeOrderTrackingViewModel';
+import { COLORS, formatPrice } from '../../constants/cafeTheme';
+import { DEV_KITCHEN_SIMULATION } from '../../constants/cafeConfig';
+import { ORDER_STATUS, getPaymentBadge, getPickupCard, getStatusCopy, getTotalLabel, getTrackerSteps } from '../../models/cafeOrder';
+
+const CafeOrderTrackingScreen = ({ navigation, route }) => {
+  const orderId = route?.params?.orderId;
+  const vm = useCafeOrderTrackingViewModel(orderId);
+  const { order } = vm;
+
+  const confirmCancel = () =>
+    Alert.alert('Cancel this order?', 'The cafe has not started on it yet. If you already paid, you will be refunded.', [
+      { text: 'Keep order', style: 'cancel' },
+      { text: 'Cancel order', style: 'destructive', onPress: vm.cancelOrder },
+    ]);
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.BACKGROUND }} edges={['top', 'left', 'right', 'bottom']}>
+      <StatusBar barStyle="light-content" backgroundColor={COLORS.BACKGROUND} />
+      <ScreenHeader title="Order status" onBack={navigation.goBack} />
+
+      {vm.isLoading && (
+        <View className="items-center mt-10">
+          <ActivityIndicator color={COLORS.GREEN} />
+          <Text className="text-[#A0A0A0] text-xs mt-3">Loading your order...</Text>
+        </View>
+      )}
+
+      {!vm.isLoading && !order && (
+        <View className="px-5 mt-4">
+          <Text className="text-sm" style={{ color: COLORS.DANGER }} accessibilityRole="alert">
+            {vm.loadError || 'This order could not be found.'}
+          </Text>
+        </View>
+      )}
+
+      {order && (() => {
+        const copy = getStatusCopy(order);
+        const steps = getTrackerSteps(order);
+        const badge = getPaymentBadge(order, formatPrice);
+        const pickup = getPickupCard(order);
+        const photoItems = order.items.slice(0, 2);
+        const showPickup = order.status !== ORDER_STATUS.REJECTED && order.status !== ORDER_STATUS.CANCELLED && order.status !== ORDER_STATUS.COMPLETED;
+
+        return (
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
+            <Text className="text-[10px] font-extrabold tracking-wider mt-2" style={{ color: COLORS.GREEN }}>
+              ORDER {order.orderNumber}
+            </Text>
+            <Text className="text-white text-[28px] font-extrabold mt-2" style={{ lineHeight: 34 }} accessibilityRole="header">
+              {copy.headline}
+            </Text>
+            <Text className="text-[#A0A0A0] text-sm mt-2 mb-5">{copy.subtitle}</Text>
+
+            {/* Pictures */}
+            <View className="flex-row mb-5" style={{ gap: 12 }}>
+              {photoItems.map((item) => (
+                <View key={item.menuItemId} className="flex-1 rounded-2xl overflow-hidden">
+                  <ItemImage item={item} height={140} emojiSize={48} />
+                </View>
+              ))}
+            </View>
+
+            {/* Status */}
+            <View className="bg-[#171717] border border-[#303030] rounded-2xl p-5">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-white text-xl font-bold">{copy.title}</Text>
+                {badge && (
+                  <View className="border border-[#B6FF00] rounded-full px-3 py-1">
+                    <Text className="text-[10px] font-extrabold" style={{ color: COLORS.GREEN }}>
+                      {badge}
+                    </Text>
+                  </View>
+                )}
+              </View>
+              {steps ? (
+                <OrderStatusTracker steps={steps} />
+              ) : (
+                <Text className="text-[#A0A0A0] text-sm mt-3">
+                  {order.status === ORDER_STATUS.REJECTED
+                    ? 'You have not been charged for this order. Any payment is refunded.'
+                    : 'Your order was cancelled. Any payment has been refunded.'}
+                </Text>
+              )}
+            </View>
+
+            {/* Pickup */}
+            {showPickup && (
+              <View className="flex-row border border-[#B6FF00] rounded-2xl p-4 mt-4">
+                <Clock size={22} color={COLORS.GREEN} strokeWidth={2} />
+                <View className="flex-1 ml-3">
+                  <Text className="text-sm font-bold" style={{ color: COLORS.GREEN }}>
+                    {pickup.title}
+                  </Text>
+                  <Text className="text-[#A0A0A0] text-xs mt-1 leading-5">{pickup.detail}</Text>
+                </View>
+              </View>
+            )}
+
+            {/* What was ordered */}
+            <View className="bg-[#171717] border border-[#303030] rounded-2xl p-5 mt-4">
+              <Text className="text-white text-lg font-bold mb-3">Your order</Text>
+              {order.items.map((item) => (
+                <View key={item.menuItemId} className="flex-row items-center justify-between py-1.5">
+                  <Text className="text-[#A0A0A0] text-[13px] flex-1 mr-3">
+                    {item.quantity} × {item.name} · {formatPrice(item.unitPrice)}
+                  </Text>
+                  <Text className="text-white text-sm font-bold">{formatPrice(item.unitPrice * item.quantity)}</Text>
+                </View>
+              ))}
+              {order.note !== '' && <Text className="text-[#A0A0A0] text-xs mt-2">Your note: {order.note}</Text>}
+              <View className="border-t border-[#303030] mt-3 pt-3 flex-row items-center justify-between">
+                <Text className="text-[#A0A0A0] text-sm">{getTotalLabel(order)}</Text>
+                <Text className="text-base font-bold" style={{ color: COLORS.GREEN }}>
+                  {formatPrice(order.total)}
+                </Text>
+              </View>
+            </View>
+
+            {/* Cancel */}
+            {vm.canCancel && (
+              <TouchableOpacity
+                className="mt-5 h-12 rounded-xl border items-center justify-center"
+                style={{ borderColor: COLORS.DANGER, opacity: vm.isCancelling ? 0.5 : 1 }}
+                disabled={vm.isCancelling}
+                onPress={confirmCancel}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel order"
+              >
+                <Text className="text-sm font-bold" style={{ color: COLORS.DANGER }}>
+                  {vm.isCancelling ? 'Cancelling...' : 'Cancel order'}
+                </Text>
+              </TouchableOpacity>
+            )}
+            {vm.cancelError !== '' && (
+              <Text className="text-sm mt-3" style={{ color: COLORS.DANGER }} accessibilityRole="alert">
+                {vm.cancelError}
+              </Text>
+            )}
+
+            {DEV_KITCHEN_SIMULATION && (
+              <Text className="text-[#777777] text-[10px] text-center mt-6">
+                Demo mode: the cafe kitchen is simulated and moves your order along every few seconds.
+              </Text>
+            )}
+          </ScrollView>
+        );
+      })()}
+    </SafeAreaView>
+  );
+};
+
+export default CafeOrderTrackingScreen;

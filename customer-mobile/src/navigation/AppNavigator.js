@@ -6,6 +6,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 // Shared bottom nav bar
 import Navbar from '../views/components/NavigationBar';
 
+
 // Screens
 import LoginScreen from '../views/screens/LoginScreen';
 import RegistrationScreen from '../views/screens/RegistrationScreen';
@@ -19,6 +20,13 @@ import WalletScreen from '../views/screens/WalletScreen';
 import ReviewPaymentScreen from '../views/screens/ReviewPaymentScreen';
 import PaymentSuccessScreen from '../views/screens/PaymentSuccessScreen';
 import AccessPassScreen from '../views/screens/AccessPassScreen';
+
+// Cafe screens (Module 04)
+import CafeScreen from '../cafe/views/screens/CafeScreen';
+import CafeItemDetailsScreen from '../cafe/views/screens/CafeItemDetailsScreen';
+import CafeCartScreen from '../cafe/views/screens/CafeCartScreen';
+import CafeOrderTrackingScreen from '../cafe/views/screens/CafeOrderTrackingScreen';
+
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -41,6 +49,11 @@ const MainTabs = () => {
       <Tab.Screen
         name="Bookings"
         component={PodDetailsScreen}
+      />
+
+     <Tab.Screen
+        name="Cafe"
+        component={CafeScreen}
       />
 
       <Tab.Screen
@@ -99,6 +112,11 @@ const AppNavigator = () => {
       />
 
       <Stack.Screen name="AccessPass" component={AccessPassScreen} />
+      
+            {/* Cafe screens that open on top of the tabs (no bottom nav bar) */}
+      <Stack.Screen name="CafeItemDetails" component={CafeItemDetailsScreen} />
+      <Stack.Screen name="CafeCart" component={CafeCartScreen} />
+      <Stack.Screen name="CafeOrderTracking" component={CafeOrderTrackingScreen} />
 
       {/* Wallet top-up flow (no bottom nav bar) */}
       <Stack.Screen
