@@ -97,8 +97,8 @@ const createTopup = async (req, res, next) => {
       country: 'Sri Lanka',
     };
 
-    if (isWeb) {
-           data.hash = payhere.generateCheckoutHash({
+    // FIX: hash eka web ekatath mobile ekatath ona (kalin isWeb athule thibuna)
+    data.hash = payhere.generateCheckoutHash({
       merchantId: config.merchantId,
       merchantSecret,
       orderId,
@@ -110,7 +110,6 @@ const createTopup = async (req, res, next) => {
       data.checkoutUrl = config.sandbox
         ? 'https://sandbox.payhere.lk/pay/checkout'
         : 'https://www.payhere.lk/pay/checkout';
-    }
     }
 
     return res.status(201).json({
