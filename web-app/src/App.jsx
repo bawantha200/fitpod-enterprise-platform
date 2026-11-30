@@ -8,6 +8,10 @@ import OurPodPage from './customer/views/pages/OurPodPage';
 import ContactUsPage from './customer/views/pages/ContactUsPage';
 import FAQPage from './customer/views/pages/FAQPage';
 import CafePage from './customer/views/pages/CafePage';
+import AdminTestPage from './admin/views/pages/AdminTestPage';
+import AdminLayout from './admin/views/components/AdminLayout';
+import ComingSoonPage from './admin/views/pages/ComingSoonPage';
+import PodManagementPage from './admin/views/pages/PodManagementPage';
 
 
 function App() {
@@ -21,6 +25,10 @@ function App() {
         <Route path="/contact" element={<ContactUsPage />} />
         <Route path="/faq" element={<FAQPage />} />
         <Route path="/cafe" element={<CafePage />} />
+        <Route path="/admin/test" element={<AdminTestPage />} /> 
+        <Route path="/admin" element={<AdminLayout />}/>
+        <Route path="/admin/pods" element={<PodManagementPage />} />
+        <Route path="*" element={<ComingSoonPage />} />
       </Routes>
     </BrowserRouter>
   );
