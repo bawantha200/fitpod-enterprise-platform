@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import {
   View,
@@ -6,27 +5,20 @@ import {
   TextInput,
   TouchableOpacity,
   StatusBar,
-  SafeAreaView,
   KeyboardAvoidingView,
   Platform,
   Alert,
   ScrollView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-
-// ==========================================
-// API CONFIGURATION
-// ==========================================
-
-// Web: localhost
-// Android Emulator: 10.0.2.2
-// Physical Android: Laptop Wi-Fi IPv4
-
-const API_BASE_URL =
-  Platform.OS === 'web'
-    ? 'http://localhost:5000'
-    : 'http://192.168.97.34:5000';
+import { Mail, Lock, Eye, EyeOff } from 'lucide-react-native';
+import {
+  API_BASE_URL,
+  TOKEN_KEY,
+  USER_KEY,
+  REMEMBER_KEY,
+} from '../../config/api';
 
 const LoginScreen = ({ navigation }) => {
   const [email, setEmail] = useState('');
@@ -34,10 +26,6 @@ const LoginScreen = ({ navigation }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-
-  // ==========================================
-  // ALERT HELPER
-  // ==========================================
 
   const showMessage = (title, message) => {
     if (Platform.OS === 'web') {
@@ -47,62 +35,38 @@ const LoginScreen = ({ navigation }) => {
     }
   };
 
-  // ==========================================
-  // LOGIN FUNCTION
-  // ==========================================
-
   const handleLogin = async () => {
     const normalizedEmail = email.trim().toLowerCase();
 
     if (!normalizedEmail || !password) {
-      showMessage(
-        'Missing Details',
-        'Please enter your email and password.'
-      );
+      showMessage('Missing Details', 'Please enter your email and password.');
       return;
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-    if (!emailRegex.test(normalizedEmail)) {
-      showMessage(
-        'Invalid Email',
-        'Please enter a valid email address.'
-      );
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      showMessage('Invalid Email', 'Please enter a valid email address.');
       return;
     }
 
     if (isLoading) return;
-
     setIsLoading(true);
 
     try {
-      const loginUrl = `${API_BASE_URL}/api/auth/login`;
-
-      console.log('================================');
-      console.log('LOGIN BUTTON CLICKED');
-      console.log('LOGIN EMAIL:', normalizedEmail);
+      const loginUrl = `${API_BASE_URL}/auth/login`;
       console.log('LOGIN API:', loginUrl);
-      console.log('================================');
 
       const response = await fetch(loginUrl, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: normalizedEmail,
           password: password,
         }),
       });
 
-      // Read server response
       const result = await response.json();
-
       console.log('LOGIN STATUS:', response.status);
-      console.log('LOGIN RESPONSE:', result);
 
-      // Check API response
       if (!response.ok || !result.success) {
         showMessage(
           'Login Failed',
@@ -111,13 +75,10 @@ const LoginScreen = ({ navigation }) => {
         return;
       }
 
-      // Check token
       const token = result.data?.token;
       const user = result.data?.user;
 
       if (!token || !user) {
-        console.error('Missing authentication token or user data');
-
         showMessage(
           'Login Failed',
           'Invalid authentication response from server.'
@@ -125,28 +86,16 @@ const LoginScreen = ({ navigation }) => {
         return;
       }
 
-      // Save authentication details
-      if (rememberMe) {
-        await AsyncStorage.multiSet([
-          ['fitpod_token', token],
-          ['fitpod_user', JSON.stringify(user)],
-        ]);
-      } else {
-        await AsyncStorage.multiSet([
-          ['fitpod_token', token],
-          ['fitpod_user', JSON.stringify(user)],
-        ]);
-      }
+      await AsyncStorage.multiSet([
+        [TOKEN_KEY, token],
+        [USER_KEY, JSON.stringify(user)],
+        [REMEMBER_KEY, rememberMe ? 'true' : 'false'],
+      ]);
 
       console.log('LOGIN SUCCESSFUL');
-      console.log('LOGGED USER:', user);
-
-      // Navigate to main application
       navigation.replace('MainTabs');
-
     } catch (error) {
       console.error('LOGIN FETCH ERROR:', error);
-
       showMessage(
         'Connection Error',
         error.message ||
@@ -157,16 +106,9 @@ const LoginScreen = ({ navigation }) => {
     }
   };
 
-  // ==========================================
-  // UI
-  // ==========================================
-
   return (
-    <SafeAreaView className="flex-1 bg-[#090909]">
-      <StatusBar
-        barStyle="light-content"
-        backgroundColor="#090909"
-      />
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#090909' }}>
+      <StatusBar barStyle="light-content" backgroundColor="#090909" />
 
       <KeyboardAvoidingView
         className="flex-1"
@@ -181,54 +123,40 @@ const LoginScreen = ({ navigation }) => {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-
           {/* Brand */}
-
           <View className="items-center mt-[55px] mb-[45px]">
             <View className="flex-row items-center">
               <View className="w-[10px] h-[10px] rounded-full bg-[#C6FF4A] mr-[9px]" />
-
               <Text className="text-white text-[42px] font-extrabold tracking-[-1.5px]">
                 FitPod
               </Text>
             </View>
-
             <Text className="text-[#A0A0A0] text-[11px] tracking-[3px] mt-2">
               YOUR SPACE. YOUR PACE.
             </Text>
           </View>
 
           {/* Welcome */}
-
           <View className="mb-[30px]">
             <Text className="text-white text-[29px] font-bold mb-2">
               Welcome Back!
             </Text>
-
             <Text className="text-[#999999] text-sm leading-[21px]">
               Log in to continue your fitness journey.
             </Text>
           </View>
 
           {/* Credentials */}
-
           <View className="gap-5">
-
             {/* Email */}
-
             <View className="gap-[10px]">
               <Text className="text-white text-sm font-semibold">
                 Email address
               </Text>
-
               <View className="flex-row items-center bg-[#171717] border border-[#303030] rounded-[14px] h-[58px] px-4">
-                <MaterialCommunityIcons
-                  name="email-outline"
-                  size={20}
-                  color="#AAAAAA"
-                  style={{ marginRight: 12 }}
-                />
-
+                <View style={{ marginRight: 12 }}>
+                  <Mail size={20} color="#AAAAAA" />
+                </View>
                 <TextInput
                   className="flex-1 text-white text-sm py-[10px]"
                   placeholder="you@example.com"
@@ -245,20 +173,12 @@ const LoginScreen = ({ navigation }) => {
             </View>
 
             {/* Password */}
-
             <View className="gap-[10px]">
-              <Text className="text-white text-sm font-semibold">
-                Password
-              </Text>
-
+              <Text className="text-white text-sm font-semibold">Password</Text>
               <View className="flex-row items-center bg-[#171717] border border-[#303030] rounded-[14px] h-[58px] px-4">
-                <MaterialCommunityIcons
-                  name="lock-outline"
-                  size={20}
-                  color="#AAAAAA"
-                  style={{ marginRight: 12 }}
-                />
-
+                <View style={{ marginRight: 12 }}>
+                  <Lock size={20} color="#AAAAAA" />
+                </View>
                 <TextInput
                   className="flex-1 text-white text-sm py-[10px]"
                   placeholder="Enter your password"
@@ -272,29 +192,22 @@ const LoginScreen = ({ navigation }) => {
                   returnKeyType="done"
                   onSubmitEditing={handleLogin}
                 />
-
                 <TouchableOpacity
                   onPress={() => setShowPassword(!showPassword)}
                   className="pl-[10px]"
                   activeOpacity={0.7}
                 >
-                  <MaterialCommunityIcons
-                    name={
-                      showPassword
-                        ? 'eye-off-outline'
-                        : 'eye-outline'
-                    }
-                    size={22}
-                    color="#C6FF4A"
-                  />
+                  {showPassword ? (
+                    <EyeOff size={22} color="#C6FF4A" />
+                  ) : (
+                    <Eye size={22} color="#C6FF4A" />
+                  )}
                 </TouchableOpacity>
               </View>
             </View>
-
           </View>
 
           {/* Remember & Forgot */}
-
           <View className="flex-row items-center justify-between mt-[22px] mb-7">
             <TouchableOpacity
               className="flex-row items-center"
@@ -314,10 +227,7 @@ const LoginScreen = ({ navigation }) => {
                   </Text>
                 )}
               </View>
-
-              <Text className="text-[#B0B0B0] text-[13px]">
-                Remember Me
-              </Text>
+              <Text className="text-[#B0B0B0] text-[13px]">Remember Me</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -336,7 +246,6 @@ const LoginScreen = ({ navigation }) => {
           </View>
 
           {/* Login Button */}
-
           <TouchableOpacity
             className={`h-[58px] rounded-[15px] bg-[#C6FF4A] flex-row items-center justify-center ${
               isLoading ? 'opacity-60' : ''
@@ -348,7 +257,6 @@ const LoginScreen = ({ navigation }) => {
             <Text className="text-[#090909] text-base font-bold">
               {isLoading ? 'Please wait...' : 'Login'}
             </Text>
-
             {!isLoading && (
               <Text className="text-[#090909] text-xl font-bold absolute right-[22px]">
                 →
@@ -357,34 +265,26 @@ const LoginScreen = ({ navigation }) => {
           </TouchableOpacity>
 
           {/* Divider */}
-
           <View className="flex-row items-center my-7">
             <View className="flex-1 h-px bg-[#303030]" />
-
             <Text className="text-[#888888] text-xs mx-[15px]">
               or continue with
             </Text>
-
             <View className="flex-1 h-px bg-[#303030]" />
           </View>
 
           {/* Social Buttons */}
-
           <View className="gap-[14px]">
             <TouchableOpacity
               className="h-14 rounded-[14px] border border-[#303030] bg-[#171717] flex-row items-center justify-center"
               onPress={() =>
-                showMessage(
-                  'Google',
-                  'Google sign-in will be added soon.'
-                )
+                showMessage('Google', 'Google sign-in will be added soon.')
               }
               activeOpacity={0.7}
             >
               <Text className="text-white text-[19px] font-bold mr-[13px]">
                 G
               </Text>
-
               <Text className="text-white text-sm font-semibold">
                 Continue with Google
               </Text>
@@ -393,17 +293,13 @@ const LoginScreen = ({ navigation }) => {
             <TouchableOpacity
               className="h-14 rounded-[14px] border border-[#303030] bg-[#171717] flex-row items-center justify-center"
               onPress={() =>
-                showMessage(
-                  'Facebook',
-                  'Facebook sign-in will be added soon.'
-                )
+                showMessage('Facebook', 'Facebook sign-in will be added soon.')
               }
               activeOpacity={0.7}
             >
               <Text className="text-white text-[22px] font-bold mr-[13px]">
                 f
               </Text>
-
               <Text className="text-white text-sm font-semibold">
                 Continue with Facebook
               </Text>
@@ -411,28 +307,22 @@ const LoginScreen = ({ navigation }) => {
           </View>
 
           {/* Sign Up */}
-
           <View className="flex-row items-center justify-center mt-[30px]">
             <Text className="text-[#999999] text-sm mr-[6px]">
               Don't have an account?
             </Text>
-
             <TouchableOpacity
               onPress={() => navigation.navigate('Registration')}
               activeOpacity={0.7}
             >
-              <Text className="text-[#C6FF4A] text-sm font-bold">
-                Sign Up
-              </Text>
+              <Text className="text-[#C6FF4A] text-sm font-bold">Sign Up</Text>
             </TouchableOpacity>
           </View>
 
           {/* Home Indicator */}
-
           <View className="items-center mt-[35px]">
             <View className="w-[110px] h-[5px] rounded-full bg-white" />
           </View>
-
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

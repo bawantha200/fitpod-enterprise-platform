@@ -3,11 +3,8 @@
   "version": "1.0.0",
   "main": "index.js",
   "dependencies": {
-<<<<<<< HEAD
-    "@expo/vector-icons": "^15.0.2",
-=======
     "@expo-google-fonts/inter": "^0.4.2",
->>>>>>> 41dac2235e93e5624b1950bcd78d602841215275
+    "@expo/vector-icons": "^15.0.2",
     "@payhere/payhere-mobilesdk-reactnative": "^4.1.0",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/datetimepicker": "9.2.1",
@@ -16,6 +13,7 @@
     "@react-navigation/native-stack": "^7.21.0",
     "axios": "^1.21.0",
     "expo": "~58.1.0",
+    "expo-asset": "~58.0.21",
     "expo-dev-client": "~58.0.22",
     "expo-font": "~58.0.12",
     "expo-status-bar": "~58.0.5",
