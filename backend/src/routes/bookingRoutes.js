@@ -1,14 +1,15 @@
 const express = require('express');
 const bookingController = require('../controllers/bookingController');
+const authenticateToken = require('../middleware/authMiddleware');
 
 const router = express.Router();
-console.log('Booking routes loaded');
+
 // Customer -> backend
 
-// Create booking hold
-router.post('/', bookingController.createBooking);
+// Create booking hold (Authenticated customer)
+router.post('/', authenticateToken, bookingController.createBooking);
 
-// Get booking details
-router.get('/:bookingId', bookingController.getBookingById);
+// Get booking details (Authenticated customer)
+router.get('/:bookingId', authenticateToken, bookingController.getBookingById);
 
 module.exports = router;

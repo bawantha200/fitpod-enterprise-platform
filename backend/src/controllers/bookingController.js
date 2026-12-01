@@ -4,18 +4,25 @@ const { successResponse } = require('../utils/apiResponse');
 // Create a temporary booking hold
 const createBooking = async (req, res, next) => {
   try {
-    const userId =
-  req.user?.id || '00000000-0000-0000-0000-000000000001';
+    const userId = req.user?.id;
+
+    if (!userId) {
+      const error = new Error('Authentication required.');
+      error.statusCode = 401;
+      throw error;
+    }
 
     const {
       bookingType,
       startTime,
+      durationId,
     } = req.body;
 
     const result = await bookingService.createBooking({
       userId,
       bookingType,
       startTime,
+      durationId,
     });
 
     return successResponse(

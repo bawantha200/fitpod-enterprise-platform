@@ -1,8 +1,5 @@
 const pool = require('../config/db');
 
-const HOLD_DURATION_MINUTES = 5;
-const CLEANING_BUFFER_MINUTES = 15;
-
 // Get the active gym pod
 const getActivePod = async () => {
   const result = await pool.query(
@@ -38,7 +35,8 @@ const getDefaultPricingRule = async () => {
             end_time,
             price_per_hour,
             is_default,
-            is_active
+            is_active,
+            applicable_days
        FROM booking_pricing_rules
       WHERE is_default = TRUE
         AND is_active = TRUE
@@ -50,6 +48,12 @@ const getDefaultPricingRule = async () => {
 
 // Get an applicable pricing rule for a specific time
 const getPricingRuleForTime = async (startTime) => {
+  const settings = await getBookingSettings();
+
+  if (!settings) {
+    return null;
+  }
+
   const result = await pool.query(
     `SELECT id,
             rule_name,
@@ -57,9 +61,11 @@ const getPricingRuleForTime = async (startTime) => {
             end_time,
             price_per_hour,
             is_default,
-            is_active
+            is_active,
+            applicable_days
        FROM booking_pricing_rules
       WHERE is_active = TRUE
+        AND $2::smallint = ANY(applicable_days)
         AND (
           is_default = TRUE
           OR (
@@ -68,10 +74,10 @@ const getPricingRuleForTime = async (startTime) => {
             AND (
               CASE
                 WHEN start_time < end_time
-                  THEN ($1::timestamptz AT TIME ZONE 'Asia/Colombo')::time >= start_time
-                   AND ($1::timestamptz AT TIME ZONE 'Asia/Colombo')::time < end_time
-                ELSE ($1::timestamptz AT TIME ZONE 'Asia/Colombo')::time >= start_time
-                  OR ($1::timestamptz AT TIME ZONE 'Asia/Colombo')::time < end_time
+                  THEN ($1::timestamptz AT TIME ZONE $3)::time >= start_time
+                   AND ($1::timestamptz AT TIME ZONE $3)::time < end_time
+                ELSE ($1::timestamptz AT TIME ZONE $3)::time >= start_time
+                  OR ($1::timestamptz AT TIME ZONE $3)::time < end_time
               END
             )
           )
@@ -80,13 +86,18 @@ const getPricingRuleForTime = async (startTime) => {
         CASE WHEN is_default = FALSE THEN 0 ELSE 1 END,
         created_at DESC
       LIMIT 1`,
-    [startTime]
+    [
+      startTime,
+      new Date(startTime).getUTCDay(),
+      settings.timezone,
+    ]
   );
 
   return result.rows[0] || null;
 };
 
 // Check whether a pod has an overlapping booking
+// Uses half-open intervals: [startTime, endTime)
 const hasBookingConflict = async ({
   podId,
   startTime,
@@ -104,22 +115,16 @@ const hasBookingConflict = async ({
             OR hold_expires_at > NOW()
           )
           AND start_time < $3::timestamptz
-                            + ($4 * INTERVAL '1 minute')
           AND end_time > $2::timestamptz
-                            - ($4 * INTERVAL '1 minute')
      ) AS conflict`,
-    [
-      podId,
-      startTime,
-      endTime,
-      CLEANING_BUFFER_MINUTES,
-    ]
+    [podId, startTime, endTime]
   );
 
   return result.rows[0].conflict;
 };
 
 // Create a temporary booking hold
+// Also saves the pricing breakdown in the same transaction
 const createBookingHold = async ({
   customerId,
   podId,
@@ -127,11 +132,52 @@ const createBookingHold = async ({
   startTime,
   endTime,
   totalAmount,
+  pricingSegments,
 }) => {
   const client = await pool.connect();
 
   try {
     await client.query('BEGIN');
+
+    // Get current booking settings inside the transaction
+    const settingsResult = await client.query(
+      `SELECT
+         hold_duration_minutes
+       FROM booking_settings
+       WHERE id = 1
+       LIMIT 1`
+    );
+
+    const settings = settingsResult.rows[0];
+
+    if (!settings) {
+      throw new Error(
+        'Booking settings have not been configured.'
+      );
+    }
+
+    const holdDuration = Number(
+      settings.hold_duration_minutes
+    );
+
+    if (
+      !Number.isInteger(holdDuration) ||
+      holdDuration <= 0
+    ) {
+      throw new Error(
+        'Invalid booking hold duration configuration.'
+      );
+    }
+
+    // Validate pricing breakdown
+    if (
+      !Array.isArray(pricingSegments) ||
+      pricingSegments.length === 0
+    ) {
+      throw new Error(
+        'Booking pricing breakdown is required.'
+      );
+    }
 
     // Lock the pod row to prevent simultaneous booking conflicts
     const pod = await client.query(
@@ -148,20 +194,22 @@ const createBookingHold = async ({
       throw new Error('Pod is not available.');
     }
 
-    // Expire old unpaid holds
+    // Expire old unpaid holds for this pod
     await client.query(
-        `UPDATE bookings
-        SET status = 'EXPIRED',
-            updated_at = NOW()
+      `UPDATE bookings
+          SET status = 'EXPIRED',
+              updated_at = NOW()
         WHERE pod_id = $1
-        AND status = 'ACTIVE'
-        AND payment_status = 'PENDING'
-        AND deleted_at IS NULL
-        AND hold_expires_at <= NOW()`,
+          AND status = 'ACTIVE'
+          AND payment_status = 'PENDING'
+          AND deleted_at IS NULL
+          AND hold_expires_at IS NOT NULL
+          AND hold_expires_at <= NOW()`,
       [podId]
     );
 
-    // Check existing bookings including cleaning buffer
+    // Recheck booking conflicts inside the transaction
+    // No extra cleaning buffer is applied here.
     const conflict = await client.query(
       `SELECT EXISTS (
          SELECT 1
@@ -174,16 +222,9 @@ const createBookingHold = async ({
               OR hold_expires_at > NOW()
             )
             AND start_time < $3::timestamptz
-                              + ($4 * INTERVAL '1 minute')
             AND end_time > $2::timestamptz
-                              - ($4 * INTERVAL '1 minute')
        ) AS conflict`,
-      [
-        podId,
-        startTime,
-        endTime,
-        CLEANING_BUFFER_MINUTES,
-      ]
+      [podId, startTime, endTime]
     );
 
     if (conflict.rows[0].conflict) {
@@ -193,7 +234,7 @@ const createBookingHold = async ({
     }
 
     // Create temporary booking hold
-    const result = await client.query(
+    const bookingResult = await client.query(
       `INSERT INTO bookings (
          customer_id,
          pod_id,
@@ -217,14 +258,43 @@ const createBookingHold = async ({
         bookingType,
         startTime,
         endTime,
-        HOLD_DURATION_MINUTES,
+        holdDuration,
         totalAmount,
       ]
     );
 
+    const booking = bookingResult.rows[0];
+
+    // Save pricing segments
+    for (const segment of pricingSegments) {
+      await client.query(
+        `INSERT INTO booking_price_breakdowns (
+           booking_id,
+           pricing_rule_id,
+           rule_name_snapshot,
+           segment_start_time,
+           segment_end_time,
+           duration_minutes,
+           price_per_hour,
+           segment_amount
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          booking.id,
+          segment.ruleId || null,
+          segment.ruleName,
+          segment.startTime,
+          segment.endTime,
+          segment.durationMinutes,
+          segment.pricePerHour,
+          segment.amount,
+        ]
+      );
+    }
+
     await client.query('COMMIT');
 
-    return result.rows[0];
+    return booking;
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -252,19 +322,131 @@ const findBookingById = async (bookingId) => {
 const expireBookingHolds = async () => {
   const result = await pool.query(
     `UPDATE bookings
-        SET status = 'EXPIRED', updated_at = NOW()
+        SET status = 'EXPIRED',
+            updated_at = NOW()
       WHERE status = 'ACTIVE'
         AND payment_status = 'PENDING'
         AND hold_expires_at IS NOT NULL
         AND hold_expires_at <= NOW()
       RETURNING id`
   );
+
   return result.rowCount;
 };
 
+// Get booking settings from database
+const getBookingSettings = async () => {
+  const result = await pool.query(
+    `SELECT
+       id,
+       timezone,
+       availability_interval_minutes,
+       hold_duration_minutes,
+       changeover_duration_minutes
+     FROM booking_settings
+     WHERE id = 1
+     LIMIT 1`
+  );
+
+  return result.rows[0] || null;
+};
+
+// Get operating hours for a specific weekday
+// weekday: 0 = Sunday, 6 = Saturday
+const getOperatingHours = async (weekday) => {
+  const result = await pool.query(
+    `SELECT
+       id,
+       weekday,
+       open_time,
+       close_time,
+       is_active
+     FROM operating_hours
+     WHERE weekday = $1
+       AND is_active = TRUE
+     ORDER BY open_time ASC`,
+    [weekday]
+  );
+
+  return result.rows;
+};
+
+// Get cleaning windows for a specific weekday
+const getCleaningWindows = async (weekday) => {
+  const result = await pool.query(
+    `SELECT
+       id,
+       weekday,
+       start_time,
+       end_time,
+       description
+     FROM cleaning_windows
+     WHERE weekday = $1
+       AND is_active = TRUE
+     ORDER BY start_time ASC`,
+    [weekday]
+  );
+
+  return result.rows;
+};
+
+// Get active booking durations
+const getBookingDurations = async () => {
+  const result = await pool.query(
+    `SELECT
+       id,
+       duration_minutes,
+       display_label,
+       sort_order
+     FROM booking_durations
+     WHERE is_active = TRUE
+     ORDER BY sort_order ASC, duration_minutes ASC`
+  );
+
+  return result.rows;
+};
+
+// Get schedule exception for a specific date
+const getScheduleException = async (date) => {
+  const result = await pool.query(
+    `SELECT
+       id,
+       exception_date,
+       is_closed,
+       open_time,
+       close_time,
+       reason
+     FROM booking_schedule_exceptions
+     WHERE exception_date = $1
+     LIMIT 1`,
+    [date]
+  );
+
+  return result.rows[0] || null;
+};
+
+// Get all active pricing rules
+const getActivePricingRules = async () => {
+  const result = await pool.query(
+    `SELECT
+       id,
+       rule_name,
+       start_time,
+       end_time,
+       price_per_hour,
+       is_default,
+       applicable_days
+     FROM booking_pricing_rules
+     WHERE is_active = TRUE
+     ORDER BY
+       is_default ASC,
+       created_at DESC`
+  );
+
+  return result.rows;
+};
+
 module.exports = {
-  HOLD_DURATION_MINUTES,
-  CLEANING_BUFFER_MINUTES,
   getActivePod,
   getCustomerProfileId,
   getDefaultPricingRule,
@@ -273,4 +455,12 @@ module.exports = {
   createBookingHold,
   findBookingById,
   expireBookingHolds,
+
+  // Database-driven booking configurations
+  getBookingSettings,
+  getOperatingHours,
+  getCleaningWindows,
+  getBookingDurations,
+  getScheduleException,
+  getActivePricingRules,
 };
