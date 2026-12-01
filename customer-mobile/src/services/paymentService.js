@@ -7,9 +7,11 @@ export const PAYMENT_MODE = 'payhere';
 export const isDemoMode = PAYMENT_MODE === 'demo';
 
 // Share the same backend base URL as the rest of the mobile app.
-const API_BASE_URL = (
-  process.env.EXPO_PUBLIC_API_URL || 'https://hamstring-wobble-judo.ngrok-free.dev'
-).replace(/\/api\/?$/, '');
+import { API_BASE_URL as CONFIG_API_URL } from '../config/api';
+
+// Same backend URL as the rest of the app. Strip the trailing /api because
+// the paths below already include it.
+const API_BASE_URL = CONFIG_API_URL.replace(/\/api\/?$/, '');
 
 const POLL_INTERVAL_MS = 1500;
 const POLL_MAX_TRIES = 20; // ~30 seconds
