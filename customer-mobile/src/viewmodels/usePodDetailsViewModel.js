@@ -1,69 +1,83 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import apiClient from '../services/api/apiClient';
 
-// Pod data
-// Add more pods to this array when new pods become available.
-const PODS = [
-  {
-    id: 'POD-001',
-    name: 'FitPod Private Fitness Pod',
-    description: 'Your private space for a better workout experience.',
-    capacity: 4,
-    equipment: ['Treadmill', 'Dumbbells', 'Bench', 'Mat'],
-    status: 'AVAILABLE',
-    hourlyRate: null,
-  },
+const usePodDetailsViewModel = (initialPodId = null) => {
+  const [pods, setPods] = useState([]);
+  const [selectedPodId, setSelectedPodId] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  // Future pods can be added here.
-  // {
-  //   id: 'POD-002',
-  //   name: 'FitPod Private Fitness Pod 02',
-  //   description: 'Private fitness space.',
-  //   capacity: 4,
-  //   equipment: ['Treadmill', 'Dumbbells', 'Bench', 'Mat'],
-  //   status: 'AVAILABLE',
-  //   hourlyRate: null,
-  // },
-];
+  // Fetch pods from the backend
+  useEffect(() => {
+    const fetchPods = async () => {
+      try {
+        setLoading(true);
+        setError(null);
 
-const usePodDetailsViewModel = () => {
-  const [pods] = useState(PODS);
+        const response = await apiClient.get('/api/pods');
 
-  const [selectedPodId, setSelectedPodId] = useState(
-    PODS.find((pod) => pod.status === 'AVAILABLE')?.id || null
-  );
+        const fetchedPods = response.data?.data || [];
 
-  const selectedPod = pods.find(
-    (pod) => pod.id === selectedPodId
-  ) || null;
+        // Maintenance pods cannot be selected
+        const activePods = fetchedPods.filter(
+          (pod) => pod.status !== 'MAINTENANCE'
+        );
 
+        setPods(activePods);
+
+        // Automatically select when there is only one pod
+        const initialPod = activePods.find((pod) => pod.id === initialPodId);
+        setSelectedPodId(initialPod?.id || activePods[0]?.id || null);
+      } catch (err) {
+      console.log('PODS API ERROR:', err.message);
+      console.log('ERROR RESPONSE:', err.response?.data);
+      console.log('ERROR STATUS:', err.response?.status);
+      console.log('API URL:', err.config?.baseURL);
+
+      setError('Unable to load pods. Please try again.');
+      setPods([]);
+      setSelectedPodId(null);
+    } finally {
+            setLoading(false);
+          }
+        };
+
+    fetchPods();
+  }, []);
+
+  // Get selected pod
+  const selectedPod =
+    pods.find((pod) => pod.id === selectedPodId) || null;
+
+  // Select a pod
   const selectPod = (podId) => {
     const pod = pods.find((item) => item.id === podId);
 
-    if (pod && pod.status === 'AVAILABLE') {
+    if (pod && pod.status !== 'MAINTENANCE') {
       setSelectedPodId(podId);
     }
   };
 
-  const availablePodCount = pods.filter(
-    (pod) => pod.status === 'AVAILABLE'
-  ).length;
+  // Total selectable pod count
+  const availablePodCount = pods.length;
 
+  // Format hourly price
   const formatPrice = (price) => {
-    if (price === null || price === undefined) {
+    if (price === null || price === undefined || price === '') {
       return 'To be confirmed';
     }
 
     return `Rs. ${Number(price).toLocaleString('en-LK')} / hour`;
   };
 
-  const canContinue = selectedPod !== null;
-
   return {
     pods,
     selectedPod,
     selectedPodId,
     availablePodCount,
-    canContinue,
+    canContinue: selectedPod !== null,
+    loading,
+    error,
     selectPod,
     formatPrice,
   };

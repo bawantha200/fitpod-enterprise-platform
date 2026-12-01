@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 
 const HOURLY_RATE = 2000;
 const OPEN_HOUR = 4;
@@ -6,26 +6,44 @@ const CLOSING_HOUR = 24;
 const CLEANING_MINUTES = 15;
 
 const useBookingViewModel = (initialBooking = {}) => {
+  // Selected booking date
   const [selectedDate, setSelectedDate] = useState(
     initialBooking.selectedDate
       ? new Date(initialBooking.selectedDate)
       : new Date()
   );
 
+  useEffect(() => {
+    if (initialBooking.selectedDate) {
+      const date = new Date(initialBooking.selectedDate);
+      if (!Number.isNaN(date.getTime())) setSelectedDate(date);
+    }
+    if (initialBooking.selectedTime) {
+      const time = new Date(initialBooking.selectedTime);
+      if (!Number.isNaN(time.getTime())) setSelectedTime(time);
+    }
+    if (initialBooking.duration) setDuration(initialBooking.duration);
+    if (initialBooking.bookingType) setBookingType(initialBooking.bookingType);
+  }, [initialBooking.selectedDate, initialBooking.selectedTime, initialBooking.duration, initialBooking.bookingType]);
+
+  // Selected booking time
   const [selectedTime, setSelectedTime] = useState(
     initialBooking.selectedTime
       ? new Date(initialBooking.selectedTime)
       : null
   );
 
+  // Booking duration
   const [duration, setDuration] = useState(
     initialBooking.duration || 2
   );
 
+  // Booking type
   const [bookingType, setBookingType] = useState(
     initialBooking.bookingType || 'Individual'
   );
 
+  // Selected calendar month
   const [currentMonth, setCurrentMonth] = useState(
     new Date(
       selectedDate.getFullYear(),
@@ -47,7 +65,7 @@ const useBookingViewModel = (initialBooking = {}) => {
       year: 'numeric',
     });
   };
- 
+
   // Format time
   const formatTime = (date) => {
     if (!date) return '--:--';
@@ -85,7 +103,7 @@ const useBookingViewModel = (initialBooking = {}) => {
     return end;
   }, [endTime]);
 
-  // Generate booking slots
+  // Generate available booking time slots
   const timeSlots = useMemo(() => {
     const slots = [];
 

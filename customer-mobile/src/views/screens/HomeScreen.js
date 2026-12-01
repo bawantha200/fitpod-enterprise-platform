@@ -34,7 +34,6 @@ const formatPrice = (price) =>
 const HomeScreen = ({ navigation }) => {
   const [showCalendar, setShowCalendar] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
-
   const {
     connectionStatus,
     pod,
@@ -79,7 +78,7 @@ const HomeScreen = ({ navigation }) => {
     }
   };
 
-  // Continue booking
+  // Continue booking 
   const handleContinue = () => {
     if (!selectedSlotIsValid) {
       Alert.alert(
@@ -91,14 +90,15 @@ const HomeScreen = ({ navigation }) => {
       return;
     }
 
-    navigation.getParent()?.navigate('Booking', {
-      selectedDate: formatDate(selectedDate),
-      selectedTime: formatTime(selectedTime),
+    navigation.navigate('Bookings', {
+      selectedDate: selectedDate.toISOString(),
+      selectedTime: selectedTime.toISOString(),
       duration,
       bookingType,
       totalPrice,
     });
   };
+
 
   // Cafe fallback data
   const fallbackCafeItems = [
@@ -451,6 +451,7 @@ const HomeScreen = ({ navigation }) => {
                 : 'bg-[#555555]'
             }`}
             onPress={handleContinue}
+            disabled={!selectedSlotIsValid}
             activeOpacity={0.85}
           >
             <Text className="text-black font-bold text-sm">

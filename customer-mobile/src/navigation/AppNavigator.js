@@ -1,9 +1,8 @@
-
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 
-// Shared bottom nav bar
+// Shared bottom navigation
 import Navbar from '../views/components/NavigationBar';
 
 // Screens
@@ -38,9 +37,17 @@ const MainTabs = () => {
         component={HomeScreen}
       />
 
+      {/* Booking screen now belongs to Bottom Navigation */}
       <Tab.Screen
         name="Bookings"
+        component={BookingScreen}
+      />
+
+      {/* Hidden from the tab bar; opened only from BookingScreen's Change Pod action. */}
+      <Tab.Screen
+        name="PodDetails"
         component={PodDetailsScreen}
+        options={{ tabBarButton: () => null }}
       />
 
       <Tab.Screen
@@ -60,32 +67,20 @@ const AppNavigator = () => {
         headerShown: false,
       }}
     >
-      {/* Login Screen */}
       <Stack.Screen
         name="Login"
         component={LoginScreen}
       />
 
-      {/* Registration Screen */}
       <Stack.Screen
         name="Registration"
         component={RegistrationScreen}
       />
 
-      {/* Main Application */}
+      {/* Main application with bottom navigation */}
       <Stack.Screen
         name="MainTabs"
         component={MainTabs}
-      />
-
-      <Stack.Screen
-        name="PodDetials"
-        component={PodDetailsScreen}
-      />
-
-      <Stack.Screen
-        name="Booking"
-        component={BookingScreen}
       />
 
       <Stack.Screen
@@ -98,15 +93,16 @@ const AppNavigator = () => {
         component={PaymentScreen}
       />
 
-      <Stack.Screen name="AccessPass" component={AccessPassScreen} />
+      <Stack.Screen
+        name="AccessPass"
+        component={AccessPassScreen}
+      />
 
-      {/* Wallet top-up flow (no bottom nav bar) */}
+      {/* Wallet top-up flow */}
       <Stack.Screen
         name="ReviewPayment"
         component={ReviewPaymentScreen}
       />
-
-
 
       <Stack.Screen
         name="PaymentSuccess"

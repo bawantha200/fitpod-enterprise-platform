@@ -13,13 +13,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-
-// .env eke EXPO_PUBLIC_API_URL eka use karanawa, nathnam fallback eka
-const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL ||
-  (Platform.OS === 'web' ? 'http://localhost:5000' : 'http://10.0.2.2:5000');
-
-console.log('API_BASE_URL:', API_BASE_URL);
+import apiClient from '../../services/api/apiClient';
 
 const RegistrationScreen = ({ navigation }) => {
   const [fullName, setFullName] = useState('');
@@ -70,43 +64,48 @@ const RegistrationScreen = ({ navigation }) => {
 
     setIsLoading(true);
     try {
-      console.log('Registering via:', `${API_BASE_URL}/api/auth/register`);
+    console.log('Registering via:', apiClient.defaults.baseURL);
 
-      const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          name: fullName.trim(),
-          email: email.trim().toLowerCase(),
-          password: password,
-          userType: 'CUSTOMER',
-          phone: phone.trim() || null,
-        }),
-      });
+    const response = await apiClient.post('/api/auth/register', {
+      name: fullName.trim(),
+      email: email.trim().toLowerCase(),
+      password: password,
+      userType: 'CUSTOMER',
+      phone: phone.trim() || null,
+    });
 
-      const data = await response.json();
+    const data = response.data;
 
-      if (!response.ok || !data.success) {
-        Alert.alert('Registration Failed', data.message || 'Something went wrong.');
-        return;
-      }
-
-      // Success
-      await AsyncStorage.setItem('authToken', data.data.token);
-      await AsyncStorage.setItem('user', JSON.stringify(data.data.user));
-
-      Alert.alert('Success', 'Account created successfully!', [
-        { text: 'OK', onPress: () => navigation.replace('MainTabs') } 
-      ]);
-
-    } catch (error) {
-      console.error(error);
-      Alert.alert('Network Error', 'Could not connect to the server. Please try again.');
-    } finally {
-      setIsLoading(false);
+    if (!data.success) {
+      Alert.alert('Registration Failed', data.message || 'Something went wrong.');
+      return;
     }
+
+    // Success
+    await AsyncStorage.setItem('authToken', data.data.token);
+    await AsyncStorage.setItem('user', JSON.stringify(data.data.user));
+
+    Alert.alert('Success', 'Account created successfully!', [
+      { text: 'OK', onPress: () => navigation.replace('MainTabs') }
+    ]);
+
+  } catch (error) {
+    console.error('Registration Error:', error.response?.data || error.message);
+
+    if (error.response) {
+      Alert.alert(
+        'Registration Failed',
+        error.response.data?.message || 'Something went wrong.'
+      );
+    } else {
+      Alert.alert(
+        'Network Error',
+        'Could not connect to the server. Please try again.'
+      );
+    }
+  } finally {
+    setIsLoading(false);
+  }
   };
 
   return (

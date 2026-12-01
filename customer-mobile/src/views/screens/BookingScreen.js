@@ -1,12 +1,13 @@
-
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Text from '../components/AppText';
+
 import {
   View,
   ScrollView,
   TouchableOpacity,
   StatusBar,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -16,10 +17,12 @@ import {
   CalendarDays,
   Clock,
   ChevronRight,
+  Dumbbell,
 } from 'lucide-react-native';
 
 import CustomCalendar from '../components/CustomCalendar';
 import useBookingViewModel from '../../viewmodels/useBookingViewModel';
+import apiClient from '../../services/api/apiClient';
 
 const GREEN = '#B6FF00';
 const WHITE = '#FFFFFF';
@@ -27,6 +30,10 @@ const MUTED = '#A0A0A0';
 const BACKGROUND = '#000000';
 
 const BookingScreen = ({ navigation, route }) => {
+  const params = route?.params || {};
+  const [selectedPod, setSelectedPod] = useState(params.selectedPod || null);
+  const [podsLoading, setPodsLoading] = useState(!params.selectedPod);
+  const [podsError, setPodsError] = useState(false);
   const {
     selectedDate,
     selectedTime,
@@ -43,7 +50,48 @@ const BookingScreen = ({ navigation, route }) => {
     selectTime,
     selectDuration,
     selectBookingType,
-  } = useBookingViewModel();
+  } = useBookingViewModel(params);
+
+  const selectedPodId = selectedPod?.id || null;
+
+  useEffect(() => {
+    if (params.selectedPod) {
+      setSelectedPod(params.selectedPod);
+      setPodsLoading(false);
+      setPodsError(false);
+      return;
+    }
+    let active = true;
+    setPodsLoading(true);
+    apiClient.get('/api/pods')
+      .then((response) => {
+        if (!active) return;
+        const pods = (response.data?.data || []).filter((pod) => pod.status !== 'MAINTENANCE');
+        setSelectedPod(pods.find((pod) => pod.id === params.selectedPodId) || pods[0] || null);
+        setPodsError(false);
+      })
+      .catch((error) => {
+        console.error('Failed to load pods:', error);
+        if (active) { setSelectedPod(null); setPodsError(true); }
+      })
+      .finally(() => { if (active) setPodsLoading(false); });
+    return () => { active = false; };
+  }, [params.selectedPod, params.selectedPodId]);
+
+  // Navigate to Pod Details only when user wants to change pod
+  const handleChangePod = () => {
+    navigation.navigate('PodDetails', {
+      ...params,
+      selectedPod,
+      selectedPodId,
+      selectedDate: selectedDate.toISOString(),
+      selectedTime: selectedTime?.toISOString(),
+      duration,
+      bookingType,
+      totalPrice,
+      returnTo: 'Booking',
+    });
+  };
 
   // Check selected time
   const isSelectedTime = (time) => {
@@ -57,6 +105,14 @@ const BookingScreen = ({ navigation, route }) => {
 
   // Continue to Payment
   const handleContinue = () => {
+    if (!selectedPodId) {
+      Alert.alert(
+        'Select a Pod',
+        'Please select a fitness pod before continuing.'
+      );
+      return;
+    }
+
     if (!selectedSlotIsValid) {
       Alert.alert(
         'Select a Time Slot',
@@ -66,8 +122,8 @@ const BookingScreen = ({ navigation, route }) => {
     }
 
     const bookingDetails = {
-      selectedPod: route?.params?.selectedPod,
-      selectedPodId: route?.params?.selectedPodId,
+      selectedPod,
+      selectedPodId,
       selectedDate: formatDate(selectedDate),
       selectedTime: formatTime(selectedTime),
       duration,
@@ -89,7 +145,9 @@ const BookingScreen = ({ navigation, route }) => {
         flex: 1,
         backgroundColor: BACKGROUND,
       }}
-      edges={['top', 'left', 'right', 'bottom']}
+      // The tab bar owns the bottom safe area. Applying it here as well leaves
+      // a second inset between this screen's action and the tab bar.
+      edges={['top', 'left', 'right']}
     >
       <StatusBar
         barStyle="light-content"
@@ -132,10 +190,6 @@ const BookingScreen = ({ navigation, route }) => {
 
         {/* Introduction */}
         <View className="mb-6">
-          <Text className="text-[#B6FF00] text-[10px] font-bold tracking-widest mb-3">
-            RESERVATION · 02 / 03
-          </Text>
-
           <Text className="text-white text-[27px] font-extrabold">
             Reserve your time.
           </Text>
@@ -143,6 +197,67 @@ const BookingScreen = ({ navigation, route }) => {
           <Text className="text-[#A0A0A0] text-sm mt-2">
             Make time for you.
           </Text>
+        </View>
+
+        {/* Selected Pod */}
+        <View className="bg-[#171717] rounded-2xl border border-[#303030] p-4 mb-6">
+          <View className="flex-row items-center justify-between mb-4">
+            <Text className="text-white text-lg font-bold">
+              Selected Pod
+            </Text>
+
+            <TouchableOpacity
+              onPress={handleChangePod}
+              activeOpacity={0.7}
+            >
+              <Text className="text-[#B6FF00] text-xs font-bold">
+                Change Pod
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {podsLoading ? (
+            <View className="flex-row items-center py-3"><ActivityIndicator color={GREEN} /><Text className="text-[#A0A0A0] ml-3">Loading available pods...</Text></View>
+          ) : podsError ? (
+            <Text className="text-red-400 text-sm">Unable to load pods. Please try again later.</Text>
+          ) : selectedPod ? (
+            <View className="flex-row items-center">
+              <View className="w-14 h-14 rounded-xl bg-[#252525] items-center justify-center">
+                <Dumbbell size={27} color={GREEN} />
+              </View>
+
+              <View className="flex-1 ml-3">
+                <Text className="text-white text-base font-bold">
+                  {selectedPod.name}
+                </Text>
+
+                <Text className="text-[#A0A0A0] text-xs mt-1">
+                  {selectedPod.location || 'Private Fitness Pod'}
+                </Text>
+
+                <Text className="text-[#B6FF00] text-xs font-bold mt-1">
+                  {selectedPod.hourlyRate != null
+                    ? `Rs. ${Number(selectedPod.hourlyRate).toLocaleString('en-LK')} / hour`
+                    : selectedPod.hourly_rate != null
+                      ? `Rs. ${Number(selectedPod.hourly_rate).toLocaleString('en-LK')} / hour`
+                      : 'Price calculated by booking schedule'}
+                </Text>
+              </View>
+
+              <View className="bg-[#252525] rounded-full px-3 py-1">
+                <Text className="text-[#B6FF00] text-[10px] font-bold">
+                  SELECTED
+                </Text>
+              </View>
+            </View>
+          ) : (
+            <View>
+              <Text className="text-white text-base font-bold mb-2">No Pods Available</Text>
+              <Text className="text-[#999999] text-sm">
+                There are currently no selectable fitness pods. You cannot continue with this booking.
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Date Selection */}
@@ -442,7 +557,7 @@ const BookingScreen = ({ navigation, route }) => {
         style={{
           paddingHorizontal: 20,
           paddingTop: 12,
-          paddingBottom: 12,
+          paddingBottom: 8,
           backgroundColor: BACKGROUND,
           borderTopWidth: 1,
           borderTopColor: '#303030',
@@ -450,12 +565,12 @@ const BookingScreen = ({ navigation, route }) => {
       >
         <TouchableOpacity
           className={`h-14 rounded-xl flex-row items-center justify-center ${
-            selectedSlotIsValid
+            selectedSlotIsValid && selectedPodId && !podsLoading
               ? 'bg-[#B6FF00]'
               : 'bg-[#555555]'
           }`}
           onPress={handleContinue}
-          disabled={!selectedSlotIsValid}
+          disabled={!selectedSlotIsValid || !selectedPodId || podsLoading || podsError}
           activeOpacity={0.85}
         >
           <Text className="text-black font-bold text-sm">
