@@ -1,14 +1,32 @@
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 
-// .env එකේ EXPO_PUBLIC_API_URL එකට /api ඇතුළුව දාන්න.
-// උදා: EXPO_PUBLIC_API_URL=http://10.62.108.206:5000/api
-export const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL ||
-  (Platform.OS === 'web'
-    ? 'http://localhost:5000/api'
-    : 'http://10.62.108.206:5000/api');
+// In development, detect the IP of the machine running the Expo dev server,
+// so we don't have to edit .env when the laptop's IP changes.
+const getDevHost = () => {
+  const hostUri = Constants.expoConfig?.hostUri; // e.g. "192.168.1.5:8081"
+  return hostUri ? hostUri.split(':')[0] : 'localhost';
+};
 
-// AsyncStorage keys (හැම තැනම මේවා පාවිච්චි කරන්න)
+const getApiBaseUrl = () => {
+  // 1. If EXPO_PUBLIC_API_URL is set (.env or eas.json), use it.
+  //    Used for production builds, e.g. https://api.fitpod.com/api
+  if (process.env.EXPO_PUBLIC_API_URL) {
+    return process.env.EXPO_PUBLIC_API_URL;
+  }
+
+  // 2. Web: backend runs on the same machine
+  if (Platform.OS === 'web') {
+    return 'http://localhost:5000/api';
+  }
+
+  // 3. Development on a device/emulator: auto-detect the dev machine's IP
+  return `http://${getDevHost()}:5000/api`;
+};
+
+export const API_BASE_URL = getApiBaseUrl();
+
+// AsyncStorage keys (use these everywhere instead of hard-coded strings)
 export const TOKEN_KEY = 'fitpod_token';
 export const USER_KEY = 'fitpod_user';
 export const REMEMBER_KEY = 'fitpod_remember';
