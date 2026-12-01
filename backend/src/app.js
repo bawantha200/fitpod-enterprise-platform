@@ -4,6 +4,7 @@ const helmet = require("helmet");
 const rateLimit = require("express-rate-limit"); 
 const pool = require("./config/db");
 
+const authRoutes = require("./routes/authRoutes");
 const walletRoutes = require("./routes/walletRoutes");
 const bookingRoutes = require("./routes/bookingRoutes");
 

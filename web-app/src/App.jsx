@@ -8,6 +8,7 @@ import OurPodPage from './customer/views/pages/OurPodPage';
 import ContactUsPage from './customer/views/pages/ContactUsPage';
 import FAQPage from './customer/views/pages/FAQPage';
 import CafePage from './customer/views/pages/CafePage';
+import WalletPage from './customer/views/pages/WalletPage';
 
 
 function App() {
@@ -21,6 +22,7 @@ function App() {
         <Route path="/contact" element={<ContactUsPage />} />
         <Route path="/faq" element={<FAQPage />} />
         <Route path="/cafe" element={<CafePage />} />
+        <Route path="/wallet" element={<WalletPage />} />
       </Routes>
     </BrowserRouter>
   );

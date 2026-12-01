@@ -1,19 +1,49 @@
 // backend/src/controllers/walletController.js
+const pool = require('../config/db'); // path eka oyage folder ekata anuwa check karanna
 const walletRepository = require('../repositories/walletRepository');
 const payhere = require('../services/payhereService');
 
-// TODO: replace with the logged-in user (e.g. req.user.id) once auth exists
-const getUser = (req) => ({
-  id: req.user?.id || walletRepository.DEMO_USER_ID,
-  firstName: req.user?.firstName || 'Nethmi',
-  lastName: req.user?.lastName || 'Perera',
-  email: req.user?.email || 'nethmi@example.com',
-  phone: req.user?.phone || '0771234567',
-  address: req.user?.address || 'Colombo',
-  city: req.user?.city || 'Colombo',
-});
+// TEMPORARY: fixed user id (real auth awama req.user.id eken ganna, me eka ain karanna)
+const TEMP_USER_ID =
+  process.env.TEMP_USER_ID || '35fb7a51-5550-45c2-8b6d-bf3b5c85e94c';
 
 const MAX_TOPUP = 1000000; // sanity limit, change as you like
+
+/**
+ * User id eken DB eke user details ganna.
+ * req.user?.id thiyenawa nam eka (auth), nathnam TEMP_USER_ID.
+ */
+const getUser = async (req) => {
+  const userId = req.user?.id || TEMP_USER_ID;
+
+  const result = await pool.query(
+    `SELECT u.id, u.name, u.email, cp.phone
+     FROM users u
+     LEFT JOIN customer_profiles cp ON cp.user_id = u.id
+     WHERE u.id = $1 AND u.deleted_at IS NULL`,
+    [userId]
+  );
+
+  if (result.rows.length === 0) {
+    const err = new Error('User not found');
+    err.status = 404;
+    throw err;
+  }
+
+  const u = result.rows[0];
+  const [firstName, ...rest] = (u.name || '').trim().split(' ');
+
+  return {
+    id: u.id,
+    firstName: firstName || 'Customer',
+    lastName: rest.join(' ') || '-',
+    email: u.email,
+    phone: u.phone || '',
+    // address / city columns DB eke thiyenawa nam SELECT ekata damma e values use karanna
+    address: 'Colombo',
+    city: 'Colombo',
+  };
+};
 
 /**
  * GET /api/wallet
@@ -21,7 +51,7 @@ const MAX_TOPUP = 1000000; // sanity limit, change as you like
  */
 const getWallet = async (req, res, next) => {
   try {
-    const user = getUser(req);
+    const user = await getUser(req);
     const balance = await walletRepository.getBalance(user.id);
     return res.json({ success: true, data: { balance, currency: 'LKR' } });
   } catch (error) {
@@ -30,7 +60,22 @@ const getWallet = async (req, res, next) => {
 };
 
 /**
- * POST /api/wallet/topups   body: { amount }
+ * GET /api/wallet/transactions?limit=20
+ */
+const getTransactions = async (req, res, next) => {
+  try {
+    const user = await getUser(req);
+    const requestedLimit = Number.parseInt(req.query.limit, 10) || 20;
+    const limit = Math.min(Math.max(requestedLimit, 1), 100);
+    const transactions = await walletRepository.getTransactions(user.id, limit);
+    return res.json({ success: true, data: { transactions } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * POST /api/wallet/topups   body: { amount, platform? }
  * Creates a pending top-up and returns what the app needs for PayHere.
  */
 const createTopup = async (req, res, next) => {
@@ -43,9 +88,23 @@ const createTopup = async (req, res, next) => {
         .json({ success: false, message: 'Invalid top-up amount.' });
     }
 
-    const user = getUser(req);
     const config = payhere.getConfig();
-    const orderId = payhere.generateOrderId();
+    const isWeb = req.body?.platform === 'web';
+    const merchantSecret = isWeb
+      ? config.webMerchantSecret
+      : config.merchantSecret;
+
+    if (!config.merchantId || !merchantSecret || !config.notifyUrl) {
+      return res.status(503).json({
+        success: false,
+        message: isWeb
+          ? 'PayHere web is not configured. Set PAYHERE_WEB_MERCHANT_SECRET on the backend.'
+          : 'PayHere is not configured on the backend.',
+      });
+    }
+
+    const user = await getUser(req);
+    const orderId = payhere.generateOrderId(isWeb ? 'WB' : 'WT');
 
     await walletRepository.createTopup({
       orderId,
@@ -54,24 +113,41 @@ const createTopup = async (req, res, next) => {
       currency: 'LKR',
     });
 
+    const data = {
+      orderId,
+      merchantId: config.merchantId,
+      notifyUrl: config.notifyUrl,
+      sandbox: config.sandbox,
+      amount: payhere.formatAmount(amount),
+      currency: 'LKR',
+      items: 'FitPod wallet top-up',
+      firstName: user.firstName,
+      lastName: user.lastName,
+      email: user.email,
+      phone: user.phone,
+      address: user.address,
+      city: user.city,
+      country: 'Sri Lanka',
+    };
+
+    // hash eka web ekatath mobile ekatath ona
+    data.hash = payhere.generateCheckoutHash({
+      merchantId: config.merchantId,
+      merchantSecret,
+      orderId,
+      amount,
+      currency: 'LKR',
+    });
+
+    if (isWeb) {
+      data.checkoutUrl = config.sandbox
+        ? 'https://sandbox.payhere.lk/pay/checkout'
+        : 'https://www.payhere.lk/pay/checkout';
+    }
+
     return res.status(201).json({
       success: true,
-      data: {
-        orderId,
-        merchantId: config.merchantId,
-        notifyUrl: config.notifyUrl,
-        sandbox: config.sandbox,
-        amount: payhere.formatAmount(amount),
-        currency: 'LKR',
-        items: 'FitPod wallet top-up',
-        firstName: user.firstName,
-        lastName: user.lastName,
-        email: user.email,
-        phone: user.phone,
-        address: user.address,
-        city: user.city,
-        country: 'Sri Lanka',
-      },
+      data,
     });
   } catch (error) {
     return next(error);
@@ -84,10 +160,10 @@ const createTopup = async (req, res, next) => {
  */
 const getTopupStatus = async (req, res, next) => {
   try {
-    const user = getUser(req);
+    const user = await getUser(req);
     const topup = await walletRepository.findTopupByOrderId(req.params.orderId);
 
-    if (!topup || topup.userId !== user.id) {
+    if (!topup || String(topup.userId) !== String(user.id)) {
       return res
         .status(404)
         .json({ success: false, message: 'Top-up not found.' });
@@ -112,6 +188,7 @@ const getTopupStatus = async (req, res, next) => {
 /**
  * POST /api/wallet/payhere/notify
  * Called by PayHere's servers (form-urlencoded). NOT called by the app.
+ * Me ekata user id one na.
  */
 const payhereNotify = async (req, res, next) => {
   try {
@@ -163,4 +240,10 @@ const payhereNotify = async (req, res, next) => {
   }
 };
 
-module.exports = { getWallet, createTopup, getTopupStatus, payhereNotify };
+module.exports = {
+  getWallet,
+  getTransactions,
+  createTopup,
+  getTopupStatus,
+  payhereNotify,
+};
