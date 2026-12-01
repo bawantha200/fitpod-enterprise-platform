@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import Text from '../components/AppText';
 import {
   View,
@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 
 import {
   ArrowLeft,
@@ -22,6 +23,7 @@ import {
 
 import usePaymentViewModel from '../../viewmodels/usePaymentViewModel';
 import { startPayment } from '../../services/paymentService';
+import { getWalletBalance } from '../../services/walletService';
 
 const GREEN = '#B6FF00';
 const WHITE = '#FFFFFF';
@@ -31,19 +33,46 @@ const PaymentScreen = ({ navigation, route }) => {
   const {
     booking,
     paymentMethod,
-    walletBalance,
-    remainingBalance,
     totalPrice,
     duration,
     hourlyRate,
     endTime,
     formattedDate,
-    hasSufficientBalance,
-    canConfirmPayment,
     selectPaymentMethod,
   } = usePaymentViewModel(route?.params || {});
 
   const [loading, setLoading] = useState(false);
+
+  // Wallet balance from backend
+  const [walletBalance, setWalletBalance] = useState(0);
+  const [balanceLoading, setBalanceLoading] = useState(true);
+
+  const loadBalance = useCallback(async () => {
+    try {
+      setBalanceLoading(true);
+      const balance = await getWalletBalance();
+      setWalletBalance(balance);
+    } catch (error) {
+      console.warn('Wallet balance error:', error.message);
+    } finally {
+      setBalanceLoading(false);
+    }
+  }, []);
+
+  // Screen ekata enna hama welawema refresh wenawa
+  useFocusEffect(
+    useCallback(() => {
+      loadBalance();
+    }, [loadBalance])
+  );
+
+  const hasSufficientBalance = walletBalance >= totalPrice;
+  const remainingBalance = walletBalance - totalPrice;
+
+  const canConfirmPayment =
+    paymentMethod === 'WALLET'
+      ? hasSufficientBalance && !balanceLoading
+      : true;
 
   const podName =
     booking.selectedPod?.name || 'FitPod Private Fitness Pod';
@@ -326,10 +355,12 @@ const PaymentScreen = ({ navigation, route }) => {
                 </Text>
 
                 <Text className="text-[#999999] text-xs mt-1">
-                  Balance: Rs. {walletBalance.toLocaleString('en-LK')}
+                  {balanceLoading
+                    ? 'Loading balance...'
+                    : `Balance: Rs. ${walletBalance.toLocaleString('en-LK')}`}
                 </Text>
 
-                {!hasSufficientBalance && (
+                {!balanceLoading && !hasSufficientBalance && (
                   <Text className="text-red-400 text-xs mt-2">
                     Insufficient balance
                   </Text>
@@ -349,7 +380,7 @@ const PaymentScreen = ({ navigation, route }) => {
             </TouchableOpacity>
 
             {/* Remaining Balance */}
-            {paymentMethod === 'WALLET' && hasSufficientBalance && (
+            {paymentMethod === 'WALLET' && !balanceLoading && hasSufficientBalance && (
               <View className="bg-[#151515] border border-[#303030] rounded-xl p-4 mt-3">
 
                 <Text className="text-[#999999] text-xs mb-2">
