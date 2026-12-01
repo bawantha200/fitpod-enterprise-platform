@@ -15,8 +15,8 @@ const getActivePod = async () => {
 };
 
 // Find customer profile using users.id
-const getCustomerProfileId = async (userId) => {
-  const result = await pool.query(
+const getCustomerProfileId = async (userId, executor = pool) => {
+  const result = await executor.query(
     `SELECT id
        FROM customer_profiles
       WHERE user_id = $1`,
@@ -130,68 +130,55 @@ const createBookingHold = async ({
   podId,
   bookingType,
   startTime,
-  endTime,
-  totalAmount,
-  pricingSegments,
-}) => {
-  const client = await pool.connect();
+  validateAndPrice,
+}, executorPool = pool) => {
+  const client = await executorPool.connect();
 
   try {
     await client.query('BEGIN');
 
-    // Get current booking settings inside the transaction
-    const settingsResult = await client.query(
-      `SELECT
-         hold_duration_minutes
-       FROM booking_settings
-       WHERE id = 1
-       LIMIT 1`
-    );
-
-    const settings = settingsResult.rows[0];
-
-    if (!settings) {
-      throw new Error(
-        'Booking settings have not been configured.'
-      );
-    }
-
-    const holdDuration = Number(
-      settings.hold_duration_minutes
-    );
-
-    if (
-      !Number.isInteger(holdDuration) ||
-      holdDuration <= 0
-    ) {
-      throw new Error(
-        'Invalid booking hold duration configuration.'
-      );
-    }
-
-    // Validate pricing breakdown
-    if (
-      !Array.isArray(pricingSegments) ||
-      pricingSegments.length === 0
-    ) {
-      throw new Error(
-        'Booking pricing breakdown is required.'
-      );
-    }
-
     // Lock the pod row to prevent simultaneous booking conflicts
     const pod = await client.query(
-      `SELECT id
+      `SELECT id, name, status
          FROM pods
         WHERE id = $1
           AND deleted_at IS NULL
-          AND status != 'MAINTENANCE'
+          AND status = 'AVAILABLE'
         FOR UPDATE`,
       [podId]
     );
 
-    if (pod.rowCount === 0) {
-      throw new Error('Pod is not available.');
+    if (
+      pod.rowCount === 0 ||
+      String(pod.rows[0].id) !== String(podId) ||
+      pod.rows[0].status !== 'AVAILABLE'
+    ) {
+      const error = new Error('Selected pod is not available.');
+      error.statusCode = 409;
+      throw error;
+    }
+
+    const settings = await getBookingSettings(client);
+    if (!settings) {
+      const error = new Error('Booking settings have not been configured.');
+      error.statusCode = 503;
+      throw error;
+    }
+    const holdDuration = Number(settings.hold_duration_minutes);
+    if (!Number.isInteger(holdDuration) || holdDuration <= 0) {
+      throw new Error('Invalid booking hold duration configuration.');
+    }
+
+    const databaseTime = await client.query('SELECT clock_timestamp() AS database_now');
+    const calculated = await validateAndPrice({
+      executor: client,
+      pod: pod.rows[0],
+      settings,
+      databaseNow: databaseTime.rows[0].database_now,
+    });
+    const { endTime, totalAmount, pricingSegments } = calculated;
+    if (!Array.isArray(pricingSegments) || pricingSegments.length === 0) {
+      throw new Error('Booking pricing breakdown is required.');
     }
 
     // Expire old unpaid holds for this pod
@@ -204,34 +191,9 @@ const createBookingHold = async ({
           AND payment_status = 'PENDING'
           AND deleted_at IS NULL
           AND hold_expires_at IS NOT NULL
-          AND hold_expires_at <= NOW()`,
+          AND hold_expires_at <= clock_timestamp()`,
       [podId]
     );
-
-    // Recheck booking conflicts inside the transaction
-    // No extra cleaning buffer is applied here.
-    const conflict = await client.query(
-      `SELECT EXISTS (
-         SELECT 1
-           FROM bookings
-          WHERE pod_id = $1
-            AND status = 'ACTIVE'
-            AND deleted_at IS NULL
-            AND (
-              hold_expires_at IS NULL
-              OR hold_expires_at > NOW()
-            )
-            AND start_time < $3::timestamptz
-            AND end_time > $2::timestamptz
-       ) AS conflict`,
-      [podId, startTime, endTime]
-    );
-
-    if (conflict.rows[0].conflict) {
-      throw new Error(
-        'This time slot is no longer available.'
-      );
-    }
 
     // Create temporary booking hold
     const bookingResult = await client.query(
@@ -248,7 +210,7 @@ const createBookingHold = async ({
        )
        VALUES (
          $1, $2, $3, $4, $5,
-         NOW() + ($6 * INTERVAL '1 minute'),
+         clock_timestamp() + ($6 * INTERVAL '1 minute'),
          $7, 'PENDING', 'ACTIVE'
        )
        RETURNING *`,
@@ -294,7 +256,13 @@ const createBookingHold = async ({
 
     await client.query('COMMIT');
 
-    return booking;
+    return {
+      ...booking,
+      durationId: calculated.durationId,
+      durationLabel: calculated.durationLabel,
+      durationMinutes: calculated.durationMinutes,
+      pricingSegments,
+    };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -304,15 +272,16 @@ const createBookingHold = async ({
 };
 
 // Get booking details
-const findBookingById = async (bookingId) => {
+const findBookingById = async (bookingId, customerId) => {
   const result = await pool.query(
     `SELECT b.*,
             p.name AS pod_name
        FROM bookings b
        JOIN pods p ON p.id = b.pod_id
       WHERE b.id = $1
+        AND b.customer_id = $2
         AND b.deleted_at IS NULL`,
-    [bookingId]
+    [bookingId, customerId]
   );
 
   return result.rows[0] || null;
@@ -335,8 +304,8 @@ const expireBookingHolds = async () => {
 };
 
 // Get booking settings from database
-const getBookingSettings = async () => {
-  const result = await pool.query(
+const getBookingSettings = async (executor = pool) => {
+  const result = await executor.query(
     `SELECT
        id,
        timezone,
@@ -353,8 +322,8 @@ const getBookingSettings = async () => {
 
 // Get operating hours for a specific weekday
 // weekday: 0 = Sunday, 6 = Saturday
-const getOperatingHours = async (weekday) => {
-  const result = await pool.query(
+const getOperatingHours = async (weekday, executor = pool) => {
+  const result = await executor.query(
     `SELECT
        id,
        weekday,
@@ -372,8 +341,8 @@ const getOperatingHours = async (weekday) => {
 };
 
 // Get cleaning windows for a specific weekday
-const getCleaningWindows = async (weekday) => {
-  const result = await pool.query(
+const getCleaningWindows = async (weekday, executor = pool) => {
+  const result = await executor.query(
     `SELECT
        id,
        weekday,
@@ -391,8 +360,8 @@ const getCleaningWindows = async (weekday) => {
 };
 
 // Get active booking durations
-const getBookingDurations = async () => {
-  const result = await pool.query(
+const getBookingDurations = async (executor = pool) => {
+  const result = await executor.query(
     `SELECT
        id,
        duration_minutes,
@@ -407,8 +376,8 @@ const getBookingDurations = async () => {
 };
 
 // Get schedule exception for a specific date
-const getScheduleException = async (date) => {
-  const result = await pool.query(
+const getScheduleException = async (date, executor = pool) => {
+  const result = await executor.query(
     `SELECT
        id,
        exception_date,
@@ -426,8 +395,8 @@ const getScheduleException = async (date) => {
 };
 
 // Get all active pricing rules
-const getActivePricingRules = async () => {
-  const result = await pool.query(
+const getActivePricingRules = async (executor = pool) => {
+  const result = await executor.query(
     `SELECT
        id,
        rule_name,
@@ -444,6 +413,88 @@ const getActivePricingRules = async () => {
   );
 
   return result.rows;
+};
+
+const getPodForAvailability = async (podId, executor = pool) => {
+  const result = await executor.query(
+    `SELECT id, name, status
+       FROM pods
+      WHERE id = $1
+        AND deleted_at IS NULL
+        AND status = 'AVAILABLE'
+      LIMIT 1`,
+    [podId]
+  );
+
+  return result.rows[0] || null;
+};
+
+// Read only the selected pod's nearby bookings. The service applies hold
+// expiry and confirmed-booking rules, including the configured changeover.
+const getAvailabilityBookings = async ({
+  podId,
+  date,
+  timezone,
+}, executor = pool) => {
+  const result = await executor.query(
+    `SELECT
+       start_time,
+       end_time,
+       hold_expires_at,
+       status,
+       payment_status
+     FROM bookings
+     WHERE pod_id = $1
+       AND deleted_at IS NULL
+       AND start_time < (($2::date + 1)::timestamp AT TIME ZONE $3)
+       AND end_time > (($2::date::timestamp AT TIME ZONE $3) - INTERVAL '1 day')`,
+    [podId, date, timezone]
+  );
+
+  return result.rows;
+};
+
+// Load one consistent configuration and booking snapshot for an availability
+// response. This transaction is explicitly read-only.
+const getAvailabilityData = async ({ podId, date, weekday, executor = pool }) => {
+  const settings = await getBookingSettings(executor);
+  if (!settings) return { settings: null };
+
+  const [pod, durations, operatingHours, cleaningWindows, scheduleException, pricingRules] = await Promise.all([
+    getPodForAvailability(podId, executor),
+    getBookingDurations(executor),
+    getOperatingHours(weekday, executor),
+    getCleaningWindows(weekday, executor),
+    getScheduleException(date, executor),
+    getActivePricingRules(executor),
+  ]);
+  const bookings = await getAvailabilityBookings(
+    { podId, date, timezone: settings.timezone },
+    executor
+  );
+
+  return { settings, pod, durations, operatingHours, cleaningWindows, scheduleException, pricingRules, bookings };
+};
+
+const getAvailabilitySnapshot = async ({ podId, date, weekday }, executorPool = pool) => {
+  const client = await executorPool.connect();
+
+  try {
+    await client.query(
+      'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'
+    );
+
+    const snapshot = await getAvailabilityData({ podId, date, weekday, executor: client });
+
+    await client.query('COMMIT');
+
+    return snapshot;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 };
 
 module.exports = {
@@ -463,4 +514,6 @@ module.exports = {
   getBookingDurations,
   getScheduleException,
   getActivePricingRules,
+  getAvailabilityData,
+  getAvailabilitySnapshot,
 };

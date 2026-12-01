@@ -1,6 +1,24 @@
 const bookingService = require('../services/bookingService');
 const { successResponse } = require('../utils/apiResponse');
 
+const getAvailability = async (req, res, next) => {
+  try {
+    const availability = await bookingService.getBookingAvailability({
+      date: req.query.date,
+      podId: req.query.podId,
+      durationId: req.query.durationId,
+    });
+
+    return successResponse(
+      res,
+      'Booking availability retrieved successfully.',
+      availability
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
 // Create a temporary booking hold
 const createBooking = async (req, res, next) => {
   try {
@@ -15,6 +33,7 @@ const createBooking = async (req, res, next) => {
     const {
       bookingType,
       startTime,
+      podId,
       durationId,
     } = req.body;
 
@@ -22,6 +41,7 @@ const createBooking = async (req, res, next) => {
       userId,
       bookingType,
       startTime,
+      podId,
       durationId,
     });
 
@@ -40,9 +60,10 @@ const createBooking = async (req, res, next) => {
 const getBookingById = async (req, res, next) => {
   try {
     const { bookingId } = req.params;
+    const userId = req.user?.id;
 
     const booking =
-      await bookingService.getBookingById(bookingId);
+      await bookingService.getBookingById(bookingId, userId);
 
     return successResponse(
       res,
@@ -71,6 +92,7 @@ const releaseExpiredBookingHolds = async (req, res, next) => {
 };
 
 module.exports = {
+  getAvailability,
   createBooking,
   getBookingById,
   releaseExpiredBookingHolds,
