@@ -3,3 +3,11 @@
 @import "tailwindcss/utilities.css";
 
 @import "nativewind/theme";
+
+@theme {
+  --font-sans: system-ui;
+  --font-inter-medium: system-ui;
+  --font-inter-semibold: system-ui;
+  --font-inter-bold: system-ui;
+  --font-inter-extrabold: system-ui;
+}

@@ -14,6 +14,7 @@ import DashboardPage from './admin/views/pages/DashboardPage';
 import ComingSoonPage from './admin/views/pages/ComingSoonPage';
 import PodManagementPage from './admin/views/pages/PodManagementPage';
 import BookingManagementPage from './admin/views/pages/BookingManagementPage';
+import WalletPage from './customer/views/pages/WalletPage';
 
 
 function App() {
@@ -41,6 +42,7 @@ function App() {
           <Route path="*" element={<ComingSoonPage />} />
 
           </Route>
+        <Route path="/wallet" element={<WalletPage />} />
       </Routes>
     </BrowserRouter>
   );
