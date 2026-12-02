@@ -1,4 +1,6 @@
 const pool = require('../config/db');
+const crypto = require('crypto');
+const { hashPasscode, encryptPasscode, decryptPasscode } = require('../utils/passcodeCrypto');
 
 const HOLD_DURATION_MINUTES = 5;
 const CLEANING_BUFFER_MINUTES = 15;
@@ -234,18 +236,139 @@ const createBookingHold = async ({
 };
 
 // Get booking details
-const findBookingById = async (bookingId) => {
+const findBookingById = async (bookingId, userId) => {
   const result = await pool.query(
     `SELECT b.*,
             p.name AS pod_name
        FROM bookings b
        JOIN pods p ON p.id = b.pod_id
       WHERE b.id = $1
+        AND ($2::uuid IS NULL OR EXISTS (
+          SELECT 1 FROM customer_profiles cp
+           WHERE cp.id = b.customer_id AND cp.user_id = $2
+        ))
         AND b.deleted_at IS NULL`,
-    [bookingId]
+    [bookingId, userId || null]
   );
 
   return result.rows[0] || null;
+};
+
+const findBookingsByUserId = async (userId) => {
+  const result = await pool.query(
+    `SELECT b.id, b.pod_id, b.booking_type, b.start_time, b.end_time,
+            b.total_amount, b.payment_status, b.status, p.name AS pod_name,
+            bp.passcode_ciphertext, bp.passcode_iv, bp.passcode_auth_tag,
+            bp.status AS passcode_status
+       FROM bookings b
+       JOIN customer_profiles cp ON cp.id = b.customer_id
+       JOIN pods p ON p.id = b.pod_id
+       LEFT JOIN booking_passcodes bp ON bp.booking_id = b.id
+      WHERE cp.user_id = $1 AND b.deleted_at IS NULL
+      ORDER BY b.start_time DESC
+      LIMIT 100`,
+    [userId]
+  );
+  return result.rows.map((row) => ({
+    ...row,
+    access_passcode: row.passcode_ciphertext
+      ? decryptPasscode({
+          ciphertext: row.passcode_ciphertext,
+          iv: row.passcode_iv,
+          authTag: row.passcode_auth_tag,
+        })
+      : null,
+    access_passcode_status: row.passcode_status,
+    passcode_mode: 'DEMO_ONLY',
+  }));
+};
+
+const payBookingWithWallet = async ({ bookingId, userId }) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const bookingResult = await client.query(
+      `SELECT b.* FROM bookings b
+       JOIN customer_profiles cp ON cp.id = b.customer_id
+       WHERE b.id = $1 AND cp.user_id = $2 AND b.deleted_at IS NULL
+       FOR UPDATE OF b`,
+      [bookingId, userId]
+    );
+    const booking = bookingResult.rows[0];
+    if (!booking) throw Object.assign(new Error('Booking not found.'), { statusCode: 404 });
+    if (booking.payment_status !== 'PENDING' || booking.hold_expires_at <= new Date()) {
+      throw new Error('Booking hold has expired or is already paid.');
+    }
+
+    const walletResult = await client.query(
+      `SELECT w.id, w.balance FROM wallets w
+       WHERE w.customer_id = $1 FOR UPDATE`,
+      [booking.customer_id]
+    );
+    const wallet = walletResult.rows[0];
+    if (!wallet || Number(wallet.balance) < Number(booking.total_amount)) {
+      throw new Error('Insufficient wallet balance.');
+    }
+
+    const updatedWallet = await client.query(
+      `UPDATE wallets SET balance = balance - $2, updated_at = NOW()
+       WHERE id = $1 RETURNING balance`,
+      [wallet.id, booking.total_amount]
+    );
+    const payment = await client.query(
+      `INSERT INTO payments
+         (customer_id, booking_id, payment_type, amount, payment_gateway, merchant_order_id, status, paid_at)
+       VALUES ($1, $2, 'BOOKING', $3, 'WALLET', $4, 'SUCCESS', NOW())
+       RETURNING id`,
+      [booking.customer_id, booking.id, booking.total_amount, `BK-${booking.id}`]
+    );
+    await client.query(
+      `INSERT INTO wallet_transactions
+         (wallet_id, payment_id, amount, transaction_type, reference_id, description)
+       VALUES ($1, $2, $3, 'DEDUCTION', $4, $5)`,
+      [wallet.id, payment.rows[0].id, booking.total_amount, booking.id, `Pod booking ${booking.id}`]
+    );
+
+    // Demo code only until Tuya Cloud credentials/device IDs are configured.
+    const passcode = String(crypto.randomInt(100000, 1000000));
+    const encrypted = encryptPasscode(passcode);
+    await client.query(
+      `INSERT INTO booking_passcodes
+         (booking_id, passcode_hash, passcode_ciphertext, passcode_iv,
+          passcode_auth_tag, valid_from, valid_until, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE')`,
+      [
+        booking.id,
+        hashPasscode(passcode),
+        encrypted.ciphertext,
+        encrypted.iv,
+        encrypted.authTag,
+        booking.start_time,
+        booking.end_time,
+      ]
+    );
+    await client.query(
+      `UPDATE bookings
+          SET payment_status = 'COMPLETED', hold_expires_at = NULL, updated_at = NOW()
+        WHERE id = $1`,
+      [booking.id]
+    );
+    await client.query('COMMIT');
+    return {
+      bookingId: booking.id,
+      status: 'COMPLETED',
+      paymentMethod: 'WALLET',
+      amount: Number(booking.total_amount),
+      walletBalance: Number(updatedWallet.rows[0].balance),
+      passcode,
+      passcodeStatus: 'DEMO_ONLY',
+    };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 };
 
 // Expire unpaid booking holds
@@ -272,5 +395,7 @@ module.exports = {
   hasBookingConflict,
   createBookingHold,
   findBookingById,
+  findBookingsByUserId,
+  payBookingWithWallet,
   expireBookingHolds,
 };

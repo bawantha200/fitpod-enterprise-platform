@@ -70,6 +70,16 @@ const register = async ({ name, email, password, phone }) => {
       [user.id, phone || null]
     );
 
+    // Create the customer's wallet atomically with the account.
+    await client.query(
+      `INSERT INTO wallets (customer_id, balance)
+       SELECT id, 0
+         FROM customer_profiles
+        WHERE user_id = $1
+       ON CONFLICT (customer_id) DO NOTHING`,
+      [user.id]
+    );
+
     // Create JWT
     const token = jwt.sign(
       {

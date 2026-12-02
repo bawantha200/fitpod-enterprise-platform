@@ -143,13 +143,21 @@ const WalletScreen = ({ navigation }) => {
             <Plus size={18} color={BACKGROUND} strokeWidth={2.4} />
           </TouchableOpacity>
 
+          {/* <TouchableOpacity
+            className="mx-6 mt-3 flex-row items-center justify-center rounded-2xl border border-[#303030] py-3.5"
+            onPress={() => navigation.navigate('MyBookings')}
+            activeOpacity={0.85}
+          >
+            <Text className="text-sm font-bold text-[#B6FF00]">My bookings & access passes</Text>
+          </TouchableOpacity> */}
+
           {/* Recent Transactions */}
           <View className="mb-4 mt-9 flex-row items-center justify-between px-6">
             <Text className="text-lg font-bold text-white">
               Recent transactions
             </Text>
 
-            <TouchableOpacity onPress={handleViewHistory}>
+            <TouchableOpacity onPress={() => navigation.navigate('MyBookings')}>
               <Text className="text-sm font-semibold text-[#B6FF00]">
                 All history
               </Text>

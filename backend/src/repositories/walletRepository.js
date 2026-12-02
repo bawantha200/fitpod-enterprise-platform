@@ -1,10 +1,6 @@
 // backend/src/repositories/walletRepository.js  (PostgreSQL)
 const pool = require('../config/db');
 
-// TODO: real login ekak awama meka ain karanna.
-// Fixed UUID eka, 'demo-user' string eka UUID column ekata yanna baha.
-const DEMO_USER_ID = '00000000-0000-0000-0000-000000000001';
-
 // Controller eken enne 'paid' / 'failed' / 'cancelled' wage lowercase ewa.
 // DB CHECK constraint ekata allow wenne PENDING / SUCCESS / FAILED witharai.
 const STATUS_MAP = {
@@ -36,37 +32,8 @@ const toTopup = (row) =>
     createdAt: row.created_at,
   };
 
-// Demo user, customer profile, wallet eka thiyenawa kiyala ensure karanawa.
-// Already thiyenawa nam kisima deyak wenne naha.
-const ensureDemoCustomer = async (client) => {
-  await client.query(
-    `INSERT INTO users (id, name, email, password_hash, user_type)
-     VALUES ($1, 'Demo Customer', 'demo@fitpod.lk', 'demo-hash', 'CUSTOMER')
-     ON CONFLICT (id) DO NOTHING`,
-    [DEMO_USER_ID]
-  );
-
-  await client.query(
-    `INSERT INTO customer_profiles (user_id)
-     VALUES ($1)
-     ON CONFLICT (user_id) DO NOTHING`,
-    [DEMO_USER_ID]
-  );
-
-  await client.query(
-    `INSERT INTO wallets (customer_id, balance)
-     SELECT id, 0 FROM customer_profiles WHERE user_id = $1
-     ON CONFLICT (customer_id) DO NOTHING`,
-    [DEMO_USER_ID]
-  );
-};
-
 // userId = users.id. customer_profiles.id eka hoyaganna.
 const getCustomerId = async (client, userId) => {
-  if (userId === DEMO_USER_ID) {
-    await ensureDemoCustomer(client);
-  }
-
   const r = await client.query(
     'SELECT id FROM customer_profiles WHERE user_id = $1',
     [userId]
@@ -103,10 +70,6 @@ const findTopupByOrderId = async (orderId) => {
 };
 
 const getBalance = async (userId) => {
-  if (userId === DEMO_USER_ID) {
-    await ensureDemoCustomer(pool);
-  }
-
   const result = await pool.query(
     `SELECT w.balance
        FROM wallets w
@@ -233,7 +196,6 @@ const markTopupStatus = async ({ orderId, status }) => {
 };
 
 module.exports = {
-  DEMO_USER_ID,
   createTopup,
   findTopupByOrderId,
   getBalance,

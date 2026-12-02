@@ -19,6 +19,7 @@ import WalletScreen from '../views/screens/WalletScreen';
 import ReviewPaymentScreen from '../views/screens/ReviewPaymentScreen';
 import PaymentSuccessScreen from '../views/screens/PaymentSuccessScreen';
 import AccessPassScreen from '../views/screens/AccessPassScreen';
+import MyBookingsScreen from '../views/screens/MyBookingsScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -99,6 +100,7 @@ const AppNavigator = () => {
       />
 
       <Stack.Screen name="AccessPass" component={AccessPassScreen} />
+      <Stack.Screen name="MyBookings" component={MyBookingsScreen} />
 
       {/* Wallet top-up flow (no bottom nav bar) */}
       <Stack.Screen
