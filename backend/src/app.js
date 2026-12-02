@@ -4,9 +4,11 @@ const helmet = require("helmet");
 const rateLimit = require("express-rate-limit"); 
 const pool = require("./config/db");
 
-const authRoutes = require("./routes/authRoutes");
 const walletRoutes = require("./routes/walletRoutes");
 const bookingRoutes = require("./routes/bookingRoutes");
+const groupBookingRoutes = require("./routes/groupBookingRoutes");
+const authRoutes = require("./routes/authRoutes");
+const podRoutes = require("./routes/podRoutes");
 
 const notFoundMiddleware = require("./middleware/notFoundMiddleware");
 const errorMiddleware = require("./middleware/errorMiddleware");
@@ -79,7 +81,8 @@ app.get("/api/health", async (req, res, next) => {
 // API Routes
 app.use("/api/wallet", walletRoutes);
 app.use("/api/bookings", bookingRoutes);
-
+app.use("/api/group-bookings", groupBookingRoutes);
+app.use("/api/pods", podRoutes);
 app.use("/api/auth", authLimiter, authRoutes); 
 
 // ==========================================

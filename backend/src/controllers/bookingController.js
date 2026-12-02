@@ -1,22 +1,62 @@
 const bookingService = require('../services/bookingService');
 const { successResponse } = require('../utils/apiResponse');
 
+const getBookingDurations = async (req, res, next) => {
+  try {
+    const durations = await bookingService.getBookingDurations();
+
+    return successResponse(
+      res,
+      'Booking durations retrieved successfully.',
+      durations
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getAvailability = async (req, res, next) => {
+  try {
+    const availability = await bookingService.getBookingAvailability({
+      date: req.query.date,
+      podId: req.query.podId,
+      durationId: req.query.durationId,
+    });
+
+    return successResponse(
+      res,
+      'Booking availability retrieved successfully.',
+      availability
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
 // Create a temporary booking hold
 const createBooking = async (req, res, next) => {
   try {
-    const userId = req.user.id;
+    const userId = req.user?.id;
+
+    if (!userId) {
+      const error = new Error('Authentication required.');
+      error.statusCode = 401;
+      throw error;
+    }
 
     const {
       bookingType,
       startTime,
-      duration,
+      podId,
+      durationId,
     } = req.body;
 
     const result = await bookingService.createBooking({
       userId,
       bookingType,
       startTime,
-      duration,
+      podId,
+      durationId,
     });
 
     return successResponse(
@@ -34,8 +74,10 @@ const createBooking = async (req, res, next) => {
 const getBookingById = async (req, res, next) => {
   try {
     const { bookingId } = req.params;
+    const userId = req.user?.id;
 
-    const booking = await bookingService.getBookingById(bookingId, req.user.id);
+    const booking =
+      await bookingService.getBookingById(bookingId, userId);
 
     return successResponse(
       res,
@@ -82,6 +124,8 @@ const releaseExpiredBookingHolds = async (req, res, next) => {
 };
 
 module.exports = {
+  getBookingDurations,
+  getAvailability,
   createBooking,
   getBookingById,
   payWithWallet,

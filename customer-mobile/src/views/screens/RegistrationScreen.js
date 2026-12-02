@@ -13,13 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Eye, EyeOff } from 'lucide-react-native';
-import {
-  API_BASE_URL,
-  TOKEN_KEY,
-  USER_KEY,
-  REMEMBER_KEY,
-} from '../../config/api';
+import apiClient from '../../services/api/apiClient';
 
 const RegistrationScreen = ({ navigation }) => {
   const [fullName, setFullName] = useState('');
@@ -71,63 +65,49 @@ const RegistrationScreen = ({ navigation }) => {
 
     if (isLoading) return;
     setIsLoading(true);
-
     try {
-      const registerUrl = `${API_BASE_URL}/auth/register`;
-      console.log('REGISTER URL:', registerUrl);
+    console.log('Registering via:', apiClient.defaults.baseURL);
 
-      const response = await fetch(registerUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: fullName.trim(),
-          email: normalizedEmail,
-          password: password,
-          phone: phone.trim() || null,
-        }),
-      });
+    const response = await apiClient.post('/api/auth/register', {
+      name: fullName.trim(),
+      email: email.trim().toLowerCase(),
+      password: password,
+      userType: 'CUSTOMER',
+      phone: phone.trim() || null,
+    });
 
-      const data = await response.json();
-      console.log('REGISTER STATUS:', response.status);
+    const data = response.data;
 
-      if (!response.ok || !data.success) {
-        Alert.alert(
-          'Registration Failed',
-          data.message || 'Something went wrong.'
-        );
-        return;
-      }
+    if (!data.success) {
+      Alert.alert('Registration Failed', data.message || 'Something went wrong.');
+      return;
+    }
 
-      if (!data.data?.token || !data.data?.user) {
-        Alert.alert(
-          'Registration Failed',
-          'Authentication details were not received.'
-        );
-        return;
-      }
+    // Success
+    await AsyncStorage.setItem('authToken', data.data.token);
+    await AsyncStorage.setItem('user', JSON.stringify(data.data.user));
 
-      // Login screen එකේ keys වලටම save කරනවා
-      await AsyncStorage.multiSet([
-        [TOKEN_KEY, data.data.token],
-        [USER_KEY, JSON.stringify(data.data.user)],
-        [REMEMBER_KEY, 'true'],
-      ]);
+    Alert.alert('Success', 'Account created successfully!', [
+      { text: 'OK', onPress: () => navigation.replace('MainTabs') }
+    ]);
 
-      Alert.alert('Success', 'Account created successfully!', [
-        {
-          text: 'OK',
-          onPress: () => navigation.replace('MainTabs'),
-        },
-      ]);
-    } catch (error) {
-      console.error('REGISTER ERROR:', error);
+  } catch (error) {
+    console.error('Registration Error:', error.response?.data || error.message);
+
+    if (error.response) {
+      Alert.alert(
+        'Registration Failed',
+        error.response.data?.message || 'Something went wrong.'
+      );
+    } else {
       Alert.alert(
         'Network Error',
         'Could not connect to the server. Please try again.'
       );
-    } finally {
-      setIsLoading(false);
     }
+  } finally {
+    setIsLoading(false);
+  }
   };
 
   return (

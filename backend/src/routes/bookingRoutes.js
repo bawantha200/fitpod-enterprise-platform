@@ -1,17 +1,29 @@
 const express = require('express');
 const bookingController = require('../controllers/bookingController');
-const requireAuth = require('../middleware/requireAuth');
+const { availabilityQueryValidators, createBookingValidators } = require('../validators/bookingValidators');
+const validateRequest = require('../middleware/validateRequest');
+const requireCustomerAuth = require('../middleware/requireCustomerAuth');
+
 
 const router = express.Router();
-console.log('Booking routes loaded');
+
 // Customer -> backend
 
-// Create booking hold
-router.post('/', requireAuth, bookingController.createBooking);
-router.get('/mine', requireAuth, bookingController.getMyBookings);
-router.post('/:bookingId/pay-wallet', requireAuth, bookingController.payWithWallet);
+// Read-only list of active booking durations.
+router.get('/durations', bookingController.getBookingDurations);
 
-// Get booking details
-router.get('/:bookingId', requireAuth, bookingController.getBookingById);
+// Read-only availability for an exact date, pod, and configured duration.
+router.get(
+  '/availability',
+  availabilityQueryValidators,
+  validateRequest,
+  bookingController.getAvailability
+);
+
+// Create booking hold (Authenticated customer)
+router.post('/', requireCustomerAuth, createBookingValidators, validateRequest, bookingController.createBooking);
+
+// Get booking details (Authenticated customer)
+router.get('/:bookingId', requireCustomerAuth, bookingController.getBookingById);
 
 module.exports = router;

@@ -9,7 +9,10 @@ import {
   ActivityIndicator,
 } from 'react-native';
 
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 
 import {
@@ -31,6 +34,7 @@ const WHITE = '#FFFFFF';
 const GREY = '#999999';
 
 const PaymentScreen = ({ navigation, route }) => {
+  const insets = useSafeAreaInsets();
   const {
     booking,
     paymentMethod,
@@ -218,11 +222,6 @@ const PaymentScreen = ({ navigation, route }) => {
           }}
           showsVerticalScrollIndicator={false}
         >
-
-          {/* Step Indicator */}
-          <Text className="text-[#B6FF00] text-xs font-bold tracking-widest mb-3">
-            RESERVATION · 03 / 03
-          </Text>
 
           <Text className="text-white text-3xl font-extrabold mb-2">
             One step to your space.
@@ -458,7 +457,7 @@ const PaymentScreen = ({ navigation, route }) => {
           style={{
             paddingHorizontal: 20,
             paddingTop: 12,
-            paddingBottom: 8,
+            paddingBottom: insets.bottom + 8,
             backgroundColor: '#000000',
             borderTopWidth: 1,
             borderTopColor: '#303030',
