@@ -1,0 +1,20 @@
+
+export const adminMenu = [
+  { label: 'Dashboard', path: '/admin/dashboard', roles: ['admin'] },
+  { label: 'Booking Management', path: '/admin/bookings', roles: ['admin'] },
+  { label: 'Pod Management', path: '/admin/pods', roles: ['admin'] },
+  { label: 'Booking Prices', path: '/admin/pricing', roles: ['admin'] },
+  { label: 'User Management', path: '/admin/users', roles: ['admin'] },
+  { label: 'Cafe Management', path: '/admin/cafe', roles: ['admin', 'cafe_staff'] },
+  { label: 'Inventory Management', path: '/admin/inventory', roles: ['admin', 'cafe_staff'] },
+  { label: 'Orders Management', path: '/admin/orders', roles: ['admin', 'cafe_staff'] },
+  { label: 'Payments & Refunds', path: '/admin/payments', roles: ['admin'] },
+  { label: 'Wallet Management', path: '/admin/wallets', roles: ['admin'] },
+  { label: 'Smart Access Logs', path: '/admin/access-logs', roles: ['admin'] },
+  { label: 'Profit & Loss', path: '/admin/profit-loss', roles: ['admin'] },
+  { label: 'Analytics & Reports', path: '/admin/reports', roles: ['admin'] },
+  { label: 'Website Management', path: '/admin/website', roles: ['admin'] },
+  { label: 'Page Settings', path: '/admin/page-settings', roles: ['admin'] },
+  { label: 'Audit Logs', path: '/admin/audit-logs', roles: ['admin'] },
+  { label: 'System Settings', path: '/admin/settings', roles: ['admin'] },
+];
