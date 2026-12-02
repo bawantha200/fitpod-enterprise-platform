@@ -12,6 +12,7 @@ const createBooking = async ({
   userId,
   bookingType,
   startTime,
+  duration = 1,
 }) => {
   // 1. Validate required fields
   if (!userId) {
@@ -27,6 +28,11 @@ const createBooking = async ({
       'Booking start time is required.',
       400
     );
+  }
+
+  const hours = Number(duration);
+  if (!Number.isInteger(hours) || hours < 1 || hours > 8) {
+    throw createServiceError('Booking duration must be between 1 and 8 hours.', 400);
   }
 
   // 2. Validate timezone
@@ -58,9 +64,7 @@ const createBooking = async ({
   }
 
   // 4. Calculate one-hour session end time
-  const endDate = new Date(
-    startDate.getTime() + 60 * 60 * 1000
-  );
+  const endDate = new Date(startDate.getTime() + hours * 60 * 60 * 1000);
 
   const normalizedStartTime = startDate.toISOString();
   const normalizedEndTime = endDate.toISOString();
@@ -112,7 +116,7 @@ const createBooking = async ({
   }
 
   // 8. Calculate booking amount
-  const totalAmount = pricePerHour;
+  const totalAmount = pricePerHour * hours;
 
   // 9. Create temporary booking hold
   let booking;
@@ -150,12 +154,13 @@ const createBooking = async ({
     pricing: {
       ruleName: pricingRule.rule_name,
       pricePerHour,
+      duration: hours,
     },
   };
 };
 
 // Get booking details
-const getBookingById = async (bookingId) => {
+const getBookingById = async (bookingId, userId) => {
   if (!bookingId) {
     throw createServiceError(
       'Booking ID is required.',
@@ -164,7 +169,7 @@ const getBookingById = async (bookingId) => {
   }
 
   const booking =
-    await bookingRepository.findBookingById(bookingId);
+    await bookingRepository.findBookingById(bookingId, userId);
 
   if (!booking) {
     throw createServiceError(
@@ -176,6 +181,21 @@ const getBookingById = async (bookingId) => {
   return booking;
 };
 
+const payWithWallet = async (bookingId, userId) => {
+  if (!bookingId || !userId) throw createServiceError('Booking and user are required.', 400);
+  try {
+    return await bookingRepository.payBookingWithWallet({ bookingId, userId });
+  } catch (error) {
+    if (error.statusCode) throw error;
+    if (error.message === 'Insufficient wallet balance.') throw createServiceError(error.message, 409);
+    if (error.message === 'Booking hold has expired or is already paid.') throw createServiceError(error.message, 409);
+    if (error.message === 'Booking not found.') throw createServiceError(error.message, 404);
+    throw error;
+  }
+};
+
+const getMyBookings = (userId) => bookingRepository.findBookingsByUserId(userId);
+
 // Release expired booking holds
 const releaseExpiredBookingHolds = async () => {
   return await bookingRepository.expireBookingHolds();
@@ -184,5 +204,7 @@ const releaseExpiredBookingHolds = async () => {
 module.exports = {
   createBooking,
   getBookingById,
+  payWithWallet,
+  getMyBookings,
   releaseExpiredBookingHolds,
 };

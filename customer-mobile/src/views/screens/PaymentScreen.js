@@ -24,6 +24,7 @@ import {
 import usePaymentViewModel from '../../viewmodels/usePaymentViewModel';
 import { startPayment } from '../../services/paymentService';
 import { getWalletBalance } from '../../services/walletService';
+import apiClient from '../../services/api/apiClient';
 
 const GREEN = '#B6FF00';
 const WHITE = '#FFFFFF';
@@ -81,17 +82,30 @@ const PaymentScreen = ({ navigation, route }) => {
 
   const selectedTime = booking.selectedTime || '--:--';
 
-  const goToAccessPass = (method) => {
+  const goToAccessPass = (method, paidBooking = {}) => {
     navigation.navigate('AccessPass', {
-      bookingId: booking.bookingId,
+      bookingId: paidBooking.bookingId || booking.bookingId || '--',
       guestName: booking.guestName,
       validOn: formattedDate,
       accessTime: `${selectedTime}–${endTime}`,
       duration: `${duration} ${duration === 1 ? 'hour' : 'hours'} · ${bookingType}`,
-      status: 'PAID',
+      status: paidBooking.status || 'COMPLETED',
       paymentMethod: method,
-      amount: totalPrice,
+      amount: paidBooking.amount || totalPrice,
+      otp: paidBooking.passcode || '',
+      passcodeStatus: paidBooking.passcodeStatus || 'PENDING',
     });
+  };
+
+  const getBookingStartTime = () => {
+    const [day, month, year] = booking.selectedDate.split('/').map(Number);
+    const match = booking.selectedTime.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+    if (!match) throw new Error('Please select a valid booking time.');
+    let hour = Number(match[1]);
+    if (match[3].toUpperCase() === 'PM' && hour !== 12) hour += 12;
+    if (match[3].toUpperCase() === 'AM' && hour === 12) hour = 0;
+    const start = new Date(year, month - 1, day, hour, Number(match[2]));
+    return start.toISOString();
   };
 
   const handleConfirmPayment = async () => {
@@ -115,7 +129,24 @@ const PaymentScreen = ({ navigation, route }) => {
         return;
       }
 
-      goToAccessPass('WALLET');
+      try {
+        setLoading(true);
+        const created = await apiClient.post('/bookings', {
+          bookingType: bookingType.toLowerCase() === 'group' ? 'SHARED' : 'SOLO',
+          startTime: getBookingStartTime(),
+          duration,
+        });
+        const bookingId = created.data?.data?.booking?.id;
+        if (!bookingId) throw new Error('The booking could not be created.');
+
+        const payment = await apiClient.post(`/bookings/${bookingId}/pay-wallet`);
+        goToAccessPass('WALLET', payment.data.data);
+        await loadBalance();
+      } catch (error) {
+        Alert.alert('Booking failed', error.response?.data?.message || error.message);
+      } finally {
+        setLoading(false);
+      }
       return;
     }
 
@@ -135,7 +166,11 @@ const PaymentScreen = ({ navigation, route }) => {
         return;
       }
 
-      goToAccessPass('PAYHERE');
+      await loadBalance();
+      Alert.alert(
+        'Wallet topped up',
+        'PayHere added funds to your wallet. Confirm this booking again using Wallet payment.'
+      );
     } catch (error) {
       Alert.alert('Payment failed', error.message);
     } finally {

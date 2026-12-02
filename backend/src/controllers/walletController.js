@@ -3,18 +3,19 @@ const pool = require('../config/db'); // path eka oyage folder ekata anuwa check
 const walletRepository = require('../repositories/walletRepository');
 const payhere = require('../services/payhereService');
 
-// TEMPORARY: fixed user id (real auth awama req.user.id eken ganna, me eka ain karanna)
-const TEMP_USER_ID =
-  process.env.TEMP_USER_ID || '35fb7a51-5550-45c2-8b6d-bf3b5c85e94c';
-
 const MAX_TOPUP = 1000000; // sanity limit, change as you like
 
 /**
  * User id eken DB eke user details ganna.
- * req.user?.id thiyenawa nam eka (auth), nathnam TEMP_USER_ID.
+ * Wallet identity must come from the verified JWT middleware.
  */
 const getUser = async (req) => {
-  const userId = req.user?.id || TEMP_USER_ID;
+  const userId = req.user?.id;
+  if (!userId) {
+    const err = new Error('Authentication required');
+    err.status = 401;
+    throw err;
+  }
 
   const result = await pool.query(
     `SELECT u.id, u.name, u.email, cp.phone
