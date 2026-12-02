@@ -1,5 +1,6 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate} from 'react-router-dom';
+
 
 import HomePage from './customer/views/pages/HomePage';
 import AboutUsPage from './customer/views/pages/AboutUsPage';
@@ -8,10 +9,11 @@ import OurPodPage from './customer/views/pages/OurPodPage';
 import ContactUsPage from './customer/views/pages/ContactUsPage';
 import FAQPage from './customer/views/pages/FAQPage';
 import CafePage from './customer/views/pages/CafePage';
-import AdminTestPage from './admin/views/pages/AdminTestPage';
 import AdminLayout from './admin/views/components/AdminLayout';
+import DashboardPage from './admin/views/pages/DashboardPage';
 import ComingSoonPage from './admin/views/pages/ComingSoonPage';
 import PodManagementPage from './admin/views/pages/PodManagementPage';
+import BookingManagementPage from './admin/views/pages/BookingManagementPage';
 
 
 function App() {
@@ -25,10 +27,20 @@ function App() {
         <Route path="/contact" element={<ContactUsPage />} />
         <Route path="/faq" element={<FAQPage />} />
         <Route path="/cafe" element={<CafePage />} />
-        <Route path="/admin/test" element={<AdminTestPage />} /> 
-        <Route path="/admin" element={<AdminLayout />}/>
-        <Route path="/admin/pods" element={<PodManagementPage />} />
-        <Route path="*" element={<ComingSoonPage />} />
+
+        {/* Admin section: every page inside shows the sidebar and top bar */}
+        <Route path="/admin" element={<AdminLayout />}>
+
+          {/* /admin ගිය විට Dashboard එකට redirect වෙනවා */}
+          <Route index element={<Navigate to="dashboard" replace />} />
+
+          <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="pods" element={<PodManagementPage />} />
+          <Route path="bookings" element={<BookingManagementPage />} />
+
+          <Route path="*" element={<ComingSoonPage />} />
+
+          </Route>
       </Routes>
     </BrowserRouter>
   );
