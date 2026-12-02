@@ -1,6 +1,20 @@
 const bookingService = require('../services/bookingService');
 const { successResponse } = require('../utils/apiResponse');
 
+const getBookingDurations = async (req, res, next) => {
+  try {
+    const durations = await bookingService.getBookingDurations();
+
+    return successResponse(
+      res,
+      'Booking durations retrieved successfully.',
+      durations
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getAvailability = async (req, res, next) => {
   try {
     const availability = await bookingService.getBookingAvailability({
@@ -92,6 +106,7 @@ const releaseExpiredBookingHolds = async (req, res, next) => {
 };
 
 module.exports = {
+  getBookingDurations,
   getAvailability,
   createBooking,
   getBookingById,

@@ -1,8 +1,5 @@
 import axios from 'axios';
-
-const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL ||
-  'http://10.86.83.19:5000';
+import { API_BASE_URL } from '../../config/api';
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,

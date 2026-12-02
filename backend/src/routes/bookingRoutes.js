@@ -9,6 +9,9 @@ const router = express.Router();
 
 // Customer -> backend
 
+// Read-only list of active booking durations.
+router.get('/durations', bookingController.getBookingDurations);
+
 // Read-only availability for an exact date, pod, and configured duration.
 router.get(
   '/availability',

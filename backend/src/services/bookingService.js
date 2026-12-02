@@ -364,6 +364,36 @@ const validateRequestedSlot = ({ startDate, durationId, snapshot, now }) => {
   };
 };
 
+const createBookingPriceValidator = ({ startDate, podId, durationId, repository }) => async ({
+  executor,
+  pod,
+  settings,
+  databaseNow,
+}) => {
+  if (!pod || String(pod.id) !== String(podId)) {
+    throw createServiceError('Selected pod is not available.', 409);
+  }
+  if (!settings) throw createServiceError('Booking settings have not been configured.', 503);
+  const localStart = getZonedParts(startDate, settings.timezone);
+  const { weekday } = validateAvailabilityParameters({
+    date: localStart.date,
+    podId,
+    durationId,
+  });
+  const snapshot = await repository.getAvailabilityData({
+    podId,
+    date: localStart.date,
+    weekday,
+    executor,
+  });
+  return validateRequestedSlot({
+    startDate,
+    durationId,
+    snapshot: { ...snapshot, pod },
+    now: new Date(databaseNow),
+  });
+};
+
 const calculateAvailableSlots = ({
   date,
   podId,
@@ -490,6 +520,17 @@ const getBookingAvailability = async (
   return getAvailabilitySnapshotResult({ date, podId, durationId, snapshot, now });
 };
 
+const getBookingDurations = async ({ repository = bookingRepository } = {}) => {
+  const durations = await repository.getBookingDurations();
+
+  return durations.map((duration) => ({
+    id: duration.id,
+    durationMinutes: Number(duration.duration_minutes),
+    displayLabel: duration.display_label,
+    sortOrder: Number(duration.sort_order),
+  }));
+};
+
 // Create a temporary booking hold
 const createBooking = async ({
   userId,
@@ -503,8 +544,11 @@ const createBooking = async ({
     throw createServiceError('User ID is required.', 401);
   }
 
-  if (!['SOLO', 'SHARED'].includes(bookingType)) {
-    throw createServiceError('Invalid booking type.', 400);
+  if (bookingType !== 'SOLO') {
+    throw createServiceError(
+      'Only SOLO bookings are allowed here. Use POST /api/group-bookings for SHARED bookings.',
+      400
+    );
   }
 
   if (!startTime) {
@@ -565,32 +609,7 @@ const createBooking = async ({
     podId,
     bookingType,
     startTime: startDate.toISOString(),
-    validateAndPrice: async ({ executor, pod, settings, databaseNow }) => {
-      if (!pod) throw createServiceError('Selected pod is not available.', 409);
-      if (String(pod.id) !== String(podId)) {
-        throw createServiceError('Selected pod is not available.', 409);
-      }
-      if (!settings) throw createServiceError('Booking settings have not been configured.', 503);
-
-      const localStart = getZonedParts(startDate, settings.timezone);
-      const { weekday } = validateAvailabilityParameters({
-        date: localStart.date,
-        podId,
-        durationId,
-      });
-      const snapshot = await repository.getAvailabilityData({
-        podId,
-        date: localStart.date,
-        weekday,
-        executor,
-      });
-      return validateRequestedSlot({
-        startDate,
-        durationId,
-        snapshot: { ...snapshot, pod },
-        now: new Date(databaseNow),
-      });
-    },
+    validateAndPrice: createBookingPriceValidator({ startDate, podId, durationId, repository }),
   });
 
   return {
@@ -640,8 +659,10 @@ const releaseExpiredBookingHolds = async () => {
 
 module.exports = {
   calculateBookingPricing,
+  getBookingDurations,
   getBookingAvailability,
   createBooking,
+  createBookingPriceValidator,
   getBookingById,
   releaseExpiredBookingHolds,
 };

@@ -6,6 +6,8 @@ const bookingRepository = require('../src/repositories/bookingRepository');
 const pool = require('../src/config/db');
 const jwt = require('jsonwebtoken');
 const bookingRoutes = require('../src/routes/bookingRoutes');
+const { createBookingValidators } = require('../src/validators/bookingValidators');
+const { validationResult } = require('express-validator');
 
 const POD_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_POD_ID = '22222222-2222-4222-8222-222222222222';
@@ -72,6 +74,26 @@ test('creates the requested pod hold using the active database duration and calc
 test('rejects malformed pod and inactive duration IDs', async () => {
   await assert.rejects(createBooking(createRepo(), { podId: 'wrong' }), (error) => error.statusCode === 400);
   await assert.rejects(createBooking(createRepo(), { durationId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' }), (error) => error.statusCode === 400);
+});
+
+test('generic booking creation rejects SHARED while preserving SOLO', async () => {
+  let holdCreated = false;
+  const repository = {
+    getCustomerProfileId: async () => '33333333-3333-4333-8333-333333333333',
+    createBookingHold: async () => { holdCreated = true; },
+  };
+  await assert.rejects(
+    createBooking(repository, { bookingType: 'SHARED' }),
+    (error) => error.statusCode === 400 && error.message.includes('POST /api/group-bookings')
+  );
+  assert.equal(holdCreated, false);
+
+  const req = { body: { podId: POD_ID, durationId: DURATION_ID, bookingType: 'SHARED', startTime: START } };
+  await Promise.all(createBookingValidators.map((validator) => validator.run(req)));
+  assert.match(validationResult(req).array()[0].msg, /Use POST \/api\/group-bookings/);
+
+  const solo = await createBooking(createRepo());
+  assert.equal(solo.booking.total_amount, 2000);
 });
 
 test('rejects a selected pod that is missing or in maintenance', async () => {

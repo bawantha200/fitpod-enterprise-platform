@@ -1,5 +1,4 @@
-
-import React from 'react';
+import React, { useState, useCallback } from 'react';
 import Text from '../components/AppText';
 import {
   View,
@@ -7,12 +6,14 @@ import {
   TouchableOpacity,
   StatusBar,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 
 import {
   SafeAreaView,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 
 import {
   ArrowLeft,
@@ -24,6 +25,8 @@ import {
 } from 'lucide-react-native';
 
 import usePaymentViewModel from '../../viewmodels/usePaymentViewModel';
+import { startPayment } from '../../services/paymentService';
+import { getWalletBalance } from '../../services/walletService';
 
 const GREEN = '#B6FF00';
 const WHITE = '#FFFFFF';
@@ -34,17 +37,46 @@ const PaymentScreen = ({ navigation, route }) => {
   const {
     booking,
     paymentMethod,
-    walletBalance,
-    remainingBalance,
     totalPrice,
     duration,
     hourlyRate,
     endTime,
     formattedDate,
-    hasSufficientBalance,
-    canConfirmPayment,
     selectPaymentMethod,
   } = usePaymentViewModel(route?.params || {});
+
+  const [loading, setLoading] = useState(false);
+
+  // Wallet balance from backend
+  const [walletBalance, setWalletBalance] = useState(0);
+  const [balanceLoading, setBalanceLoading] = useState(true);
+
+  const loadBalance = useCallback(async () => {
+    try {
+      setBalanceLoading(true);
+      const balance = await getWalletBalance();
+      setWalletBalance(balance);
+    } catch (error) {
+      console.warn('Wallet balance error:', error.message);
+    } finally {
+      setBalanceLoading(false);
+    }
+  }, []);
+
+  // Screen ekata enna hama welawema refresh wenawa
+  useFocusEffect(
+    useCallback(() => {
+      loadBalance();
+    }, [loadBalance])
+  );
+
+  const hasSufficientBalance = walletBalance >= totalPrice;
+  const remainingBalance = walletBalance - totalPrice;
+
+  const canConfirmPayment =
+    paymentMethod === 'WALLET'
+      ? hasSufficientBalance && !balanceLoading
+      : true;
 
   const podName =
     booking.selectedPod?.name || 'FitPod Private Fitness Pod';
@@ -53,7 +85,22 @@ const PaymentScreen = ({ navigation, route }) => {
 
   const selectedTime = booking.selectedTime || '--:--';
 
-  const handleConfirmPayment = () => {
+  const goToAccessPass = (method) => {
+    navigation.navigate('AccessPass', {
+      bookingId: booking.bookingId,
+      guestName: booking.guestName,
+      validOn: formattedDate,
+      accessTime: `${selectedTime}–${endTime}`,
+      duration: `${duration} ${duration === 1 ? 'hour' : 'hours'} · ${bookingType}`,
+      status: 'PAID',
+      paymentMethod: method,
+      amount: totalPrice,
+    });
+  };
+
+  const handleConfirmPayment = async () => {
+    if (loading) return;
+
     if (!booking.selectedDate || !booking.selectedTime) {
       Alert.alert(
         'Booking Details Missing',
@@ -62,21 +109,42 @@ const PaymentScreen = ({ navigation, route }) => {
       return;
     }
 
-    if (paymentMethod === 'WALLET' && !hasSufficientBalance) {
-      Alert.alert(
-        'Insufficient Wallet Balance',
-        'Please top up your wallet or select PayHere Card Payment.'
-      );
+    // Wallet -> Access Pass
+    if (paymentMethod === 'WALLET') {
+      if (!hasSufficientBalance) {
+        Alert.alert(
+          'Insufficient Wallet Balance',
+          'Please top up your wallet or select PayHere Card Payment.'
+        );
+        return;
+      }
+
+      goToAccessPass('WALLET');
       return;
     }
 
-    // Payment integration will be connected to the backend later.
-    Alert.alert(
-      'Payment Integration',
-      paymentMethod === 'WALLET'
-        ? 'Wallet payment API is not connected yet.'
-        : 'PayHere payment integration is not connected yet.'
-    );
+    // PayHere card -> open PayHere
+    try {
+      setLoading(true);
+
+      const result = await startPayment({ amount: totalPrice });
+
+      if (result.status === 'cancelled') return;
+
+      if (result.status === 'pending') {
+        Alert.alert(
+          'Payment processing',
+          'We are confirming your payment. Please check again shortly.'
+        );
+        return;
+      }
+
+      goToAccessPass('PAYHERE');
+    } catch (error) {
+      Alert.alert('Payment failed', error.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -286,10 +354,12 @@ const PaymentScreen = ({ navigation, route }) => {
                 </Text>
 
                 <Text className="text-[#999999] text-xs mt-1">
-                  Balance: Rs. {walletBalance.toLocaleString('en-LK')}
+                  {balanceLoading
+                    ? 'Loading balance...'
+                    : `Balance: Rs. ${walletBalance.toLocaleString('en-LK')}`}
                 </Text>
 
-                {!hasSufficientBalance && (
+                {!balanceLoading && !hasSufficientBalance && (
                   <Text className="text-red-400 text-xs mt-2">
                     Insufficient balance
                   </Text>
@@ -309,7 +379,7 @@ const PaymentScreen = ({ navigation, route }) => {
             </TouchableOpacity>
 
             {/* Remaining Balance */}
-            {paymentMethod === 'WALLET' && hasSufficientBalance && (
+            {paymentMethod === 'WALLET' && !balanceLoading && hasSufficientBalance && (
               <View className="bg-[#151515] border border-[#303030] rounded-xl p-4 mt-3">
 
                 <Text className="text-[#999999] text-xs mb-2">
@@ -361,17 +431,23 @@ const PaymentScreen = ({ navigation, route }) => {
 
           <TouchableOpacity
             className={`h-14 rounded-xl flex-row items-center justify-center ${
-              canConfirmPayment ? 'bg-[#B6FF00]' : 'bg-[#555555]'
+              canConfirmPayment && !loading ? 'bg-[#B6FF00]' : 'bg-[#555555]'
             }`}
             onPress={handleConfirmPayment}
             activeOpacity={0.85}
-            disabled={!canConfirmPayment}
+            disabled={!canConfirmPayment || loading}
           >
-            <Text className="text-black text-sm font-extrabold mr-2">
-              Confirm Payment
-            </Text>
+            {loading ? (
+              <ActivityIndicator color="#000000" />
+            ) : (
+              <>
+                <Text className="text-black text-sm font-extrabold mr-2">
+                  Confirm Payment
+                </Text>
 
-            <CheckCircle2 size={20} color="#000000" />
+                <CheckCircle2 size={20} color="#000000" />
+              </>
+            )}
           </TouchableOpacity>
 
           <Text className="text-[#777777] text-[10px] text-center leading-4 mt-3">

@@ -21,40 +21,51 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import useHomeViewModel from '../../viewmodels/useHomeViewModel';
+import useBookingViewModel from '../../viewmodels/useBookingViewModel';
 import CustomCalendar from '../components/CustomCalendar';
+import DurationSelector from '../components/DurationSelector';
+import BookingTimeSelector from '../components/BookingTimeSelector';
 
 const GREEN = '#B6FF00';
 const BACKGROUND = '#000000';
 const WHITE = '#FFFFFF';
 const MUTED = '#A0A0A0';
 
-const formatPrice = (price) =>
-  `Rs. ${Number(price).toLocaleString('en-US')}`;
+const formatPrice = (price, currency = 'LKR') =>
+  `${currency} ${Number(price).toLocaleString('en-LK')}`;
 
 const HomeScreen = ({ navigation }) => {
   const [showCalendar, setShowCalendar] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
+  const { connectionStatus, cafeItems, updates } = useHomeViewModel();
   const {
-    connectionStatus,
-    pod,
-    cafeItems,
-    updates,
+    selectedPod,
     selectedDate,
     selectedTime,
-    duration,
+    selectedSlot,
+    selectedDuration,
+    durations,
+    durationsLoading,
+    durationsError,
+    podsLoading,
+    podsError,
+    availabilityLoading,
+    availabilityError,
     bookingType,
     setBookingType,
     totalPrice,
+    totalCurrency,
     endTime,
     cleaningEndTime,
-    timeSlots,
+    slots,
     selectedSlotIsValid,
     handleDateChange,
     handleDurationChange,
     handleTimeSelect,
     formatDate,
     formatTime,
-  } = useHomeViewModel();
+    getPaymentNavigationParams,
+  } = useBookingViewModel();
 
   // Navigation
   const goTo = (screenName) => {
@@ -90,13 +101,15 @@ const HomeScreen = ({ navigation }) => {
       return;
     }
 
-    navigation.navigate('Bookings', {
-      selectedDate: selectedDate.toISOString(),
-      selectedTime: selectedTime.toISOString(),
-      duration,
-      bookingType,
-      totalPrice,
-    });
+    if (bookingType === 'Group') {
+      Alert.alert(
+        'Group booking unavailable',
+        'Group invitations will be available after a real booking reservation is supported.'
+      );
+      return;
+    }
+
+    navigation.getParent()?.navigate('Payment', getPaymentNavigationParams());
   };
 
 
@@ -207,7 +220,7 @@ const HomeScreen = ({ navigation }) => {
         {/* Pod Information */}
         <View className="mb-6">
           <Text className="text-white text-lg font-bold">
-            {pod?.name || 'FitPod Private Fitness Pod'}
+            {selectedPod?.name || 'FitPod Private Fitness Pod'}
           </Text>
 
           <Text className="text-[#A0A0A0] text-xs mt-2">
@@ -216,11 +229,11 @@ const HomeScreen = ({ navigation }) => {
 
           <View className="flex-row items-center justify-between mt-3">
             <Text className="text-[#B6FF00] text-base font-bold">
-              {pod?.price || 'Rs. 2,000'} / hour
+              {podsLoading ? 'Loading available pods...' : selectedPod ? 'Pricing shown per available time' : 'Pod unavailable'}
             </Text>
 
             <Text className="text-[#777777] text-[10px]">
-              Sample rate · editable
+              {podsError ? 'Unable to load pods' : selectedPod?.location || 'Available at selected times'}
             </Text>
           </View>
         </View>
@@ -302,53 +315,18 @@ const HomeScreen = ({ navigation }) => {
           {/* Time Slots */}
           {showTimePicker && (
             <View className="mt-5">
-              <Text className="text-white text-sm font-semibold mb-2">
-                Available Start Times
-              </Text>
-
-              <Text className="text-[#A0A0A0] text-xs mb-3">
-                Select a fixed time slot for your {duration}-hour booking.
-              </Text>
-
-              {timeSlots.length > 0 ? (
-                <View className="flex-row flex-wrap gap-2">
-                  {timeSlots.map((time) => {
-                    const selected =
-                      selectedTime.getHours() === time.getHours() &&
-                      selectedTime.getMinutes() === time.getMinutes();
-
-                    return (
-                      <TouchableOpacity
-                        key={time.toISOString()}
-                        className={`w-[30%] py-3 rounded-lg items-center border ${
-                          selected
-                            ? 'bg-[#B6FF00] border-[#B6FF00]'
-                            : 'bg-[#222222] border-[#303030]'
-                        }`}
-                        onPress={() => {
-                          handleTimeSelect(time);
-                          setShowTimePicker(false);
-                        }}
-                      >
-                        <Text
-                          className={`text-xs font-semibold ${
-                            selected
-                              ? 'text-black'
-                              : 'text-white'
-                          }`}
-                        >
-                          {formatTime(time)}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              ) : (
-                <Text className="text-red-400 text-xs">
-                  No available slots for this date and duration.
-                  Please select another date.
-                </Text>
-              )}
+              <BookingTimeSelector
+                slots={slots}
+                selectedStartTime={selectedSlot?.startTime}
+                onSelectSlot={(slot) => {
+                  handleTimeSelect(slot);
+                  setShowTimePicker(false);
+                }}
+                formatTime={formatTime}
+                formatPrice={formatPrice}
+                loading={availabilityLoading || durationsLoading || podsLoading}
+                error={availabilityError || podsError || durationsError}
+              />
             </View>
           )}
 
@@ -358,36 +336,13 @@ const HomeScreen = ({ navigation }) => {
               Duration
             </Text>
 
-            <View className="flex-row gap-2">
-              {[1, 2, 3].map((hours) => {
-                const selected = duration === hours;
-
-                return (
-                  <TouchableOpacity
-                    key={hours}
-                    className={`flex-1 py-3 rounded-lg items-center border ${
-                      selected
-                        ? 'bg-[#B6FF00] border-[#B6FF00]'
-                        : 'bg-[#222222] border-[#303030]'
-                    }`}
-                    onPress={() => {
-                      handleDurationChange(hours);
-                      setShowTimePicker(false);
-                    }}
-                  >
-                    <Text
-                      className={`text-xs font-semibold ${
-                        selected
-                          ? 'text-black'
-                          : 'text-white'
-                      }`}
-                    >
-                      {hours} {hours === 1 ? 'Hour' : 'Hours'}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            <DurationSelector
+              durations={durations}
+              selectedDurationId={selectedDuration?.id}
+              onSelectDuration={handleDurationChange}
+              loading={durationsLoading}
+              error={durationsError}
+            />
           </View>
 
           {/* Booking Type */}
@@ -423,39 +378,36 @@ const HomeScreen = ({ navigation }) => {
           <View className="border-t border-[#303030] mt-5 pt-4">
             <View className="flex-row items-center justify-between">
               <Text className="text-white text-xs font-medium">
-                {duration} {duration === 1 ? 'Hour' : 'Hours'}
-                {' · '}Ends {formatTime(endTime)}
+                {selectedDuration?.displayLabel || 'Select duration'}
+                {selectedSlot ? ` · Ends ${formatTime(endTime)}` : ''}
               </Text>
 
               <Text className="text-[#B6FF00] text-lg font-bold">
-                {formatPrice(totalPrice)}
+                {selectedSlot ? formatPrice(totalPrice, totalCurrency) : '--'}
               </Text>
             </View>
 
             <Text className="text-[#A0A0A0] text-[10px] mt-2">
-              15 min cleaning after booking · Until {formatTime(cleaningEndTime)}
+              {cleaningEndTime
+                ? `Session ends at ${formatTime(cleaningEndTime)}`
+                : 'The backend price is shown for each available time.'}
             </Text>
 
-            {duration > 1 && (
-              <Text className="text-[#A0A0A0] text-[10px] mt-2">
-                Includes {(duration - 1) * 15} min extra time between slots.
-              </Text>
-            )}
           </View>
 
           {/* Continue Button */}
           <TouchableOpacity
             className={`mt-5 h-12 rounded-xl flex-row items-center justify-center ${
-              selectedSlotIsValid
+              selectedSlotIsValid && selectedPod && selectedDuration && !availabilityLoading
                 ? 'bg-[#B6FF00]'
                 : 'bg-[#555555]'
             }`}
             onPress={handleContinue}
-            disabled={!selectedSlotIsValid}
+            disabled={!selectedSlotIsValid || !selectedPod || !selectedDuration || availabilityLoading}
             activeOpacity={0.85}
           >
             <Text className="text-black font-bold text-sm">
-              Continue to Booking
+              Continue to Payment
             </Text>
 
             <ChevronRight

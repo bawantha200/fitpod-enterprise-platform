@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import Text from '../components/AppText';
 
 import {
@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 
 import {
   ArrowLeft,
@@ -21,28 +22,39 @@ import {
 } from 'lucide-react-native';
 
 import CustomCalendar from '../components/CustomCalendar';
+import DurationSelector from '../components/DurationSelector';
+import BookingTimeSelector from '../components/BookingTimeSelector';
 import useBookingViewModel from '../../viewmodels/useBookingViewModel';
-import apiClient from '../../services/api/apiClient';
 
 const GREEN = '#B6FF00';
 const WHITE = '#FFFFFF';
-const MUTED = '#A0A0A0';
 const BACKGROUND = '#000000';
 
 const BookingScreen = ({ navigation, route }) => {
   const params = route?.params || {};
-  const [selectedPod, setSelectedPod] = useState(params.selectedPod || null);
-  const [podsLoading, setPodsLoading] = useState(!params.selectedPod);
-  const [podsError, setPodsError] = useState(false);
   const {
     selectedDate,
+    selectedDateKey,
     selectedTime,
+    selectedSlot,
+    selectedPod,
+    selectedPodId,
+    selectedDuration,
+    durations,
+    durationsLoading,
+    durationsError,
+    podsLoading,
+    podsError,
+    availabilityLoading,
+    availabilityError,
     duration,
     bookingType,
     totalPrice,
+    totalCurrency,
     endTime,
     cleaningEndTime,
-    timeSlots,
+    changeoverDurationMinutes,
+    slots,
     selectedSlotIsValid,
     formatDate,
     formatTime,
@@ -50,33 +62,37 @@ const BookingScreen = ({ navigation, route }) => {
     selectTime,
     selectDuration,
     selectBookingType,
-  } = useBookingViewModel(params);
-
-  const selectedPodId = selectedPod?.id || null;
+    syncBookingParams,
+    refreshAvailability,
+    getPaymentNavigationParams,
+  } = useBookingViewModel();
+  const firstFocus = useRef(true);
 
   useEffect(() => {
-    if (params.selectedPod) {
-      setSelectedPod(params.selectedPod);
-      setPodsLoading(false);
-      setPodsError(false);
-      return;
-    }
-    let active = true;
-    setPodsLoading(true);
-    apiClient.get('/api/pods')
-      .then((response) => {
-        if (!active) return;
-        const pods = (response.data?.data || []).filter((pod) => pod.status !== 'MAINTENANCE');
-        setSelectedPod(pods.find((pod) => pod.id === params.selectedPodId) || pods[0] || null);
-        setPodsError(false);
-      })
-      .catch((error) => {
-        console.error('Failed to load pods:', error);
-        if (active) { setSelectedPod(null); setPodsError(true); }
-      })
-      .finally(() => { if (active) setPodsLoading(false); });
-    return () => { active = false; };
-  }, [params.selectedPod, params.selectedPodId]);
+    syncBookingParams(params);
+  }, [
+    params.selectedDateKey,
+    params.selectedDate,
+    params.selectedTime,
+    params.selectedPodId,
+    params.selectedPod?.id,
+    params.durationId,
+    params.durationMinutes,
+    params.duration,
+    params.bookingType,
+    syncBookingParams,
+  ]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (firstFocus.current) {
+        firstFocus.current = false;
+        return undefined;
+      }
+      refreshAvailability();
+      return undefined;
+    }, [refreshAvailability])
+  );
 
   // Navigate to Pod Details only when user wants to change pod
   const handleChangePod = () => {
@@ -85,8 +101,12 @@ const BookingScreen = ({ navigation, route }) => {
       selectedPod,
       selectedPodId,
       selectedDate: selectedDate.toISOString(),
+      selectedDateKey,
       selectedTime: selectedTime?.toISOString(),
       duration,
+      durationId: selectedDuration?.id,
+      durationMinutes: selectedDuration?.durationMinutes,
+      durationLabel: selectedDuration?.displayLabel,
       bookingType,
       totalPrice,
       returnTo: 'Booking',
@@ -94,16 +114,7 @@ const BookingScreen = ({ navigation, route }) => {
   };
 
   // Check selected time
-  const isSelectedTime = (time) => {
-    if (!selectedTime || !time) return false;
-
-    return (
-      selectedTime.getHours() === time.getHours() &&
-      selectedTime.getMinutes() === time.getMinutes()
-    );
-  };
-
-  // Continue to Payment
+  // Continue with the selected availability
   const handleContinue = () => {
     if (!selectedPodId) {
       Alert.alert(
@@ -121,22 +132,15 @@ const BookingScreen = ({ navigation, route }) => {
       return;
     }
 
-    const bookingDetails = {
-      selectedPod,
-      selectedPodId,
-      selectedDate: formatDate(selectedDate),
-      selectedTime: formatTime(selectedTime),
-      duration,
-      bookingType,
-      totalPrice,
-    };
-
     if (bookingType === 'Group') {
-      navigation.navigate('GroupInvitation', bookingDetails);
+      Alert.alert(
+        'Group booking unavailable',
+        'Group invitations will be available after a real booking reservation is supported.'
+      );
       return;
     }
 
-    navigation.navigate('Payment', bookingDetails);
+    navigation.getParent()?.navigate('Payment', getPaymentNavigationParams());
   };
 
   return (
@@ -236,11 +240,7 @@ const BookingScreen = ({ navigation, route }) => {
                 </Text>
 
                 <Text className="text-[#B6FF00] text-xs font-bold mt-1">
-                  {selectedPod.hourlyRate != null
-                    ? `Rs. ${Number(selectedPod.hourlyRate).toLocaleString('en-LK')} / hour`
-                    : selectedPod.hourly_rate != null
-                      ? `Rs. ${Number(selectedPod.hourly_rate).toLocaleString('en-LK')} / hour`
-                      : 'Price calculated by booking schedule'}
+                  Prices shown for each available time
                 </Text>
               </View>
 
@@ -292,50 +292,17 @@ const BookingScreen = ({ navigation, route }) => {
 
         {/* Time Selection */}
         <View className="mb-6">
-          <View className="flex-row items-center justify-between mb-4">
-            <Text className="text-white text-lg font-bold">
-              Select Time
-            </Text>
-
-            <Text className="text-[#A0A0A0] text-xs">
-              Available slots
-            </Text>
-          </View>
-
-          {timeSlots && timeSlots.length > 0 ? (
-            <View className="flex-row flex-wrap gap-2">
-              {timeSlots.map((time, index) => {
-                const selected = isSelectedTime(time);
-
-                return (
-                  <TouchableOpacity
-                    key={time.toISOString?.() || index}
-                    className={`w-[31%] py-3 rounded-xl items-center justify-center border ${
-                      selected
-                        ? 'bg-[#B6FF00] border-[#B6FF00]'
-                        : 'bg-[#171717] border-[#303030]'
-                    }`}
-                    onPress={() => selectTime(time)}
-                    activeOpacity={0.8}
-                  >
-                    <Text
-                      className={`text-xs font-semibold ${
-                        selected ? 'text-black' : 'text-white'
-                      }`}
-                    >
-                      {formatTime(time)}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          ) : (
-            <View className="bg-[#171717] border border-[#303030] rounded-xl p-4">
-              <Text className="text-red-400 text-xs">
-                No available slots for this date and duration.
-              </Text>
-            </View>
-          )}
+          <BookingTimeSelector
+            slots={slots}
+            selectedStartTime={selectedSlot?.startTime}
+            onSelectSlot={selectTime}
+            formatTime={formatTime}
+            formatPrice={(price, currency = 'LKR') => (
+              `${currency} ${Number(price).toLocaleString('en-LK')}`
+            )}
+            loading={availabilityLoading || podsLoading || durationsLoading}
+            error={availabilityError || podsError || durationsError}
+          />
         </View>
 
         {/* Duration */}
@@ -344,32 +311,13 @@ const BookingScreen = ({ navigation, route }) => {
             Session Duration
           </Text>
 
-          <View className="flex-row gap-2">
-            {[1, 2, 3].map((hours) => {
-              const selected = duration === hours;
-
-              return (
-                <TouchableOpacity
-                  key={hours}
-                  className={`flex-1 py-3 rounded-xl items-center border ${
-                    selected
-                      ? 'bg-[#B6FF00] border-[#B6FF00]'
-                      : 'bg-[#171717] border-[#303030]'
-                  }`}
-                  onPress={() => selectDuration(hours)}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    className={`text-xs font-semibold ${
-                      selected ? 'text-black' : 'text-white'
-                    }`}
-                  >
-                    {hours} {hours === 1 ? 'Hour' : 'Hours'}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+          <DurationSelector
+            durations={durations}
+            selectedDurationId={selectedDuration?.id}
+            onSelectDuration={selectDuration}
+            loading={durationsLoading}
+            error={durationsError}
+          />
         </View>
 
         {/* Booking Type */}
@@ -427,36 +375,55 @@ const BookingScreen = ({ navigation, route }) => {
               Selected Session
             </Text>
 
-            <View className="flex-row justify-between mb-3">
-              <Text className="text-[#A0A0A0] text-xs">
-                Start
-              </Text>
+            {selectedSlot ? (
+              <>
+                <View className="flex-row h-12 rounded-lg overflow-hidden">
+                  <View
+                    className="bg-[#B6FF00] items-center justify-center px-1"
+                    style={{ flex: selectedDuration?.durationMinutes || 1 }}
+                  >
+                    <Text className="text-black text-[10px] font-bold" numberOfLines={1}>
+                      Workout · {selectedDuration?.durationMinutes} min
+                    </Text>
+                  </View>
+                  {changeoverDurationMinutes > 0 && (
+                    <View
+                      className="bg-[#555555] items-center justify-center px-1"
+                      style={{ flex: changeoverDurationMinutes }}
+                    >
+                      <Text className="text-white text-[9px] font-semibold" numberOfLines={1}>
+                        {changeoverDurationMinutes >= 10
+                          ? `Wrap-up · ${changeoverDurationMinutes} min`
+                          : 'Wrap-up'}
+                      </Text>
+                    </View>
+                  )}
+                </View>
 
-              <Text className="text-white text-xs font-semibold">
-                {selectedTime ? formatTime(selectedTime) : '--:--'}
-              </Text>
-            </View>
-
-            <View className="flex-row justify-between mb-4">
-              <Text className="text-[#A0A0A0] text-xs">
-                End
-              </Text>
-
-              <Text className="text-white text-xs font-semibold">
-                {endTime ? formatTime(endTime) : '--:--'}
-              </Text>
-            </View>
-
-            <View className="flex-row gap-1 h-2">
-              <View className="flex-1 bg-[#B6FF00] rounded-full" />
-              <View className="flex-1 bg-[#303030] rounded-full" />
-              <View className="flex-1 bg-[#303030] rounded-full" />
-              <View className="flex-1 bg-[#303030] rounded-full" />
-            </View>
-
-            <Text className="text-[#A0A0A0] text-[10px] mt-3">
-              15-minute cleaning and ventilation buffer
-            </Text>
+                <View className="flex-row justify-between mt-3">
+                  <View className="flex-1 items-start">
+                    <Text className="text-[#A0A0A0] text-[9px]">Session start</Text>
+                    <Text className="text-white text-[10px] font-semibold mt-1">
+                      {formatTime(selectedTime)}
+                    </Text>
+                  </View>
+                  <View className="flex-1 items-center">
+                    <Text className="text-[#A0A0A0] text-[9px] text-center">Wrap-up starts</Text>
+                    <Text className="text-white text-[10px] font-semibold mt-1">
+                      {formatTime(endTime)}
+                    </Text>
+                  </View>
+                  <View className="flex-1 items-end">
+                    <Text className="text-[#A0A0A0] text-[9px] text-right">Session end</Text>
+                    <Text className="text-white text-[10px] font-semibold mt-1">
+                      {formatTime(cleaningEndTime)}
+                    </Text>
+                  </View>
+                </View>
+              </>
+            ) : (
+              <Text className="text-[#A0A0A0] text-xs">Select an available time to see your session timeline.</Text>
+            )}
           </View>
         </View>
 
@@ -515,7 +482,7 @@ const BookingScreen = ({ navigation, route }) => {
               </Text>
 
               <Text className="text-white text-xs font-semibold">
-                {duration} {duration === 1 ? 'Hour' : 'Hours'}
+                {selectedDuration?.displayLabel || '--'}
               </Text>
             </View>
 
@@ -536,12 +503,14 @@ const BookingScreen = ({ navigation, route }) => {
                 </Text>
 
                 <Text className="text-[#B6FF00] text-xl font-extrabold">
-                  Rs. {Number(totalPrice || 0).toLocaleString('en-US')}
+                  {selectedSlot
+                    ? `${totalCurrency} ${Number(totalPrice).toLocaleString('en-LK')}`
+                    : '--'}
                 </Text>
               </View>
 
               <Text className="text-[#A0A0A0] text-[10px] mt-3">
-                Cleaning buffer ends at{' '}
+                Session ends at{' '}
                 {cleaningEndTime
                   ? formatTime(cleaningEndTime)
                   : '--'}
@@ -565,12 +534,12 @@ const BookingScreen = ({ navigation, route }) => {
       >
         <TouchableOpacity
           className={`h-14 rounded-xl flex-row items-center justify-center ${
-            selectedSlotIsValid && selectedPodId && !podsLoading
+            selectedSlotIsValid && selectedPodId && !podsLoading && !availabilityLoading
               ? 'bg-[#B6FF00]'
               : 'bg-[#555555]'
           }`}
           onPress={handleContinue}
-          disabled={!selectedSlotIsValid || !selectedPodId || podsLoading || podsError}
+          disabled={!selectedSlotIsValid || !selectedPodId || podsLoading || podsError || availabilityLoading || durationsLoading || !selectedDuration}
           activeOpacity={0.85}
         >
           <Text className="text-black font-bold text-sm">

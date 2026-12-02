@@ -18,6 +18,7 @@ import WalletScreen from '../views/screens/WalletScreen';
 import ReviewPaymentScreen from '../views/screens/ReviewPaymentScreen';
 import PaymentSuccessScreen from '../views/screens/PaymentSuccessScreen';
 import AccessPassScreen from '../views/screens/AccessPassScreen';
+import { BookingStateProvider } from '../viewmodels/useBookingViewModel';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -25,36 +26,38 @@ const Tab = createBottomTabNavigator();
 // Main screens with bottom navigation
 const MainTabs = () => {
   return (
-    <Tab.Navigator
-      initialRouteName="Home"
-      tabBar={(props) => <Navbar {...props} />}
-      screenOptions={{
-        headerShown: false,
-      }}
-    >
-      <Tab.Screen
-        name="Home"
-        component={HomeScreen}
-      />
+    <BookingStateProvider>
+      <Tab.Navigator
+        initialRouteName="Home"
+        tabBar={(props) => <Navbar {...props} />}
+        screenOptions={{
+          headerShown: false,
+        }}
+      >
+        <Tab.Screen
+          name="Home"
+          component={HomeScreen}
+        />
 
-      {/* Booking screen now belongs to Bottom Navigation */}
-      <Tab.Screen
-        name="Bookings"
-        component={BookingScreen}
-      />
+        {/* Booking screen now belongs to Bottom Navigation */}
+        <Tab.Screen
+          name="Bookings"
+          component={BookingScreen}
+        />
 
-      {/* Hidden from the tab bar; opened only from BookingScreen's Change Pod action. */}
-      <Tab.Screen
-        name="PodDetails"
-        component={PodDetailsScreen}
-        options={{ tabBarButton: () => null }}
-      />
+        {/* Hidden from the tab bar; opened only from BookingScreen's Change Pod action. */}
+        <Tab.Screen
+          name="PodDetails"
+          component={PodDetailsScreen}
+          options={{ tabBarButton: () => null }}
+        />
 
-      <Tab.Screen
-        name="Wallet"
-        component={WalletScreen}
-      />
-    </Tab.Navigator>
+        <Tab.Screen
+          name="Wallet"
+          component={WalletScreen}
+        />
+      </Tab.Navigator>
+    </BookingStateProvider>
   );
 };
 

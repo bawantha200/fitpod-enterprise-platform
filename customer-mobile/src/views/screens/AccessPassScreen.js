@@ -18,14 +18,15 @@ const InfoRow = ({ label, value }) => (
 );
 
 const AccessPassScreen = ({ navigation, route }) => {
-  // Demo values. Later, pass these in through route.params from the booking.
+  // Values come from route.params (PaymentScreen / booking backend).
+  // No fake demo data here: missing values show a neutral placeholder.
   const {
-    guestName = 'Nethmi Perera',
-    bookingId = 'FP-261030-014',
-    otp = '482716',
-    validOn = 'Fri 30 Oct 2026',
-    accessTime = '06:15 PM–08:15 PM',
-    duration = '2 hours · Individual',
+    guestName = 'Guest',
+    bookingId = '--',
+    otp = '',
+    validOn = '--',
+    accessTime = '--',
+    duration = '--',
     status = 'PAID',
   } = route?.params || {};
 
@@ -98,24 +99,34 @@ const AccessPassScreen = ({ navigation, route }) => {
           <View className="my-3 h-px bg-[#303030]" />
 
           {/* OTP */}
-          <Text className="text-center text-[10px] text-[#A0A0A0]">
-            SIX-DIGIT DEMO OTP
-          </Text>
+          {otp ? (
+            <>
+              <Text className="text-center text-[10px] text-[#A0A0A0]">
+                SIX-DIGIT OTP
+              </Text>
 
-          <View className="mt-3 flex-row justify-center">
-            {otp.split('').map((digit, index) => (
-              <View
-                key={index}
-                className={`h-12 w-10 items-center justify-center rounded-lg bg-black ${
-                  index > 0 ? 'ml-[7px]' : ''
-                }`}
-              >
-                <Text className="text-[27px] font-bold text-[#B6FF00]">
-                  {digit}
-                </Text>
+              <View className="mt-3 flex-row justify-center">
+                {String(otp)
+                  .split('')
+                  .map((digit, index) => (
+                    <View
+                      key={index}
+                      className={`h-12 w-10 items-center justify-center rounded-lg bg-black ${
+                        index > 0 ? 'ml-[7px]' : ''
+                      }`}
+                    >
+                      <Text className="text-[27px] font-bold text-[#B6FF00]">
+                        {digit}
+                      </Text>
+                    </View>
+                  ))}
               </View>
-            ))}
-          </View>
+            </>
+          ) : (
+            <Text className="text-center text-xs text-[#A0A0A0]">
+              OTP will be available once your booking is confirmed.
+            </Text>
+          )}
 
           {/* QR placeholder */}
           <View className="mt-4 items-center">

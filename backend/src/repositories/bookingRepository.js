@@ -183,15 +183,17 @@ const createBookingHold = async ({
 
     // Expire old unpaid holds for this pod
     await client.query(
-      `UPDATE bookings
-          SET status = 'EXPIRED',
-              updated_at = NOW()
-        WHERE pod_id = $1
-          AND status = 'ACTIVE'
-          AND payment_status = 'PENDING'
-          AND deleted_at IS NULL
-          AND hold_expires_at IS NOT NULL
-          AND hold_expires_at <= clock_timestamp()`,
+      `WITH expired AS (
+         UPDATE bookings
+            SET status = 'EXPIRED', updated_at = NOW()
+          WHERE pod_id = $1 AND status = 'ACTIVE'
+            AND payment_status = 'PENDING' AND deleted_at IS NULL
+            AND hold_expires_at IS NOT NULL
+            AND hold_expires_at <= clock_timestamp()
+          RETURNING id
+       )
+       UPDATE booking_participants bp SET status = 'EXPIRED'
+        FROM expired e WHERE bp.booking_id = e.id AND bp.status = 'PENDING'`,
       [podId]
     );
 
@@ -227,32 +229,7 @@ const createBookingHold = async ({
 
     const booking = bookingResult.rows[0];
 
-    // Save pricing segments
-    for (const segment of pricingSegments) {
-      await client.query(
-        `INSERT INTO booking_price_breakdowns (
-           booking_id,
-           pricing_rule_id,
-           rule_name_snapshot,
-           segment_start_time,
-           segment_end_time,
-           duration_minutes,
-           price_per_hour,
-           segment_amount
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [
-          booking.id,
-          segment.ruleId || null,
-          segment.ruleName,
-          segment.startTime,
-          segment.endTime,
-          segment.durationMinutes,
-          segment.pricePerHour,
-          segment.amount,
-        ]
-      );
-    }
+    await insertPricingBreakdowns(booking.id, pricingSegments, client);
 
     await client.query('COMMIT');
 
@@ -289,18 +266,357 @@ const findBookingById = async (bookingId, customerId) => {
 
 // Expire unpaid booking holds
 const expireBookingHolds = async () => {
-  const result = await pool.query(
-    `UPDATE bookings
-        SET status = 'EXPIRED',
-            updated_at = NOW()
-      WHERE status = 'ACTIVE'
-        AND payment_status = 'PENDING'
-        AND hold_expires_at IS NOT NULL
-        AND hold_expires_at <= NOW()
-      RETURNING id`
-  );
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `WITH expired AS (
+         UPDATE bookings
+            SET status = 'EXPIRED', updated_at = NOW()
+          WHERE status = 'ACTIVE'
+            AND payment_status = 'PENDING'
+            AND hold_expires_at IS NOT NULL
+            AND hold_expires_at <= clock_timestamp()
+          RETURNING id
+       ), expired_participants AS (
+         UPDATE booking_participants bp
+            SET status = 'EXPIRED'
+           FROM expired e
+          WHERE bp.booking_id = e.id AND bp.status = 'PENDING'
+          RETURNING bp.id
+       )
+       SELECT count(*)::int AS expired_count FROM expired`
+    );
+    await client.query('COMMIT');
+    return result.rows[0]?.expired_count || 0;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+};
 
-  return result.rowCount;
+const getGroupBookingExpiryMinutes = async (executor = pool) => {
+  const result = await executor.query(
+    `SELECT group_booking_expiry_minutes
+       FROM booking_settings
+      WHERE id = 1
+      LIMIT 1`
+  );
+  return result.rows[0]?.group_booking_expiry_minutes ?? null;
+};
+
+const insertPricingBreakdowns = async (bookingId, pricingSegments, executor) => {
+  for (const segment of pricingSegments) {
+    await executor.query(
+      `INSERT INTO booking_price_breakdowns (
+         booking_id, pricing_rule_id, rule_name_snapshot,
+         segment_start_time, segment_end_time, duration_minutes,
+         price_per_hour, segment_amount
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [bookingId, segment.ruleId || null, segment.ruleName, segment.startTime,
+        segment.endTime, segment.durationMinutes, segment.pricePerHour, segment.amount]
+    );
+  }
+};
+
+const createGroupBooking = async ({
+  organizerId,
+  inviteeCustomerProfileIds,
+  podId,
+  startTime,
+  validateAndPrice,
+}, executorPool = pool) => {
+  const client = await executorPool.connect();
+  try {
+    await client.query('BEGIN');
+    const pod = await client.query(
+      `SELECT id, name, status FROM pods
+        WHERE id = $1 AND deleted_at IS NULL AND status = 'AVAILABLE'
+        FOR UPDATE`,
+      [podId]
+    );
+    if (!pod.rowCount || String(pod.rows[0].id) !== String(podId)) {
+      const error = new Error('Selected pod is not available.');
+      error.statusCode = 409;
+      throw error;
+    }
+
+    const settings = await getBookingSettings(client);
+    const expiryMinutes = Number(await getGroupBookingExpiryMinutes(client));
+    if (!settings) {
+      const error = new Error('Booking settings have not been configured.');
+      error.statusCode = 503;
+      throw error;
+    }
+    if (!Number.isInteger(expiryMinutes) || expiryMinutes <= 0) {
+      throw new Error('Invalid group booking expiry configuration.');
+    }
+
+    const invitees = await client.query(
+      `SELECT cp.id
+         FROM customer_profiles cp
+         JOIN users u ON u.id = cp.user_id
+        WHERE cp.id = ANY($1::uuid[])
+          AND u.user_type = 'CUSTOMER'`,
+      [inviteeCustomerProfileIds]
+    );
+    if (invitees.rowCount !== inviteeCustomerProfileIds.length) {
+      const error = new Error('One or more invitees are not registered customers.');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const databaseTime = await client.query('SELECT clock_timestamp() AS database_now');
+    const calculated = await validateAndPrice({
+      executor: client,
+      pod: pod.rows[0],
+      settings,
+      databaseNow: databaseTime.rows[0].database_now,
+    });
+    if (!Array.isArray(calculated.pricingSegments) || calculated.pricingSegments.length === 0) {
+      throw new Error('Booking pricing breakdown is required.');
+    }
+
+    // Expire old holds and their pending invitations in the same transaction.
+    await client.query(
+      `WITH expired AS (
+         UPDATE bookings SET status = 'EXPIRED', updated_at = NOW()
+          WHERE pod_id = $1 AND status = 'ACTIVE' AND payment_status = 'PENDING'
+            AND deleted_at IS NULL AND hold_expires_at IS NOT NULL
+            AND hold_expires_at <= clock_timestamp()
+          RETURNING id
+       )
+       UPDATE booking_participants bp SET status = 'EXPIRED'
+        FROM expired e WHERE bp.booking_id = e.id AND bp.status = 'PENDING'`,
+      [podId]
+    );
+
+    const bookingResult = await client.query(
+      `INSERT INTO bookings (
+         customer_id, pod_id, booking_type, start_time, end_time,
+         hold_expires_at, total_amount, payment_status, status
+       ) VALUES ($1, $2, 'SHARED', $3, $4,
+         clock_timestamp() + ($5 * INTERVAL '1 minute'), $6, 'PENDING', 'ACTIVE')
+       RETURNING *`,
+      [organizerId, podId, startTime, calculated.endTime, expiryMinutes, calculated.totalAmount]
+    );
+    const booking = bookingResult.rows[0];
+    await insertPricingBreakdowns(booking.id, calculated.pricingSegments, client);
+
+    const allParticipants = [organizerId, ...inviteeCustomerProfileIds.slice().sort()];
+    const totalCents = Math.round(Number(calculated.totalAmount) * 100);
+    if (!Number.isSafeInteger(totalCents) || totalCents <= 0) {
+      throw new Error('Calculated group booking total is invalid.');
+    }
+    const baseCents = Math.floor(totalCents / allParticipants.length);
+    const remainder = totalCents % allParticipants.length;
+    const participants = allParticipants.map((customerId, index) => ({
+      customerId,
+      status: index === 0 ? 'ACCEPTED' : 'PENDING',
+      splitAmount: (baseCents + (index < remainder ? 1 : 0)) / 100,
+    }));
+    for (const participant of participants) {
+      await client.query(
+        `INSERT INTO booking_participants (booking_id, customer_id, split_amount, status)
+         VALUES ($1, $2, $3, $4)`,
+        [booking.id, participant.customerId, participant.splitAmount, participant.status]
+      );
+    }
+
+    await client.query('COMMIT');
+    return { booking, participants, ...calculated };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+const listGroupInvitations = async (customerId) => {
+  const result = await pool.query(
+    `SELECT b.id AS booking_id, b.start_time, b.end_time, b.total_amount,
+            b.hold_expires_at, b.status AS booking_status,
+            bp.status AS invitation_status, bp.split_amount,
+            p.id AS pod_id, p.name AS pod_name,
+            organizer.id AS organizer_id, organizer.name AS organizer_name,
+            (b.hold_expires_at <= clock_timestamp()) AS is_expired
+       FROM booking_participants bp
+       JOIN bookings b ON b.id = bp.booking_id
+       JOIN pods p ON p.id = b.pod_id
+       JOIN customer_profiles organizer_profile ON organizer_profile.id = b.customer_id
+       JOIN users organizer ON organizer.id = organizer_profile.user_id
+      WHERE bp.customer_id = $1 AND b.booking_type = 'SHARED'
+        AND b.customer_id <> bp.customer_id AND b.deleted_at IS NULL
+      ORDER BY b.created_at DESC`,
+    [customerId]
+  );
+  return result.rows;
+};
+
+const getGroupBookingDetails = async (bookingId, customerId) => {
+  const result = await pool.query(
+    `SELECT b.*, p.name AS pod_name,
+            (b.hold_expires_at <= clock_timestamp()) AS is_expired,
+            organizer.id AS organizer_id, organizer.name AS organizer_name
+       FROM bookings b
+       JOIN pods p ON p.id = b.pod_id
+       JOIN customer_profiles organizer_profile ON organizer_profile.id = b.customer_id
+       JOIN users organizer ON organizer.id = organizer_profile.user_id
+      WHERE b.id = $1 AND b.booking_type = 'SHARED' AND b.deleted_at IS NULL
+        AND (b.customer_id = $2 OR EXISTS (
+          SELECT 1 FROM booking_participants access
+           WHERE access.booking_id = b.id AND access.customer_id = $2
+        ))`,
+    [bookingId, customerId]
+  );
+  if (!result.rows[0]) return null;
+  const participantResult = await pool.query(
+    `SELECT bp.customer_id, bp.split_amount, bp.status, u.name
+       FROM booking_participants bp
+       JOIN customer_profiles cp ON cp.id = bp.customer_id
+       JOIN users u ON u.id = cp.user_id
+      WHERE bp.booking_id = $1
+      ORDER BY CASE WHEN bp.customer_id = $2 THEN 0 ELSE 1 END, bp.created_at`,
+    [bookingId, result.rows[0].customer_id]
+  );
+  return { ...result.rows[0], participants: participantResult.rows };
+};
+
+const respondToGroupInvitation = async ({ bookingId, customerId, response }) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const bookingResult = await client.query(
+      `SELECT id, customer_id, status, payment_status, hold_expires_at,
+              (hold_expires_at <= clock_timestamp()) AS is_expired
+         FROM bookings WHERE id = $1 AND booking_type = 'SHARED' FOR UPDATE`,
+      [bookingId]
+    );
+    const booking = bookingResult.rows[0];
+    if (!booking) {
+      await client.query('ROLLBACK');
+      return { error: 'Group booking not found.', statusCode: 404 };
+    }
+    const participantResult = await client.query(
+      `SELECT id, status FROM booking_participants
+        WHERE booking_id = $1 AND customer_id = $2 FOR UPDATE`,
+      [bookingId, customerId]
+    );
+    const participant = participantResult.rows[0];
+    if (!participant || String(booking.customer_id) === String(customerId)) {
+      await client.query('ROLLBACK');
+      return { error: 'Invitation not found.', statusCode: 404 };
+    }
+    if (booking.is_expired || booking.status === 'EXPIRED') {
+      await client.query(
+        `UPDATE bookings SET status = 'EXPIRED', updated_at = NOW() WHERE id = $1 AND status = 'ACTIVE'`,
+        [bookingId]
+      );
+      await client.query(
+        `UPDATE booking_participants SET status = 'EXPIRED'
+          WHERE booking_id = $1 AND status = 'PENDING'`,
+        [bookingId]
+      );
+      await client.query('COMMIT');
+      return { error: 'This invitation has expired.', statusCode: 410 };
+    }
+    if (participant.status !== 'PENDING') {
+      await client.query('ROLLBACK');
+      return { error: 'This invitation has already been responded to.', statusCode: 409 };
+    }
+    if (booking.status !== 'ACTIVE' || booking.payment_status !== 'PENDING') {
+      await client.query('ROLLBACK');
+      return { error: 'This group booking is no longer accepting responses.', statusCode: 409 };
+    }
+    await client.query(
+      'UPDATE booking_participants SET status = $2 WHERE id = $1 AND status = \'PENDING\'',
+      [participant.id, response]
+    );
+    let groupState = 'INVITING';
+    if (response === 'DECLINED') {
+      groupState = 'CANCELLED';
+      await client.query("UPDATE bookings SET status = 'CANCELLED', updated_at = NOW() WHERE id = $1", [bookingId]);
+      await client.query(
+        `UPDATE booking_participants SET status = 'EXPIRED'
+          WHERE booking_id = $1 AND status = 'PENDING'`,
+        [bookingId]
+      );
+    } else {
+      const stateResult = await client.query(
+        `SELECT bool_and(status = 'ACCEPTED') AS all_accepted
+           FROM booking_participants WHERE booking_id = $1`,
+        [bookingId]
+      );
+      if (stateResult.rows[0]?.all_accepted === true) groupState = 'READY_FOR_PAYMENT';
+    }
+    await client.query('COMMIT');
+    return { responded: true, groupState };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+const cancelGroupBooking = async ({ bookingId, organizerId }) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `SELECT id, status, payment_status,
+              (hold_expires_at <= clock_timestamp()) AS is_expired
+         FROM bookings
+        WHERE id = $1 AND customer_id = $2 AND booking_type = 'SHARED'
+        FOR UPDATE`,
+      [bookingId, organizerId]
+    );
+    const booking = result.rows[0];
+    if (!booking) {
+      await client.query('ROLLBACK');
+      return { error: 'Group booking not found.', statusCode: 404 };
+    }
+    if (
+      booking.status === 'EXPIRED' || (
+        booking.status === 'ACTIVE' &&
+        booking.payment_status === 'PENDING' &&
+        booking.is_expired
+      )
+    ) {
+      await client.query(
+        `UPDATE bookings SET status = 'EXPIRED', updated_at = NOW()
+          WHERE id = $1 AND status = 'ACTIVE' AND payment_status = 'PENDING'`,
+        [bookingId]
+      );
+      await client.query(
+        `UPDATE booking_participants SET status = 'EXPIRED'
+          WHERE booking_id = $1 AND status = 'PENDING'`,
+        [bookingId]
+      );
+      await client.query('COMMIT');
+      return { error: 'This group booking has expired.', statusCode: 410 };
+    }
+    if (booking.status !== 'ACTIVE' || booking.payment_status !== 'PENDING') {
+      await client.query('ROLLBACK');
+      return { error: 'Only an unpaid active group booking can be cancelled.', statusCode: 409 };
+    }
+    await client.query("UPDATE bookings SET status = 'CANCELLED', updated_at = NOW() WHERE id = $1", [bookingId]);
+    await client.query(
+      `UPDATE booking_participants SET status = 'EXPIRED'
+        WHERE booking_id = $1 AND status = 'PENDING'`,
+      [bookingId]
+    );
+    await client.query('COMMIT');
+    return { cancelled: true };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 };
 
 // Get booking settings from database
@@ -504,8 +820,14 @@ module.exports = {
   getPricingRuleForTime,
   hasBookingConflict,
   createBookingHold,
+  createGroupBooking,
   findBookingById,
   expireBookingHolds,
+  getGroupBookingExpiryMinutes,
+  listGroupInvitations,
+  getGroupBookingDetails,
+  respondToGroupInvitation,
+  cancelGroupBooking,
 
   // Database-driven booking configurations
   getBookingSettings,

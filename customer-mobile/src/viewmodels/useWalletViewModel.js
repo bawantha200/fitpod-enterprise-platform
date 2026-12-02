@@ -1,9 +1,11 @@
 import { useState, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import apiClient from '../services/api/apiClient';
 
 const PRESET_AMOUNTS = [500, 1000, 2000, 5000, 10000];
 const DEFAULT_AMOUNT = 2000;
 
-// Sample data. Later, replace with a call from services/api/apiClient.js
+/* Sample data from the original static mock; wallet data now comes from the API.
 const INITIAL_TRANSACTIONS = [
   {
     id: 'FP-261030-014',
@@ -42,14 +44,55 @@ const INITIAL_TRANSACTIONS = [
     balanceAfter: 2500,
   },
 ];
+*/
 
 const useWalletViewModel = (navigation) => {
   const [userName] = useState('Nethmi');
-  const [balance] = useState(6500);
-  const [updatedAt] = useState('27 Oct 2026, 09:36 AM');
-  const [transactions] = useState(INITIAL_TRANSACTIONS);
-  const [openingBalance] = useState(0);
-  const [openingDate] = useState('23 Oct 2026');
+  const [balance, setBalance] = useState(0);
+  const [updatedAt, setUpdatedAt] = useState('');
+  const [transactions, setTransactions] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
+  const loadWallet = useCallback(async () => {
+    setLoadError('');
+    try {
+      const [walletResponse, transactionResponse] = await Promise.all([
+        apiClient.get('/wallet'),
+        apiClient.get('/wallet/transactions?limit=20'),
+      ]);
+      const wallet = walletResponse.data?.data;
+      const rows = transactionResponse.data?.data?.transactions || [];
+
+      setBalance(Number(wallet?.balance || 0));
+      setUpdatedAt(new Date().toLocaleString('en-LK', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }));
+      setTransactions(rows.map((item) => ({
+        id: item.referenceId || item.id,
+        type: item.type,
+        title: item.title,
+        date: new Date(item.createdAt).toLocaleString('en-LK', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }),
+        amount: Number(item.amount),
+        status: item.status,
+        balanceAfter: Number(item.balanceAfter || 0),
+      })));
+    } catch (error) {
+      setLoadError(error.response?.data?.message || error.message || 'Could not load wallet.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadWallet();
+    }, [loadWallet])
+  );
 
   // Add Money sheet state
   const [isAddMoneyVisible, setIsAddMoneyVisible] = useState(false);
@@ -57,7 +100,7 @@ const useWalletViewModel = (navigation) => {
   const [isCustom, setIsCustom] = useState(false);
 
   const amount = Number(amountText) || 0;
-  const canContinue = amount > 0;
+  const canContinue = amount > 0 && amount <= 1000000;
 
   const formatPrice = useCallback(
     (value) =>
@@ -111,8 +154,9 @@ const useWalletViewModel = (navigation) => {
     balance,
     updatedAt,
     transactions,
-    openingBalance,
-    openingDate,
+    isLoading,
+    loadError,
+    loadWallet,
     formatPrice,
     handleViewHistory,
     // "Add Money" button on the wallet screen
