@@ -8,7 +8,8 @@
  * (see constants/menuImages.js).
  *
  * Menu item shape:
- *   { id, name, categoryId, price (Rs.), sizeMl, description, isAvailable, emoji }
+ *   { id, name, categoryId, price (Rs.), sizeMl, description, isAvailable, emoji, imageUrl }
+ *   imageUrl is the web address of the photo (null until the admin uploads one).
  * ------------------------------------------------------------------
  */
 
@@ -32,6 +33,6 @@ export function createMockMenu() {
       { id: 'm9', name: 'Iced latte', categoryId: 'c3', price: 550, sizeMl: 350, description: 'Espresso, milk & ice', isAvailable: true, emoji: '🥛' },
       { id: 'm10', name: 'Americano', categoryId: 'c3', price: 400, sizeMl: 250, description: 'Double espresso with hot water', isAvailable: true, emoji: '☕' },
       { id: 'm11', name: 'Avocado Shake', categoryId: 'c1', price: 720, sizeMl: 350, description: 'Creamy avocado shake', isAvailable: false, emoji: '🥑' },
-    ],
+    ].map((item) => ({ imageUrl: null, ...item })),
   };
 }

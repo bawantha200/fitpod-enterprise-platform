@@ -3,7 +3,7 @@
  * ------------------------------------------------------------------
  * The rules of the shopping cart, as plain functions with no React.
  * A cart is a list of lines:
- *   { menuItemId, name, unitPrice, categoryId, emoji, description, sizeMl, quantity }
+ *   { menuItemId, name, unitPrice, categoryId, emoji, imageUrl, description, sizeMl, quantity }
  * Every function returns a NEW list (the old one is never changed),
  * or the very same list when nothing changed.
  * ------------------------------------------------------------------
@@ -32,6 +32,7 @@ export function addToLines(lines, item, quantity = 1) {
       unitPrice: item.price,
       categoryId: item.categoryId,
       emoji: item.emoji,
+      imageUrl: item.imageUrl ?? null,
       description: item.description,
       sizeMl: item.sizeMl,
       quantity: clamp(quantity, 1, MAX_QUANTITY_PER_ITEM),

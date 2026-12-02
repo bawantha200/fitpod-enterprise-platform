@@ -28,6 +28,15 @@ export const DEV_KITCHEN_SIMULATION = true;
 export const DEV_STEP_SECONDS = 6;
 
 /**
+ * DEVELOPMENT ONLY - the real PayHere payment for cafe orders needs the
+ * backend and a development build (it does not run in Expo Go). While
+ * this is true, the review screen shows small "Demo result" buttons
+ * (Success / Declined / Cancelled) so every payment outcome can be
+ * shown. Set it to false when the real payment is connected.
+ */
+export const DEV_PAYMENT_SIMULATION = true;
+
+/**
  * TEMPORARY: the customer's first name for "Nethmi, make your break a
  * little better." Replace with the logged-in customer (Module 01).
  */

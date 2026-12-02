@@ -112,6 +112,7 @@ const cafeOrderService = {
         unitPrice: menuItem.price,
         categoryId: menuItem.categoryId,
         emoji: menuItem.emoji,
+        imageUrl: menuItem.imageUrl ?? null,
         quantity,
       };
     });
@@ -132,7 +133,7 @@ const cafeOrderService = {
     // 2. Take the payment (nothing is created if this fails).
     const total = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
     if (paymentMethod === PAYMENT_METHODS.WALLET) await cafeWalletService.charge(total);
-    if (paymentMethod === PAYMENT_METHODS.ONLINE) await cafePaymentService.payOnline(total);
+    if (paymentMethod === PAYMENT_METHODS.ONLINE) await cafePaymentService.payOnline(total); // throws if declined or cancelled
 
     // 3. Create the order.
     const placedAt = now.toISOString();
@@ -195,6 +196,7 @@ const cafeOrderService = {
     orders = [];
     orderCounter = FIRST_ORDER_NUMBER;
     cafeWalletService.resetMockData();
+    cafePaymentService.resetMockData();
   },
 };
 

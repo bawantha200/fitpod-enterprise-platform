@@ -26,7 +26,9 @@ import CafeScreen from '../cafe/views/screens/CafeScreen';
 import CafeItemDetailsScreen from '../cafe/views/screens/CafeItemDetailsScreen';
 import CafeCartScreen from '../cafe/views/screens/CafeCartScreen';
 import CafeOrderTrackingScreen from '../cafe/views/screens/CafeOrderTrackingScreen';
-
+import CafeReviewPaymentScreen from '../cafe/views/screens/CafeReviewPaymentScreen';
+import CafeOrderSuccessScreen from '../cafe/views/screens/CafeOrderSuccessScreen';
+import CafeOrdersScreen from '../cafe/views/screens/CafeOrdersScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -117,6 +119,13 @@ const AppNavigator = () => {
       <Stack.Screen name="CafeItemDetails" component={CafeItemDetailsScreen} />
       <Stack.Screen name="CafeCart" component={CafeCartScreen} />
       <Stack.Screen name="CafeOrderTracking" component={CafeOrderTrackingScreen} />
+            <Stack.Screen name="CafeReviewPayment" component={CafeReviewPaymentScreen} />
+      <Stack.Screen
+        name="CafeOrderSuccess"
+        component={CafeOrderSuccessScreen}
+        options={{ gestureEnabled: false }}
+      />
+      <Stack.Screen name="CafeOrders" component={CafeOrdersScreen} />
 
       {/* Wallet top-up flow (no bottom nav bar) */}
       <Stack.Screen

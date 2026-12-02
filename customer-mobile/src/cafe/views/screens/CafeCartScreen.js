@@ -3,9 +3,10 @@
  * ------------------------------------------------------------------
  * "Your cart" and checkout in one screen (Figma: "Cafe cart and order
  * summary"): change quantities, optionally link the order to your pod
- * booking, choose the pickup time and how to pay, and place the order.
+ * booking, choose the pickup time and how to pay, then go on to the
+ * Review & Pay screen, where the order is paid for and placed.
  * Covers Update Order Items, Calculate Order Total, Select Pickup Time,
- * Select Payment Method and Place Order.
+ * Select Payment Method (the payment itself is on the next screen).
  * All logic is in useCafeCheckoutViewModel - this file only draws.
  * ------------------------------------------------------------------
  */
@@ -32,10 +33,10 @@ const CafeCartScreen = ({ navigation }) => {
   const [pickupOpen, setPickupOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
 
-  const handlePlaceOrder = async () => {
-    const order = await vm.placeOrder();
-    // `replace` so that Back from the tracking screen returns to the menu, not to an empty cart.
-    if (order) navigation.replace('CafeOrderTracking', { orderId: order.id });
+  // Checks the choices, then opens the Review & Pay screen (the order is placed THERE, after paying).
+  const handleReview = () => {
+    const params = vm.prepareReview();
+    if (params) navigation.navigate('CafeReviewPayment', params);
   };
 
   const openPickup = () => {
@@ -189,19 +190,17 @@ const CafeCartScreen = ({ navigation }) => {
 
           <TouchableOpacity
             className="mt-5 h-14 rounded-xl flex-row items-center justify-center"
-            style={{ backgroundColor: vm.canPlaceOrder ? COLORS.GREEN : '#555555' }}
-            disabled={!vm.canPlaceOrder}
-            onPress={handlePlaceOrder}
+            style={{ backgroundColor: vm.canContinue ? COLORS.GREEN : '#555555' }}
+            disabled={!vm.canContinue}
+            onPress={handleReview}
             activeOpacity={0.85}
             accessibilityRole="button"
-            accessibilityLabel="Place order"
+            accessibilityLabel="Review and pay"
           >
-            <Text className="text-black font-extrabold text-[15px]">{vm.isPlacing ? 'Placing your order...' : 'Place Order'}</Text>
-            {!vm.isPlacing && (
-              <View className="ml-2">
-                <ArrowRight size={20} color={COLORS.BACKGROUND} strokeWidth={2.4} />
-              </View>
-            )}
+            <Text className="text-black font-extrabold text-[15px]">Review & Pay</Text>
+            <View className="ml-2">
+              <ArrowRight size={20} color={COLORS.BACKGROUND} strokeWidth={2.4} />
+            </View>
           </TouchableOpacity>
         </ScrollView>
       )}

@@ -1,19 +1,18 @@
 /**
  * useCafeCheckoutViewModel.js  (ViewModel layer)
  * ------------------------------------------------------------------
- * All the LOGIC of the cart / checkout screen:
+ * All the LOGIC of the cart screen (the step BEFORE paying):
  *   - pickup time (a slot, or the start of a linked pod booking)
  *   - payment method (wallet, PayHere card, or cash at the counter)
  *   - a note for the kitchen
- *   - placing the order
- * The screen only draws what this hook returns.
+ *   - checking everything and handing it to the Review & Pay screen
+ * The order is NOT placed here: that happens on the review screen.
  * ------------------------------------------------------------------
  */
 import { useEffect, useMemo, useState } from 'react';
 import { PAYMENT_METHODS } from '../models/cafeOrder';
 import { getPickupSlots } from '../models/pickupSlots';
 import cafeBookingService from '../services/cafeBookingService';
-import cafeOrderService from '../services/cafeOrderService';
 import cafeWalletService from '../services/cafeWalletService';
 import useCafeCart from './useCafeCart';
 
@@ -27,7 +26,6 @@ export default function useCafeCheckoutViewModel() {
   const [note, setNote] = useState('');
   const [booking, setBooking] = useState(null);
   const [walletBalance, setWalletBalance] = useState(null);
-  const [isPlacing, setIsPlacing] = useState(false);
   const [error, setError] = useState('');
 
   // The customer's next pod booking and wallet balance.
@@ -60,41 +58,24 @@ export default function useCafeCheckoutViewModel() {
   const pickupAt = usePreorder && booking ? booking.startAt : selectedPickup ?? slots[0]?.iso ?? null;
 
   const walletIsEnough = walletBalance !== null && walletBalance >= cart.total;
-  const canPlaceOrder = cart.lines.length > 0 && !!pickupAt && !isPlacing;
-
-  const choosePickup = (iso) => {
-    setSelectedPickup(iso);
-    setError('');
-  };
+  const canContinue = cart.lines.length > 0 && !!pickupAt;
 
   /** Re-reads the clock so the pickup list is up to date (used when the list is opened). */
   const refreshSlots = () => setNow(new Date());
 
   /**
-   * Places the order. Returns the new order, or null if something was wrong
-   * (the message is then in `error`).
+   * Checks the choices. Returns what the Review & Pay screen needs
+   * ({ pickupAt, paymentMethod, note, bookingId }), or null if something
+   * is wrong (the message is then in `error`).
    */
-  const placeOrder = async () => {
-    if (!canPlaceOrder) return null;
-    setIsPlacing(true);
-    setError('');
-    try {
-      const order = await cafeOrderService.placeOrder({
-        lines: cart.lines.map((line) => ({ menuItemId: line.menuItemId, quantity: line.quantity })),
-        pickupAt,
-        paymentMethod,
-        note,
-        bookingId: usePreorder && booking ? booking.id : null,
-      });
-      cart.clear();
-      return order;
-    } catch (placeError) {
-      setError(placeError.message || 'Could not place your order. Please try again.');
-      setNow(new Date()); // in case the pickup time was the problem
+  const prepareReview = () => {
+    if (!canContinue) return null;
+    if (paymentMethod === PAYMENT_METHODS.WALLET && !walletIsEnough) {
+      setError('Your wallet balance is too low for this order. Choose another way to pay.');
       return null;
-    } finally {
-      setIsPlacing(false);
     }
+    setError('');
+    return { pickupAt, paymentMethod, note, bookingId: usePreorder && booking ? booking.id : null };
   };
 
   return {
@@ -107,9 +88,8 @@ export default function useCafeCheckoutViewModel() {
     walletBalance,
     walletIsEnough,
     note,
-    isPlacing,
     error,
-    canPlaceOrder,
+    canContinue,
     now,
     setUsePreorder: (value) => {
       setUsePreorder(value);
@@ -120,8 +100,11 @@ export default function useCafeCheckoutViewModel() {
       setError('');
     },
     setNote,
-    choosePickup,
+    choosePickup: (iso) => {
+      setSelectedPickup(iso);
+      setError('');
+    },
     refreshSlots,
-    placeOrder,
+    prepareReview,
   };
 }

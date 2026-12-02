@@ -12,7 +12,7 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, FlatList, StatusBar, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Search, Wallet, X } from 'lucide-react-native';
+import { Receipt, Search, Wallet, X } from 'lucide-react-native';
 
 import Text from '../components/CafeText';
 import CafeItemCard from '../components/CafeItemCard';
@@ -53,6 +53,14 @@ const CafeScreen = ({ navigation }) => {
             accessibilityLabel={isSearching ? 'Close search' : 'Search the menu'}
           >
             {isSearching ? <X size={22} color={COLORS.WHITE} strokeWidth={1.8} /> : <Search size={22} color={COLORS.WHITE} strokeWidth={1.8} />}
+          </TouchableOpacity>
+          <TouchableOpacity
+            className="w-10 h-10 items-center justify-center"
+            onPress={() => navigation.navigate('CafeOrders')}
+            accessibilityRole="button"
+            accessibilityLabel="My orders"
+          >
+            <Receipt size={22} color={COLORS.WHITE} strokeWidth={1.8} />
           </TouchableOpacity>
           <TouchableOpacity
             className="w-10 h-10 items-center justify-center"

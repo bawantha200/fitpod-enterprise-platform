@@ -135,3 +135,14 @@ export function getPickupCard(order, now = new Date()) {
     detail: `${full} · FitPod Cafe counter. Wait for Ready before collecting your order.`,
   };
 }
+
+/** Short status words for the "My orders" list (and their colours). */
+export const ORDER_STATUS_PILLS = {
+  [ORDER_STATUS.PENDING]: { label: 'Received', color: '#FFDE59' },
+  [ORDER_STATUS.ACCEPTED]: { label: 'Preparing', color: '#FF9F43' },
+  [ORDER_STATUS.PREPARING]: { label: 'Preparing', color: '#FF9F43' },
+  [ORDER_STATUS.READY]: { label: 'Ready', color: '#B6FF00' },
+  [ORDER_STATUS.COMPLETED]: { label: 'Collected', color: '#A0A0A0' },
+  [ORDER_STATUS.REJECTED]: { label: 'Not accepted', color: '#FF6B6B' },
+  [ORDER_STATUS.CANCELLED]: { label: 'Cancelled', color: '#FF6B6B' },
+};
