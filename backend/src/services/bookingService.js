@@ -652,6 +652,21 @@ const getBookingById = async (bookingId, userId, { repository = bookingRepositor
   return booking;
 };
 
+const payWithWallet = async (bookingId, userId) => {
+  if (!bookingId || !userId) throw createServiceError('Booking and user are required.', 400);
+  try {
+    return await bookingRepository.payBookingWithWallet({ bookingId, userId });
+  } catch (error) {
+    if (error.statusCode) throw error;
+    if (error.message === 'Insufficient wallet balance.') throw createServiceError(error.message, 409);
+    if (error.message === 'Booking hold has expired or is already paid.') throw createServiceError(error.message, 409);
+    if (error.message === 'Booking not found.') throw createServiceError(error.message, 404);
+    throw error;
+  }
+};
+
+const getMyBookings = (userId) => bookingRepository.findBookingsByUserId(userId);
+
 // Release expired booking holds
 const releaseExpiredBookingHolds = async () => {
   return await bookingRepository.expireBookingHolds();
@@ -664,5 +679,7 @@ module.exports = {
   createBooking,
   createBookingPriceValidator,
   getBookingById,
+  payWithWallet,
+  getMyBookings,
   releaseExpiredBookingHolds,
 };

@@ -8,6 +8,8 @@ export const isDemoMode = PAYMENT_MODE === 'demo';
 
 // Share the same backend base URL as the rest of the mobile app.
 import { API_BASE_URL as CONFIG_API_URL } from '../config/api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { TOKEN_KEY } from '../config/api';
 
 // Same backend URL as the rest of the app. Strip the trailing /api because
 // the paths below already include it.
@@ -19,11 +21,15 @@ const POLL_MAX_TRIES = 20; // ~30 seconds
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const request = async (path, options = {}) => {
+  const token = await AsyncStorage.getItem(TOKEN_KEY);
+  if (!token) throw new Error('Please log in before making a payment.');
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
       'ngrok-skip-browser-warning': 'true',
+      Authorization: `Bearer ${token}`,
       ...(options.headers || {}),
     },
   });

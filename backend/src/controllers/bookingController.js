@@ -89,6 +89,24 @@ const getBookingById = async (req, res, next) => {
   }
 };
 
+const payWithWallet = async (req, res, next) => {
+  try {
+    const result = await bookingService.payWithWallet(req.params.bookingId, req.user.id);
+    return successResponse(res, 'Booking paid and access pass prepared.', result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getMyBookings = async (req, res, next) => {
+  try {
+    const bookings = await bookingService.getMyBookings(req.user.id);
+    return successResponse(res, 'Your bookings retrieved successfully.', { bookings });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // Release expired booking holds
 const releaseExpiredBookingHolds = async (req, res, next) => {
   try {
@@ -110,5 +128,7 @@ module.exports = {
   getAvailability,
   createBooking,
   getBookingById,
+  payWithWallet,
+  getMyBookings,
   releaseExpiredBookingHolds,
 };
