@@ -11,6 +11,8 @@ import LoginScreen from '../views/screens/LoginScreen';
 import RegistrationScreen from '../views/screens/RegistrationScreen';
 
 import HomeScreen from '../views/screens/HomeScreen';
+import ProfileScreen from '../views/screens/ProfileScreen';
+
 import BookingScreen from '../views/screens/BookingScreen';
 import PodDetailsScreen from '../views/screens/PodDetailsScreen';
 import GroupInvitationScreen from '../views/screens/GroupInvitationScreen';
@@ -78,6 +80,12 @@ const AppNavigator = () => {
         component={MainTabs}
       />
 
+      {/* Profile Screen */}
+      <Stack.Screen
+        name="Profile"
+        component={ProfileScreen}
+      />
+
       <Stack.Screen
         name="PodDetials"
         component={PodDetailsScreen}
@@ -98,15 +106,16 @@ const AppNavigator = () => {
         component={PaymentScreen}
       />
 
-      <Stack.Screen name="AccessPass" component={AccessPassScreen} />
+      <Stack.Screen
+        name="AccessPass"
+        component={AccessPassScreen}
+      />
 
-      {/* Wallet top-up flow (no bottom nav bar) */}
+      {/* Wallet top-up flow */}
       <Stack.Screen
         name="ReviewPayment"
         component={ReviewPaymentScreen}
       />
-
-
 
       <Stack.Screen
         name="PaymentSuccess"
@@ -115,6 +124,7 @@ const AppNavigator = () => {
           gestureEnabled: false,
         }}
       />
+
     </Stack.Navigator>
   );
 };

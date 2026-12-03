@@ -1,0 +1,296 @@
+
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  Image,
+  Switch,
+  Alert,
+  Platform,
+} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
+
+const ProfileScreen = () => {
+  const navigation = useNavigation();
+
+  const [bookingNotifications, setBookingNotifications] = useState(true);
+  const [offersNotifications, setOffersNotifications] = useState(false);
+
+  // Replace these sample values with logged-in user data.
+  const user = {
+    name: 'Nethmi Perera',
+    email: 'nethmi.perera@example.com',
+    location: 'Colombo, Sri Lanka',
+  };
+
+  const handleLogout = async () => {
+    const logoutAction = async () => {
+      try {
+        await AsyncStorage.multiRemove([
+          'authToken',
+          'user',
+          'fitpod_token',
+          'fitpod_user',
+        ]);
+
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'Login' }],
+        });
+      } catch (error) {
+        console.log('Logout Error:', error);
+        Alert.alert('Error', 'Unable to logout. Please try again.');
+      }
+    };
+
+    if (Platform.OS === 'web') {
+      const confirmed = window.confirm('Are you sure you want to logout?');
+      if (confirmed) await logoutAction();
+    } else {
+      Alert.alert(
+        'Logout',
+        'Are you sure you want to logout?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Logout',
+            style: 'destructive',
+            onPress: logoutAction,
+          },
+        ]
+      );
+    }
+  };
+
+  const SectionTitle = ({ children }) => (
+    <Text className="text-white text-lg font-bold mb-4">
+      {children}
+    </Text>
+  );
+
+  const DetailRow = ({ label, value, icon }) => (
+    <View className="flex-row items-center justify-between py-4 border-b border-[#242424] last:border-b-0">
+      <View className="flex-row items-center">
+        <View className="w-10 h-10 rounded-xl bg-[#202020] items-center justify-center mr-3">
+          <Ionicons name={icon} size={19} color="#C6F135" />
+        </View>
+        <Text className="text-gray-400 text-sm">{label}</Text>
+      </View>
+      <Text className="text-white text-sm font-medium flex-1 text-right ml-3">
+        {value}
+      </Text>
+    </View>
+  );
+
+  const SettingsRow = ({ title, subtitle, icon, rightIcon = 'chevron-forward' }) => (
+    <TouchableOpacity
+      activeOpacity={0.7}
+      className="flex-row items-center py-4 border-b border-[#242424]"
+    >
+      <View className="w-11 h-11 rounded-xl bg-[#202020] items-center justify-center mr-3">
+        <Ionicons name={icon} size={20} color="#C6F135" />
+      </View>
+
+      <View className="flex-1">
+        <Text className="text-white font-semibold text-sm">{title}</Text>
+        <Text className="text-gray-500 text-xs mt-1">{subtitle}</Text>
+      </View>
+
+      <Ionicons name={rightIcon} size={20} color="#777777" />
+    </TouchableOpacity>
+  );
+
+  return (
+    <View className="flex-1 bg-[#090909]">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 35 }}
+      >
+        {/* Header */}
+        <View className="px-6 pt-14 pb-6 flex-row items-center justify-between">
+          <View className="flex-row items-center">
+            <Text className="text-white text-3xl font-extrabold">
+              FitPod
+            </Text>
+            <View className="w-2.5 h-2.5 rounded-full bg-[#C6F135] ml-1 mt-1" />
+          </View>
+
+          <View className="flex-row items-center gap-5">
+            <TouchableOpacity>
+              <Ionicons name="wallet-outline" size={23} color="white" />
+            </TouchableOpacity>
+            <TouchableOpacity>
+              <Ionicons name="notifications-outline" size={23} color="white" />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Profile Heading */}
+        <View className="px-6 mb-6">
+          <Text className="text-white text-3xl font-extrabold">
+            My Profile
+          </Text>
+          <Text className="text-gray-500 text-sm mt-2">
+            Your details. Your preferences. Your pace.
+          </Text>
+        </View>
+
+        {/* Profile Identity */}
+        <View className="mx-6 bg-[#151515] border border-[#242424] rounded-2xl p-5">
+          <View className="flex-row items-center">
+            <View className="w-20 h-20 rounded-full bg-[#282828] items-center justify-center border-2 border-[#C6F135]">
+              <Ionicons name="person" size={38} color="#C6F135" />
+            </View>
+
+            <View className="flex-1 ml-4">
+              <Text className="text-white text-lg font-bold">
+                {user.name}
+              </Text>
+              <Text className="text-gray-400 text-xs mt-1">
+                {user.email}
+              </Text>
+              <View className="flex-row items-center mt-2">
+                <Ionicons name="location-outline" size={14} color="#C6F135" />
+                <Text className="text-gray-500 text-xs ml-1">
+                  {user.location}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            activeOpacity={0.8}
+            className="mt-5 bg-[#C6F135] rounded-xl py-3 flex-row items-center justify-center"
+            onPress={() => navigation.navigate('EditProfile')}
+          >
+            <Ionicons name="create-outline" size={18} color="#090909" />
+            <Text className="text-black font-bold ml-2">Edit Profile</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Personal Information */}
+        <View className="px-6 mt-8">
+          <SectionTitle>Personal Information</SectionTitle>
+
+          <View className="bg-[#151515] border border-[#242424] rounded-2xl px-4">
+            <DetailRow
+              label="Full Name"
+              value={user.name}
+              icon="person-outline"
+            />
+            <DetailRow
+              label="Email Address"
+              value={user.email}
+              icon="mail-outline"
+            />
+            <DetailRow
+              label="Location"
+              value={user.location}
+              icon="location-outline"
+            />
+          </View>
+        </View>
+
+        {/* Account Settings */}
+        <View className="px-6 mt-8">
+          <SectionTitle>Account Settings</SectionTitle>
+
+          <View className="bg-[#151515] border border-[#242424] rounded-2xl px-4">
+            <SettingsRow
+              title="Account Preferences"
+              subtitle="Manage your language and region"
+              icon="settings-outline"
+            />
+            <SettingsRow
+              title="Change Password"
+              subtitle="Keep your account secure"
+              icon="lock-closed-outline"
+            />
+          </View>
+        </View>
+
+        {/* Notification Preferences */}
+        <View className="px-6 mt-8">
+          <SectionTitle>Notification Preferences</SectionTitle>
+
+          <View className="bg-[#151515] border border-[#242424] rounded-2xl px-4">
+            <View className="flex-row items-center py-4 border-b border-[#242424]">
+              <View className="w-11 h-11 rounded-xl bg-[#202020] items-center justify-center mr-3">
+                <Ionicons name="calendar-outline" size={20} color="#C6F135" />
+              </View>
+
+              <View className="flex-1">
+                <Text className="text-white font-semibold text-sm">
+                  Booking & Order Updates
+                </Text>
+                <Text className="text-gray-500 text-xs mt-1">
+                  Sessions, invitations and cafe orders
+                </Text>
+              </View>
+
+              <Switch
+                value={bookingNotifications}
+                onValueChange={setBookingNotifications}
+                trackColor={{ false: '#444444', true: '#718D20' }}
+                thumbColor={bookingNotifications ? '#C6F135' : '#BBBBBB'}
+              />
+            </View>
+
+            <View className="flex-row items-center py-4">
+              <View className="w-11 h-11 rounded-xl bg-[#202020] items-center justify-center mr-3">
+                <Ionicons name="gift-outline" size={20} color="#C6F135" />
+              </View>
+
+              <View className="flex-1">
+                <Text className="text-white font-semibold text-sm">
+                  Offers & Fitness Tips
+                </Text>
+                <Text className="text-gray-500 text-xs mt-1">
+                  Occasional news from FitPod
+                </Text>
+              </View>
+
+              <Switch
+                value={offersNotifications}
+                onValueChange={setOffersNotifications}
+                trackColor={{ false: '#444444', true: '#718D20' }}
+                thumbColor={offersNotifications ? '#C6F135' : '#BBBBBB'}
+              />
+            </View>
+          </View>
+        </View>
+
+        {/* Logout */}
+        <View className="px-6 mt-10">
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={handleLogout}
+            className="flex-row items-center justify-center bg-[#251313] border border-[#512323] rounded-xl py-4"
+          >
+            <MaterialCommunityIcons
+              name="logout"
+              size={21}
+              color="#FF5555"
+            />
+            <Text className="text-[#FF5555] font-bold text-base ml-2">
+              Logout
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Footer */}
+        <View className="items-center mt-8">
+          <Text className="text-gray-600 text-xs">
+            FitPod · Your space. Your pace.
+          </Text>
+        </View>
+      </ScrollView>
+    </View>
+  );
+};
+
+export default ProfileScreen;
