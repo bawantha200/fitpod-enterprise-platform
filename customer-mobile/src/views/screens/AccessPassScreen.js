@@ -59,7 +59,7 @@ const AccessPassScreen = ({ navigation, route }) => {
           </Text>
         </View>
 
-        <Text className="text-xs font-extrabold text-[#B6FF00]">FitPod</Text>
+        <Text className="text-xs font-extrabold text-[#B6FF00]">.FitPod</Text>
       </View>
 
       <ScrollView

@@ -93,6 +93,7 @@ const getTransactions = async (userId, limit = 20) => {
             wt.description,
             wt.created_at,
             p.status AS payment_status,
+            p.booking_id,
             p.merchant_order_id,
             w.balance AS current_balance
        FROM wallet_transactions wt
@@ -118,6 +119,7 @@ const getTransactions = async (userId, limit = 20) => {
       amount,
       status: String(row.payment_status || 'SUCCESS').toLowerCase(),
       referenceId: row.merchant_order_id || row.reference_id,
+      bookingId: row.booking_id,
       createdAt: row.created_at,
       balanceAfter,
     };

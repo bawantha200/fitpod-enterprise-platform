@@ -4,6 +4,7 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
+  Alert,
   StatusBar,
 } from 'react-native';
 
@@ -20,6 +21,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import AddMoneyModal from '../components/AddMoneyModal';
 import useWalletViewModel from '../../viewmodels/useWalletViewModel';
+import apiClient from '../../services/api/apiClient';
 
 const GREEN = '#B6FF00';
 const BACKGROUND = '#000000';
@@ -39,6 +41,27 @@ const WalletScreen = ({ navigation }) => {
     handleViewHistory,
     addMoney,
   } = useWalletViewModel(navigation);
+
+  const handleViewBookingPass = async (bookingId) => {
+    try {
+      const response = await apiClient.get(`/bookings/${bookingId}`);
+      const booking = response.data?.data;
+      if (!booking) throw new Error('Could not load this booking.');
+
+      navigation.navigate('AccessPass', {
+        bookingId: booking.id,
+        guestName: userName || 'FitPod member',
+        otp: booking.access_passcode || '',
+        passcodeStatus: booking.passcode_mode || 'DEMO_ONLY',
+        validOn: new Date(booking.start_time).toLocaleDateString('en-LK'),
+        accessTime: `${new Date(booking.start_time).toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit' })} – ${new Date(booking.end_time).toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit' })}`,
+        duration: booking.booking_type,
+        status: booking.payment_status,
+      });
+    } catch (error) {
+      Alert.alert('Access pass unavailable', error.response?.data?.message || error.message);
+    }
+  };
 
   const goTo = (screenName) => {
     if (screenName === 'Wallet') return;
@@ -68,10 +91,14 @@ const WalletScreen = ({ navigation }) => {
           {/* Header */}
           <View className="flex-row items-center justify-between px-6 pt-4">
             <View className="flex-row items-center">
+
+              <Text className="text-[28px] font-extrabold tracking-tight text-[#B6FF00]">
+                .
+              </Text>
               <Text className="text-[28px] font-extrabold tracking-tight text-white">
                 FitPod
               </Text>
-              <View className="ml-1.5 h-2 w-2 rounded-full bg-[#B6FF00]" />
+              
             </View>
 
             <View className="flex-row items-center gap-4">
@@ -228,6 +255,18 @@ const WalletScreen = ({ navigation }) => {
                         {formatPrice(item.balanceAfter)}
                       </Text>
                     </View>
+
+                    {item.bookingId && item.status === 'success' ? (
+                      <TouchableOpacity
+                        className="ml-14 mt-3 self-start rounded-lg border border-[#B6FF00]/40 px-3 py-2"
+                        onPress={() => handleViewBookingPass(item.bookingId)}
+                        activeOpacity={0.8}
+                      >
+                        <Text className="text-xs font-bold text-[#B6FF00]">
+                          View access pass
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
                 </React.Fragment>
               );
