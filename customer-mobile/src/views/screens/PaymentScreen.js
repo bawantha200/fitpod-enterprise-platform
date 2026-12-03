@@ -209,7 +209,7 @@ const PaymentScreen = ({ navigation, route }) => {
           </View>
 
           <Text className="text-[#B6FF00] text-base font-extrabold">
-            FitPod
+            .FitPod
           </Text>
         </View>
 

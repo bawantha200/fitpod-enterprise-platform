@@ -83,6 +83,7 @@ const useWalletViewModel = (navigation) => {
         id: item.referenceId || item.id,
         type: item.type,
         title: item.title,
+        bookingId: item.bookingId || null,
         date: new Date(item.createdAt).toLocaleString('en-LK', {
           dateStyle: 'medium',
           timeStyle: 'short',

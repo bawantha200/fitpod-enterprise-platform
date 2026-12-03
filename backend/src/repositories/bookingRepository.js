@@ -254,16 +254,34 @@ const createBookingHold = async ({
 const findBookingById = async (bookingId, customerId) => {
   const result = await pool.query(
     `SELECT b.*,
-            p.name AS pod_name
+            p.name AS pod_name,
+            bp.passcode_ciphertext,
+            bp.passcode_iv,
+            bp.passcode_auth_tag,
+            bp.status AS passcode_status
        FROM bookings b
        JOIN pods p ON p.id = b.pod_id
+       LEFT JOIN booking_passcodes bp ON bp.booking_id = b.id
       WHERE b.id = $1
         AND b.customer_id = $2
         AND b.deleted_at IS NULL`,
     [bookingId, customerId]
   );
 
-  return result.rows[0] || null;
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    ...row,
+    access_passcode: row.passcode_ciphertext
+      ? decryptPasscode({
+          ciphertext: row.passcode_ciphertext,
+          iv: row.passcode_iv,
+          authTag: row.passcode_auth_tag,
+        })
+      : null,
+    access_passcode_status: row.passcode_status,
+    passcode_mode: 'DEMO_ONLY',
+  };
 };
 
 const findBookingsByUserId = async (userId) => {
