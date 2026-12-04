@@ -12,16 +12,12 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Eye, EyeOff } from 'lucide-react-native';
-import {
-  API_BASE_URL,
-  TOKEN_KEY,
-  USER_KEY,
-  REMEMBER_KEY,
-} from '../../config/api';
+import { API_BASE_URL } from '../../config/api';
+import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
 
-const RegistrationScreen = ({ navigation }) => {
+const RegistrationScreen = () => {
+  const { establishSession } = useAuthSession();
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -73,7 +69,8 @@ const RegistrationScreen = ({ navigation }) => {
     setIsLoading(true);
 
     try {
-      const registerUrl = `${API_BASE_URL}/auth/register`;
+      const apiRoot = API_BASE_URL.replace(/\/+$/, '').replace(/\/api$/i, '');
+      const registerUrl = `${apiRoot}/api/auth/register`;
       console.log('REGISTER URL:', registerUrl);
 
       const response = await fetch(registerUrl, {
@@ -107,17 +104,10 @@ const RegistrationScreen = ({ navigation }) => {
       }
 
       // Login screen එකේ keys වලටම save කරනවා
-      await AsyncStorage.multiSet([
-        [TOKEN_KEY, data.data.token],
-        [USER_KEY, JSON.stringify(data.data.user)],
-        [REMEMBER_KEY, 'true'],
-      ]);
+      await establishSession(data.data.token, data.data.user, true);
 
       Alert.alert('Success', 'Account created successfully!', [
-        {
-          text: 'OK',
-          onPress: () => navigation.replace('MainTabs'),
-        },
+        { text: 'OK' },
       ]);
     } catch (error) {
       console.error('REGISTER ERROR:', error);
