@@ -1,4 +1,7 @@
 const bookingService = require('../services/bookingService');
+const pool = require('../config/db');
+const bookingRepository = require('../repositories/bookingRepository');
+const payhere = require('../services/payhereService');
 const { successResponse } = require('../utils/apiResponse');
 
 const getBookingDurations = async (req, res, next) => {
@@ -98,6 +101,38 @@ const payWithWallet = async (req, res, next) => {
   }
 };
 
+const createPayherePayment = async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const { bookingId } = req.params;
+    const config = payhere.getConfig();
+    if (!config.merchantId || !config.merchantSecret || !config.notifyUrl) {
+      const error = new Error('PayHere is not configured on the backend.'); error.statusCode = 503; throw error;
+    }
+    const userResult = await pool.query(`SELECT u.name, u.email, cp.phone FROM users u LEFT JOIN customer_profiles cp ON cp.user_id=u.id WHERE u.id=$1 AND u.deleted_at IS NULL`, [userId]);
+    const user = userResult.rows[0];
+    if (!user) { const error = new Error('User not found.'); error.statusCode = 404; throw error; }
+    const orderId = payhere.generateOrderId('BK');
+    const payment = await bookingRepository.createPayhereBookingPayment({ bookingId, userId, orderId });
+    const [firstName, ...rest] = (user.name || '').trim().split(' ');
+    const amount = Number(payment.amount);
+    const data = { orderId, merchantId: config.merchantId, notifyUrl: config.notifyUrl, sandbox: config.sandbox,
+      amount: payhere.formatAmount(amount), currency: 'LKR', items: 'FitPod booking',
+      firstName: firstName || 'Customer', lastName: rest.join(' ') || '-', email: user.email,
+      phone: user.phone || '', address: 'Colombo', city: 'Colombo', country: 'Sri Lanka' };
+    data.hash = payhere.generateCheckoutHash({ merchantId: config.merchantId, merchantSecret: config.merchantSecret, orderId, amount, currency: 'LKR' });
+    return successResponse(res, 'PayHere booking payment created.', data, 201);
+  } catch (error) { next(error); }
+};
+
+const getPayherePayment = async (req, res, next) => {
+  try {
+    const result = await bookingRepository.getPayhereBookingPayment({ orderId: req.params.orderId, userId: req.user.id });
+    if (!result) return res.status(404).json({ success: false, message: 'Booking payment not found.' });
+    return successResponse(res, 'Booking payment status retrieved.', result);
+  } catch (error) { next(error); }
+};
+
 const getMyBookings = async (req, res, next) => {
   try {
     const bookings = await bookingService.getMyBookings(req.user.id);
@@ -129,6 +164,8 @@ module.exports = {
   createBooking,
   getBookingById,
   payWithWallet,
+  createPayherePayment,
+  getPayherePayment,
   getMyBookings,
   releaseExpiredBookingHolds,
 };

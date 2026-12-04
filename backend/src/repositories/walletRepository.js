@@ -86,46 +86,49 @@ const getTransactions = async (userId, limit = 20) => {
   if (!customerId) return [];
 
   const result = await pool.query(
-    `SELECT wt.id,
-            wt.amount,
-            wt.transaction_type,
-            wt.reference_id,
-            wt.description,
-            wt.created_at,
-            p.status AS payment_status,
-            p.booking_id,
-            p.merchant_order_id,
-            w.balance AS current_balance
-       FROM wallet_transactions wt
-       JOIN wallets w ON w.id = wt.wallet_id
-       LEFT JOIN payments p ON p.id = wt.payment_id
-      WHERE w.customer_id = $1
-      ORDER BY wt.created_at DESC
-      LIMIT $2`,
+    `WITH entries AS (
+       SELECT wt.id::text AS id, wt.amount, wt.transaction_type,
+              wt.reference_id::text AS reference_id, wt.description, wt.created_at,
+              COALESCE(p.status, 'SUCCESS') AS payment_status, p.booking_id,
+              p.merchant_order_id, CASE WHEN UPPER(wt.transaction_type) IN ('TOPUP','CREDIT')
+                THEN wt.amount ELSE -wt.amount END AS wallet_delta
+         FROM wallet_transactions wt
+         JOIN wallets w ON w.id = wt.wallet_id
+         LEFT JOIN payments p ON p.id = wt.payment_id
+        WHERE w.customer_id = $1
+       UNION ALL
+       SELECT ('card-' || p.id::text), p.amount, 'CARD_BOOKING', p.booking_id::text,
+              'Pod booking ' || p.booking_id::text, COALESCE(p.paid_at, p.created_at),
+              p.status, p.booking_id, p.merchant_order_id, 0::numeric
+         FROM payments p
+        WHERE p.customer_id = $1 AND p.payment_type = 'BOOKING'
+          AND p.payment_gateway = 'PAYHERE'
+     ), balances AS (
+       SELECT e.*, COALESCE(w.balance, 0) - COALESCE(
+         SUM(e.wallet_delta) OVER (ORDER BY e.created_at DESC, e.id DESC
+           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0
+       ) AS balance_after
+       FROM entries e LEFT JOIN wallets w ON w.customer_id = $1
+     )
+     SELECT * FROM balances ORDER BY created_at DESC, id DESC LIMIT $2`,
     [customerId, limit]
   );
 
-  let balanceAfter = Number(result.rows[0]?.current_balance || 0);
-
   return result.rows.map((row) => {
     const amount = Number(row.amount);
-    const isCredit = ['TOPUP', 'CREDIT'].includes(
-      String(row.transaction_type).toUpperCase()
-    );
-    const transaction = {
+    const isCredit = ['TOPUP', 'CREDIT'].includes(String(row.transaction_type).toUpperCase());
+    const isCardBooking = row.transaction_type === 'CARD_BOOKING';
+    return {
       id: String(row.id),
       type: isCredit ? 'credit' : 'debit',
-      title: row.description || (isCredit ? 'Wallet top-up' : 'Wallet payment'),
+      title: isCardBooking ? 'Card payment · Pod booking' : row.description || (isCredit ? 'Wallet top-up' : 'Wallet payment'),
       amount,
       status: String(row.payment_status || 'SUCCESS').toLowerCase(),
       referenceId: row.merchant_order_id || row.reference_id,
       bookingId: row.booking_id,
       createdAt: row.created_at,
-      balanceAfter,
+      balanceAfter: Number(row.balance_after || 0),
     };
-
-    balanceAfter += isCredit ? -amount : amount;
-    return transaction;
   });
 };
 

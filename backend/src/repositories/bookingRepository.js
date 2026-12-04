@@ -313,6 +313,62 @@ const findBookingsByUserId = async (userId) => {
   }));
 };
 
+const createPayhereBookingPayment = async ({ bookingId, userId, orderId }) => {
+  const result = await pool.query(
+    `INSERT INTO payments (customer_id, booking_id, payment_type, amount, payment_gateway, merchant_order_id, status)
+     SELECT b.customer_id, b.id, 'BOOKING', b.total_amount, 'PAYHERE', $3, 'PENDING'
+       FROM bookings b JOIN customer_profiles cp ON cp.id = b.customer_id
+      WHERE b.id = $1 AND cp.user_id = $2 AND b.payment_status = 'PENDING'
+        AND b.hold_expires_at > NOW() AND b.deleted_at IS NULL
+     RETURNING id, amount, customer_id, booking_id`,
+    [bookingId, userId, orderId]
+  );
+  if (!result.rowCount) throw Object.assign(new Error('Booking hold expired or not found.'), { statusCode: 409 });
+  return result.rows[0];
+};
+
+const getPayhereBookingPayment = async ({ orderId, userId }) => {
+  const result = await pool.query(
+    `SELECT p.status, p.amount, b.id AS booking_id, b.payment_status
+       FROM payments p JOIN bookings b ON b.id = p.booking_id
+       JOIN customer_profiles cp ON cp.id = p.customer_id
+      WHERE p.merchant_order_id = $1 AND p.payment_type = 'BOOKING' AND cp.user_id = $2`,
+    [orderId, userId]
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  const booking = row.status === 'SUCCESS' ? await getBookingForUser(row.booking_id, userId) : null;
+  return { status: row.status === 'SUCCESS' ? 'paid' : row.status === 'FAILED' ? 'failed' : 'pending', booking };
+};
+
+const getBookingForUser = async (bookingId, userId) => {
+  const customerId = await getCustomerProfileId(userId);
+  return customerId ? findBookingById(bookingId, customerId) : null;
+};
+
+const markPayhereBookingPaid = async ({ orderId, paymentId }) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(`SELECT p.*, b.start_time, b.end_time, b.payment_status AS booking_status
+      FROM payments p JOIN bookings b ON b.id = p.booking_id
+      WHERE p.merchant_order_id = $1 AND p.payment_type = 'BOOKING' FOR UPDATE OF p, b`, [orderId]);
+    const payment = result.rows[0];
+    if (!payment) throw new Error('Unknown booking payment.');
+    if (payment.status === 'SUCCESS') { await client.query('COMMIT'); return { alreadyPaid: true }; }
+    if (payment.status !== 'PENDING' || payment.booking_status !== 'PENDING') throw new Error('Booking payment is no longer pending.');
+    await client.query(`UPDATE payments SET status='SUCCESS', gateway_transaction_id=$2, paid_at=NOW() WHERE id=$1`, [payment.id, paymentId || null]);
+    const passcode = String(crypto.randomInt(100000, 1000000));
+    const encrypted = encryptPasscode(passcode);
+    await client.query(`INSERT INTO booking_passcodes (booking_id, passcode_hash, passcode_ciphertext, passcode_iv, passcode_auth_tag, valid_from, valid_until, status)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,'ACTIVE')`, [payment.booking_id, hashPasscode(passcode), encrypted.ciphertext, encrypted.iv, encrypted.authTag, payment.start_time, payment.end_time]);
+    await client.query(`UPDATE bookings SET payment_status='COMPLETED', hold_expires_at=NULL, updated_at=NOW() WHERE id=$1`, [payment.booking_id]);
+    await client.query('COMMIT');
+    return { alreadyPaid: false };
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  finally { client.release(); }
+};
+
 const payBookingWithWallet = async ({ bookingId, userId }) => {
   const client = await pool.connect();
   try {
@@ -960,6 +1016,9 @@ module.exports = {
   createGroupBooking,
   findBookingById,
   findBookingsByUserId,
+  createPayhereBookingPayment,
+  getPayhereBookingPayment,
+  markPayhereBookingPaid,
   payBookingWithWallet,
   expireBookingHolds,
   getGroupBookingExpiryMinutes,
