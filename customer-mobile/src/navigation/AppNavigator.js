@@ -15,6 +15,8 @@ import PodDetailsScreen from '../views/screens/PodDetailsScreen';
 import GroupInvitationScreen from '../views/screens/GroupInvitationScreen';
 import PaymentScreen from '../views/screens/PaymentScreen';
 import WalletScreen from '../views/screens/WalletScreen';
+import WalletHistoryScreen from '../views/screens/WalletHistoryScreen';
+import MyBookingsScreen from '../views/screens/MyBookingsScreen';
 import ReviewPaymentScreen from '../views/screens/ReviewPaymentScreen';
 import PaymentSuccessScreen from '../views/screens/PaymentSuccessScreen';
 import AccessPassScreen from '../views/screens/AccessPassScreen';
@@ -99,6 +101,16 @@ const AppNavigator = () => {
       <Stack.Screen
         name="AccessPass"
         component={AccessPassScreen}
+      />
+
+      <Stack.Screen
+        name="WalletHistory"
+        component={WalletHistoryScreen}
+      />
+
+      <Stack.Screen
+        name="MyBookings"
+        component={MyBookingsScreen}
       />
 
       {/* Wallet top-up flow */}

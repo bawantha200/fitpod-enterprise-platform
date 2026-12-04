@@ -23,7 +23,17 @@ router.get(
 // Create booking hold (Authenticated customer)
 router.post('/', requireCustomerAuth, createBookingValidators, validateRequest, bookingController.createBooking);
 
+// List the authenticated customer's bookings. Keep this before /:bookingId.
+router.get('/mine', requireCustomerAuth, bookingController.getMyBookings);
+
 // Get booking details (Authenticated customer)
 router.get('/:bookingId', requireCustomerAuth, bookingController.getBookingById);
+
+// Charge an authenticated customer's wallet for an existing booking hold.
+router.post(
+  '/:bookingId/pay-wallet',
+  requireCustomerAuth,
+  bookingController.payWithWallet
+);
 
 module.exports = router;
