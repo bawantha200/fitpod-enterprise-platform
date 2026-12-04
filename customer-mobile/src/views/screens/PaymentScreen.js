@@ -9,7 +9,10 @@ import {
   ActivityIndicator,
 } from 'react-native';
 
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 
 import {
@@ -24,12 +27,14 @@ import {
 import usePaymentViewModel from '../../viewmodels/usePaymentViewModel';
 import { startPayment } from '../../services/paymentService';
 import { getWalletBalance } from '../../services/walletService';
+import apiClient from '../../services/api/apiClient';
 
 const GREEN = '#B6FF00';
 const WHITE = '#FFFFFF';
 const GREY = '#999999';
 
 const PaymentScreen = ({ navigation, route }) => {
+  const insets = useSafeAreaInsets();
   const {
     booking,
     paymentMethod,
@@ -81,16 +86,18 @@ const PaymentScreen = ({ navigation, route }) => {
 
   const selectedTime = booking.selectedTime || '--:--';
 
-  const goToAccessPass = (method) => {
+  const goToAccessPass = (method, paidBooking = {}) => {
     navigation.navigate('AccessPass', {
-      bookingId: booking.bookingId,
+      bookingId: paidBooking.bookingId || booking.bookingId || '--',
       guestName: booking.guestName,
       validOn: formattedDate,
       accessTime: `${selectedTime}–${endTime}`,
       duration: `${duration} ${duration === 1 ? 'hour' : 'hours'} · ${bookingType}`,
-      status: 'PAID',
+      status: paidBooking.status || 'COMPLETED',
       paymentMethod: method,
-      amount: totalPrice,
+      amount: paidBooking.amount || totalPrice,
+      otp: paidBooking.passcode || '',
+      passcodeStatus: paidBooking.passcodeStatus || 'PENDING',
     });
   };
 
@@ -105,6 +112,18 @@ const PaymentScreen = ({ navigation, route }) => {
       return;
     }
 
+    if (
+      !booking.startTime ||
+      !(booking.selectedPodId || booking.selectedPod?.id) ||
+      !booking.durationId
+    ) {
+      Alert.alert(
+        'Booking Details Missing',
+        'Please go back, refresh the available slots, and select a pod, time, and duration again.'
+      );
+      return;
+    }
+
     // Wallet -> Access Pass
     if (paymentMethod === 'WALLET') {
       if (!hasSufficientBalance) {
@@ -115,7 +134,25 @@ const PaymentScreen = ({ navigation, route }) => {
         return;
       }
 
-      goToAccessPass('WALLET');
+      try {
+        setLoading(true);
+        const created = await apiClient.post('/bookings', {
+          bookingType: 'SOLO',
+          startTime: booking.startTime,
+          podId: booking.selectedPodId || booking.selectedPod.id,
+          durationId: booking.durationId,
+        });
+        const bookingId = created.data?.data?.booking?.id;
+        if (!bookingId) throw new Error('The booking could not be created.');
+
+        const payment = await apiClient.post(`/bookings/${bookingId}/pay-wallet`);
+        goToAccessPass('WALLET', payment.data.data);
+        await loadBalance();
+      } catch (error) {
+        Alert.alert('Booking failed', error.response?.data?.message || error.message);
+      } finally {
+        setLoading(false);
+      }
       return;
     }
 
@@ -123,7 +160,15 @@ const PaymentScreen = ({ navigation, route }) => {
     try {
       setLoading(true);
 
-      const result = await startPayment({ amount: totalPrice });
+      const created = await apiClient.post('/bookings', {
+        bookingType: 'SOLO',
+        startTime: booking.startTime,
+        podId: booking.selectedPodId || booking.selectedPod.id,
+        durationId: booking.durationId,
+      });
+      const bookingId = created.data?.data?.booking?.id;
+      if (!bookingId) throw new Error('The booking could not be created.');
+      const result = await startPayment({ amount: totalPrice, bookingId });
 
       if (result.status === 'cancelled') return;
 
@@ -135,7 +180,14 @@ const PaymentScreen = ({ navigation, route }) => {
         return;
       }
 
-      goToAccessPass('PAYHERE');
+      const paidBooking = result.booking;
+      goToAccessPass('PAYHERE', {
+        bookingId: paidBooking.id,
+        status: paidBooking.payment_status,
+        amount: paidBooking.total_amount,
+        passcode: paidBooking.access_passcode,
+        passcodeStatus: paidBooking.passcode_mode,
+      });
     } catch (error) {
       Alert.alert('Payment failed', error.message);
     } finally {
@@ -170,7 +222,7 @@ const PaymentScreen = ({ navigation, route }) => {
           </View>
 
           <Text className="text-[#B6FF00] text-base font-extrabold">
-            FitPod
+            .FitPod
           </Text>
         </View>
 
@@ -183,11 +235,6 @@ const PaymentScreen = ({ navigation, route }) => {
           }}
           showsVerticalScrollIndicator={false}
         >
-
-          {/* Step Indicator */}
-          <Text className="text-[#B6FF00] text-xs font-bold tracking-widest mb-3">
-            RESERVATION · 03 / 03
-          </Text>
 
           <Text className="text-white text-3xl font-extrabold mb-2">
             One step to your space.
@@ -423,7 +470,7 @@ const PaymentScreen = ({ navigation, route }) => {
           style={{
             paddingHorizontal: 20,
             paddingTop: 12,
-            paddingBottom: 8,
+            paddingBottom: insets.bottom + 8,
             backgroundColor: '#000000',
             borderTopWidth: 1,
             borderTopColor: '#303030',

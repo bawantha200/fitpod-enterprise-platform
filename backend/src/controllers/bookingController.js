@@ -1,21 +1,65 @@
 const bookingService = require('../services/bookingService');
+const pool = require('../config/db');
+const bookingRepository = require('../repositories/bookingRepository');
+const payhere = require('../services/payhereService');
 const { successResponse } = require('../utils/apiResponse');
+
+const getBookingDurations = async (req, res, next) => {
+  try {
+    const durations = await bookingService.getBookingDurations();
+
+    return successResponse(
+      res,
+      'Booking durations retrieved successfully.',
+      durations
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getAvailability = async (req, res, next) => {
+  try {
+    const availability = await bookingService.getBookingAvailability({
+      date: req.query.date,
+      podId: req.query.podId,
+      durationId: req.query.durationId,
+    });
+
+    return successResponse(
+      res,
+      'Booking availability retrieved successfully.',
+      availability
+    );
+  } catch (error) {
+    next(error);
+  }
+};
 
 // Create a temporary booking hold
 const createBooking = async (req, res, next) => {
   try {
-    const userId =
-  req.user?.id || '00000000-0000-0000-0000-000000000001';
+    const userId = req.user?.id;
+
+    if (!userId) {
+      const error = new Error('Authentication required.');
+      error.statusCode = 401;
+      throw error;
+    }
 
     const {
       bookingType,
       startTime,
+      podId,
+      durationId,
     } = req.body;
 
     const result = await bookingService.createBooking({
       userId,
       bookingType,
       startTime,
+      podId,
+      durationId,
     });
 
     return successResponse(
@@ -33,15 +77,66 @@ const createBooking = async (req, res, next) => {
 const getBookingById = async (req, res, next) => {
   try {
     const { bookingId } = req.params;
+    const userId = req.user?.id;
 
     const booking =
-      await bookingService.getBookingById(bookingId);
+      await bookingService.getBookingById(bookingId, userId);
 
     return successResponse(
       res,
       'Booking details retrieved successfully.',
       booking
     );
+  } catch (error) {
+    next(error);
+  }
+};
+
+const payWithWallet = async (req, res, next) => {
+  try {
+    const result = await bookingService.payWithWallet(req.params.bookingId, req.user.id);
+    return successResponse(res, 'Booking paid and access pass prepared.', result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+const createPayherePayment = async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const { bookingId } = req.params;
+    const config = payhere.getConfig();
+    if (!config.merchantId || !config.merchantSecret || !config.notifyUrl) {
+      const error = new Error('PayHere is not configured on the backend.'); error.statusCode = 503; throw error;
+    }
+    const userResult = await pool.query(`SELECT u.name, u.email, cp.phone FROM users u LEFT JOIN customer_profiles cp ON cp.user_id=u.id WHERE u.id=$1 AND u.deleted_at IS NULL`, [userId]);
+    const user = userResult.rows[0];
+    if (!user) { const error = new Error('User not found.'); error.statusCode = 404; throw error; }
+    const orderId = payhere.generateOrderId('BK');
+    const payment = await bookingRepository.createPayhereBookingPayment({ bookingId, userId, orderId });
+    const [firstName, ...rest] = (user.name || '').trim().split(' ');
+    const amount = Number(payment.amount);
+    const data = { orderId, merchantId: config.merchantId, notifyUrl: config.notifyUrl, sandbox: config.sandbox,
+      amount: payhere.formatAmount(amount), currency: 'LKR', items: 'FitPod booking',
+      firstName: firstName || 'Customer', lastName: rest.join(' ') || '-', email: user.email,
+      phone: user.phone || '', address: 'Colombo', city: 'Colombo', country: 'Sri Lanka' };
+    data.hash = payhere.generateCheckoutHash({ merchantId: config.merchantId, merchantSecret: config.merchantSecret, orderId, amount, currency: 'LKR' });
+    return successResponse(res, 'PayHere booking payment created.', data, 201);
+  } catch (error) { next(error); }
+};
+
+const getPayherePayment = async (req, res, next) => {
+  try {
+    const result = await bookingRepository.getPayhereBookingPayment({ orderId: req.params.orderId, userId: req.user.id });
+    if (!result) return res.status(404).json({ success: false, message: 'Booking payment not found.' });
+    return successResponse(res, 'Booking payment status retrieved.', result);
+  } catch (error) { next(error); }
+};
+
+const getMyBookings = async (req, res, next) => {
+  try {
+    const bookings = await bookingService.getMyBookings(req.user.id);
+    return successResponse(res, 'Your bookings retrieved successfully.', { bookings });
   } catch (error) {
     next(error);
   }
@@ -64,7 +159,13 @@ const releaseExpiredBookingHolds = async (req, res, next) => {
 };
 
 module.exports = {
+  getBookingDurations,
+  getAvailability,
   createBooking,
   getBookingById,
+  payWithWallet,
+  createPayherePayment,
+  getPayherePayment,
+  getMyBookings,
   releaseExpiredBookingHolds,
 };

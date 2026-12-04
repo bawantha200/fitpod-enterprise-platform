@@ -26,41 +26,51 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import useHomeViewModel from '../../viewmodels/useHomeViewModel';
+import useBookingViewModel from '../../viewmodels/useBookingViewModel';
 import CustomCalendar from '../components/CustomCalendar';
+import DurationSelector from '../components/DurationSelector';
+import BookingTimeSelector from '../components/BookingTimeSelector';
 
 const GREEN = '#B6FF00';
 const BACKGROUND = '#000000';
 const WHITE = '#FFFFFF';
 const MUTED = '#A0A0A0';
 
-const formatPrice = (price) =>
-  `Rs. ${Number(price).toLocaleString('en-US')}`;
+const formatPrice = (price, currency = 'LKR') =>
+  `${currency} ${Number(price).toLocaleString('en-LK')}`;
 
 const HomeScreen = ({ navigation }) => {
   const [showCalendar, setShowCalendar] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
-
+  const { connectionStatus, cafeItems, updates } = useHomeViewModel();
   const {
-    connectionStatus,
-    pod,
-    cafeItems,
-    updates,
+    selectedPod,
     selectedDate,
     selectedTime,
-    duration,
+    selectedSlot,
+    selectedDuration,
+    durations,
+    durationsLoading,
+    durationsError,
+    podsLoading,
+    podsError,
+    availabilityLoading,
+    availabilityError,
     bookingType,
     setBookingType,
     totalPrice,
+    totalCurrency,
     endTime,
     cleaningEndTime,
-    timeSlots,
+    slots,
     selectedSlotIsValid,
     handleDateChange,
     handleDurationChange,
     handleTimeSelect,
     formatDate,
     formatTime,
-  } = useHomeViewModel();
+    getPaymentNavigationParams,
+  } = useBookingViewModel();
 
   // Navigate between screens
   const goTo = (screenName) => {
@@ -94,7 +104,7 @@ const HomeScreen = ({ navigation }) => {
     );
   };
 
-  // Continue booking
+  // Continue booking 
   const handleContinue = () => {
     if (!selectedSlotIsValid) {
       Alert.alert(
@@ -123,7 +133,17 @@ const HomeScreen = ({ navigation }) => {
     } else {
       goTo('Booking');
     }
+    if (bookingType === 'Group') {
+      Alert.alert(
+        'Group booking unavailable',
+        'Group invitations will be available after a real booking reservation is supported.'
+      );
+      return;
+    }
+
+    navigation.getParent()?.navigate('Payment', getPaymentNavigationParams());
   };
+
 
   // Cafe fallback data
   const fallbackCafeItems = [
@@ -265,6 +285,9 @@ const HomeScreen = ({ navigation }) => {
               {pod?.name || 'FitPod Private Fitness Pod'}
             </Text>
           </View>
+          <Text className="text-white text-lg font-bold">
+            {selectedPod?.name || 'FitPod Private Fitness Pod'}
+          </Text>
 
           <Text className="text-[#A0A0A0] text-xs mt-2">
             Up to 4 · Treadmill · Dumbbells · Bench · Mat
@@ -273,11 +296,11 @@ const HomeScreen = ({ navigation }) => {
           <View className="flex-row items-center justify-between mt-3">
 
             <Text className="text-[#B6FF00] text-base font-bold">
-              {pod?.price || 'Rs. 2,000'} / hour
+              {podsLoading ? 'Loading available pods...' : selectedPod ? 'Pricing shown per available time' : 'Pod unavailable'}
             </Text>
 
             <Text className="text-[#777777] text-[10px]">
-              Sample rate · editable
+              {podsError ? 'Unable to load pods' : selectedPod?.location || 'Available at selected times'}
             </Text>
 
           </View>
@@ -429,6 +452,18 @@ const HomeScreen = ({ navigation }) => {
 
               )}
 
+              <BookingTimeSelector
+                slots={slots}
+                selectedStartTime={selectedSlot?.startTime}
+                onSelectSlot={(slot) => {
+                  handleTimeSelect(slot);
+                  setShowTimePicker(false);
+                }}
+                formatTime={formatTime}
+                formatPrice={formatPrice}
+                loading={availabilityLoading || durationsLoading || podsLoading}
+                error={availabilityError || podsError || durationsError}
+              />
             </View>
           )}
 
@@ -471,6 +506,13 @@ const HomeScreen = ({ navigation }) => {
               })}
 
             </View>
+            <DurationSelector
+              durations={durations}
+              selectedDurationId={selectedDuration?.id}
+              onSelectDuration={handleDurationChange}
+              loading={durationsLoading}
+              error={durationsError}
+            />
           </View>
 
           {/* Booking Type */}
@@ -510,18 +552,20 @@ const HomeScreen = ({ navigation }) => {
             <View className="flex-row items-center justify-between">
 
               <Text className="text-white text-xs font-medium">
-                {duration} {duration === 1 ? 'Hour' : 'Hours'}
-                {' · '}Ends {formatTime(endTime)}
+                {selectedDuration?.displayLabel || 'Select duration'}
+                {selectedSlot ? ` · Ends ${formatTime(endTime)}` : ''}
               </Text>
 
               <Text className="text-[#B6FF00] text-lg font-bold">
-                {formatPrice(totalPrice)}
+                {selectedSlot ? formatPrice(totalPrice, totalCurrency) : '--'}
               </Text>
 
             </View>
 
             <Text className="text-[#A0A0A0] text-[10px] mt-2">
-              15 min cleaning after booking · Until {formatTime(cleaningEndTime)}
+              {cleaningEndTime
+                ? `Session ends at ${formatTime(cleaningEndTime)}`
+                : 'The backend price is shown for each available time.'}
             </Text>
 
             {duration > 1 && (
@@ -535,15 +579,16 @@ const HomeScreen = ({ navigation }) => {
           {/* Continue Button */}
           <TouchableOpacity
             className={`mt-5 h-12 rounded-xl flex-row items-center justify-center ${
-              selectedSlotIsValid
+              selectedSlotIsValid && selectedPod && selectedDuration && !availabilityLoading
                 ? 'bg-[#B6FF00]'
                 : 'bg-[#555555]'
             }`}
             onPress={handleContinue}
+            disabled={!selectedSlotIsValid || !selectedPod || !selectedDuration || availabilityLoading}
             activeOpacity={0.85}
           >
             <Text className="text-black font-bold text-sm">
-              Continue to Booking
+              Continue to Payment
             </Text>
 
             <ChevronRight

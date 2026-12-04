@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
   ArrowRight,
@@ -11,24 +12,13 @@ import {
   Clock,
   MessageCircle,
   Send,
+  Wallet,
   X,
 } from 'lucide-react';
 
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import useHomeViewModel from '../../viewmodels/useHomeViewModel';
-
-const COLORS = {
-  lime: '#B6FF00',
-  background: '#0A0A0A',
-  card: '#171717',
-  border: '#303030',
-  white: '#FFFFFF',
-  muted: '#A0A0A0',
-  lightGrey: '#D8D8D8',
-  olive: '#263018',
-  yellow: '#ffc400'
-};
 
 const features = [
   {
@@ -106,6 +96,10 @@ const HomePage = () => {
     toggleChat,
     sendMessage,
   } = useHomeViewModel();
+
+  // TODO: replace with the real auth state once login is built.
+  // For now the wallet button is always visible.
+  const isLoggedIn = true;
 
   const buttonPrimary =
     'inline-flex min-h-12 items-center justify-center gap-2 rounded-[10px] bg-[#B6FF00] px-5 py-3.5 text-[13px] font-semibold tracking-[0.3px] text-black transition-all duration-200 hover:-translate-y-1 hover:bg-[#A5E600]';
@@ -394,9 +388,9 @@ const HomePage = () => {
 
       <Footer />
 
-      {/* CHATBOT */}
+      {/* FLOATING ACTIONS: WALLET + CHATBOT */}
 
-      <div className="fixed bottom-6 right-6 z-50 sm:bottom-7 sm:right-7">
+      <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end sm:bottom-7 sm:right-7">
 
         {isChatOpen && (
           <div className="mb-4 flex h-[420px] w-[min(340px,calc(100vw-32px))] flex-col overflow-hidden rounded-2xl border border-[#303030] bg-[#171717] shadow-2xl">
@@ -460,17 +454,28 @@ const HomePage = () => {
           </div>
         )}
 
-        <button
-          onClick={toggleChat}
-          aria-label="Open FitPod assistant"
-          className="ml-auto grid h-[60px] w-[60px] place-items-center rounded-full bg-[#B6FF00] text-black shadow-[0_0_24px_1px_rgba(182,255,0,0.2)] transition-transform duration-200 hover:scale-105"
-        >
-          {isChatOpen ? (
-            <X size={25} />
-          ) : (
-            <MessageCircle size={25} />
+        <div className="flex items-center gap-3">
+          {isLoggedIn && (
+            <Link
+              to="/wallet"
+              aria-label="Open my wallet"
+              className="group relative grid h-[52px] w-[52px] place-items-center rounded-full border border-[#B6FF00]/70 bg-[#171717] text-[#B6FF00] shadow-[0_0_18px_rgba(182,255,0,0.12)] transition-all duration-200 hover:scale-105 hover:bg-[#B6FF00] hover:text-black"
+            >
+              <Wallet size={22} strokeWidth={1.9} />
+              <span className="pointer-events-none absolute right-full mr-3 whitespace-nowrap rounded-lg border border-[#303030] bg-[#171717] px-3 py-1.5 text-[11px] font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100">
+                Wallet
+              </span>
+            </Link>
           )}
-        </button>
+
+          <button
+            onClick={toggleChat}
+            aria-label="Open FitPod assistant"
+            className="grid h-[60px] w-[60px] place-items-center rounded-full bg-[#B6FF00] text-black shadow-[0_0_24px_1px_rgba(182,255,0,0.2)] transition-transform duration-200 hover:scale-105"
+          >
+            {isChatOpen ? <X size={25} /> : <MessageCircle size={25} />}
+          </button>
+        </div>
       </div>
 
     </main>
