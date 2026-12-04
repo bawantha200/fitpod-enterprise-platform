@@ -25,7 +25,7 @@ import {
 } from 'lucide-react-native';
 
 import usePaymentViewModel from '../../viewmodels/usePaymentViewModel';
-import { startPayment } from '../../services/paymentService';
+import { startBookingPayHerePayment } from '../../services/bookingPayhereService';
 import { getWalletBalance } from '../../services/walletService';
 import apiClient from '../../services/api/apiClient';
 
@@ -137,8 +137,9 @@ const PaymentScreen = ({ navigation, route }) => {
         setLoading(true);
         const created = await apiClient.post('/bookings', {
           bookingType: bookingType.toLowerCase() === 'group' ? 'SHARED' : 'SOLO',
-          startTime: getBookingStartTime(),
-          duration,
+          startTime: booking.startTime || getBookingStartTime(),
+          podId: booking.selectedPodId,
+          durationId: booking.durationId,
         });
         const bookingId = created.data?.data?.booking?.id;
         if (!bookingId) throw new Error('The booking could not be created.');
@@ -154,29 +155,48 @@ const PaymentScreen = ({ navigation, route }) => {
       return;
     }
 
-    // PayHere card -> open PayHere
+    // PayHere card -> charge this booking directly.
     try {
       setLoading(true);
+      const created = await apiClient.post('/bookings', {
+        bookingType: bookingType.toLowerCase() === 'group' ? 'SHARED' : 'SOLO',
+        startTime: booking.startTime || getBookingStartTime(),
+        podId: booking.selectedPodId,
+        durationId: booking.durationId,
+      });
+      const bookingId = created.data?.data?.booking?.id;
+      if (!bookingId) throw new Error('The booking could not be created.');
 
-      const result = await startPayment({ amount: totalPrice });
-
-      if (result.status === 'cancelled') return;
-
+      const result = await startBookingPayHerePayment(bookingId);
+      if (result.status === 'cancelled') {
+        Alert.alert('Payment cancelled', 'Your booking has not been paid.');
+        return;
+      }
+      if (result.status === 'failed') {
+        Alert.alert('Payment failed', 'Your booking has not been marked as paid. Please try again.');
+        return;
+      }
       if (result.status === 'pending') {
         Alert.alert(
           'Payment processing',
-          'We are confirming your payment. Please check again shortly.'
+          'PayHere returned from checkout, but the server has not confirmed payment yet. Check your booking history before trying again.'
         );
         return;
       }
-
-      await loadBalance();
-      Alert.alert(
-        'Wallet topped up',
-        'PayHere added funds to your wallet. Confirm this booking again using Wallet payment.'
-      );
+      const paidBooking = result.booking;
+      if (paidBooking?.payment_status !== 'COMPLETED') {
+        Alert.alert('Payment not confirmed', 'The booking remains unpaid until the server verifies the PayHere notification.');
+        return;
+      }
+      goToAccessPass('PAYHERE', {
+        bookingId: paidBooking.id,
+        status: paidBooking.payment_status,
+        amount: paidBooking.total_amount,
+        passcode: paidBooking.access_passcode,
+        passcodeStatus: paidBooking.passcode_mode,
+      });
     } catch (error) {
-      Alert.alert('Payment failed', error.message);
+      Alert.alert('Booking payment failed', error.response?.data?.message || error.message);
     } finally {
       setLoading(false);
     }

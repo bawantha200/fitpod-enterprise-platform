@@ -19,22 +19,17 @@ const app = express();
 
 app.use(helmet()); 
 
-app.use(cors({
-  origin: true,
+const corsOptions = {
+  origin: "http://localhost:8081",
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
-}));
+};
 
-app.options(/.*/, cors());
+app.use(cors(corsOptions));
+app.options(/.*/, cors(corsOptions));
 
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
-
-
-app.use((req, res, next) => {
-  console.log('Request Body:', req.body);
-  next();
-});
 
 
 const generalLimiter = rateLimit({

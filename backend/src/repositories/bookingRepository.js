@@ -258,10 +258,24 @@ const findBookingById = async (bookingId, customerId) => {
             bp.passcode_ciphertext,
             bp.passcode_iv,
             bp.passcode_auth_tag,
-            bp.status AS passcode_status
+            bp.status AS passcode_status,
+            bp.valid_from AS passcode_valid_from,
+            bp.valid_until AS passcode_valid_until,
+            payment.payment_method,
+            payment.payment_date,
+            payment.transaction_id
        FROM bookings b
        JOIN pods p ON p.id = b.pod_id
        LEFT JOIN booking_passcodes bp ON bp.booking_id = b.id
+       LEFT JOIN LATERAL (
+         SELECT payment_gateway AS payment_method,
+                paid_at AS payment_date,
+                COALESCE(gateway_transaction_id::text, merchant_order_id, id::text) AS transaction_id
+           FROM payments
+          WHERE booking_id = b.id AND payment_type = 'BOOKING'
+          ORDER BY paid_at DESC NULLS LAST
+          LIMIT 1
+       ) payment ON TRUE
       WHERE b.id = $1
         AND b.customer_id = $2
         AND b.deleted_at IS NULL`,
@@ -280,6 +294,8 @@ const findBookingById = async (bookingId, customerId) => {
         })
       : null,
     access_passcode_status: row.passcode_status,
+    passcode_valid_from: row.passcode_valid_from,
+    passcode_valid_until: row.passcode_valid_until,
     passcode_mode: 'DEMO_ONLY',
   };
 };
@@ -287,30 +303,15 @@ const findBookingById = async (bookingId, customerId) => {
 const findBookingsByUserId = async (userId) => {
   const result = await pool.query(
     `SELECT b.id, b.pod_id, b.booking_type, b.start_time, b.end_time,
-            b.total_amount, b.payment_status, b.status, p.name AS pod_name,
-            bp.passcode_ciphertext, bp.passcode_iv, bp.passcode_auth_tag,
-            bp.status AS passcode_status
+            b.total_amount, b.payment_status, b.status, p.name AS pod_name
        FROM bookings b
        JOIN customer_profiles cp ON cp.id = b.customer_id
        JOIN pods p ON p.id = b.pod_id
-       LEFT JOIN booking_passcodes bp ON bp.booking_id = b.id
       WHERE cp.user_id = $1 AND b.deleted_at IS NULL
-      ORDER BY b.start_time DESC
-      LIMIT 100`,
+      ORDER BY b.start_time DESC`,
     [userId]
   );
-  return result.rows.map((row) => ({
-    ...row,
-    access_passcode: row.passcode_ciphertext
-      ? decryptPasscode({
-          ciphertext: row.passcode_ciphertext,
-          iv: row.passcode_iv,
-          authTag: row.passcode_auth_tag,
-        })
-      : null,
-    access_passcode_status: row.passcode_status,
-    passcode_mode: 'DEMO_ONLY',
-  }));
+  return result.rows;
 };
 
 const payBookingWithWallet = async ({ bookingId, userId }) => {

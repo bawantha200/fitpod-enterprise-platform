@@ -1,0 +1,85 @@
+const payhere = require('./payhereService');
+const bookingPayhereRepository = require('../repositories/bookingPayhereRepository');
+
+const createCheckout = async (
+  { bookingId, userId },
+  { repository = bookingPayhereRepository, payhereService = payhere } = {}
+) => {
+  if (!bookingId || !userId) {
+    throw Object.assign(new Error('Booking and customer are required.'), { statusCode: 400 });
+  }
+
+  const config = payhereService.getConfig();
+  const publicBaseUrl = String(process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  if (!config.merchantId || !config.merchantSecret || !publicBaseUrl) {
+    throw Object.assign(new Error('PayHere booking payments are not configured on the backend.'), { statusCode: 503 });
+  }
+
+  const order = await repository.createCheckoutOrder({
+    bookingId,
+    userId,
+    orderId: payhereService.generateOrderId('BK'),
+  });
+  const currency = 'LKR';
+  const amount = payhereService.formatAmount(order.amount);
+
+  return {
+    bookingId: order.bookingId,
+    orderId: order.orderId,
+    merchantId: config.merchantId,
+    notifyUrl: `${publicBaseUrl}/api/bookings/payhere/notify`,
+    sandbox: config.sandbox,
+    amount,
+    currency,
+    items: `FitPod booking ${String(order.bookingId).slice(0, 8)}`,
+    firstName: order.firstName,
+    lastName: order.lastName,
+    email: order.email,
+    phone: order.phone,
+    address: 'Colombo',
+    city: 'Colombo',
+    country: 'Sri Lanka',
+    hash: payhereService.generateCheckoutHash({
+      merchantId: config.merchantId,
+      merchantSecret: config.merchantSecret,
+      orderId: order.orderId,
+      amount: order.amount,
+      currency,
+    }),
+  };
+};
+
+const getCheckoutStatus = async (
+  { bookingId, orderId, userId },
+  { repository = bookingPayhereRepository } = {}
+) => {
+  if (!bookingId || !orderId || !userId) {
+    throw Object.assign(new Error('Booking, order, and customer are required.'), { statusCode: 400 });
+  }
+  const result = await repository.getCheckoutStatus({ bookingId, orderId, userId });
+  if (!result) throw Object.assign(new Error('Booking payment not found.'), { statusCode: 404 });
+  return {
+    bookingId,
+    orderId: result.order_id,
+    status: result.payment_status,
+    bookingPaymentStatus: result.booking_payment_status,
+  };
+};
+
+const processNotification = async (
+  body,
+  { repository = bookingPayhereRepository, payhereService = payhere } = {}
+) => {
+  if (!payhereService.verifyNotification(body)) {
+    return { outcome: 'invalid_signature' };
+  }
+  return repository.processNotification({
+    orderId: body.order_id,
+    amount: body.payhere_amount,
+    currency: body.payhere_currency,
+    statusCode: body.status_code,
+    paymentId: body.payment_id,
+  });
+};
+
+module.exports = { createCheckout, getCheckoutStatus, processNotification };

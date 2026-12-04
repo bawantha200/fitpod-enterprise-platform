@@ -39,6 +39,8 @@ const formatPrice = (price, currency = 'LKR') =>
 const HomeScreen = ({ navigation }) => {
   const [userName, setUserName] = useState('');
   const [banner, setBanner] = useState(null);
+  const [nextBooking, setNextBooking] = useState(null);
+  const [bookingLoading, setBookingLoading] = useState(true);
   const [showCalendar, setShowCalendar] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const { connectionStatus, cafeItems, updates } = useHomeViewModel();
@@ -85,17 +87,52 @@ const HomeScreen = ({ navigation }) => {
   }, []);
 
   useEffect(() => {
-  const loadBanner = async () => {
-    try {
-      const response = await apiClient.get('/banners/active');
-      setBanner(response.data.data);
-    } catch (error) {
-      console.log('Failed to load banner:', error.message);
-    }
-  };
+    const loadBanner = async () => {
+      try {
+        const response = await apiClient.get('/banners/active');
+        setBanner(response.data.data);
+      } catch (error) {
+        console.log('Failed to load banner:', error.message);
+      }
+    };
 
-  loadBanner();
-}, []);
+    loadBanner();
+  }, []);
+
+  useEffect(() => {
+    const loadNextBooking = async () => {
+      try {
+        const response = await apiClient.get('/bookings/my');
+
+        const bookings = response.data?.data?.bookings || [];
+        const now = new Date();
+
+        const upcomingBookings = bookings
+          .filter((booking) => {
+            return (
+              booking.payment_status === 'COMPLETED' &&
+              new Date(booking.start_time) > now
+            );
+          })
+          .sort(
+            (a, b) =>
+              new Date(a.start_time) - new Date(b.start_time)
+          );
+
+        setNextBooking(upcomingBookings[0] || null);
+      } catch (error) {
+        console.log(
+          'Failed to load upcoming booking:',
+          error.response?.data || error.message
+        );
+        setNextBooking(null);
+      } finally {
+        setBookingLoading(false);
+      }
+    };
+
+    loadNextBooking();
+  }, []);
 
   // Navigation
   const goTo = (screenName) => {
@@ -142,6 +179,17 @@ const HomeScreen = ({ navigation }) => {
     navigation.getParent()?.navigate('Payment', getPaymentNavigationParams());
   };
 
+  const bookingDurationMinutes = nextBooking
+  ? Math.round(
+      (new Date(nextBooking.end_time) - new Date(nextBooking.start_time)) /
+        60000
+    )
+  : 0;
+
+const bookingDuration =
+  bookingDurationMinutes >= 60
+    ? `${bookingDurationMinutes / 60} hours`
+    : `${bookingDurationMinutes} minutes`;
 
   // Cafe fallback data
   const fallbackCafeItems = [
@@ -517,58 +565,113 @@ const HomeScreen = ({ navigation }) => {
         </View>
 
         {/* Upcoming Session */}
-        <View className="mb-7">
-          <Text className="text-white text-lg font-bold mb-4">
-            Your next private session
+{/* Upcoming Session */}
+<View className="mb-7">
+  <Text className="text-white text-lg font-bold mb-4">
+    Your next private session
+  </Text>
+
+  <View className="bg-[#171717] border border-[#303030] rounded-2xl p-4">
+    {bookingLoading ? (
+      <Text className="text-[#A0A0A0] text-sm">
+        Loading your upcoming booking...
+      </Text>
+    ) : nextBooking ? (
+      <>
+        <View className="flex-row gap-2 mb-4">
+          {['UPCOMING', 'PAID'].map((badge) => (
+            <View
+              key={badge}
+              className="border border-[#B6FF00] rounded-full px-3 py-1"
+            >
+              <Text className="text-[#B6FF00] text-[9px] font-bold">
+                {badge}
+              </Text>
+            </View>
+          ))}
+        </View>
+
+        <Text className="text-white text-base font-bold">
+          {nextBooking.pod_name || 'FitPod Private Fitness Pod'}
+        </Text>
+
+        <Text className="text-[#A0A0A0] text-xs mt-2">
+          {new Date(nextBooking.start_time).toLocaleDateString('en-US', {
+            weekday: 'short',
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            timeZone: 'Asia/Colombo',
+          })}
+          {' · '}
+          {new Date(nextBooking.start_time).toLocaleTimeString('en-US', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+            timeZone: 'Asia/Colombo',
+          })}
+          {'–'}
+          {new Date(nextBooking.end_time).toLocaleTimeString('en-US', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+            timeZone: 'Asia/Colombo',
+          })}
+        </Text>
+
+        <View className="flex-row justify-between items-center mt-4">
+          <Text className="text-[#A0A0A0] text-xs">
+            {nextBooking.booking_type === 'SOLO'
+              ? 'Individual'
+              : nextBooking.booking_type === 'SHARED'
+                ? 'Group'
+                : nextBooking.booking_type}
+            {' · '}
+            {bookingDuration}
           </Text>
 
-          <View className="bg-[#171717] border border-[#303030] rounded-2xl p-4">
-            <View className="flex-row gap-2 mb-4">
-              {['UPCOMING', 'PAID'].map((badge) => (
-                <View
-                  key={badge}
-                  className="border border-[#B6FF00] rounded-full px-3 py-1"
-                >
-                  <Text className="text-[#B6FF00] text-[9px] font-bold">
-                    {badge}
-                  </Text>
-                </View>
-              ))}
-            </View>
-
-            <Text className="text-white text-base font-bold">
-              FitPod Private Fitness Pod
-            </Text>
-
-            <Text className="text-[#A0A0A0] text-xs mt-2">
-              Fri 30 Oct 2026 · 06:15 PM–08:15 PM
-            </Text>
-
-            <View className="flex-row justify-between items-center mt-4">
-              <Text className="text-[#A0A0A0] text-xs">
-                Individual · 2 hours
-              </Text>
-
-              <Text className="text-[#B6FF00] font-bold">
-                Rs. 4,000
-              </Text>
-            </View>
-
-            <Text className="text-[#777777] text-[10px] mt-3">
-              FP-261030-014
-            </Text>
-
-            <TouchableOpacity
-              className="mt-4 h-11 rounded-lg border border-[#B6FF00] items-center justify-center"
-              onPress={() => goTo('Bookings')}
-              activeOpacity={0.85}
-            >
-              <Text className="text-[#B6FF00] text-xs font-bold">
-                View Booking
-              </Text>
-            </TouchableOpacity>
-          </View>
+          <Text className="text-[#B6FF00] font-bold">
+            Rs. {Number(nextBooking.total_amount).toLocaleString('en-LK')}
+          </Text>
         </View>
+
+        <Text className="text-[#777777] text-[10px] mt-3">
+          Booking ID: {nextBooking.id.slice(0, 8).toUpperCase()}
+        </Text>
+
+        <TouchableOpacity
+          className="mt-4 h-11 rounded-lg border border-[#B6FF00] items-center justify-center"
+          onPress={() => goTo('BookingHistory')}
+          activeOpacity={0.85}
+        >
+          <Text className="text-[#B6FF00] text-xs font-bold">
+            View Booking
+          </Text>
+        </TouchableOpacity>
+      </>
+    ) : (
+      <>
+        <Text className="text-white text-base font-bold">
+          No upcoming bookings
+        </Text>
+
+        <Text className="text-[#A0A0A0] text-xs mt-2">
+          You don't have any upcoming paid sessions.
+        </Text>
+
+        <TouchableOpacity
+          className="mt-4 h-11 rounded-lg border border-[#B6FF00] items-center justify-center"
+          onPress={() => goTo('BookingHistory')}
+          activeOpacity={0.85}
+        >
+          <Text className="text-[#B6FF00] text-xs font-bold">
+            View Bookings
+          </Text>
+        </TouchableOpacity>
+      </>
+    )}
+  </View>
+</View>
 
         {/* Cafe */}
         <View className="mb-7">

@@ -1,0 +1,190 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { ArrowLeft, CalendarDays, Clock3, RotateCw } from 'lucide-react-native';
+import Text from '../components/AppText';
+import AccessPassCard from '../components/AccessPassCard';
+import apiClient from '../../services/api/apiClient';
+
+const GREEN = '#B6FF00';
+const TIME_ZONE = 'Asia/Colombo';
+
+const formatDate = (value) => value ? new Intl.DateTimeFormat('en-LK', {
+  timeZone: TIME_ZONE,
+  weekday: 'long',
+  day: '2-digit',
+  month: 'long',
+  year: 'numeric',
+}).format(new Date(value)) : '—';
+
+const formatTime = (value) => value ? new Intl.DateTimeFormat('en-LK', {
+  timeZone: TIME_ZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: true,
+}).format(new Date(value)) : '—';
+
+const formatDateTime = (value) => value ? `${formatDate(value)} · ${formatTime(value)}` : null;
+
+const DetailRow = ({ label, value, valueColor = '#FFFFFF', selectable = false }) => (
+  <View className="flex-row items-start justify-between border-b border-[#303030] py-3">
+    <Text className="mr-3 text-xs text-[#A0A0A0]">{label}</Text>
+    <Text selectable={selectable} className="flex-1 text-right text-xs font-semibold" style={{ color: valueColor }}>{value || '—'}</Text>
+  </View>
+);
+
+const Section = ({ title, icon: Icon, children }) => (
+  <View className="mb-4 rounded-2xl border border-[#303030] bg-[#171717] p-4">
+    <View className="mb-2 flex-row items-center">
+      <Icon size={17} color={GREEN} />
+      <Text className="ml-2 text-sm font-bold text-white">{title}</Text>
+    </View>
+    {children}
+  </View>
+);
+
+const BookingDetailsScreen = ({ navigation, route }) => {
+  const { bookingId } = route.params || {};
+  const [booking, setBooking] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [passcodeVisible, setPasscodeVisible] = useState(false);
+
+  useEffect(() => {
+    setPasscodeVisible(false);
+  }, [bookingId]);
+
+  const loadBooking = useCallback(async () => {
+    if (!bookingId) {
+      setError('Booking ID is missing.');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const response = await apiClient.get(`/bookings/${encodeURIComponent(bookingId)}`);
+      setBooking(response.data?.data || null);
+      if (!response.data?.data) setError('Booking details are unavailable.');
+    } catch (requestError) {
+      setError(requestError.response?.status === 404
+        ? 'This booking could not be found.'
+        : requestError.response?.data?.message || 'Could not load booking details. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, [bookingId]);
+
+  useFocusEffect(useCallback(() => { loadBooking(); }, [loadBooking]));
+
+  const durationMinutes = booking
+    ? Math.max(0, Math.round((new Date(booking.end_time) - new Date(booking.start_time)) / 60000))
+    : 0;
+  const duration = durationMinutes >= 60
+    ? `${durationMinutes / 60} hour${durationMinutes === 60 ? '' : 's'}`
+    : `${durationMinutes} minutes`;
+  const bookingType = booking?.booking_type === 'SOLO'
+    ? 'Individual'
+    : booking?.booking_type === 'SHARED'
+      ? 'Group'
+      : booking?.booking_type || '—';
+  const passcodeStatus = String(booking?.access_passcode_status || '').toUpperCase();
+  const passcodeExpiry = booking?.passcode_valid_until
+    ? new Date(booking.passcode_valid_until).getTime()
+    : null;
+  const paymentComplete = booking?.payment_status === 'COMPLETED'
+    && !['CANCELLED', 'EXPIRED'].includes(booking?.status);
+  const passExpired = paymentComplete && (
+    passcodeStatus === 'EXPIRED'
+    || (passcodeExpiry !== null && !Number.isNaN(passcodeExpiry) && passcodeExpiry <= Date.now())
+  );
+  const passIsActive = paymentComplete
+    && !passExpired
+    && passcodeStatus === 'ACTIVE'
+    && Boolean(booking?.access_passcode);
+  const accessPassStatus = passExpired
+    ? 'EXPIRED'
+    : passIsActive
+      ? 'ACTIVE'
+      : 'UNAVAILABLE';
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#000000' }} edges={['top', 'left', 'right']}>
+      <StatusBar barStyle="light-content" backgroundColor="#000000" />
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 18 }}
+      >
+        <View className="flex-row items-center justify-between pt-4">
+          <TouchableOpacity className="h-10 w-10 items-center justify-center rounded-full border border-[#303030] bg-[#171717]" onPress={() => navigation.goBack()} accessibilityLabel="Go back">
+            <ArrowLeft size={20} color="#FFFFFF" />
+          </TouchableOpacity>
+          <Text className="text-lg font-bold text-white">Booking Details</Text>
+          <TouchableOpacity className="h-10 w-10 items-center justify-center rounded-full border border-[#303030] bg-[#171717]" onPress={loadBooking} accessibilityLabel="Refresh booking details">
+            <RotateCw size={17} color={GREEN} />
+          </TouchableOpacity>
+        </View>
+
+        {loading && !booking ? <View className="items-center py-16"><ActivityIndicator size="large" color={GREEN} /><Text className="mt-3 text-sm text-[#A0A0A0]">Loading details…</Text></View> : null}
+
+        {!loading && error && !booking ? (
+          <View className="mt-8 rounded-2xl border border-red-500/30 bg-[#171717] p-5">
+            <Text className="text-sm text-red-300">{error}</Text>
+            <TouchableOpacity onPress={loadBooking} className="mt-4 self-start rounded-lg bg-[#B6FF00] px-4 py-2"><Text className="text-xs font-bold text-black">Retry</Text></TouchableOpacity>
+          </View>
+        ) : null}
+
+        {booking ? (
+          <>
+            <View className="mt-1 mb-4">
+              <AccessPassCard
+                podName={booking.pod_name || 'FitPod Private Fitness Pod'}
+                guestName="FitPod member"
+                bookingId={booking.id}
+                statusLabel={accessPassStatus}
+                passStatus={accessPassStatus}
+                passcode={booking.access_passcode}
+                passcodeVisible={passcodeVisible}
+                onTogglePasscode={passIsActive ? () => setPasscodeVisible((visible) => !visible) : undefined}
+                canRevealPasscode={passIsActive}
+                validOn={booking.start_time ? formatDate(booking.start_time) : '—'}
+                accessTime={booking.start_time && booking.end_time
+                  ? `${formatTime(booking.start_time)} – ${formatTime(booking.end_time)}`
+                  : '—'}
+                duration={duration}
+                validFrom={booking.passcode_valid_from ? formatDateTime(booking.passcode_valid_from) : null}
+                validUntil={booking.passcode_valid_until ? formatDateTime(booking.passcode_valid_until) : null}
+                demoOnly={booking.passcode_mode === 'DEMO_ONLY'}
+                showQrPlaceholder={passIsActive}
+                unavailableMessage={passExpired
+                  ? 'This access pass has expired.'
+                  : 'Access pass is not available for this booking.'}
+              />
+            </View>
+
+            <Section title="Booking Information" icon={CalendarDays}>
+              <DetailRow label="Booking ID" value={booking.id} selectable />
+              <DetailRow label="Pod" value={booking.pod_name} />
+              <DetailRow label="Booking type" value={bookingType} />
+              <DetailRow label="Booking status" value={booking.status} valueColor={booking.status === 'CANCELLED' || booking.status === 'EXPIRED' ? '#F87171' : GREEN} />
+              <DetailRow label="Booking date" value={formatDate(booking.start_time)} />
+              <DetailRow label="Start time" value={formatTime(booking.start_time)} />
+              <DetailRow label="End time" value={formatTime(booking.end_time)} />
+              <DetailRow label="Duration" value={duration} />
+            </Section>
+
+            <Section title="Payment Information" icon={Clock3}>
+              {booking.payment_method ? <DetailRow label="Payment method" value={booking.payment_method} /> : null}
+              <DetailRow label="Payment status" value={booking.payment_status} />
+              <DetailRow label="Total amount" value={`LKR ${Number(booking.total_amount || 0).toLocaleString('en-LK')}`} valueColor={GREEN} />
+              {booking.payment_date ? <DetailRow label="Payment date" value={formatDateTime(booking.payment_date)} /> : null}
+              {booking.transaction_id ? <DetailRow label="Reference ID" value={booking.transaction_id} selectable /> : null}
+            </Section>
+          </>
+        ) : null}
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
+
+export default BookingDetailsScreen;

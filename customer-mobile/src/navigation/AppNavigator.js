@@ -18,6 +18,8 @@ import WalletScreen from '../views/screens/WalletScreen';
 import ReviewPaymentScreen from '../views/screens/ReviewPaymentScreen';
 import PaymentSuccessScreen from '../views/screens/PaymentSuccessScreen';
 import AccessPassScreen from '../views/screens/AccessPassScreen';
+import MyBookingsScreen from '../views/screens/MyBookingsScreen';
+import BookingDetailsScreen from '../views/screens/BookingDetailsScreen';
 import { BookingStateProvider } from '../viewmodels/useBookingViewModel';
 
 const Stack = createNativeStackNavigator();
@@ -84,6 +86,16 @@ const AppNavigator = () => {
       <Stack.Screen
         name="MainTabs"
         component={MainTabs}
+      />
+
+      <Stack.Screen
+        name="BookingHistory"
+        component={MyBookingsScreen}
+      />
+
+      <Stack.Screen
+        name="BookingDetails"
+        component={BookingDetailsScreen}
       />
 
       <Stack.Screen
