@@ -1,11 +1,10 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import Text from '../components/AppText';
 import {
   View,
   ScrollView,
   TouchableOpacity,
   StatusBar,
-  Alert,
   ActivityIndicator,
 } from 'react-native';
 
@@ -47,6 +46,9 @@ const PaymentScreen = ({ navigation, route }) => {
   } = usePaymentViewModel(route?.params || {});
 
   const [loading, setLoading] = useState(false);
+  const [paymentMessage, setPaymentMessage] = useState(null);
+  const [bookingHoldId, setBookingHoldId] = useState(null);
+  const processingRef = useRef(false);
 
   // Wallet balance from backend
   const [walletBalance, setWalletBalance] = useState(0);
@@ -86,19 +88,17 @@ const PaymentScreen = ({ navigation, route }) => {
 
   const selectedTime = booking.selectedTime || '--:--';
 
-  const goToAccessPass = (method, paidBooking = {}) => {
-    navigation.navigate('AccessPass', {
-      bookingId: paidBooking.bookingId || booking.bookingId || '--',
-      guestName: booking.guestName,
-      validOn: formattedDate,
-      accessTime: `${selectedTime}–${endTime}`,
-      duration: `${duration} ${duration === 1 ? 'hour' : 'hours'} · ${bookingType}`,
-      status: paidBooking.status || 'COMPLETED',
-      paymentMethod: method,
-      amount: paidBooking.amount || totalPrice,
-      otp: paidBooking.passcode || '',
-      passcodeStatus: paidBooking.passcodeStatus || 'PENDING',
+  const goToBookingConfirmation = (confirmedBooking, method) => {
+    if (confirmedBooking?.payment_status !== 'COMPLETED') return false;
+    navigation.navigate('MainTabs', {
+      screen: 'BookingConfirmation',
+      params: {
+        booking: confirmedBooking,
+        paymentMethod: confirmedBooking.payment_method || method,
+        guestName: booking.guestName,
+      },
     });
+    return true;
   };
 
   const getBookingStartTime = () => {
@@ -112,92 +112,134 @@ const PaymentScreen = ({ navigation, route }) => {
     return start.toISOString();
   };
 
-  const handleConfirmPayment = async () => {
-    if (loading) return;
+  const ensureBookingHold = async () => {
+    if (bookingHoldId) {
+      let existingBooking = null;
+      try {
+        const response = await apiClient.get(`/bookings/${encodeURIComponent(bookingHoldId)}`);
+        existingBooking = response.data?.data;
+      } catch (error) {
+        if (error.response?.status !== 404) throw error;
+      }
+      if (existingBooking?.payment_status === 'COMPLETED') {
+        return { booking: existingBooking, alreadyPaid: true };
+      }
+      const holdExpiry = new Date(existingBooking?.hold_expires_at).getTime();
+      if (existingBooking?.status === 'ACTIVE'
+        && existingBooking.payment_status === 'PENDING'
+        && Number.isFinite(holdExpiry)
+        && holdExpiry > Date.now()) {
+        return { booking: existingBooking, alreadyPaid: false };
+      }
+      setBookingHoldId(null);
+    }
 
+    const created = await apiClient.post('/bookings', {
+      bookingType: bookingType.toLowerCase() === 'group' ? 'SHARED' : 'SOLO',
+      startTime: booking.startTime || getBookingStartTime(),
+      podId: booking.selectedPodId,
+      durationId: booking.durationId,
+    });
+    const createdBooking = created.data?.data?.booking;
+    if (!createdBooking?.id) throw new Error('The booking could not be created.');
+    setBookingHoldId(createdBooking.id);
+    return { booking: createdBooking, alreadyPaid: false };
+  };
+
+  const getConfirmedBooking = async (bookingId, fallbackBooking, payment) => {
+    try {
+      const response = await apiClient.get(`/bookings/${encodeURIComponent(bookingId)}`);
+      const confirmedBooking = response.data?.data;
+      if (confirmedBooking?.payment_status === 'COMPLETED') return confirmedBooking;
+    } catch (error) {
+      // The successful wallet response is authoritative if refreshing details fails.
+    }
+    return {
+      ...fallbackBooking,
+      id: bookingId,
+      pod_name: fallbackBooking?.pod_name || booking.selectedPod?.name,
+      payment_status: 'COMPLETED',
+      payment_method: payment?.paymentMethod || payment?.payment_method,
+      total_amount: fallbackBooking?.total_amount ?? payment?.amount,
+      access_passcode: payment?.passcode || fallbackBooking?.access_passcode,
+      passcode_mode: payment?.passcodeStatus || fallbackBooking?.passcode_mode,
+    };
+  };
+
+  const handleConfirmPayment = async () => {
+    if (processingRef.current) return;
     if (!booking.selectedDate || !booking.selectedTime) {
-      Alert.alert(
-        'Booking Details Missing',
-        'Please go back and select your booking date and time.'
-      );
+      setPaymentMessage('Booking details are missing. Go back and select a booking date and time.');
+      return;
+    }
+    if (paymentMethod === 'WALLET' && !hasSufficientBalance) {
+      setPaymentMessage('Insufficient wallet balance. Top up your wallet or choose PayHere card payment.');
       return;
     }
 
-    // Wallet -> Access Pass
-    if (paymentMethod === 'WALLET') {
-      if (!hasSufficientBalance) {
-        Alert.alert(
-          'Insufficient Wallet Balance',
-          'Please top up your wallet or select PayHere Card Payment.'
-        );
+    processingRef.current = true;
+    setLoading(true);
+    setPaymentMessage(null);
+    let activeBooking = null;
+    try {
+      const hold = await ensureBookingHold();
+      activeBooking = hold.booking;
+      const bookingId = activeBooking.id;
+      if (hold.alreadyPaid) {
+        goToBookingConfirmation(activeBooking, activeBooking.payment_method || paymentMethod);
         return;
       }
 
-      try {
-        setLoading(true);
-        const created = await apiClient.post('/bookings', {
-          bookingType: bookingType.toLowerCase() === 'group' ? 'SHARED' : 'SOLO',
-          startTime: booking.startTime || getBookingStartTime(),
-          podId: booking.selectedPodId,
-          durationId: booking.durationId,
-        });
-        const bookingId = created.data?.data?.booking?.id;
-        if (!bookingId) throw new Error('The booking could not be created.');
-
-        const payment = await apiClient.post(`/bookings/${bookingId}/pay-wallet`);
-        goToAccessPass('WALLET', payment.data.data);
+      if (paymentMethod === 'WALLET') {
+        const paymentResponse = await apiClient.post(`/bookings/${encodeURIComponent(bookingId)}/pay-wallet`);
+        const payment = paymentResponse.data?.data;
+        if (payment?.status !== 'COMPLETED') {
+          setPaymentMessage('Wallet payment was not confirmed. Your booking has not been marked as paid. You can retry while the hold is valid.');
+          return;
+        }
+        const confirmedBooking = await getConfirmedBooking(bookingId, activeBooking, payment);
+        if (!goToBookingConfirmation(confirmedBooking, 'WALLET')) {
+          setPaymentMessage('Payment could not be verified. Your booking is not confirmed yet. Please retry or check your booking history.');
+          return;
+        }
         await loadBalance();
-      } catch (error) {
-        Alert.alert('Booking failed', error.response?.data?.message || error.message);
-      } finally {
-        setLoading(false);
+        return;
       }
-      return;
-    }
-
-    // PayHere card -> charge this booking directly.
-    try {
-      setLoading(true);
-      const created = await apiClient.post('/bookings', {
-        bookingType: bookingType.toLowerCase() === 'group' ? 'SHARED' : 'SOLO',
-        startTime: booking.startTime || getBookingStartTime(),
-        podId: booking.selectedPodId,
-        durationId: booking.durationId,
-      });
-      const bookingId = created.data?.data?.booking?.id;
-      if (!bookingId) throw new Error('The booking could not be created.');
 
       const result = await startBookingPayHerePayment(bookingId);
       if (result.status === 'cancelled') {
-        Alert.alert('Payment cancelled', 'Your booking has not been paid.');
+        setPaymentMessage('Payment was cancelled. Your booking has not been paid. Retry payment while the booking hold is valid.');
         return;
       }
       if (result.status === 'failed') {
-        Alert.alert('Payment failed', 'Your booking has not been marked as paid. Please try again.');
+        setPaymentMessage('Payment failed. Your booking has not been marked as paid. You can retry while the hold is valid.');
         return;
       }
       if (result.status === 'pending') {
-        Alert.alert(
-          'Payment processing',
-          'PayHere returned from checkout, but the server has not confirmed payment yet. Check your booking history before trying again.'
-        );
+        setPaymentMessage('Payment is still being verified by PayHere. Your booking is not confirmed until the server reports completion. Check the status before retrying.');
         return;
       }
-      const paidBooking = result.booking;
-      if (paidBooking?.payment_status !== 'COMPLETED') {
-        Alert.alert('Payment not confirmed', 'The booking remains unpaid until the server verifies the PayHere notification.');
+      if (result.booking?.payment_status !== 'COMPLETED') {
+        setPaymentMessage('Payment is not confirmed. The booking remains unpaid until the server verifies PayHere.');
         return;
       }
-      goToAccessPass('PAYHERE', {
-        bookingId: paidBooking.id,
-        status: paidBooking.payment_status,
-        amount: paidBooking.total_amount,
-        passcode: paidBooking.access_passcode,
-        passcodeStatus: paidBooking.passcode_mode,
-      });
+      goToBookingConfirmation(result.booking, 'PAYHERE');
     } catch (error) {
-      Alert.alert('Booking payment failed', error.response?.data?.message || error.message);
+      if (activeBooking?.id) {
+        try {
+          const response = await apiClient.get(`/bookings/${encodeURIComponent(activeBooking.id)}`);
+          const confirmedBooking = response.data?.data;
+          if (confirmedBooking?.payment_status === 'COMPLETED') {
+            goToBookingConfirmation(confirmedBooking, paymentMethod);
+            return;
+          }
+        } catch (verificationError) {
+          // Keep the customer on Payment when the server cannot verify completion.
+        }
+      }
+      setPaymentMessage(error.response?.data?.message || error.message || 'Payment failed. Retry while your booking hold is valid.');
     } finally {
+      processingRef.current = false;
       setLoading(false);
     }
   };
@@ -250,6 +292,12 @@ const PaymentScreen = ({ navigation, route }) => {
           <Text className="text-[#999999] text-sm leading-6 mb-7">
             Review your booking and choose how you want to pay.
           </Text>
+
+          {paymentMessage && (
+            <View className="bg-[#261919] border border-[#663030] rounded-xl p-3 mb-5">
+              <Text className="text-red-300 text-xs leading-5">{paymentMessage}</Text>
+            </View>
+          )}
 
           {/* Booking Summary */}
           <View className="mb-7">
@@ -358,7 +406,10 @@ const PaymentScreen = ({ navigation, route }) => {
                   ? 'border-[#B6FF00] bg-[#191F0C]'
                   : 'border-[#303030] bg-[#151515]'
               }`}
-              onPress={() => selectPaymentMethod('PAYHERE')}
+              onPress={() => {
+                setPaymentMessage(null);
+                selectPaymentMethod('PAYHERE');
+              }}
               activeOpacity={0.8}
             >
 
@@ -395,7 +446,10 @@ const PaymentScreen = ({ navigation, route }) => {
                   ? 'border-[#B6FF00] bg-[#191F0C]'
                   : 'border-[#303030] bg-[#151515]'
               }`}
-              onPress={() => selectPaymentMethod('WALLET')}
+              onPress={() => {
+                setPaymentMessage(null);
+                selectPaymentMethod('WALLET');
+              }}
               activeOpacity={0.8}
             >
 
@@ -497,7 +551,7 @@ const PaymentScreen = ({ navigation, route }) => {
             ) : (
               <>
                 <Text className="text-black text-sm font-extrabold mr-2">
-                  Confirm Payment
+                  {paymentMessage ? 'Retry Payment' : 'Confirm Payment'}
                 </Text>
 
                 <CheckCircle2 size={20} color="#000000" />

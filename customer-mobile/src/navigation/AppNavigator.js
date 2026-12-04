@@ -14,6 +14,7 @@ import BookingScreen from '../views/screens/BookingScreen';
 import PodDetailsScreen from '../views/screens/PodDetailsScreen';
 import GroupInvitationScreen from '../views/screens/GroupInvitationScreen';
 import PaymentScreen from '../views/screens/PaymentScreen';
+import BookingConfirmationScreen from '../views/screens/BookingConfirmationScreen';
 import WalletScreen from '../views/screens/WalletScreen';
 import ReviewPaymentScreen from '../views/screens/ReviewPaymentScreen';
 import PaymentSuccessScreen from '../views/screens/PaymentSuccessScreen';
@@ -45,6 +46,12 @@ const MainTabs = () => {
         <Tab.Screen
           name="Bookings"
           component={BookingScreen}
+        />
+
+        <Tab.Screen
+          name="BookingConfirmation"
+          component={BookingConfirmationScreen}
+          options={{ tabBarButton: () => null }}
         />
 
         {/* Hidden from the tab bar; opened only from BookingScreen's Change Pod action. */}

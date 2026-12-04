@@ -36,8 +36,10 @@ const NavigationBar = ({ state, navigation }) => {
         borderTopWidth: 1,
       }}
     >
-      {state.routes.filter((route) => route.name !== 'PodDetails').map((route, index) => {
-        const focused = state.index === index;
+      {state.routes.filter((route) => !['PodDetails', 'BookingConfirmation'].includes(route.name)).map((route) => {
+        const activeRoute = state.routes[state.index]?.name;
+        const focused = activeRoute === route.name
+          || (activeRoute === 'BookingConfirmation' && route.name === 'Bookings');
         const Icon = ICONS[route.name];
 
         const onPress = () => {
