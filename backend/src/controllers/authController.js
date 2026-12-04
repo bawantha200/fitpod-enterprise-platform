@@ -103,6 +103,22 @@ const getMe = async (req, res, next) => {
   }
 };
 
+const socialLogin = provider => async (req, res) => {
+  try {
+    const result = await authService.socialLogin(provider, req.body || {});
+    return res.status(200).json(
+      apiResponse(true, `${provider} authentication successful`, result)
+    );
+  } catch (error) {
+    // Provider tokens and secrets are intentionally never logged.
+    const statusCode = error.statusCode || 500;
+    const data = error.code ? { code: error.code } : null;
+    return res.status(statusCode).json(
+      apiResponse(false, error.message || "Social authentication failed", data)
+    );
+  }
+};
+
 // ==========================================
 // EXPORT CONTROLLER FUNCTIONS
 // ==========================================
@@ -110,4 +126,6 @@ module.exports = {
   register,
   login,
   getMe,
+  googleLogin: socialLogin("GOOGLE"),
+  facebookLogin: socialLogin("FACEBOOK"),
 };
