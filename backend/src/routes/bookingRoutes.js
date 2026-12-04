@@ -23,6 +23,13 @@ router.get(
 // Create booking hold (Authenticated customer)
 router.post('/', requireCustomerAuth, createBookingValidators, validateRequest, bookingController.createBooking);
 
+// Get logged-in customer's bookings
+router.get(
+  '/my',
+  requireCustomerAuth,
+  bookingController.getMyBookings
+);
+
 // Get booking details (Authenticated customer)
 router.get('/:bookingId', requireCustomerAuth, bookingController.getBookingById);
 

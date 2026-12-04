@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Text from '../components/AppText';
 import {
   View,
@@ -7,6 +7,8 @@ import {
   TouchableOpacity,
   StatusBar,
   Alert,
+  Image,
+  StyleSheet,
 } from 'react-native';
 
 import {
@@ -19,7 +21,7 @@ import {
 } from 'lucide-react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
-
+import apiClient from '../../services/api/apiClient';
 import useHomeViewModel from '../../viewmodels/useHomeViewModel';
 import useBookingViewModel from '../../viewmodels/useBookingViewModel';
 import CustomCalendar from '../components/CustomCalendar';
@@ -35,6 +37,8 @@ const formatPrice = (price, currency = 'LKR') =>
   `${currency} ${Number(price).toLocaleString('en-LK')}`;
 
 const HomeScreen = ({ navigation }) => {
+  const [userName, setUserName] = useState('');
+  const [banner, setBanner] = useState(null);
   const [showCalendar, setShowCalendar] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const { connectionStatus, cafeItems, updates } = useHomeViewModel();
@@ -66,6 +70,32 @@ const HomeScreen = ({ navigation }) => {
     formatTime,
     getPaymentNavigationParams,
   } = useBookingViewModel();
+
+  useEffect(() => {
+    const loadUser = async () => {
+      try {
+        const response = await apiClient.get('/auth/me');
+        setUserName(response.data.data.name || 'Customer');
+      } catch (error) {
+        console.log('Failed to load user:', error.message);
+      }
+    };
+
+    loadUser();
+  }, []);
+
+  useEffect(() => {
+  const loadBanner = async () => {
+    try {
+      const response = await apiClient.get('/banners/active');
+      setBanner(response.data.data);
+    } catch (error) {
+      console.log('Failed to load banner:', error.message);
+    }
+  };
+
+  loadBanner();
+}, []);
 
   // Navigation
   const goTo = (screenName) => {
@@ -195,7 +225,7 @@ const HomeScreen = ({ navigation }) => {
             </Text>
 
             <Text className="text-white text-[22px] font-bold">
-              Nethmi Perera
+              {userName || 'Loading...'}
             </Text>
           </View>
 
@@ -207,15 +237,83 @@ const HomeScreen = ({ navigation }) => {
         </View>
 
         {/* Hero Banner */}
-        <View className="h-[155px] rounded-2xl overflow-hidden bg-[#242424] border border-[#303030] justify-end p-5 mb-5">
-          <View className="absolute inset-0 bg-[#171717] opacity-60" />
+{/* Hero Banner */}
+<View
+  style={{
+    height: 155,
+    width: '100%',
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#242424',
+    marginBottom: 20,
+  }}
+>
+  {/* Background Image */}
+  {banner?.image_url && (
+    <View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+      }}
+    >
+      <Image
+        source={{ uri: banner.image_url }}
+        style={{
+          width: '100%',
+          height: '100%',
+        }}
+        resizeMode="cover"
+      />
+    </View>
+  )}
 
-          <Text className="text-white text-[23px] font-extrabold max-w-[230px]">
-            Big energy. Just your space.
-          </Text>
+  {/* Dark Overlay */}
+  <View
+    pointerEvents="none"
+    style={{
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: 'rgba(0,0,0,0.5)',
+    }}
+  />
 
-          <View className="w-10 h-1 bg-[#B6FF00] rounded-full mt-3" />
-        </View>
+  {/* Content */}
+  <View
+    style={{
+      flex: 1,
+      justifyContent: 'flex-end',
+      padding: 20,
+    }}
+  >
+    <Text
+      style={{
+        color: WHITE,
+        fontSize: 23,
+        fontWeight: '800',
+        maxWidth: 230,
+      }}
+    >
+      {banner?.title || 'Big energy. Just your space.'}
+    </Text>
+
+    <View
+      style={{
+        width: 40,
+        height: 4,
+        backgroundColor: GREEN,
+        borderRadius: 10,
+        marginTop: 12,
+      }}
+    />
+  </View>
+</View>
 
         {/* Pod Information */}
         <View className="mb-6">

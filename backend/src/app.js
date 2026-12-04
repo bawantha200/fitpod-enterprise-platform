@@ -9,6 +9,7 @@ const bookingRoutes = require("./routes/bookingRoutes");
 const groupBookingRoutes = require("./routes/groupBookingRoutes");
 const authRoutes = require("./routes/authRoutes");
 const podRoutes = require("./routes/podRoutes");
+const bannerRoutes = require("./routes/bannerRoutes");
 
 const notFoundMiddleware = require("./middleware/notFoundMiddleware");
 const errorMiddleware = require("./middleware/errorMiddleware");
@@ -84,7 +85,7 @@ app.use("/api/bookings", bookingRoutes);
 app.use("/api/group-bookings", groupBookingRoutes);
 app.use("/api/pods", podRoutes);
 app.use("/api/auth", authLimiter, authRoutes); 
-
+app.use("/api/banners", bannerRoutes);
 // ==========================================
 // 4. Error Handling
 // ==========================================
