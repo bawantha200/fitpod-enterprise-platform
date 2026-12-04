@@ -22,8 +22,7 @@ import {
 } from 'lucide-react-native';
 
 import CustomCalendar from '../components/CustomCalendar';
-import DurationSelector from '../components/DurationSelector';
-import BookingTimeSelector from '../components/BookingTimeSelector';
+import BookingTimeWheels from '../components/BookingTimeWheels';
 import useBookingViewModel from '../../viewmodels/useBookingViewModel';
 
 const GREEN = '#B6FF00';
@@ -54,13 +53,14 @@ const BookingScreen = ({ navigation, route }) => {
     endTime,
     cleaningEndTime,
     changeoverDurationMinutes,
-    slots,
+    startOptions,
+    endOptions,
     selectedSlotIsValid,
     formatDate,
     formatTime,
     selectDate,
     selectTime,
-    selectDuration,
+    selectEndTime,
     selectBookingType,
     syncBookingParams,
     refreshAvailability,
@@ -291,33 +291,20 @@ const BookingScreen = ({ navigation, route }) => {
         </View>
 
         {/* Time Selection */}
-        <View className="mb-6">
-          <BookingTimeSelector
-            slots={slots}
-            selectedStartTime={selectedSlot?.startTime}
-            onSelectSlot={selectTime}
-            formatTime={formatTime}
-            formatPrice={(price, currency = 'LKR') => (
-              `${currency} ${Number(price).toLocaleString('en-LK')}`
-            )}
+        <View className="mb-6 bg-[#171717] rounded-2xl border border-[#303030] p-4">
+          <Text className="text-white text-lg font-bold mb-4">Select Time</Text>
+          <BookingTimeWheels
+            startOptions={startOptions}
+            endOptions={endOptions}
+            selectedStartTime={selectedTime}
+            selectedEndTime={endTime}
+            onSelectStart={selectTime}
+            onSelectEnd={(option) => option && selectEndTime(option.duration.id)}
             loading={availabilityLoading || podsLoading || durationsLoading}
-            error={availabilityError || podsError || durationsError}
           />
-        </View>
-
-        {/* Duration */}
-        <View className="mb-6">
-          <Text className="text-white text-lg font-bold mb-4">
-            Session Duration
-          </Text>
-
-          <DurationSelector
-            durations={durations}
-            selectedDurationId={selectedDuration?.id}
-            onSelectDuration={selectDuration}
-            loading={durationsLoading}
-            error={durationsError}
-          />
+          {(availabilityError || podsError || durationsError) && (
+            <Text className="text-red-400 text-xs mt-3">{availabilityError || podsError || durationsError}</Text>
+          )}
         </View>
 
         {/* Booking Type */}

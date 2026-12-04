@@ -16,7 +16,6 @@ import {
   Bell,
   UserRound,
   CalendarDays,
-  Clock,
   ChevronRight,
   MessageCircle,
 } from 'lucide-react-native';
@@ -26,8 +25,7 @@ import apiClient from '../../services/api/apiClient';
 import useHomeViewModel from '../../viewmodels/useHomeViewModel';
 import useBookingViewModel from '../../viewmodels/useBookingViewModel';
 import CustomCalendar from '../components/CustomCalendar';
-import DurationSelector from '../components/DurationSelector';
-import BookingTimeSelector from '../components/BookingTimeSelector';
+import BookingTimeWheels from '../components/BookingTimeWheels';
 
 const GREEN = '#B6FF00';
 const BACKGROUND = '#000000';
@@ -44,7 +42,6 @@ const HomeScreen = ({ navigation }) => {
   const [bookingLoading, setBookingLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
-  const [showTimePicker, setShowTimePicker] = useState(false);
   const { connectionStatus, cafeItems, updates } = useHomeViewModel();
   const {
     selectedPod,
@@ -65,10 +62,11 @@ const HomeScreen = ({ navigation }) => {
     totalCurrency,
     endTime,
     cleaningEndTime,
-    slots,
+    startOptions,
+    endOptions,
     selectedSlotIsValid,
     handleDateChange,
-    handleDurationChange,
+    selectEndTime,
     handleTimeSelect,
     formatDate,
     formatTime,
@@ -185,7 +183,6 @@ const HomeScreen = ({ navigation }) => {
         'Please select a valid available start time.'
       );
 
-      setShowTimePicker(true);
       return;
     }
 
@@ -424,8 +421,8 @@ const bookingDuration =
           </View>
 
           {/* Date and Start Time */}
-          <View className="flex-row gap-3">
-            <View className="flex-1">
+          <View>
+            <View className="w-full">
               <Text className="text-[#A0A0A0] text-xs mb-2">
                 Date
               </Text>
@@ -434,7 +431,6 @@ const bookingDuration =
                 className="h-12 bg-[#222222] border border-[#303030] rounded-xl px-3 flex-row items-center justify-between"
                 onPress={() => {
                   setShowCalendar(!showCalendar);
-                  setShowTimePicker(false);
                 }}
               >
                 <Text className="text-white text-xs">
@@ -445,31 +441,6 @@ const bookingDuration =
               </TouchableOpacity>
             </View>
 
-            <View className="flex-1">
-              <Text className="text-[#A0A0A0] text-xs mb-2">
-                Start Time
-              </Text>
-
-              <TouchableOpacity
-                className={`h-12 border rounded-xl px-3 flex-row items-center justify-between ${
-                  selectedSlotIsValid
-                    ? 'bg-[#222222] border-[#303030]'
-                    : 'bg-[#1e2614] border-[#B6FF00]'
-                }`}
-                onPress={() => {
-                  setShowTimePicker(!showTimePicker);
-                  setShowCalendar(false);
-                }}
-              >
-                <Text className="text-white text-xs">
-                  {selectedSlotIsValid
-                    ? formatTime(selectedTime)
-                    : 'Select a slot'}
-                </Text>
-
-                <Clock size={16} color={MUTED} />
-              </TouchableOpacity>
-            </View>
           </View>
 
           {/* Custom Calendar */}
@@ -480,43 +451,25 @@ const bookingDuration =
                 onDateSelect={(date) => {
                   handleDateChange(date);
                   setShowCalendar(false);
-                  setShowTimePicker(false);
                 }}
               />
             </View>
           )}
 
           {/* Time Slots */}
-          {showTimePicker && (
-            <View className="mt-5">
-              <BookingTimeSelector
-                slots={slots}
-                selectedStartTime={selectedSlot?.startTime}
-                onSelectSlot={(slot) => {
-                  handleTimeSelect(slot);
-                  setShowTimePicker(false);
-                }}
-                formatTime={formatTime}
-                formatPrice={formatPrice}
-                loading={availabilityLoading || durationsLoading || podsLoading}
-                error={availabilityError || podsError || durationsError}
-              />
-            </View>
-          )}
-
-          {/* Duration */}
           <View className="mt-5">
-            <Text className="text-[#A0A0A0] text-xs mb-3">
-              Duration
-            </Text>
-
-            <DurationSelector
-              durations={durations}
-              selectedDurationId={selectedDuration?.id}
-              onSelectDuration={handleDurationChange}
-              loading={durationsLoading}
-              error={durationsError}
+            <BookingTimeWheels
+              startOptions={startOptions}
+              endOptions={endOptions}
+              selectedStartTime={selectedTime}
+              selectedEndTime={endTime}
+              onSelectStart={handleTimeSelect}
+              onSelectEnd={(option) => option && selectEndTime(option.duration.id)}
+              loading={availabilityLoading || durationsLoading || podsLoading}
             />
+            {(availabilityError || podsError || durationsError) && (
+              <Text className="text-red-400 text-xs mt-2">{availabilityError || podsError || durationsError}</Text>
+            )}
           </View>
 
           {/* Booking Type */}
