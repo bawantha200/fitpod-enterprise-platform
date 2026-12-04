@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, CalendarDays, Clock3, RotateCw } from 'lucide-react-native';
+import { ArrowLeft, CalendarDays, Clock3 } from 'lucide-react-native';
 import Text from '../components/AppText';
 import AccessPassCard from '../components/AccessPassCard';
 import apiClient from '../../services/api/apiClient';
@@ -113,16 +113,14 @@ const BookingDetailsScreen = ({ navigation, route }) => {
     <SafeAreaView style={{ flex: 1, backgroundColor: '#000000' }} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
       <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 18 }}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 52  }}
       >
         <View className="flex-row items-center justify-between pt-4">
           <TouchableOpacity className="h-10 w-10 items-center justify-center rounded-full border border-[#303030] bg-[#171717]" onPress={() => navigation.goBack()} accessibilityLabel="Go back">
             <ArrowLeft size={20} color="#FFFFFF" />
           </TouchableOpacity>
           <Text className="text-lg font-bold text-white">Booking Details</Text>
-          <TouchableOpacity className="h-10 w-10 items-center justify-center rounded-full border border-[#303030] bg-[#171717]" onPress={loadBooking} accessibilityLabel="Refresh booking details">
-            <RotateCw size={17} color={GREEN} />
-          </TouchableOpacity>
+          <View className="h-10 w-10" />
         </View>
 
         {loading && !booking ? <View className="items-center py-16"><ActivityIndicator size="large" color={GREEN} /><Text className="mt-3 text-sm text-[#A0A0A0]">Loading details…</Text></View> : null}

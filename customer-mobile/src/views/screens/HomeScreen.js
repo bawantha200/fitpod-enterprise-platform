@@ -9,6 +9,7 @@ import {
   Alert,
   Image,
   StyleSheet,
+  RefreshControl,
 } from 'react-native';
 
 import {
@@ -41,6 +42,7 @@ const HomeScreen = ({ navigation }) => {
   const [banner, setBanner] = useState(null);
   const [nextBooking, setNextBooking] = useState(null);
   const [bookingLoading, setBookingLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const { connectionStatus, cafeItems, updates } = useHomeViewModel();
@@ -71,68 +73,87 @@ const HomeScreen = ({ navigation }) => {
     formatDate,
     formatTime,
     getPaymentNavigationParams,
+    refreshAvailability,
   } = useBookingViewModel();
 
-  useEffect(() => {
-    const loadUser = async () => {
-      try {
-        const response = await apiClient.get('/auth/me');
-        setUserName(response.data.data.name || 'Customer');
-      } catch (error) {
-        console.log('Failed to load user:', error.message);
-      }
-    };
+  const loadUser = async () => {
+    try {
+      const response = await apiClient.get('/auth/me');
+      setUserName(response.data.data.name || 'Customer');
+    } catch (error) {
+      console.log('Failed to load user:', error.message);
+    }
+  };
 
+  const loadBanner = async () => {
+    try {
+      const response = await apiClient.get('/banners/active');
+      setBanner(response.data.data);
+    } catch (error) {
+      console.log('Failed to load banner:', error.message);
+    }
+  };
+
+  const loadNextBooking = async () => {
+    try {
+      const response = await apiClient.get('/bookings/my');
+
+      const bookings = response.data?.data?.bookings || [];
+      const now = new Date();
+
+      const upcomingBookings = bookings
+        .filter((booking) => {
+          return (
+            booking.payment_status === 'COMPLETED' &&
+            new Date(booking.start_time) > now
+          );
+        })
+        .sort(
+          (a, b) =>
+            new Date(a.start_time) - new Date(b.start_time)
+        );
+
+      setNextBooking(upcomingBookings[0] || null);
+    } catch (error) {
+      console.log(
+        'Failed to load upcoming booking:',
+        error.response?.data || error.message
+      );
+      setNextBooking(null);
+    } finally {
+      setBookingLoading(false);
+    }
+  };
+
+  useEffect(() => {
     loadUser();
   }, []);
 
   useEffect(() => {
-    const loadBanner = async () => {
-      try {
-        const response = await apiClient.get('/banners/active');
-        setBanner(response.data.data);
-      } catch (error) {
-        console.log('Failed to load banner:', error.message);
-      }
-    };
-
     loadBanner();
   }, []);
 
   useEffect(() => {
-    const loadNextBooking = async () => {
-      try {
-        const response = await apiClient.get('/bookings/my');
-
-        const bookings = response.data?.data?.bookings || [];
-        const now = new Date();
-
-        const upcomingBookings = bookings
-          .filter((booking) => {
-            return (
-              booking.payment_status === 'COMPLETED' &&
-              new Date(booking.start_time) > now
-            );
-          })
-          .sort(
-            (a, b) =>
-              new Date(a.start_time) - new Date(b.start_time)
-          );
-
-        setNextBooking(upcomingBookings[0] || null);
-      } catch (error) {
-        console.log(
-          'Failed to load upcoming booking:',
-          error.response?.data || error.message
-        );
-        setNextBooking(null);
-      } finally {
-        setBookingLoading(false);
-      }
-    };
-
     loadNextBooking();
   }, []);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        loadUser(),
+        loadBanner(),
+        loadNextBooking(),
+      ]);
+      if (refreshAvailability) {
+        refreshAvailability();
+      }
+    } catch (error) {
+      console.log('Failed to refresh HomeScreen:', error.message);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   // Navigation
   const goTo = (screenName) => {
@@ -234,6 +255,14 @@ const bookingDuration =
           paddingHorizontal: 20,
           paddingBottom: 30,
         }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={GREEN}
+            colors={[GREEN]}
+          />
+        }
       >
 
         {/* Header */}
@@ -285,83 +314,82 @@ const bookingDuration =
         </View>
 
         {/* Hero Banner */}
-{/* Hero Banner */}
-<View
-  style={{
-    height: 155,
-    width: '100%',
-    borderRadius: 16,
-    overflow: 'hidden',
-    backgroundColor: '#242424',
-    marginBottom: 20,
-  }}
->
-  {/* Background Image */}
-  {banner?.image_url && (
-    <View
-      pointerEvents="none"
-      style={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-      }}
-    >
-      <Image
-        source={{ uri: banner.image_url }}
-        style={{
-          width: '100%',
-          height: '100%',
-        }}
-        resizeMode="cover"
-      />
-    </View>
-  )}
+        <View
+          style={{
+            height: 155,
+            width: '100%',
+            borderRadius: 16,
+            overflow: 'hidden',
+            backgroundColor: '#242424',
+            marginBottom: 20,
+          }}
+        >
+          {/* Background Image */}
+          {banner?.image_url && (
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+              }}
+            >
+              <Image
+                source={{ uri: banner.image_url }}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                }}
+                resizeMode="cover"
+              />
+            </View>
+          )}
 
-  {/* Dark Overlay */}
-  <View
-    pointerEvents="none"
-    style={{
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      backgroundColor: 'rgba(0,0,0,0.5)',
-    }}
-  />
+          {/* Dark Overlay */}
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: 'rgba(0,0,0,0.5)',
+            }}
+          />
 
-  {/* Content */}
-  <View
-    style={{
-      flex: 1,
-      justifyContent: 'flex-end',
-      padding: 20,
-    }}
-  >
-    <Text
-      style={{
-        color: WHITE,
-        fontSize: 23,
-        fontWeight: '800',
-        maxWidth: 230,
-      }}
-    >
-      {banner?.title || 'Big energy. Just your space.'}
-    </Text>
+          {/* Content */}
+          <View
+            style={{
+              flex: 1,
+              justifyContent: 'flex-end',
+              padding: 20,
+            }}
+          >
+            <Text
+              style={{
+                color: WHITE,
+                fontSize: 23,
+                fontWeight: '800',
+                maxWidth: 230,
+              }}
+            >
+              {banner?.title || 'Big energy. Just your space.'}
+            </Text>
 
-    <View
-      style={{
-        width: 40,
-        height: 4,
-        backgroundColor: GREEN,
-        borderRadius: 10,
-        marginTop: 12,
-      }}
-    />
-  </View>
-</View>
+            <View
+              style={{
+                width: 40,
+                height: 4,
+                backgroundColor: GREEN,
+                borderRadius: 10,
+                marginTop: 12,
+              }}
+            />
+          </View>
+        </View>
 
         {/* Pod Information */}
         <View className="mb-6">
@@ -423,10 +451,10 @@ const bookingDuration =
               </Text>
 
               <TouchableOpacity
-                className={`h-12 bg-[#222222] border rounded-xl px-3 flex-row items-center justify-between ${
+                className={`h-12 border rounded-xl px-3 flex-row items-center justify-between ${
                   selectedSlotIsValid
-                    ? 'border-[#303030]'
-                    : 'border-red-500'
+                    ? 'bg-[#222222] border-[#303030]'
+                    : 'bg-[#1e2614] border-[#B6FF00]'
                 }`}
                 onPress={() => {
                   setShowTimePicker(!showTimePicker);
@@ -565,113 +593,112 @@ const bookingDuration =
         </View>
 
         {/* Upcoming Session */}
-{/* Upcoming Session */}
-<View className="mb-7">
-  <Text className="text-white text-lg font-bold mb-4">
-    Your next private session
-  </Text>
+        <View className="mb-7">
+          <Text className="text-white text-lg font-bold mb-4">
+            Your next private session
+          </Text>
 
-  <View className="bg-[#171717] border border-[#303030] rounded-2xl p-4">
-    {bookingLoading ? (
-      <Text className="text-[#A0A0A0] text-sm">
-        Loading your upcoming booking...
-      </Text>
-    ) : nextBooking ? (
-      <>
-        <View className="flex-row gap-2 mb-4">
-          {['UPCOMING', 'PAID'].map((badge) => (
-            <View
-              key={badge}
-              className="border border-[#B6FF00] rounded-full px-3 py-1"
-            >
-              <Text className="text-[#B6FF00] text-[9px] font-bold">
-                {badge}
+          <View className="bg-[#171717] border border-[#303030] rounded-2xl p-4">
+            {bookingLoading ? (
+              <Text className="text-[#A0A0A0] text-sm">
+                Loading your upcoming booking...
               </Text>
-            </View>
-          ))}
+            ) : nextBooking ? (
+              <>
+                <View className="flex-row gap-2 mb-4">
+                  {['UPCOMING', 'PAID'].map((badge) => (
+                    <View
+                      key={badge}
+                      className="border border-[#B6FF00] rounded-full px-3 py-1"
+                    >
+                      <Text className="text-[#B6FF00] text-[9px] font-bold">
+                        {badge}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+
+                <Text className="text-white text-base font-bold">
+                  {nextBooking.pod_name || 'FitPod Private Fitness Pod'}
+                </Text>
+
+                <Text className="text-[#A0A0A0] text-xs mt-2">
+                  {new Date(nextBooking.start_time).toLocaleDateString('en-US', {
+                    weekday: 'short',
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                    timeZone: 'Asia/Colombo',
+                  })}
+                  {' · '}
+                  {new Date(nextBooking.start_time).toLocaleTimeString('en-US', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true,
+                    timeZone: 'Asia/Colombo',
+                  })}
+                  {'–'}
+                  {new Date(nextBooking.end_time).toLocaleTimeString('en-US', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true,
+                    timeZone: 'Asia/Colombo',
+                  })}
+                </Text>
+
+                <View className="flex-row justify-between items-center mt-4">
+                  <Text className="text-[#A0A0A0] text-xs">
+                    {nextBooking.booking_type === 'SOLO'
+                      ? 'Individual'
+                      : nextBooking.booking_type === 'SHARED'
+                        ? 'Group'
+                        : nextBooking.booking_type}
+                    {' · '}
+                    {bookingDuration}
+                  </Text>
+
+                  <Text className="text-[#B6FF00] font-bold">
+                    Rs. {Number(nextBooking.total_amount).toLocaleString('en-LK')}
+                  </Text>
+                </View>
+
+                <Text className="text-[#777777] text-[10px] mt-3">
+                  Booking ID: {nextBooking.id.slice(0, 8).toUpperCase()}
+                </Text>
+
+                <TouchableOpacity
+                  className="mt-4 h-11 rounded-lg border border-[#B6FF00] items-center justify-center"
+                  onPress={() => goTo('BookingHistory')}
+                  activeOpacity={0.85}
+                >
+                  <Text className="text-[#B6FF00] text-xs font-bold">
+                    View Booking
+                  </Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <Text className="text-white text-base font-bold">
+                  No upcoming bookings
+                </Text>
+
+                <Text className="text-[#A0A0A0] text-xs mt-2">
+                  You don't have any upcoming paid sessions.
+                </Text>
+
+                <TouchableOpacity
+                  className="mt-4 h-11 rounded-lg border border-[#B6FF00] items-center justify-center"
+                  onPress={() => goTo('BookingHistory')}
+                  activeOpacity={0.85}
+                >
+                  <Text className="text-[#B6FF00] text-xs font-bold">
+                    View Bookings
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
+          </View>
         </View>
-
-        <Text className="text-white text-base font-bold">
-          {nextBooking.pod_name || 'FitPod Private Fitness Pod'}
-        </Text>
-
-        <Text className="text-[#A0A0A0] text-xs mt-2">
-          {new Date(nextBooking.start_time).toLocaleDateString('en-US', {
-            weekday: 'short',
-            day: '2-digit',
-            month: 'short',
-            year: 'numeric',
-            timeZone: 'Asia/Colombo',
-          })}
-          {' · '}
-          {new Date(nextBooking.start_time).toLocaleTimeString('en-US', {
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: true,
-            timeZone: 'Asia/Colombo',
-          })}
-          {'–'}
-          {new Date(nextBooking.end_time).toLocaleTimeString('en-US', {
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: true,
-            timeZone: 'Asia/Colombo',
-          })}
-        </Text>
-
-        <View className="flex-row justify-between items-center mt-4">
-          <Text className="text-[#A0A0A0] text-xs">
-            {nextBooking.booking_type === 'SOLO'
-              ? 'Individual'
-              : nextBooking.booking_type === 'SHARED'
-                ? 'Group'
-                : nextBooking.booking_type}
-            {' · '}
-            {bookingDuration}
-          </Text>
-
-          <Text className="text-[#B6FF00] font-bold">
-            Rs. {Number(nextBooking.total_amount).toLocaleString('en-LK')}
-          </Text>
-        </View>
-
-        <Text className="text-[#777777] text-[10px] mt-3">
-          Booking ID: {nextBooking.id.slice(0, 8).toUpperCase()}
-        </Text>
-
-        <TouchableOpacity
-          className="mt-4 h-11 rounded-lg border border-[#B6FF00] items-center justify-center"
-          onPress={() => goTo('BookingHistory')}
-          activeOpacity={0.85}
-        >
-          <Text className="text-[#B6FF00] text-xs font-bold">
-            View Booking
-          </Text>
-        </TouchableOpacity>
-      </>
-    ) : (
-      <>
-        <Text className="text-white text-base font-bold">
-          No upcoming bookings
-        </Text>
-
-        <Text className="text-[#A0A0A0] text-xs mt-2">
-          You don't have any upcoming paid sessions.
-        </Text>
-
-        <TouchableOpacity
-          className="mt-4 h-11 rounded-lg border border-[#B6FF00] items-center justify-center"
-          onPress={() => goTo('BookingHistory')}
-          activeOpacity={0.85}
-        >
-          <Text className="text-[#B6FF00] text-xs font-bold">
-            View Bookings
-          </Text>
-        </TouchableOpacity>
-      </>
-    )}
-  </View>
-</View>
 
         {/* Cafe */}
         <View className="mb-7">
