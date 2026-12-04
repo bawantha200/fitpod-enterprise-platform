@@ -11,16 +11,12 @@ import {
   ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Mail, Lock, Eye, EyeOff } from 'lucide-react-native';
-import {
-  API_BASE_URL,
-  TOKEN_KEY,
-  USER_KEY,
-  REMEMBER_KEY,
-} from '../../config/api';
+import { API_BASE_URL } from '../../config/api';
+import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
 
 const LoginScreen = ({ navigation }) => {
+  const { establishSession } = useAuthSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -86,14 +82,9 @@ const LoginScreen = ({ navigation }) => {
         return;
       }
 
-      await AsyncStorage.multiSet([
-        [TOKEN_KEY, token],
-        [USER_KEY, JSON.stringify(user)],
-        [REMEMBER_KEY, rememberMe ? 'true' : 'false'],
-      ]);
+      await establishSession(token, user, rememberMe);
 
       console.log('LOGIN SUCCESSFUL');
-      navigation.replace('MainTabs');
     } catch (error) {
       console.error('LOGIN FETCH ERROR:', error);
       showMessage(
