@@ -7,6 +7,7 @@ const pool = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
 const walletRoutes = require("./routes/walletRoutes");
 const bookingRoutes = require("./routes/bookingRoutes");
+const friendRoutes = require("./routes/friendRoutes");
 
 const notFoundMiddleware = require("./middleware/notFoundMiddleware");
 const errorMiddleware = require("./middleware/errorMiddleware");
@@ -29,7 +30,11 @@ app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
 
 app.use((req, res, next) => {
-  console.log('Request Body:', req.body);
+  if (req.method === "POST" && /^\/api\/auth\/(google|facebook)$/.test(req.path)) {
+    console.log("Request Body: [social authentication credentials redacted]");
+  } else {
+    console.log('Request Body:', req.body);
+  }
   next();
 });
 
@@ -79,6 +84,7 @@ app.get("/api/health", async (req, res, next) => {
 // API Routes
 app.use("/api/wallet", walletRoutes);
 app.use("/api/bookings", bookingRoutes);
+app.use("/api/friends", friendRoutes);
 
 app.use("/api/auth", authLimiter, authRoutes); 
 
