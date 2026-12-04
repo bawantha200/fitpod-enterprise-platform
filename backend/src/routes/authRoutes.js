@@ -16,6 +16,9 @@ router.post(
   authController.login
 );
 
+router.post("/google", authController.googleLogin);
+router.post("/facebook", authController.facebookLogin);
+
 router.get("/me", authController.getMe);
 
 module.exports = router;

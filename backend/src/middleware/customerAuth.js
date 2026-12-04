@@ -1,0 +1,40 @@
+const jwt = require("jsonwebtoken");
+const pool = require("../config/db");
+
+const customerAuth = async (req, res, next) => {
+  try {
+    const authorization = req.headers.authorization;
+    if (!authorization?.startsWith("Bearer ")) {
+      return res.status(401).json({ success: false, message: "Authentication required" });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(authorization.slice(7), process.env.JWT_SECRET);
+    } catch (error) {
+      return res.status(401).json({ success: false, message: "Invalid or expired token" });
+    }
+
+    if (!decoded.userId) {
+      return res.status(401).json({ success: false, message: "Invalid or expired token" });
+    }
+
+    const result = await pool.query(
+      `SELECT u.id FROM users u
+       JOIN customer_profiles cp ON cp.user_id = u.id
+       WHERE u.id = $1 AND u.user_type = 'CUSTOMER'
+         AND u.account_status = 'ACTIVE' AND u.deleted_at IS NULL`,
+      [decoded.userId]
+    );
+    if (result.rowCount === 0) {
+      return res.status(403).json({ success: false, message: "An active customer account is required" });
+    }
+
+    req.user = { id: result.rows[0].id, userId: result.rows[0].id };
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
+module.exports = customerAuth;
