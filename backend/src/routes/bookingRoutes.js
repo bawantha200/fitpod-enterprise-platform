@@ -25,11 +25,18 @@ router.post('/', requireCustomerAuth, createBookingValidators, validateRequest, 
 
 // List the authenticated customer's bookings. Keep this before /:bookingId.
 router.get('/mine', requireCustomerAuth, bookingController.getMyBookings);
+router.get('/payhere/:orderId', requireCustomerAuth, bookingController.getPayherePayment);
 
 // Get booking details (Authenticated customer)
 router.get('/:bookingId', requireCustomerAuth, bookingController.getBookingById);
 
 // Charge an authenticated customer's wallet for an existing booking hold.
+router.post(
+  '/:bookingId/payhere',
+  requireCustomerAuth,
+  bookingController.createPayherePayment
+);
+
 router.post(
   '/:bookingId/pay-wallet',
   requireCustomerAuth,

@@ -2,6 +2,7 @@
 const pool = require('../config/db'); // path eka oyage folder ekata anuwa check karanna
 const walletRepository = require('../repositories/walletRepository');
 const payhere = require('../services/payhereService');
+const bookingRepository = require('../repositories/bookingRepository');
 
 const MAX_TOPUP = 1000000; // sanity limit, change as you like
 
@@ -198,6 +199,16 @@ const payhereNotify = async (req, res, next) => {
     if (!payhere.verifyNotification(body)) {
       console.warn('PayHere notify: invalid signature', body.order_id);
       return res.status(400).send('Invalid signature');
+    }
+
+    const bookingPayment = await pool.query(`SELECT id, amount FROM payments WHERE merchant_order_id=$1 AND payment_type='BOOKING'`, [body.order_id]);
+    if (bookingPayment.rows[0]) {
+      const payment = bookingPayment.rows[0];
+      if (Number(body.payhere_amount) !== Number(payment.amount) || body.payhere_currency !== 'LKR') return res.status(400).send('Amount mismatch');
+      const statusCode = Number(body.status_code);
+      if (statusCode === 2) await bookingRepository.markPayhereBookingPaid({ orderId: body.order_id, paymentId: body.payment_id });
+      else if ([-1, -2, -3].includes(statusCode)) await pool.query(`UPDATE payments SET status='FAILED' WHERE id=$1 AND status='PENDING'`, [payment.id]);
+      return res.status(200).send('OK');
     }
 
     const topup = await walletRepository.findTopupByOrderId(body.order_id);

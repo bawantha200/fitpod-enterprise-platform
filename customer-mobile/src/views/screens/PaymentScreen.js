@@ -160,7 +160,15 @@ const PaymentScreen = ({ navigation, route }) => {
     try {
       setLoading(true);
 
-      const result = await startPayment({ amount: totalPrice });
+      const created = await apiClient.post('/bookings', {
+        bookingType: 'SOLO',
+        startTime: booking.startTime,
+        podId: booking.selectedPodId || booking.selectedPod.id,
+        durationId: booking.durationId,
+      });
+      const bookingId = created.data?.data?.booking?.id;
+      if (!bookingId) throw new Error('The booking could not be created.');
+      const result = await startPayment({ amount: totalPrice, bookingId });
 
       if (result.status === 'cancelled') return;
 
@@ -172,11 +180,14 @@ const PaymentScreen = ({ navigation, route }) => {
         return;
       }
 
-      await loadBalance();
-      Alert.alert(
-        'Wallet topped up',
-        'PayHere added funds to your wallet. Confirm this booking again using Wallet payment.'
-      );
+      const paidBooking = result.booking;
+      goToAccessPass('PAYHERE', {
+        bookingId: paidBooking.id,
+        status: paidBooking.payment_status,
+        amount: paidBooking.total_amount,
+        passcode: paidBooking.access_passcode,
+        passcodeStatus: paidBooking.passcode_mode,
+      });
     } catch (error) {
       Alert.alert('Payment failed', error.message);
     } finally {
