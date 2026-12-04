@@ -5,42 +5,30 @@ import {
   Text,
   ScrollView,
   TouchableOpacity,
-  Image,
   Switch,
   Alert,
   Platform,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
+import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
+  const { user: sessionUser, signOut } = useAuthSession();
 
   const [bookingNotifications, setBookingNotifications] = useState(true);
   const [offersNotifications, setOffersNotifications] = useState(false);
 
-  // Replace these sample values with logged-in user data.
   const user = {
-    name: 'Nethmi Perera',
-    email: 'nethmi.perera@example.com',
-    location: 'Colombo, Sri Lanka',
+    name: sessionUser?.name || 'Customer',
+    email: sessionUser?.email || '',
   };
 
   const handleLogout = async () => {
     const logoutAction = async () => {
       try {
-        await AsyncStorage.multiRemove([
-          'authToken',
-          'user',
-          'fitpod_token',
-          'fitpod_user',
-        ]);
-
-        navigation.reset({
-          index: 0,
-          routes: [{ name: 'Login' }],
-        });
+        await signOut();
       } catch (error) {
         console.log('Logout Error:', error);
         Alert.alert('Error', 'Unable to logout. Please try again.');
@@ -73,20 +61,21 @@ const ProfileScreen = () => {
   );
 
   const DetailRow = ({ label, value, icon }) => (
-    <View className="flex-row items-center justify-between py-4 border-b border-[#242424] last:border-b-0">
+    <View className="flex-row items-center justify-between py-4 border-b border-[#242424]">
       <View className="flex-row items-center">
         <View className="w-10 h-10 rounded-xl bg-[#202020] items-center justify-center mr-3">
           <Ionicons name={icon} size={19} color="#C6F135" />
         </View>
         <Text className="text-gray-400 text-sm">{label}</Text>
       </View>
+
       <Text className="text-white text-sm font-medium flex-1 text-right ml-3">
         {value}
       </Text>
     </View>
   );
 
-  const SettingsRow = ({ title, subtitle, icon, rightIcon = 'chevron-forward' }) => (
+  const SettingsRow = ({ title, subtitle, icon }) => (
     <TouchableOpacity
       activeOpacity={0.7}
       className="flex-row items-center py-4 border-b border-[#242424]"
@@ -100,7 +89,7 @@ const ProfileScreen = () => {
         <Text className="text-gray-500 text-xs mt-1">{subtitle}</Text>
       </View>
 
-      <Ionicons name={rightIcon} size={20} color="#777777" />
+      <Ionicons name="chevron-forward" size={20} color="#777777" />
     </TouchableOpacity>
   );
 
@@ -153,12 +142,6 @@ const ProfileScreen = () => {
               <Text className="text-gray-400 text-xs mt-1">
                 {user.email}
               </Text>
-              <View className="flex-row items-center mt-2">
-                <Ionicons name="location-outline" size={14} color="#C6F135" />
-                <Text className="text-gray-500 text-xs ml-1">
-                  {user.location}
-                </Text>
-              </View>
             </View>
           </View>
 
@@ -187,12 +170,74 @@ const ProfileScreen = () => {
               value={user.email}
               icon="mail-outline"
             />
-            <DetailRow
-              label="Location"
-              value={user.location}
-              icon="location-outline"
-            />
           </View>
+        </View>
+
+        {/* Customer Friend Requests */}
+        <View className="px-6 mt-8">
+          <SectionTitle>Friends</SectionTitle>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('Friends')}
+            className="bg-[#151515] border border-[#343D20] rounded-2xl p-5 flex-row items-center"
+          >
+            <View className="w-14 h-14 rounded-2xl bg-[#252D17] items-center justify-center">
+              <Ionicons name="people-outline" size={27} color="#C6F135" />
+            </View>
+
+            <View className="flex-1 ml-4">
+              <Text className="text-white text-base font-bold">Find Friends</Text>
+              <Text className="text-gray-400 text-xs mt-1">
+                Manage requests and see your friends.
+              </Text>
+            </View>
+
+            <Ionicons name="chevron-forward" size={23} color="#C6F135" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Group Booking */}
+        <View className="px-6 mt-8">
+          <SectionTitle>Group Booking</SectionTitle>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('GroupBookingChooseFriends')}
+            className="bg-[#151515] border border-[#343D20] rounded-2xl p-5"
+          >
+            <View className="flex-row items-center">
+              <View className="w-14 h-14 rounded-2xl bg-[#252D17] items-center justify-center">
+                <Ionicons name="people-outline" size={28} color="#C6F135" />
+              </View>
+
+              <View className="flex-1 ml-4">
+                <Text className="text-white text-base font-bold">
+                  Bring Your People
+                </Text>
+                <Text className="text-gray-400 text-xs mt-1">
+                  Book a pod together and split the cost equally.
+                </Text>
+              </View>
+
+              <Ionicons name="chevron-forward" size={23} color="#C6F135" />
+            </View>
+
+            <View className="h-px bg-[#303030] my-4" />
+
+            <View className="flex-row items-center justify-between">
+              <View className="flex-row items-center">
+                <Ionicons name="people" size={16} color="#C6F135" />
+                <Text className="text-gray-300 text-xs ml-2">
+                  Up to 4 participants
+                </Text>
+              </View>
+
+              <Text className="text-[#C6F135] text-xs font-bold">
+                Explore Group Booking
+              </Text>
+            </View>
+          </TouchableOpacity>
         </View>
 
         {/* Account Settings */}
