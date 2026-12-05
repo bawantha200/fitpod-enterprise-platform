@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Text from '../components/AppText';
 
 import {
@@ -8,6 +8,7 @@ import {
   StatusBar,
   Alert,
   ActivityIndicator,
+  AppState,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -24,6 +25,13 @@ import {
 import CustomCalendar from '../components/CustomCalendar';
 import BookingTimeWheels from '../components/BookingTimeWheels';
 import useBookingViewModel from '../../viewmodels/useBookingViewModel';
+import {
+  consumeExpiredBookingHold,
+  createBookingHold,
+  getActiveBookingHold,
+  getBookingHoldRemainingSeconds,
+  validateActiveBookingHold,
+} from '../../services/bookingHoldService';
 
 const GREEN = '#B6FF00';
 const WHITE = '#FFFFFF';
@@ -65,8 +73,24 @@ const BookingScreen = ({ navigation, route }) => {
     syncBookingParams,
     refreshAvailability,
     getPaymentNavigationParams,
+    clearSelectedTime,
   } = useBookingViewModel();
   const firstFocus = useRef(true);
+  const [creatingHold, setCreatingHold] = useState(false);
+  const creatingHoldRef = useRef(false);
+  const [activeHold, setActiveHold] = useState(() => getActiveBookingHold());
+  const [, setHoldTick] = useState(0);
+
+  const syncActiveHold = useCallback(() => {
+    const hold = getActiveBookingHold();
+    const expired = consumeExpiredBookingHold();
+    setActiveHold(hold);
+    if (expired) {
+      clearSelectedTime();
+      refreshAvailability();
+    }
+    setHoldTick((tick) => tick + 1);
+  }, [clearSelectedTime, refreshAvailability]);
 
   useEffect(() => {
     syncBookingParams(params);
@@ -85,13 +109,20 @@ const BookingScreen = ({ navigation, route }) => {
 
   useFocusEffect(
     useCallback(() => {
+      syncActiveHold();
       if (firstFocus.current) {
         firstFocus.current = false;
-        return undefined;
       }
-      refreshAvailability();
-      return undefined;
-    }, [refreshAvailability])
+      else refreshAvailability();
+      const timer = setInterval(syncActiveHold, 1000);
+      const subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active') syncActiveHold();
+      });
+      return () => {
+        clearInterval(timer);
+        subscription.remove();
+      };
+    }, [refreshAvailability, syncActiveHold])
   );
 
   // Navigate to Pod Details only when user wants to change pod
@@ -115,7 +146,41 @@ const BookingScreen = ({ navigation, route }) => {
 
   // Check selected time
   // Continue with the selected availability
-  const handleContinue = () => {
+  const handleContinue = async () => {
+    if (creatingHoldRef.current) return;
+    const currentHold = getActiveBookingHold();
+    const expiredHold = !currentHold && consumeExpiredBookingHold();
+    if (expiredHold) {
+      setActiveHold(null);
+      clearSelectedTime();
+      refreshAvailability();
+      Alert.alert('Reservation expired', 'Your held time is no longer reserved. Select an available time to continue.');
+      return;
+    }
+    if (currentHold) {
+      creatingHoldRef.current = true;
+      setCreatingHold(true);
+      try {
+        const validated = await validateActiveBookingHold();
+        if (validated.expired || !validated.booking) {
+          clearSelectedTime();
+          refreshAvailability();
+          setActiveHold(null);
+          Alert.alert('Reservation expired', 'Your held time is no longer reserved. Select an available time to continue.');
+          return;
+        }
+        navigation.getParent()?.navigate('Payment', {
+          ...(validated.booking.bookingParams || getPaymentNavigationParams()),
+          bookingHold: validated.booking,
+        });
+      } catch (error) {
+        Alert.alert('Unable to verify reservation', error.response?.data?.message || 'Check your connection and try again.');
+      } finally {
+        creatingHoldRef.current = false;
+        setCreatingHold(false);
+      }
+      return;
+    }
     if (!selectedPodId) {
       Alert.alert(
         'Select a Pod',
@@ -140,8 +205,30 @@ const BookingScreen = ({ navigation, route }) => {
       return;
     }
 
-    navigation.getParent()?.navigate('Payment', getPaymentNavigationParams());
+    creatingHoldRef.current = true;
+    setCreatingHold(true);
+    try {
+      const bookingParams = getPaymentNavigationParams();
+      const heldBooking = await createBookingHold(bookingParams);
+      setActiveHold(heldBooking);
+      navigation.getParent()?.navigate('Payment', {
+        ...bookingParams,
+        bookingHold: heldBooking,
+      });
+    } catch (error) {
+      Alert.alert(
+        error.response?.status === 409 ? 'Time slot no longer available' : 'Unable to reserve this time',
+        error.response?.data?.message || error.message || 'Please choose another available time and try again.'
+      );
+    } finally {
+      creatingHoldRef.current = false;
+      setCreatingHold(false);
+    }
   };
+
+  const activeHoldSeconds = activeHold
+    ? getBookingHoldRemainingSeconds(activeHold)
+    : 0;
 
   return (
     <SafeAreaView
@@ -191,6 +278,31 @@ const BookingScreen = ({ navigation, route }) => {
         }}
         showsVerticalScrollIndicator={false}
       >
+
+        {activeHold && activeHoldSeconds > 0 && (
+          <View className="bg-[#171717] border border-[#B6FF00] rounded-2xl p-4 mb-6">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-[#B6FF00] text-[10px] font-bold tracking-widest">YOUR TEMPORARY RESERVATION</Text>
+              <Text className={`text-lg font-extrabold ${activeHoldSeconds < 60 ? 'text-[#FFB020]' : 'text-[#B6FF00]'}`}>
+                {`${String(Math.floor(activeHoldSeconds / 60)).padStart(2, '0')}:${String(activeHoldSeconds % 60).padStart(2, '0')}`}
+              </Text>
+            </View>
+            <Text className="text-white text-sm font-semibold mt-3">
+              {new Date(activeHold.start_time).toLocaleDateString('en-GB', {
+                weekday: 'short', day: '2-digit', month: 'short', timeZone: 'Asia/Colombo',
+              })}
+              {' · '}
+              {new Date(activeHold.start_time).toLocaleTimeString('en-US', {
+                hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo',
+              })}
+              {' – '}
+              {new Date(activeHold.end_time).toLocaleTimeString('en-US', {
+                hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo',
+              })}
+            </Text>
+            <Text className="text-[#A0A0A0] text-xs mt-1">This time is held for you while you complete payment.</Text>
+          </View>
+        )}
 
         {/* Introduction */}
         <View className="mb-6">
@@ -521,16 +633,17 @@ const BookingScreen = ({ navigation, route }) => {
       >
         <TouchableOpacity
           className={`h-14 rounded-xl flex-row items-center justify-center ${
-            selectedSlotIsValid && selectedPodId && !podsLoading && !availabilityLoading
+            (selectedSlotIsValid || activeHoldSeconds > 0) && selectedPodId && !podsLoading && !availabilityLoading && !creatingHold
               ? 'bg-[#B6FF00]'
               : 'bg-[#555555]'
           }`}
           onPress={handleContinue}
-          disabled={!selectedSlotIsValid || !selectedPodId || podsLoading || podsError || availabilityLoading || durationsLoading || !selectedDuration}
+          disabled={(!selectedSlotIsValid && activeHoldSeconds <= 0) || !selectedPodId || podsLoading || podsError || availabilityLoading || durationsLoading || !selectedDuration || creatingHold}
           activeOpacity={0.85}
         >
+          {creatingHold && <ActivityIndicator color={BACKGROUND} style={{ marginRight: 8 }} />}
           <Text className="text-black font-bold text-sm">
-            Continue to Payment
+            {creatingHold ? 'Checking reservation...' : 'Continue to Payment'}
           </Text>
 
           <ChevronRight

@@ -63,6 +63,7 @@ const getCheckoutStatus = async (
     orderId: result.order_id,
     status: result.payment_status,
     bookingPaymentStatus: result.booking_payment_status,
+    bookingStatus: result.booking_status,
   };
 };
 

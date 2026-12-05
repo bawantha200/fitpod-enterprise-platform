@@ -36,10 +36,11 @@ const openPayHere = (order) => {
   });
 };
 
-export const startBookingPayHerePayment = async (bookingId) => {
+export const startBookingPayHerePayment = async (bookingId, onCheckoutReady) => {
   const checkoutResponse = await apiClient.post(`/bookings/${encodeURIComponent(bookingId)}/payhere`);
   const order = checkoutResponse.data?.data;
   if (!order?.orderId) throw new Error('The booking payment could not be started.');
+  onCheckoutReady?.(order);
 
   const checkout = await openPayHere(order);
   if (checkout.status !== 'completed') {

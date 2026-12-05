@@ -9,6 +9,15 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
     const bookingResult = await client.query(
       `SELECT b.id, b.customer_id, b.total_amount, b.payment_status,
               b.status AS booking_status, b.hold_expires_at,
+              b.booking_type,
+              (b.booking_type <> 'SHARED' OR (
+                EXISTS (SELECT 1 FROM booking_participants bp WHERE bp.booking_id = b.id)
+                AND NOT EXISTS (
+                  SELECT 1 FROM booking_participants bp
+                   WHERE bp.booking_id = b.id AND bp.status IS DISTINCT FROM 'ACCEPTED'
+                )
+              )) AS group_ready,
+              (b.hold_expires_at IS NULL OR b.hold_expires_at <= clock_timestamp()) AS hold_expired,
               u.name, u.email, cp.phone
          FROM bookings b
          JOIN customer_profiles cp ON cp.id = b.customer_id
@@ -20,10 +29,10 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
     const booking = bookingResult.rows[0];
     if (!booking) throw Object.assign(new Error('Booking not found.'), { statusCode: 404 });
     if (
-      booking.booking_status !== 'ACTIVE' ||
+      booking.booking_status !== 'PENDING' ||
       booking.payment_status !== 'PENDING' ||
-      !booking.hold_expires_at ||
-      new Date(booking.hold_expires_at) <= new Date()
+      !booking.group_ready ||
+      booking.hold_expired
     ) {
       throw Object.assign(new Error('Booking hold has expired or is already paid.'), { statusCode: 409 });
     }
@@ -38,15 +47,6 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
       [bookingId]
     );
     let checkoutOrderId = existingResult.rows[0]?.merchant_order_id;
-
-    // Keep the existing booking hold alive while the customer completes checkout.
-    await client.query(
-      `UPDATE bookings
-          SET hold_expires_at = GREATEST(hold_expires_at, clock_timestamp() + INTERVAL '15 minutes'),
-              updated_at = NOW()
-        WHERE id = $1`,
-      [bookingId]
-    );
 
     if (!checkoutOrderId) {
       checkoutOrderId = orderId;
@@ -81,6 +81,7 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
 const getCheckoutStatus = async ({ bookingId, orderId, userId }) => {
   const result = await pool.query(
     `SELECT b.payment_status AS booking_payment_status,
+            b.status AS booking_status,
             p.status AS payment_status, p.merchant_order_id AS order_id
        FROM bookings b
        JOIN customer_profiles cp ON cp.id = b.customer_id
@@ -100,7 +101,16 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
     const result = await client.query(
       `SELECT p.id AS payment_id, p.booking_id, p.amount, p.status AS payment_status,
               b.status AS booking_status, b.payment_status AS booking_payment_status,
-              b.start_time, b.end_time, b.hold_expires_at
+              b.booking_type,
+              (b.booking_type <> 'SHARED' OR (
+                EXISTS (SELECT 1 FROM booking_participants bp WHERE bp.booking_id = b.id)
+                AND NOT EXISTS (
+                  SELECT 1 FROM booking_participants bp
+                   WHERE bp.booking_id = b.id AND bp.status IS DISTINCT FROM 'ACCEPTED'
+                )
+              )) AS group_ready,
+              b.start_time, b.end_time, b.hold_expires_at,
+              (b.hold_expires_at IS NOT NULL AND b.hold_expires_at <= clock_timestamp()) AS hold_expired
          FROM payments p
          JOIN bookings b ON b.id = p.booking_id
         WHERE p.merchant_order_id = $1 AND p.payment_type = 'BOOKING'
@@ -117,7 +127,8 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
       await client.query('ROLLBACK');
       return { outcome: 'amount_mismatch' };
     }
-    if (payment.payment_status !== 'PENDING') {
+    const lateSuccessAfterFailure = payment.payment_status === 'FAILED' && Number(statusCode) === 2;
+    if (payment.payment_status !== 'PENDING' && !lateSuccessAfterFailure) {
       await client.query('COMMIT');
       return { outcome: 'already_processed' };
     }
@@ -139,19 +150,58 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
     }
 
     if (
-      payment.booking_status !== 'ACTIVE' ||
+      payment.booking_status !== 'PENDING' ||
       payment.booking_payment_status !== 'PENDING' ||
-      !payment.hold_expires_at ||
-      new Date(payment.hold_expires_at) <= new Date()
+      !payment.group_ready ||
+      payment.hold_expired
     ) {
-      await client.query('ROLLBACK');
-      return { outcome: 'booking_unavailable' };
+      // Record verified late money for reconciliation without reviving the booking.
+      await client.query(
+        `UPDATE payments
+            SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
+          WHERE id = $1 AND status IN ('PENDING', 'FAILED')`,
+        [payment.payment_id, paymentId || null]
+      );
+      if (payment.booking_status === 'PENDING' && payment.hold_expired) {
+        await client.query(
+          `UPDATE bookings SET status = 'EXPIRED', updated_at = NOW()
+            WHERE id = $1 AND status = 'PENDING' AND payment_status <> 'COMPLETED'`,
+          [payment.booking_id]
+        );
+      }
+      await client.query('COMMIT');
+      return { outcome: 'late_payment_reconciliation_required', bookingId: payment.booking_id };
+    }
+
+    const confirmation = await client.query(
+      `UPDATE bookings
+          SET status = 'CONFIRMED', payment_status = 'COMPLETED', hold_expires_at = NULL, updated_at = NOW()
+        WHERE id = $1 AND status = 'PENDING' AND payment_status = 'PENDING'
+          AND hold_expires_at > clock_timestamp()
+        RETURNING id`,
+      [payment.booking_id]
+    );
+    if (confirmation.rowCount === 0) {
+      await client.query(
+        `UPDATE payments
+            SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
+          WHERE id = $1 AND status IN ('PENDING', 'FAILED')`,
+        [payment.payment_id, paymentId || null]
+      );
+      await client.query(
+        `UPDATE bookings SET status = 'EXPIRED', updated_at = NOW()
+          WHERE id = $1 AND status = 'PENDING' AND payment_status <> 'COMPLETED'
+            AND hold_expires_at <= clock_timestamp()`,
+        [payment.booking_id]
+      );
+      await client.query('COMMIT');
+      return { outcome: 'late_payment_reconciliation_required', bookingId: payment.booking_id };
     }
 
     await client.query(
       `UPDATE payments
           SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
-        WHERE id = $1 AND status = 'PENDING'`,
+        WHERE id = $1 AND status IN ('PENDING', 'FAILED')`,
       [payment.payment_id, paymentId || null]
     );
 
@@ -172,12 +222,6 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
       );
     }
 
-    await client.query(
-      `UPDATE bookings
-          SET payment_status = 'COMPLETED', hold_expires_at = NULL, updated_at = NOW()
-        WHERE id = $1 AND payment_status = 'PENDING'`,
-      [payment.booking_id]
-    );
     await client.query('COMMIT');
     return { outcome: 'paid', bookingId: payment.booking_id };
   } catch (error) {

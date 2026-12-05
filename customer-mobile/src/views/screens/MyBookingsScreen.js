@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -36,16 +36,28 @@ const formatTime = (value) => new Intl.DateTimeFormat('en-LK', {
 
 const getBookingType = (type) => type === 'SHARED' ? 'Group' : type === 'SOLO' ? 'Individual' : type || '—';
 
+const getBookingDisplayStatus = (booking, now = Date.now()) => {
+  if (booking.status === 'COMPLETED' && booking.payment_status !== 'COMPLETED') return 'PENDING';
+  if (
+    booking.payment_status === 'COMPLETED' &&
+    (booking.status === 'COMPLETED' || (
+      booking.status === 'CONFIRMED' && new Date(booking.end_time).getTime() <= now
+    ))
+  ) return 'COMPLETED';
+  return booking.status;
+};
+
 const getBookingCategory = (booking, now = Date.now()) => {
   if (booking.status === 'CANCELLED') return 'Cancelled';
-  if (booking.status === 'EXPIRED' || booking.payment_status === 'PENDING') return 'Pending / Unpaid';
-  if (booking.status === 'COMPLETED' || new Date(booking.end_time).getTime() < now) return 'Completed';
-  if (booking.status === 'ACTIVE' && booking.payment_status === 'COMPLETED') return 'Upcoming';
-  return booking.status || booking.payment_status || '—';
+  const status = getBookingDisplayStatus(booking, now);
+  if (status === 'EXPIRED' || status === 'PENDING') return 'Pending / Unpaid';
+  if (status === 'COMPLETED') return 'Completed';
+  if (status === 'CONFIRMED' && booking.payment_status === 'COMPLETED') return 'Upcoming';
+  return status || booking.payment_status || '—';
 };
 
 const getStatusColor = (status) => {
-  if (status === 'COMPLETED' || status === 'ACTIVE') return GREEN;
+  if (status === 'COMPLETED' || status === 'CONFIRMED') return GREEN;
   if (status === 'CANCELLED' || status === 'EXPIRED' || status === 'FAILED') return '#F87171';
   if (status === 'PENDING') return '#FACC15';
   return '#A0A0A0';
@@ -59,6 +71,13 @@ const MyBookingsScreen = ({ navigation }) => {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All');
   const [typeFilter, setTypeFilter] = useState('All');
+  const [now, setNow] = useState(Date.now());
+  const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   const loadBookings = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -67,7 +86,11 @@ const MyBookingsScreen = ({ navigation }) => {
     try {
       const response = await apiClient.get('/bookings/my');
       const items = response.data?.data?.bookings;
-      setBookings(Array.isArray(items) ? items : []);
+      const nextBookings = Array.isArray(items) ? items : [];
+      setBookings(nextBookings);
+      if (nextBookings[0]?.server_now) {
+        setServerClockOffsetMs(new Date(nextBookings[0].server_now).getTime() - Date.now());
+      }
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Could not load your bookings. Please try again.');
     } finally {
@@ -88,11 +111,12 @@ const MyBookingsScreen = ({ navigation }) => {
         const matchesSearch = !search ||
           String(booking.id || '').toLowerCase().includes(search) ||
           String(booking.pod_name || '').toLowerCase().includes(search);
-        const matchesCategory = filter === 'All' || getBookingCategory(booking) === filter;
+        const bookingNow = now + serverClockOffsetMs;
+        const matchesCategory = filter === 'All' || getBookingCategory(booking, bookingNow) === filter;
         const matchesType = typeFilter === 'All' || getBookingType(booking.booking_type) === typeFilter;
         return matchesSearch && matchesCategory && matchesType;
       });
-  }, [bookings, filter, query, typeFilter]);
+  }, [bookings, filter, now, query, serverClockOffsetMs, typeFilter]);
 
   const openDetails = (booking) => navigation.navigate('BookingDetails', { bookingId: booking.id });
 
@@ -179,7 +203,9 @@ const MyBookingsScreen = ({ navigation }) => {
           const duration = Math.max(0, Math.round((new Date(booking.end_time) - new Date(booking.start_time)) / 60000));
           const durationLabel = duration >= 60 ? `${duration / 60} hr${duration === 60 ? '' : 's'}` : `${duration} min`;
           const id = String(booking.id || '');
-          const category = getBookingCategory(booking);
+          const bookingNow = now + serverClockOffsetMs;
+          const category = getBookingCategory(booking, bookingNow);
+          const displayStatus = getBookingDisplayStatus(booking, bookingNow);
           return (
             <TouchableOpacity key={id} onPress={() => openDetails(booking)} activeOpacity={0.85} className="mb-3 rounded-2xl border border-[#303030] bg-[#171717] p-4">
               <View className="flex-row items-start">
@@ -193,7 +219,7 @@ const MyBookingsScreen = ({ navigation }) => {
               <View className="my-3 h-px bg-[#303030]" />
               <Text className="text-sm font-semibold text-white">{formatDate(booking.start_time, { weekday: 'short' })} · {formatTime(booking.start_time)} – {formatTime(booking.end_time)}</Text>
               <View className="mt-3 flex-row flex-wrap items-center gap-2">
-                {[getBookingType(booking.booking_type), durationLabel, booking.payment_status, booking.status].map((value, index) => (
+                {[getBookingType(booking.booking_type), durationLabel, booking.payment_status, displayStatus].map((value, index) => (
                   <View key={`${value}-${index}`} className="rounded-full border border-[#303030] bg-[#222222] px-2.5 py-1">
                     <Text className="text-[10px] font-semibold" style={{ color: index >= 2 ? getStatusColor(value) : '#A0A0A0' }}>{value}</Text>
                   </View>

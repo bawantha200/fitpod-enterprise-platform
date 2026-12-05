@@ -6,17 +6,21 @@ const cron = require("node-cron");
 
 const PORT = process.env.PORT || 5000;
 
-// Automatically expire unpaid booking holds every minute
+// Reconcile expired holds and complete paid bookings every minute.
 cron.schedule("* * * * *", async () => {
   try {
     const expiredCount =
       await bookingService.releaseExpiredBookingHolds();
+    const completedCount = await bookingService.completeEndedBookings();
 
     if (expiredCount > 0) {
       console.log(`${expiredCount} expired booking hold(s) released.`);
     }
+    if (completedCount > 0) {
+      console.log(`${completedCount} ended booking(s) marked completed.`);
+    }
   } catch (error) {
-    console.error("Booking hold expiration failed:", error.message);
+    console.error("Booking lifecycle update failed:", error.message);
   }
 });
 

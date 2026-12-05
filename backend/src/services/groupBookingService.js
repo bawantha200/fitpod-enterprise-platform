@@ -66,7 +66,7 @@ const getGroupState = (booking, participants) => {
   if (booking.status === 'EXPIRED' || booking.is_expired === true) return 'EXPIRED';
   if (booking.status === 'COMPLETED' || booking.payment_status === 'COMPLETED') return 'COMPLETED';
   if (
-    booking.status === 'ACTIVE' &&
+    booking.status === 'PENDING' &&
     booking.payment_status === 'PENDING' &&
     booking.is_expired === false &&
     participants.length > 0 &&

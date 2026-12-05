@@ -98,6 +98,15 @@ const payWithWallet = async (req, res, next) => {
   }
 };
 
+const cancelBooking = async (req, res, next) => {
+  try {
+    const result = await bookingService.cancelBooking(req.params.bookingId, req.user.id);
+    return successResponse(res, 'Booking cancelled successfully.', result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getMyBookings = async (req, res, next) => {
   try {
     const bookings = await bookingService.getMyBookings(req.user.id);
@@ -129,6 +138,7 @@ module.exports = {
   createBooking,
   getBookingById,
   payWithWallet,
+  cancelBooking,
   getMyBookings,
   releaseExpiredBookingHolds,
 };

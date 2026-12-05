@@ -188,7 +188,7 @@ test('PostgreSQL Group Booking Stage 1 lifecycle', async (t) => {
       const saved = await readBookingAndParticipants(pool, result.booking.id);
 
       assert.equal(saved.booking.booking_type, 'SHARED');
-      assert.equal(saved.booking.status, 'ACTIVE');
+      assert.equal(saved.booking.status, 'PENDING');
       assert.equal(saved.booking.payment_status, 'PENDING');
       assert.equal(saved.participants.length, 3);
       assert.equal(saved.participants.find((participant) => participant.customer_id === context.organizer.customer_id).status, 'ACCEPTED');
@@ -358,8 +358,8 @@ test('PostgreSQL Group Booking Stage 1 lifecycle', async (t) => {
     });
   });
 
-  await t.test('SOLO booking retains its existing active five-minute unpaid hold behavior', async () => {
-    await withFixture(async ({ pool, pods, context, bookingService }) => {
+  await t.test('SOLO booking begins pending and booking details include created_at', async () => {
+    await withFixture(async ({ pool, pods, context, bookingService, bookingRepository }) => {
       const pod = await createPod(pool, pods, 'solo-regression');
       const slot = await getFutureSlot(context, pod.id, bookingService);
       const result = await bookingService.createBooking({
@@ -376,10 +376,12 @@ test('PostgreSQL Group Booking Stage 1 lifecycle', async (t) => {
           FROM bookings WHERE id = $1
       `, [result.booking.id]);
       assert.equal(saved.booking.booking_type, 'SOLO');
-      assert.equal(saved.booking.status, 'ACTIVE');
+      assert.equal(saved.booking.status, 'PENDING');
       assert.equal(saved.booking.payment_status, 'PENDING');
       assert.equal(saved.participants.length, 0);
       assert.ok(Math.abs(Number(hold.rows[0].expiry_seconds) - Number(settings.rows[0].hold_duration_minutes) * 60) < 2);
+      const details = await bookingRepository.findBookingById(result.booking.id, context.organizer.customer_id);
+      assert.ok(details.created_at, 'Booking details must return the record creation timestamp.');
     });
   });
 });

@@ -110,11 +110,10 @@ const hasBookingConflict = async ({
        SELECT 1
          FROM bookings
         WHERE pod_id = $1
-          AND status = 'ACTIVE'
           AND deleted_at IS NULL
           AND (
-            hold_expires_at IS NULL
-            OR hold_expires_at > NOW()
+            (status = 'CONFIRMED' AND payment_status = 'COMPLETED' AND end_time > clock_timestamp())
+            OR (status = 'PENDING' AND hold_expires_at > clock_timestamp())
           )
           AND start_time < $3::timestamptz
           AND end_time > $2::timestamptz
@@ -166,10 +165,7 @@ const createBookingHold = async ({
       error.statusCode = 503;
       throw error;
     }
-    const holdDuration = Number(settings.hold_duration_minutes);
-    if (!Number.isInteger(holdDuration) || holdDuration <= 0) {
-      throw new Error('Invalid booking hold duration configuration.');
-    }
+    const holdDuration = 5;
 
     const databaseTime = await client.query('SELECT clock_timestamp() AS database_now');
     const calculated = await validateAndPrice({
@@ -188,8 +184,8 @@ const createBookingHold = async ({
       `WITH expired AS (
          UPDATE bookings
             SET status = 'EXPIRED', updated_at = NOW()
-          WHERE pod_id = $1 AND status = 'ACTIVE'
-            AND payment_status = 'PENDING' AND deleted_at IS NULL
+          WHERE pod_id = $1 AND status = 'PENDING'
+            AND payment_status <> 'COMPLETED' AND deleted_at IS NULL
             AND hold_expires_at IS NOT NULL
             AND hold_expires_at <= clock_timestamp()
           RETURNING id
@@ -215,7 +211,7 @@ const createBookingHold = async ({
        VALUES (
          $1, $2, $3, $4, $5,
          clock_timestamp() + ($6 * INTERVAL '1 minute'),
-         $7, 'PENDING', 'ACTIVE'
+         $7, 'PENDING', 'PENDING'
        )
        RETURNING *`,
       [
@@ -232,6 +228,7 @@ const createBookingHold = async ({
     const booking = bookingResult.rows[0];
 
     await insertPricingBreakdowns(booking.id, pricingSegments, client);
+    const clockResult = await client.query('SELECT clock_timestamp() AS server_now');
 
     await client.query('COMMIT');
 
@@ -241,6 +238,7 @@ const createBookingHold = async ({
       durationLabel: calculated.durationLabel,
       durationMinutes: calculated.durationMinutes,
       pricingSegments,
+      server_now: clockResult.rows[0].server_now,
     };
   } catch (error) {
     await client.query('ROLLBACK');
@@ -253,7 +251,7 @@ const createBookingHold = async ({
 // Get booking details
 const findBookingById = async (bookingId, customerId) => {
   const result = await pool.query(
-    `SELECT b.*,
+    `SELECT b.*, clock_timestamp() AS server_now,
             p.name AS pod_name,
             bp.passcode_ciphertext,
             bp.passcode_iv,
@@ -303,7 +301,12 @@ const findBookingById = async (bookingId, customerId) => {
 const findBookingsByUserId = async (userId) => {
   const result = await pool.query(
     `SELECT b.id, b.pod_id, b.booking_type, b.start_time, b.end_time,
-            b.total_amount, b.payment_status, b.status, p.name AS pod_name
+            b.hold_expires_at, clock_timestamp() AS server_now,
+            b.total_amount, b.payment_status, b.status, p.name AS pod_name,
+            (SELECT pay.merchant_order_id FROM payments pay
+              WHERE pay.booking_id = b.id AND pay.payment_type = 'BOOKING'
+                AND pay.payment_gateway = 'PAYHERE' AND pay.status = 'PENDING'
+              ORDER BY pay.created_at DESC LIMIT 1) AS payhere_order_id
        FROM bookings b
        JOIN customer_profiles cp ON cp.id = b.customer_id
        JOIN pods p ON p.id = b.pod_id
@@ -319,7 +322,9 @@ const payBookingWithWallet = async ({ bookingId, userId }) => {
   try {
     await client.query('BEGIN');
     const bookingResult = await client.query(
-      `SELECT b.* FROM bookings b
+      `SELECT b.*,
+              (b.hold_expires_at IS NULL OR b.hold_expires_at <= clock_timestamp()) AS hold_expired
+         FROM bookings b
        JOIN customer_profiles cp ON cp.id = b.customer_id
        WHERE b.id = $1 AND cp.user_id = $2 AND b.deleted_at IS NULL
        FOR UPDATE OF b`,
@@ -327,8 +332,30 @@ const payBookingWithWallet = async ({ bookingId, userId }) => {
     );
     const booking = bookingResult.rows[0];
     if (!booking) throw Object.assign(new Error('Booking not found.'), { statusCode: 404 });
-    if (booking.payment_status !== 'PENDING' || booking.hold_expires_at <= new Date()) {
+    if (booking.status !== 'PENDING' || booking.payment_status !== 'PENDING' || booking.hold_expired) {
       throw new Error('Booking hold has expired or is already paid.');
+    }
+
+    if (booking.booking_type === 'SHARED') {
+      const participants = await client.query(
+        `SELECT bool_and(status = 'ACCEPTED') AS all_accepted
+           FROM booking_participants WHERE booking_id = $1`,
+        [bookingId]
+      );
+      if (participants.rows[0]?.all_accepted !== true) {
+        throw Object.assign(new Error('All group participants must accept before payment.'), { statusCode: 409 });
+      }
+    }
+
+    const pendingPayHere = await client.query(
+      `SELECT 1 FROM payments
+        WHERE booking_id = $1 AND payment_type = 'BOOKING'
+          AND payment_gateway = 'PAYHERE' AND status = 'PENDING'
+        LIMIT 1`,
+      [bookingId]
+    );
+    if (pendingPayHere.rowCount > 0) {
+      throw Object.assign(new Error('A PayHere payment is still being verified.'), { statusCode: 409 });
     }
 
     const walletResult = await client.query(
@@ -380,7 +407,7 @@ const payBookingWithWallet = async ({ bookingId, userId }) => {
     );
     await client.query(
       `UPDATE bookings
-          SET payment_status = 'COMPLETED', hold_expires_at = NULL, updated_at = NOW()
+          SET status = 'CONFIRMED', payment_status = 'COMPLETED', hold_expires_at = NULL, updated_at = NOW()
         WHERE id = $1`,
       [booking.id]
     );
@@ -388,12 +415,69 @@ const payBookingWithWallet = async ({ bookingId, userId }) => {
     return {
       bookingId: booking.id,
       status: 'COMPLETED',
+      bookingStatus: 'CONFIRMED',
       paymentMethod: 'WALLET',
       amount: Number(booking.total_amount),
       walletBalance: Number(updatedWallet.rows[0].balance),
       passcode,
       passcodeStatus: 'DEMO_ONLY',
     };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+const cancelBookingHold = async ({ bookingId, userId }) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `SELECT b.id, b.status, b.payment_status, b.hold_expires_at,
+              (b.hold_expires_at IS NOT NULL AND b.hold_expires_at <= clock_timestamp()) AS is_expired
+         FROM bookings b
+         JOIN customer_profiles cp ON cp.id = b.customer_id
+        WHERE b.id = $1 AND cp.user_id = $2 AND b.deleted_at IS NULL
+        FOR UPDATE OF b`,
+      [bookingId, userId]
+    );
+    const booking = result.rows[0];
+    if (!booking) throw Object.assign(new Error('Booking not found.'), { statusCode: 404 });
+    if (booking.status === 'CANCELLED') {
+      await client.query('COMMIT');
+      return { cancelled: true, alreadyCancelled: true };
+    }
+    if (booking.status === 'PENDING' && booking.payment_status !== 'COMPLETED' && booking.is_expired) {
+      await client.query(
+        `UPDATE bookings SET status = 'EXPIRED', updated_at = NOW()
+          WHERE id = $1 AND status = 'PENDING' AND payment_status <> 'COMPLETED'`,
+        [bookingId]
+      );
+      await client.query('COMMIT');
+      return { error: 'This booking hold has expired.', statusCode: 410 };
+    }
+    if (booking.status !== 'PENDING' || booking.payment_status === 'COMPLETED') {
+      throw Object.assign(new Error('Only an unpaid active booking can be cancelled.'), { statusCode: 409 });
+    }
+    const pendingPayHere = await client.query(
+      `SELECT 1 FROM payments
+        WHERE booking_id = $1 AND payment_type = 'BOOKING'
+          AND payment_gateway = 'PAYHERE' AND status = 'PENDING'
+        LIMIT 1`,
+      [bookingId]
+    );
+    if (pendingPayHere.rowCount > 0) {
+      throw Object.assign(new Error('A PayHere payment is still being verified. Cancellation is unavailable until its status is confirmed.'), { statusCode: 409 });
+    }
+    await client.query(
+      `UPDATE bookings SET status = 'CANCELLED', updated_at = NOW()
+        WHERE id = $1 AND status = 'PENDING' AND payment_status <> 'COMPLETED'`,
+      [bookingId]
+    );
+    await client.query('COMMIT');
+    return { cancelled: true };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -411,8 +495,8 @@ const expireBookingHolds = async () => {
       `WITH expired AS (
          UPDATE bookings
             SET status = 'EXPIRED', updated_at = NOW()
-          WHERE status = 'ACTIVE'
-            AND payment_status = 'PENDING'
+          WHERE status = 'PENDING'
+            AND payment_status <> 'COMPLETED'
             AND hold_expires_at IS NOT NULL
             AND hold_expires_at <= clock_timestamp()
           RETURNING id
@@ -433,6 +517,18 @@ const expireBookingHolds = async () => {
   } finally {
     client.release();
   }
+};
+
+const completeEndedBookings = async () => {
+  const result = await pool.query(
+    `UPDATE bookings
+        SET status = 'COMPLETED', updated_at = clock_timestamp()
+      WHERE status = 'CONFIRMED'
+        AND payment_status = 'COMPLETED'
+        AND end_time <= clock_timestamp()
+      RETURNING id`
+  );
+  return result.rowCount || 0;
 };
 
 const getGroupBookingExpiryMinutes = async (executor = pool) => {
@@ -521,7 +617,7 @@ const createGroupBooking = async ({
     await client.query(
       `WITH expired AS (
          UPDATE bookings SET status = 'EXPIRED', updated_at = NOW()
-          WHERE pod_id = $1 AND status = 'ACTIVE' AND payment_status = 'PENDING'
+         WHERE pod_id = $1 AND status = 'PENDING' AND payment_status <> 'COMPLETED'
             AND deleted_at IS NULL AND hold_expires_at IS NOT NULL
             AND hold_expires_at <= clock_timestamp()
           RETURNING id
@@ -536,7 +632,7 @@ const createGroupBooking = async ({
          customer_id, pod_id, booking_type, start_time, end_time,
          hold_expires_at, total_amount, payment_status, status
        ) VALUES ($1, $2, 'SHARED', $3, $4,
-         clock_timestamp() + ($5 * INTERVAL '1 minute'), $6, 'PENDING', 'ACTIVE')
+         clock_timestamp() + ($5 * INTERVAL '1 minute'), $6, 'PENDING', 'PENDING')
        RETURNING *`,
       [organizerId, podId, startTime, calculated.endTime, expiryMinutes, calculated.totalAmount]
     );
@@ -650,7 +746,7 @@ const respondToGroupInvitation = async ({ bookingId, customerId, response }) => 
     }
     if (booking.is_expired || booking.status === 'EXPIRED') {
       await client.query(
-        `UPDATE bookings SET status = 'EXPIRED', updated_at = NOW() WHERE id = $1 AND status = 'ACTIVE'`,
+        `UPDATE bookings SET status = 'EXPIRED', updated_at = NOW() WHERE id = $1 AND status = 'PENDING'`,
         [bookingId]
       );
       await client.query(
@@ -665,7 +761,7 @@ const respondToGroupInvitation = async ({ bookingId, customerId, response }) => 
       await client.query('ROLLBACK');
       return { error: 'This invitation has already been responded to.', statusCode: 409 };
     }
-    if (booking.status !== 'ACTIVE' || booking.payment_status !== 'PENDING') {
+    if (booking.status !== 'PENDING' || booking.payment_status !== 'PENDING') {
       await client.query('ROLLBACK');
       return { error: 'This group booking is no longer accepting responses.', statusCode: 409 };
     }
@@ -719,14 +815,14 @@ const cancelGroupBooking = async ({ bookingId, organizerId }) => {
     }
     if (
       booking.status === 'EXPIRED' || (
-        booking.status === 'ACTIVE' &&
-        booking.payment_status === 'PENDING' &&
+        booking.status === 'PENDING' &&
+        booking.payment_status !== 'COMPLETED' &&
         booking.is_expired
       )
     ) {
       await client.query(
         `UPDATE bookings SET status = 'EXPIRED', updated_at = NOW()
-          WHERE id = $1 AND status = 'ACTIVE' AND payment_status = 'PENDING'`,
+          WHERE id = $1 AND status = 'PENDING' AND payment_status <> 'COMPLETED'`,
         [bookingId]
       );
       await client.query(
@@ -737,7 +833,7 @@ const cancelGroupBooking = async ({ bookingId, organizerId }) => {
       await client.query('COMMIT');
       return { error: 'This group booking has expired.', statusCode: 410 };
     }
-    if (booking.status !== 'ACTIVE' || booking.payment_status !== 'PENDING') {
+    if (booking.status !== 'PENDING' || booking.payment_status === 'COMPLETED') {
       await client.query('ROLLBACK');
       return { error: 'Only an unpaid active group booking can be cancelled.', statusCode: 409 };
     }
@@ -962,7 +1058,9 @@ module.exports = {
   findBookingById,
   findBookingsByUserId,
   payBookingWithWallet,
+  cancelBookingHold,
   expireBookingHolds,
+  completeEndedBookings,
   getGroupBookingExpiryMinutes,
   listGroupInvitations,
   getGroupBookingDetails,

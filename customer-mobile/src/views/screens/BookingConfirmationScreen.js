@@ -89,8 +89,10 @@ const BookingConfirmationScreen = ({ navigation, route }) => {
       edges={['top', 'left', 'right']}
     >
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
-      <View className="flex-row items-center justify-between px-5 py-3 border-b border-[#303030]">
-        <Text className="text-white text-sm font-bold">Booking confirmed</Text>
+      <View className="relative flex-row items-center justify-end px-5 py-3 border-b border-[#303030]">
+        <Text className="absolute left-0 right-0 text-center text-white text-sm font-bold">
+          Booking confirmed
+        </Text>
         <Text className="text-[#B6FF00] text-sm font-extrabold">.FitPod</Text>
       </View>
       <ScrollView

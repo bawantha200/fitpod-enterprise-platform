@@ -419,6 +419,7 @@ const useBookingState = () => {
       setSelectedDurationId(available[0].id);
     }
   };
+  const clearSelectedTime = () => setSelectedTime(null);
   const selectDuration = (durationId) => {
     setSelectedDurationId(durationId);
     setSelectedTime(null);
@@ -469,6 +470,7 @@ const useBookingState = () => {
     changeMonth,
     selectDate,
     selectTime,
+    clearSelectedTime,
     selectDuration,
     selectEndTime,
     selectPod,

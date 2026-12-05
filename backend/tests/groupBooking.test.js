@@ -112,7 +112,7 @@ const withMockPoolClient = async (run, { failAt, inviteeCount } = {}) => {
         return { rowCount: 1, rows: [{ database_now: new Date(START) }] };
       }
       if (text.startsWith('INSERT INTO bookings')) {
-        return { rowCount: 1, rows: [{ id: BOOKING_ID, booking_type: 'SHARED', total_amount: '100.01', status: 'ACTIVE', payment_status: 'PENDING', hold_expires_at: '2030-05-12T22:40:00Z' }] };
+        return { rowCount: 1, rows: [{ id: BOOKING_ID, booking_type: 'SHARED', total_amount: '100.01', status: 'PENDING', payment_status: 'PENDING', hold_expires_at: '2030-05-12T22:40:00Z' }] };
       }
       return { rowCount: 1, rows: [] };
     },
@@ -175,7 +175,7 @@ test('invitation response repository commits accepted/rejected state changes und
     async query(sql) {
       const text = String(sql).replace(/\s+/g, ' ').trim();
       calls.push(text);
-      if (text.startsWith('SELECT id, customer_id, status, payment_status')) return { rows: [{ id: BOOKING_ID, customer_id: ORGANIZER_ID, status: 'ACTIVE', payment_status: 'PENDING', hold_expires_at: '2999-01-01T00:00:00Z', is_expired: false }] };
+      if (text.startsWith('SELECT id, customer_id, status, payment_status')) return { rows: [{ id: BOOKING_ID, customer_id: ORGANIZER_ID, status: 'PENDING', payment_status: 'PENDING', hold_expires_at: '2999-01-01T00:00:00Z', is_expired: false }] };
       if (text.startsWith('SELECT id, status FROM booking_participants')) return { rows: [{ id: 'participant-id', status: 'PENDING' }] };
       return { rowCount: 1, rows: [] };
     }, release() {},
@@ -196,7 +196,7 @@ const withInvitationClient = async (run, { bookingOverrides = {}, participantSta
       const text = String(sql).replace(/\s+/g, ' ').trim();
       calls.push(text);
       if (text.startsWith('SELECT id, customer_id, status, payment_status')) {
-        return { rows: [{ id: BOOKING_ID, customer_id: ORGANIZER_ID, status: 'ACTIVE', payment_status: 'PENDING', hold_expires_at: '2999-01-01T00:00:00Z', is_expired: false, ...bookingOverrides }] };
+        return { rows: [{ id: BOOKING_ID, customer_id: ORGANIZER_ID, status: 'PENDING', payment_status: 'PENDING', hold_expires_at: '2999-01-01T00:00:00Z', is_expired: false, ...bookingOverrides }] };
       }
       if (text.startsWith('SELECT id, status FROM booking_participants')) return { rows: [{ id: 'participant-id', status: participantStatus }] };
       return { rowCount: 1, rows: [] };
@@ -253,9 +253,9 @@ test('cancellation ownership is enforced in the locked booking query', async () 
   } finally { pool.connect = originalConnect; }
 });
 
-test('READY_FOR_PAYMENT requires active, pending, unexpired booking and all accepted participants', async () => {
+test('READY_FOR_PAYMENT requires a pending, unexpired booking and all accepted participants', async () => {
   const baseBooking = {
-    status: 'ACTIVE', payment_status: 'PENDING', is_expired: false,
+    status: 'PENDING', payment_status: 'PENDING', is_expired: false,
     participants: [{ status: 'ACCEPTED' }, { status: 'ACCEPTED' }],
   };
   const repository = (booking) => ({
@@ -278,7 +278,7 @@ test('READY_FOR_PAYMENT requires active, pending, unexpired booking and all acce
   assert.equal(await state({ participants: [{ status: 'ACCEPTED' }, { status: 'PENDING' }] }), 'INVITING');
 });
 
-const withCancellationClient = async (run, { status = 'ACTIVE', paymentStatus = 'PENDING', isExpired = false } = {}) => {
+const withCancellationClient = async (run, { status = 'PENDING', paymentStatus = 'PENDING', isExpired = false } = {}) => {
   const originalConnect = pool.connect;
   const calls = [];
   pool.connect = async () => ({

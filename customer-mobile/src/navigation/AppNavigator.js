@@ -21,10 +21,19 @@ import PaymentSuccessScreen from '../views/screens/PaymentSuccessScreen';
 import AccessPassScreen from '../views/screens/AccessPassScreen';
 import MyBookingsScreen from '../views/screens/MyBookingsScreen';
 import BookingDetailsScreen from '../views/screens/BookingDetailsScreen';
+import UnavailableTabScreen from '../views/screens/UnavailableTabScreen';
 import { BookingStateProvider } from '../viewmodels/useBookingViewModel';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
+const BookingHistoryStack = createNativeStackNavigator();
+
+const BookingHistoryNavigator = () => (
+  <BookingHistoryStack.Navigator screenOptions={{ headerShown: false }}>
+    <BookingHistoryStack.Screen name="MyBookings" component={MyBookingsScreen} />
+    <BookingHistoryStack.Screen name="BookingDetails" component={BookingDetailsScreen} />
+  </BookingHistoryStack.Navigator>
+);
 
 // Main screens with bottom navigation
 const MainTabs = () => {
@@ -42,10 +51,22 @@ const MainTabs = () => {
           component={HomeScreen}
         />
 
-        {/* Booking screen now belongs to Bottom Navigation */}
         <Tab.Screen
-          name="Bookings"
-          component={BookingScreen}
+          name="BookingHistory"
+          component={BookingHistoryNavigator}
+          options={{ popToTopOnBlur: true }}
+        />
+
+        <Tab.Screen name="Bookings" component={BookingScreen} />
+
+        <Tab.Screen name="Cafe" component={UnavailableTabScreen} />
+
+        <Tab.Screen name="Profile" component={UnavailableTabScreen} />
+
+        <Tab.Screen
+          name="Wallet"
+          component={WalletScreen}
+          options={{ tabBarButton: () => null }}
         />
 
         <Tab.Screen
@@ -59,11 +80,6 @@ const MainTabs = () => {
           name="PodDetails"
           component={PodDetailsScreen}
           options={{ tabBarButton: () => null }}
-        />
-
-        <Tab.Screen
-          name="Wallet"
-          component={WalletScreen}
         />
       </Tab.Navigator>
     </BookingStateProvider>
@@ -93,16 +109,6 @@ const AppNavigator = () => {
       <Stack.Screen
         name="MainTabs"
         component={MainTabs}
-      />
-
-      <Stack.Screen
-        name="BookingHistory"
-        component={MyBookingsScreen}
-      />
-
-      <Stack.Screen
-        name="BookingDetails"
-        component={BookingDetailsScreen}
       />
 
       <Stack.Screen

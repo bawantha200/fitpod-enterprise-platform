@@ -57,6 +57,39 @@ test('direct PayHere checkout uses the booking amount, ID, merchant and callback
   }
 });
 
+test('PayHere retries reuse the order without extending the five-minute booking expiry', async () => {
+  const originalConnect = pool.connect;
+  const statements = [];
+  pool.connect = async () => ({
+    query: async (sql) => {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      statements.push(normalized);
+      if (normalized.startsWith('SELECT b.id, b.customer_id')) {
+        return { rows: [{
+          id: bookingId, customer_id: 'customer-profile', total_amount: '4321.50',
+          payment_status: 'PENDING', booking_status: 'PENDING', booking_type: 'SOLO', group_ready: true,
+          hold_expires_at: new Date(Date.now() + 60000), hold_expired: false,
+          name: 'Test Customer', email: 'customer@example.com', phone: '0770000000',
+        }] };
+      }
+      if (normalized.startsWith('SELECT merchant_order_id')) return { rows: [{ merchant_order_id: 'BK-EXISTING' }] };
+      return { rowCount: 1, rows: [] };
+    },
+    release() {},
+  });
+
+  try {
+    const result = await bookingPayhereRepository.createCheckoutOrder({
+      bookingId, userId: 'customer-user', orderId: 'BK-NEW',
+    });
+    assert.equal(result.orderId, 'BK-EXISTING');
+    assert.ok(!statements.some((sql) => sql.startsWith('UPDATE bookings')));
+    assert.ok(!statements.some((sql) => sql.startsWith('INSERT INTO payments')));
+  } finally {
+    pool.connect = originalConnect;
+  }
+});
+
 test('successful direct PayHere notification completes only its booking and creates an access passcode', async () => {
   const originalConnect = pool.connect;
   const statements = [];
@@ -67,8 +100,8 @@ test('successful direct PayHere notification completes only its booking and crea
       if (normalized.startsWith('SELECT p.id AS payment_id')) {
         return { rows: [{
           payment_id: 'payment-1', booking_id: bookingId, amount: '4321.50',
-          payment_status: 'PENDING', booking_status: 'ACTIVE',
-          booking_payment_status: 'PENDING', start_time: new Date(Date.now() + 3600000),
+          payment_status: 'PENDING', booking_status: 'PENDING', booking_type: 'SOLO', group_ready: true,
+          booking_payment_status: 'PENDING', group_ready: true, start_time: new Date(Date.now() + 3600000),
           end_time: new Date(Date.now() + 7200000),
           hold_expires_at: new Date(Date.now() + 900000),
         }] };
@@ -86,7 +119,7 @@ test('successful direct PayHere notification completes only its booking and crea
     assert.deepEqual(result, { outcome: 'paid', bookingId });
     assert.ok(statements.some(({ sql, params }) => sql.includes("SET status = 'SUCCESS'") && params[0] === 'payment-1'));
     assert.ok(statements.some(({ sql, params }) => sql.startsWith('INSERT INTO booking_passcodes') && params[0] === bookingId));
-    assert.ok(statements.some(({ sql, params }) => sql.includes("SET payment_status = 'COMPLETED'") && params[0] === bookingId));
+    assert.ok(statements.some(({ sql, params }) => sql.includes("payment_status = 'COMPLETED'") && params[0] === bookingId));
     assert.ok(statements.some(({ sql }) => sql === 'COMMIT'));
   } finally {
     pool.connect = originalConnect;
@@ -103,8 +136,8 @@ test('failed or cancelled direct PayHere notifications never mark a booking paid
       if (normalized.startsWith('SELECT p.id AS payment_id')) {
         return { rows: [{
           payment_id: 'payment-2', booking_id: bookingId, amount: '4321.50',
-          payment_status: 'PENDING', booking_status: 'ACTIVE',
-          booking_payment_status: 'PENDING', start_time: new Date(Date.now() + 3600000),
+          payment_status: 'PENDING', booking_status: 'PENDING', booking_type: 'SOLO', group_ready: true,
+          booking_payment_status: 'PENDING', group_ready: true, start_time: new Date(Date.now() + 3600000),
           end_time: new Date(Date.now() + 7200000),
           hold_expires_at: new Date(Date.now() + 900000),
         }] };
@@ -129,6 +162,47 @@ test('failed or cancelled direct PayHere notifications never mark a booking paid
       assert.ok(!statements.some(({ sql }) => sql.includes("SET payment_status = 'COMPLETED'")));
       assert.ok(!statements.some(({ sql }) => sql.startsWith('INSERT INTO booking_passcodes')));
     }
+  } finally {
+    pool.connect = originalConnect;
+  }
+});
+
+test('late PayHere success is recorded for reconciliation without reviving an expired booking', async () => {
+  const originalConnect = pool.connect;
+  const statements = [];
+  let paymentStatus = 'PENDING';
+  pool.connect = async () => ({
+    query: async (sql, params = []) => {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      statements.push({ sql: normalized, params });
+      if (normalized.startsWith('SELECT p.id AS payment_id')) {
+        return { rows: [{
+          payment_id: 'late-payment', booking_id: bookingId, amount: '4321.50',
+          payment_status: paymentStatus, booking_status: 'EXPIRED',
+          booking_payment_status: 'PENDING', hold_expired: true,
+        }] };
+      }
+      if (normalized.startsWith('UPDATE payments')) paymentStatus = 'SUCCESS';
+      return { rowCount: 1, rows: [] };
+    },
+    release: () => {},
+  });
+
+  try {
+    const notification = {
+      orderId: 'BK-LATE-ORDER', amount: '4321.50', currency: 'LKR',
+      statusCode: '2', paymentId: 'ph-late-transaction',
+    };
+    const first = await bookingPayhereRepository.processNotification(notification);
+    assert.deepEqual(first, { outcome: 'late_payment_reconciliation_required', bookingId });
+    assert.ok(statements.some(({ sql }) => sql.includes("SET status = 'SUCCESS'")));
+    assert.ok(!statements.some(({ sql }) => sql.includes("SET status = 'CONFIRMED'") || sql.includes("SET payment_status = 'COMPLETED'")));
+    assert.ok(!statements.some(({ sql }) => sql.startsWith('INSERT INTO booking_passcodes')));
+
+    statements.length = 0;
+    const duplicate = await bookingPayhereRepository.processNotification(notification);
+    assert.deepEqual(duplicate, { outcome: 'already_processed' });
+    assert.ok(!statements.some(({ sql }) => sql.startsWith('UPDATE payments')));
   } finally {
     pool.connect = originalConnect;
   }

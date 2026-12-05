@@ -50,6 +50,8 @@ const BookingDetailsScreen = ({ navigation, route }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [passcodeVisible, setPasscodeVisible] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
 
   useEffect(() => {
     setPasscodeVisible(false);
@@ -65,7 +67,11 @@ const BookingDetailsScreen = ({ navigation, route }) => {
     setError('');
     try {
       const response = await apiClient.get(`/bookings/${encodeURIComponent(bookingId)}`);
-      setBooking(response.data?.data || null);
+      const details = response.data?.data || null;
+      setBooking(details);
+      if (details?.server_now) {
+        setServerClockOffsetMs(new Date(details.server_now).getTime() - Date.now());
+      }
       if (!response.data?.data) setError('Booking details are unavailable.');
     } catch (requestError) {
       setError(requestError.response?.status === 404
@@ -77,6 +83,11 @@ const BookingDetailsScreen = ({ navigation, route }) => {
   }, [bookingId]);
 
   useFocusEffect(useCallback(() => { loadBooking(); }, [loadBooking]));
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   const durationMinutes = booking
     ? Math.max(0, Math.round((new Date(booking.end_time) - new Date(booking.start_time)) / 60000))
@@ -108,12 +119,23 @@ const BookingDetailsScreen = ({ navigation, route }) => {
     : passIsActive
       ? 'ACTIVE'
       : 'UNAVAILABLE';
+  const bookingDisplayStatus = booking?.status === 'COMPLETED' && booking?.payment_status !== 'COMPLETED'
+    ? 'PENDING'
+    : booking?.payment_status === 'COMPLETED' && (
+      booking?.status === 'COMPLETED' || (
+        booking?.status === 'CONFIRMED'
+        && new Date(booking.end_time).getTime() <= now + serverClockOffsetMs
+      )
+    )
+      ? 'COMPLETED'
+      : booking?.status;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#000000' }} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
       <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 52  }}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 52 }}
       >
         <View className="flex-row items-center justify-between pt-4">
           <TouchableOpacity className="h-10 w-10 items-center justify-center rounded-full border border-[#303030] bg-[#171717]" onPress={() => navigation.goBack()} accessibilityLabel="Go back">
@@ -164,7 +186,8 @@ const BookingDetailsScreen = ({ navigation, route }) => {
               <DetailRow label="Booking ID" value={booking.id} selectable />
               <DetailRow label="Pod" value={booking.pod_name} />
               <DetailRow label="Booking type" value={bookingType} />
-              <DetailRow label="Booking status" value={booking.status} valueColor={booking.status === 'CANCELLED' || booking.status === 'EXPIRED' ? '#F87171' : GREEN} />
+              <DetailRow label="Booking status" value={bookingDisplayStatus} valueColor={bookingDisplayStatus === 'CANCELLED' || bookingDisplayStatus === 'EXPIRED' ? '#F87171' : GREEN} />
+              <DetailRow label="Created At" value={formatDateTime(booking.created_at)} />
               <DetailRow label="Booking date" value={formatDate(booking.start_time)} />
               <DetailRow label="Start time" value={formatTime(booking.start_time)} />
               <DetailRow label="End time" value={formatTime(booking.end_time)} />

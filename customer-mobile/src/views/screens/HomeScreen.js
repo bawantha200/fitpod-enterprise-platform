@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Text from '../components/AppText';
 import {
   View,
@@ -10,11 +10,13 @@ import {
   Image,
   StyleSheet,
   RefreshControl,
+  ActivityIndicator,
+  AppState,
 } from 'react-native';
 
 import {
   Bell,
-  UserRound,
+  Wallet,
   CalendarDays,
   ChevronRight,
   MessageCircle,
@@ -26,6 +28,17 @@ import useHomeViewModel from '../../viewmodels/useHomeViewModel';
 import useBookingViewModel from '../../viewmodels/useBookingViewModel';
 import CustomCalendar from '../components/CustomCalendar';
 import BookingTimeWheels from '../components/BookingTimeWheels';
+import { useFocusEffect } from '@react-navigation/native';
+import {
+  clearActiveBookingHold,
+  consumeExpiredBookingHold,
+  createBookingHold,
+  getActiveBookingHold,
+  getBookingHoldRemainingSeconds,
+  hydrateActiveBookingHold,
+  markBookingHoldExpired,
+  validateActiveBookingHold,
+} from '../../services/bookingHoldService';
 
 const GREEN = '#B6FF00';
 const BACKGROUND = '#000000';
@@ -42,6 +55,10 @@ const HomeScreen = ({ navigation }) => {
   const [bookingLoading, setBookingLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
+  const [creatingHold, setCreatingHold] = useState(false);
+  const creatingHoldRef = useRef(false);
+  const [activeHold, setActiveHold] = useState(() => getActiveBookingHold());
+  const [, setHoldTick] = useState(0);
   const { connectionStatus, cafeItems, updates } = useHomeViewModel();
   const {
     selectedPod,
@@ -72,7 +89,33 @@ const HomeScreen = ({ navigation }) => {
     formatTime,
     getPaymentNavigationParams,
     refreshAvailability,
+    clearSelectedTime,
   } = useBookingViewModel();
+
+  const syncActiveHold = useCallback(() => {
+    const hold = getActiveBookingHold();
+    const expired = consumeExpiredBookingHold();
+    setActiveHold(hold);
+    if (expired) {
+      clearSelectedTime();
+      refreshAvailability?.();
+    }
+    setHoldTick((tick) => tick + 1);
+  }, [clearSelectedTime, refreshAvailability]);
+
+  useFocusEffect(
+    useCallback(() => {
+      syncActiveHold();
+      const timer = setInterval(syncActiveHold, 1000);
+      const subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active') syncActiveHold();
+      });
+      return () => {
+        clearInterval(timer);
+        subscription.remove();
+      };
+    }, [syncActiveHold])
+  );
 
   const loadUser = async () => {
     try {
@@ -99,9 +142,30 @@ const HomeScreen = ({ navigation }) => {
       const bookings = response.data?.data?.bookings || [];
       const now = new Date();
 
+      const pendingHold = bookings.find((item) => (
+        item.status === 'PENDING'
+        && item.payment_status === 'PENDING'
+        && item.hold_expires_at
+        && new Date(item.hold_expires_at) > new Date(item.server_now)
+      ));
+      if (pendingHold) {
+        hydrateActiveBookingHold(pendingHold);
+      } else {
+        const localHold = getActiveBookingHold();
+        if (localHold) {
+          const backendHold = bookings.find((item) => item.id === localHold.id);
+          if (!backendHold || backendHold.status !== 'PENDING' || backendHold.payment_status !== 'PENDING') {
+            clearActiveBookingHold(localHold.id);
+          } else if (new Date(backendHold.hold_expires_at) <= new Date(backendHold.server_now)) {
+            markBookingHoldExpired(localHold.id);
+          }
+        }
+      }
+
       const upcomingBookings = bookings
         .filter((booking) => {
           return (
+            booking.status === 'CONFIRMED' &&
             booking.payment_status === 'COMPLETED' &&
             new Date(booking.start_time) > now
           );
@@ -157,9 +221,7 @@ const HomeScreen = ({ navigation }) => {
   const goTo = (screenName) => {
     if (screenName === 'Home') return;
 
-    const tabRoutes = ['Home', 'Bookings', 'Wallet'];
-
-    if (tabRoutes.includes(screenName)) {
+    if (navigation.getState().routeNames.includes(screenName)) {
       navigation.navigate(screenName);
       return;
     }
@@ -176,7 +238,39 @@ const HomeScreen = ({ navigation }) => {
   };
 
   // Continue booking 
-  const handleContinue = () => {
+  const handleContinue = async () => {
+    if (creatingHoldRef.current) return;
+    const currentHold = getActiveBookingHold();
+    const expiredHold = !currentHold && consumeExpiredBookingHold();
+    if (expiredHold) {
+      clearSelectedTime();
+      refreshAvailability?.();
+      Alert.alert('Reservation expired', 'Your held time is no longer reserved. Select an available time to continue.');
+      return;
+    }
+    if (currentHold) {
+      creatingHoldRef.current = true;
+      setCreatingHold(true);
+      try {
+        const validated = await validateActiveBookingHold();
+        if (validated.expired || !validated.booking) {
+          clearSelectedTime();
+          refreshAvailability?.();
+          Alert.alert('Reservation expired', 'Your held time is no longer reserved. Select an available time to continue.');
+          return;
+        }
+        navigation.getParent()?.navigate('Payment', {
+          ...(validated.booking.bookingParams || getPaymentNavigationParams()),
+          bookingHold: validated.booking,
+        });
+      } catch (error) {
+        Alert.alert('Unable to verify reservation', error.response?.data?.message || 'Check your connection and try again.');
+      } finally {
+        creatingHoldRef.current = false;
+        setCreatingHold(false);
+      }
+      return;
+    }
     if (!selectedSlotIsValid) {
       Alert.alert(
         'Select a time slot',
@@ -194,8 +288,29 @@ const HomeScreen = ({ navigation }) => {
       return;
     }
 
-    navigation.getParent()?.navigate('Payment', getPaymentNavigationParams());
+    creatingHoldRef.current = true;
+    setCreatingHold(true);
+    try {
+      const bookingParams = getPaymentNavigationParams();
+      const heldBooking = await createBookingHold(bookingParams);
+      navigation.getParent()?.navigate('Payment', {
+        ...bookingParams,
+        bookingHold: heldBooking,
+      });
+    } catch (error) {
+      Alert.alert(
+        error.response?.status === 409 ? 'Time slot no longer available' : 'Unable to reserve this time',
+        error.response?.data?.message || error.message || 'Please choose another available time and try again.'
+      );
+    } finally {
+      creatingHoldRef.current = false;
+      setCreatingHold(false);
+    }
   };
+
+  const activeHoldSeconds = activeHold
+    ? getBookingHoldRemainingSeconds(activeHold)
+    : 0;
 
   const bookingDurationMinutes = nextBooking
   ? Math.round(
@@ -275,18 +390,20 @@ const bookingDuration =
           <View className="flex-row items-center gap-3">
             <TouchableOpacity
               className="w-10 h-10 rounded-full bg-[#171717] items-center justify-center border border-[#303030]"
+              accessibilityLabel="Wallet"
+              onPress={() => goTo('Wallet')}
+            >
+              <Wallet size={21} color={WHITE} strokeWidth={1.8} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              className="w-10 h-10 rounded-full bg-[#171717] items-center justify-center border border-[#303030]"
+              accessibilityLabel="Notifications"
               onPress={() =>
                 console.log('Notifications coming soon')
               }
             >
               <Bell size={21} color={WHITE} strokeWidth={1.8} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              className="w-10 h-10 rounded-full bg-[#171717] items-center justify-center border border-[#303030]"
-              onPress={() => goTo('Profile')}
-            >
-              <UserRound size={21} color={WHITE} strokeWidth={1.8} />
             </TouchableOpacity>
           </View>
         </View>
@@ -309,6 +426,37 @@ const bookingDuration =
             </Text>
           </View>
         </View>
+
+        {activeHold && activeHoldSeconds > 0 && (
+          <View className="bg-[#171717] border border-[#303030] rounded-2xl p-4 mb-5">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-[#B6FF00] text-[10px] font-bold tracking-widest">PENDING RESERVATION</Text>
+              <Text className={`text-lg font-extrabold ${activeHoldSeconds < 60 ? 'text-[#FFB020]' : 'text-[#B6FF00]'}`}>
+                {`${String(Math.floor(activeHoldSeconds / 60)).padStart(2, '0')}:${String(activeHoldSeconds % 60).padStart(2, '0')}`}
+              </Text>
+            </View>
+            <Text className="text-white text-sm font-semibold mt-3">
+              {new Date(activeHold.start_time).toLocaleDateString('en-GB', {
+                weekday: 'short', day: '2-digit', month: 'short', timeZone: 'Asia/Colombo',
+              })}
+              {' · '}
+              {new Date(activeHold.start_time).toLocaleTimeString('en-US', {
+                hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo',
+              })}
+              {' – '}
+              {new Date(activeHold.end_time).toLocaleTimeString('en-US', {
+                hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo',
+              })}
+            </Text>
+            <TouchableOpacity
+              className="bg-[#B6FF00] rounded-xl py-3 mt-4 items-center"
+              onPress={handleContinue}
+              disabled={creatingHold}
+            >
+              <Text className="text-black text-sm font-bold">Continue to Payment</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Hero Banner */}
         <View
@@ -525,16 +673,17 @@ const bookingDuration =
           {/* Continue Button */}
           <TouchableOpacity
             className={`mt-5 h-12 rounded-xl flex-row items-center justify-center ${
-              selectedSlotIsValid && selectedPod && selectedDuration && !availabilityLoading
+              selectedSlotIsValid && selectedPod && selectedDuration && !availabilityLoading && !creatingHold
                 ? 'bg-[#B6FF00]'
                 : 'bg-[#555555]'
             }`}
             onPress={handleContinue}
-            disabled={!selectedSlotIsValid || !selectedPod || !selectedDuration || availabilityLoading}
+            disabled={!selectedSlotIsValid || !selectedPod || !selectedDuration || availabilityLoading || creatingHold}
             activeOpacity={0.85}
           >
+            {creatingHold && <ActivityIndicator color={BACKGROUND} style={{ marginRight: 8 }} />}
             <Text className="text-black font-bold text-sm">
-              Continue to Payment
+              {creatingHold ? 'Reserving your time...' : 'Continue to Payment'}
             </Text>
 
             <ChevronRight
