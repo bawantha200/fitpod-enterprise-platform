@@ -15,6 +15,9 @@ import ComingSoonPage from './admin/views/pages/ComingSoonPage';
 import PodManagementPage from './admin/views/pages/PodManagementPage';
 import BookingManagementPage from './admin/views/pages/BookingManagementPage';
 import WalletPage from './customer/views/pages/WalletPage';
+import UserManagementPage from './admin/views/pages/UserManagementPage';
+import PromotionManagementPage from './admin/views/pages/PromotionManagementPage';
+import AuditLogsPage from './admin/views/pages/AuditLogsPage';
 
 
 function App() {
@@ -29,16 +32,15 @@ function App() {
         <Route path="/faq" element={<FAQPage />} />
         <Route path="/cafe" element={<CafePage />} />
 
-        {/* Admin section: every page inside shows the sidebar and top bar */}
+      
         <Route path="/admin" element={<AdminLayout />}>
-
-          {/* /admin ගිය විට Dashboard එකට redirect වෙනවා */}
           <Route index element={<Navigate to="dashboard" replace />} />
-
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="pods" element={<PodManagementPage />} />
           <Route path="bookings" element={<BookingManagementPage />} />
-
+          <Route path="users" element={<UserManagementPage />} />
+          <Route path="promotions" element={<PromotionManagementPage />} />
+          <Route path="audit-logs" element={<AuditLogsPage />} />
           <Route path="*" element={<ComingSoonPage />} />
 
           </Route>
