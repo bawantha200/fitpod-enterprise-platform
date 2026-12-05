@@ -1,17 +1,15 @@
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import Text from '../components/AppText';
 import {
   View,
   ScrollView,
   TouchableOpacity,
   StatusBar,
-  Alert,
   Image,
   StyleSheet,
   RefreshControl,
   ActivityIndicator,
-  AppState,
 } from 'react-native';
 
 import {
@@ -27,26 +25,20 @@ import apiClient from '../../services/api/apiClient';
 import useHomeViewModel from '../../viewmodels/useHomeViewModel';
 import useBookingViewModel from '../../viewmodels/useBookingViewModel';
 import CustomCalendar from '../components/CustomCalendar';
-import BookingTimeWheels from '../components/BookingTimeWheels';
-import { useFocusEffect } from '@react-navigation/native';
+import StealthTimePicker from '../components/StealthTimePicker';
+import useBookingFlow from '../../viewmodels/useBookingFlow';
+import { formatDuration } from '../../utils/formatDuration';
 import {
   clearActiveBookingHold,
-  consumeExpiredBookingHold,
-  createBookingHold,
   getActiveBookingHold,
-  getBookingHoldRemainingSeconds,
   hydrateActiveBookingHold,
   markBookingHoldExpired,
-  validateActiveBookingHold,
 } from '../../services/bookingHoldService';
 
 const GREEN = '#B6FF00';
 const BACKGROUND = '#000000';
 const WHITE = '#FFFFFF';
 const MUTED = '#A0A0A0';
-
-const formatPrice = (price, currency = 'LKR') =>
-  `${currency} ${Number(price).toLocaleString('en-LK')}`;
 
 const HomeScreen = ({ navigation }) => {
   const [userName, setUserName] = useState('');
@@ -55,67 +47,15 @@ const HomeScreen = ({ navigation }) => {
   const [bookingLoading, setBookingLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
-  const [creatingHold, setCreatingHold] = useState(false);
-  const creatingHoldRef = useRef(false);
-  const [activeHold, setActiveHold] = useState(() => getActiveBookingHold());
-  const [, setHoldTick] = useState(0);
   const { connectionStatus, cafeItems, updates } = useHomeViewModel();
+  const booking = useBookingViewModel();
   const {
-    selectedPod,
-    selectedDate,
-    selectedTime,
-    selectedSlot,
-    selectedDuration,
-    durations,
-    durationsLoading,
-    durationsError,
-    podsLoading,
-    podsError,
-    availabilityLoading,
-    availabilityError,
-    bookingType,
-    setBookingType,
-    totalPrice,
-    totalCurrency,
-    endTime,
-    cleaningEndTime,
-    startOptions,
-    endOptions,
-    selectedSlotIsValid,
-    handleDateChange,
-    selectEndTime,
-    handleTimeSelect,
-    formatDate,
-    formatTime,
-    getPaymentNavigationParams,
-    refreshAvailability,
-    clearSelectedTime,
-  } = useBookingViewModel();
-
-  const syncActiveHold = useCallback(() => {
-    const hold = getActiveBookingHold();
-    const expired = consumeExpiredBookingHold();
-    setActiveHold(hold);
-    if (expired) {
-      clearSelectedTime();
-      refreshAvailability?.();
-    }
-    setHoldTick((tick) => tick + 1);
-  }, [clearSelectedTime, refreshAvailability]);
-
-  useFocusEffect(
-    useCallback(() => {
-      syncActiveHold();
-      const timer = setInterval(syncActiveHold, 1000);
-      const subscription = AppState.addEventListener('change', (state) => {
-        if (state === 'active') syncActiveHold();
-      });
-      return () => {
-        clearInterval(timer);
-        subscription.remove();
-      };
-    }, [syncActiveHold])
-  );
+    selectedPod, selectedDate, podsLoading, podsError,
+    selectedSlot, selectedDuration, bookingType, selectBookingType, totalPrice, totalCurrency,
+    endTime, cleaningEndTime, handleDateChange, formatDate, formatTime, refreshAvailability,
+  } = booking;
+  const { activeHold, activeHoldSeconds, canContinue, creatingHold, continueToPayment, pickerProps } =
+    useBookingFlow(navigation, booking, !bookingLoading);
 
   const loadUser = async () => {
     try {
@@ -237,81 +177,6 @@ const HomeScreen = ({ navigation }) => {
     }
   };
 
-  // Continue booking 
-  const handleContinue = async () => {
-    if (creatingHoldRef.current) return;
-    const currentHold = getActiveBookingHold();
-    const expiredHold = !currentHold && consumeExpiredBookingHold();
-    if (expiredHold) {
-      clearSelectedTime();
-      refreshAvailability?.();
-      Alert.alert('Reservation expired', 'Your held time is no longer reserved. Select an available time to continue.');
-      return;
-    }
-    if (currentHold) {
-      creatingHoldRef.current = true;
-      setCreatingHold(true);
-      try {
-        const validated = await validateActiveBookingHold();
-        if (validated.expired || !validated.booking) {
-          clearSelectedTime();
-          refreshAvailability?.();
-          Alert.alert('Reservation expired', 'Your held time is no longer reserved. Select an available time to continue.');
-          return;
-        }
-        navigation.getParent()?.navigate('Payment', {
-          ...(validated.booking.bookingParams || getPaymentNavigationParams()),
-          bookingHold: validated.booking,
-        });
-      } catch (error) {
-        Alert.alert('Unable to verify reservation', error.response?.data?.message || 'Check your connection and try again.');
-      } finally {
-        creatingHoldRef.current = false;
-        setCreatingHold(false);
-      }
-      return;
-    }
-    if (!selectedSlotIsValid) {
-      Alert.alert(
-        'Select a time slot',
-        'Please select a valid available start time.'
-      );
-
-      return;
-    }
-
-    if (bookingType === 'Group') {
-      Alert.alert(
-        'Group booking unavailable',
-        'Group invitations will be available after a real booking reservation is supported.'
-      );
-      return;
-    }
-
-    creatingHoldRef.current = true;
-    setCreatingHold(true);
-    try {
-      const bookingParams = getPaymentNavigationParams();
-      const heldBooking = await createBookingHold(bookingParams);
-      navigation.getParent()?.navigate('Payment', {
-        ...bookingParams,
-        bookingHold: heldBooking,
-      });
-    } catch (error) {
-      Alert.alert(
-        error.response?.status === 409 ? 'Time slot no longer available' : 'Unable to reserve this time',
-        error.response?.data?.message || error.message || 'Please choose another available time and try again.'
-      );
-    } finally {
-      creatingHoldRef.current = false;
-      setCreatingHold(false);
-    }
-  };
-
-  const activeHoldSeconds = activeHold
-    ? getBookingHoldRemainingSeconds(activeHold)
-    : 0;
-
   const bookingDurationMinutes = nextBooking
   ? Math.round(
       (new Date(nextBooking.end_time) - new Date(nextBooking.start_time)) /
@@ -319,10 +184,7 @@ const HomeScreen = ({ navigation }) => {
     )
   : 0;
 
-const bookingDuration =
-  bookingDurationMinutes >= 60
-    ? `${bookingDurationMinutes / 60} hours`
-    : `${bookingDurationMinutes} minutes`;
+  const bookingDuration = formatDuration(bookingDurationMinutes);
 
   // Cafe fallback data
   const fallbackCafeItems = [
@@ -450,10 +312,10 @@ const bookingDuration =
             </Text>
             <TouchableOpacity
               className="bg-[#B6FF00] rounded-xl py-3 mt-4 items-center"
-              onPress={handleContinue}
+              onPress={() => continueToPayment({ resumeOnly: true })}
               disabled={creatingHold}
             >
-              <Text className="text-black text-sm font-bold">Continue to Payment</Text>
+              <Text className="text-black text-sm font-bold">{activeHold.booking_type === 'SHARED' ? 'View Group Booking' : 'Continue to Payment'}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -568,7 +430,7 @@ const bookingDuration =
             <CalendarDays size={19} color={GREEN} strokeWidth={1.8} />
           </View>
 
-          {/* Date and Start Time */}
+          {/* Booking date shortcut */}
           <View>
             <View className="w-full">
               <Text className="text-[#A0A0A0] text-xs mb-2">
@@ -604,86 +466,50 @@ const bookingDuration =
             </View>
           )}
 
-          {/* Time Slots */}
-          <View className="mt-5">
-            <BookingTimeWheels
-              startOptions={startOptions}
-              endOptions={endOptions}
-              selectedStartTime={selectedTime}
-              selectedEndTime={endTime}
-              onSelectStart={handleTimeSelect}
-              onSelectEnd={(option) => option && selectEndTime(option.duration.id)}
-              loading={availabilityLoading || durationsLoading || podsLoading}
-            />
-            {(availabilityError || podsError || durationsError) && (
-              <Text className="text-red-400 text-xs mt-2">{availabilityError || podsError || durationsError}</Text>
-            )}
+          <View className="mt-5 rounded-xl bg-black px-3 pt-3">
+            <StealthTimePicker {...pickerProps} />
           </View>
 
-          {/* Booking Type */}
           <View className="flex-row gap-2 mt-4">
             {['Individual', 'Group'].map((type) => {
               const selected = bookingType === type;
-
               return (
                 <TouchableOpacity
                   key={type}
                   className={`flex-1 py-3 rounded-lg items-center border ${
-                    selected
-                      ? 'bg-[#B6FF00] border-[#B6FF00]'
-                      : 'bg-[#222222] border-[#303030]'
+                    selected ? 'bg-[#B6FF00] border-[#B6FF00]' : 'bg-[#222222] border-[#303030]'
                   }`}
-                  onPress={() => setBookingType(type)}
+                  onPress={() => selectBookingType(type)}
                 >
-                  <Text
-                    className={`text-xs font-semibold ${
-                      selected
-                        ? 'text-black'
-                        : 'text-white'
-                    }`}
-                  >
-                    {type}
-                  </Text>
+                  <Text className={`text-xs font-semibold ${selected ? 'text-black' : 'text-white'}`}>{type}</Text>
                 </TouchableOpacity>
               );
             })}
           </View>
 
-          {/* Booking Summary */}
           <View className="border-t border-[#303030] mt-5 pt-4">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-white text-xs font-medium">
-                {selectedDuration?.displayLabel || 'Select duration'}
-                {selectedSlot ? ` · Ends ${formatTime(endTime)}` : ''}
+            <View className="flex-row items-center justify-between gap-3">
+              <Text className="min-w-0 flex-1 text-white text-xs font-medium">
+                {selectedSlot ? `${formatDuration(selectedDuration?.durationMinutes)} · Ends ${formatTime(endTime)}` : 'Select an available time'}
               </Text>
-
-              <Text className="text-[#B6FF00] text-lg font-bold">
-                {selectedSlot ? formatPrice(totalPrice, totalCurrency) : '--'}
+              <Text className="max-w-[50%] text-right text-[#B6FF00] text-lg font-bold">
+                {selectedSlot ? `${totalCurrency} ${Number(totalPrice).toLocaleString('en-LK')}` : '--'}
               </Text>
             </View>
-
             <Text className="text-[#A0A0A0] text-[10px] mt-2">
-              {cleaningEndTime
-                ? `Session ends at ${formatTime(cleaningEndTime)}`
-                : 'The backend price is shown for each available time.'}
+              {cleaningEndTime ? `Session ends at ${formatTime(cleaningEndTime)}` : 'The backend price is shown for each available time.'}
             </Text>
-
           </View>
 
-          {/* Continue Button */}
           <TouchableOpacity
-            className={`mt-5 h-12 rounded-xl flex-row items-center justify-center ${
-              selectedSlotIsValid && selectedPod && selectedDuration && !availabilityLoading && !creatingHold
-                ? 'bg-[#B6FF00]'
-                : 'bg-[#555555]'
-            }`}
-            onPress={handleContinue}
-            disabled={!selectedSlotIsValid || !selectedPod || !selectedDuration || availabilityLoading || creatingHold}
+            className={`mt-5 h-12 rounded-xl flex-row items-center justify-center ${canContinue ? 'bg-[#B6FF00]' : 'bg-[#555555]'}`}
+            onPress={() => continueToPayment()}
+            disabled={!canContinue}
             activeOpacity={0.85}
           >
             {creatingHold && <ActivityIndicator color={BACKGROUND} style={{ marginRight: 8 }} />}
-            <Text className="text-black font-bold text-sm">
-              {creatingHold ? 'Reserving your time...' : 'Continue to Payment'}
+            <Text className="text-black text-sm font-bold">
+              {creatingHold ? 'Checking reservation...' : bookingType === 'Group' ? 'Invite Friends' : 'Continue to Payment'}
             </Text>
 
             <ChevronRight
@@ -748,18 +574,17 @@ const bookingDuration =
                   })}
                 </Text>
 
-                <View className="flex-row justify-between items-center mt-4">
-                  <Text className="text-[#A0A0A0] text-xs">
+                <View className="flex-row justify-between items-center gap-3 mt-4">
+                  <Text className="min-w-0 flex-1 text-[#A0A0A0] text-xs">
                     {nextBooking.booking_type === 'SOLO'
                       ? 'Individual'
                       : nextBooking.booking_type === 'SHARED'
                         ? 'Group'
                         : nextBooking.booking_type}
-                    {' · '}
-                    {bookingDuration}
+                    {bookingDuration ? ` · ${bookingDuration}` : ''}
                   </Text>
 
-                  <Text className="text-[#B6FF00] font-bold">
+                  <Text className="max-w-[50%] text-right text-[#B6FF00] font-bold">
                     Rs. {Number(nextBooking.total_amount).toLocaleString('en-LK')}
                   </Text>
                 </View>

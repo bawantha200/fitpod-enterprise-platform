@@ -1,162 +1,102 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import { createGroupInvitations, getBookingFriends, getFriendWalletEligibility, getGroupBookingPod, getGroupSlotAvailability } from '../services/groupBookingService';
+import { organizerShare, searchBookingFriends, toggleBookingFriend } from '../utils/groupInvitations';
 
-// DEMO DATA ONLY
-// Replace this with users returned by the backend API.
-const DEMO_USERS = [
-  {
-    id: 'U001',
-    name: 'Kasun Perera',
-    email: 'kasun@gmail.com',
-    walletBalance: 5000,
-  },
-  {
-    id: 'U002',
-    name: 'Nimal Silva',
-    email: 'nimal@gmail.com',
-    walletBalance: 500,
-  },
-  {
-    id: 'U003',
-    name: 'Tharushi Fernando',
-    email: 'tharushi@gmail.com',
-    walletBalance: 3500,
-  },
-  {
-    id: 'U004',
-    name: 'Amal Jayawardena',
-    email: 'amal@gmail.com',
-    walletBalance: 800,
-  },
-  {
-    id: 'U005',
-    name: 'Ravindu Perera',
-    email: 'ravindu@gmail.com',
-    walletBalance: 6000,
-  },
-];
-
-const DEMO_ORGANIZER_BALANCE = 5000;
-
-const useGroupInvitationViewModel = (bookingDetails = {}) => {
+export default function useGroupInvitationViewModel(booking, onCreated) {
+  const { selectedPodId: podId, selectedDateKey: date, durationId, startTime } = booking;
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedMembers, setSelectedMembers] = useState([]);
-  const [invitationsSent, setInvitationsSent] = useState(false);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const [sending, setSending] = useState(false);
+  const inFlight = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  const [plannedSize, setPlannedSize] = useState(null);
 
-  const totalPrice = Number(bookingDetails.totalPrice || 0);
-
-  const totalPeople = selectedMembers.length + 1;
-
-  const pricePerPerson = useMemo(() => {
-    if (totalPeople <= 0) return 0;
-
-    return Math.ceil((totalPrice * 100) / totalPeople) / 100;
-  }, [totalPrice, totalPeople]);
-
-  const organizerBalance = DEMO_ORGANIZER_BALANCE;
-
-  const organizerAvailable = organizerBalance >= pricePerPerson;
-
-  const availableUsers = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-
-    return DEMO_USERS
-      .filter((user) => {
-        if (!query) return true;
-
-        return (
-          user.name.toLowerCase().includes(query) ||
-          user.email.toLowerCase().includes(query)
-        );
+  useFocusEffect(useCallback(() => {
+    if (!podId || !date || !durationId || !startTime) {
+      setError('Return to New Booking and select an available session first.');
+      return undefined;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    setData(null);
+    setError('');
+    setSubmitError('');
+    Promise.all([getBookingFriends(signal), getGroupBookingPod(podId, signal), getGroupSlotAvailability({ podId, date, durationId }, signal)])
+      .then(async ([friends, pod, availability]) => {
+        if (signal.aborted) return;
+        const slot = availability.slots.find((item) => Date.parse(item.startTime) === Date.parse(startTime));
+        if (!pod || !slot) {
+          setError('This session is no longer available. Choose another time.');
+          return;
+        }
+        const capacity = Number(pod.capacity);
+        if (!Number.isInteger(capacity) || capacity < 1) {
+          setError('Could not verify the capacity of this pod. Try again.');
+          return;
+        }
+        const groupSize = Math.min(plannedSize ?? capacity, capacity);
+        let eligibilityError = '';
+        let eligibility = new Map();
+        if (groupSize > 1 && friends.length) {
+          try {
+            const rows = await getFriendWalletEligibility({ podId, durationId, startTime, participantCount: groupSize }, signal);
+            eligibility = new Map(rows.map(({ id, available }) => [id, available === true]));
+          } catch (requestError) {
+            eligibilityError = requestError.response?.data?.message || 'Could not check wallet eligibility. Try again.';
+          }
+        }
+        if (signal.aborted) return;
+        const visible = friends.map((friend) => ({ ...friend, available: eligibility.get(friend.id) }));
+        const maxInvitees = groupSize - 1;
+        if (!eligibilityError) setSelectedIds((ids) => ids.filter((id) => eligibility.get(id)).slice(0, maxInvitees));
+        setData({ friends: visible, pod, slot, maxInvitees, groupSize, eligibilityError });
       })
-      .map((user) => {
-        const alreadyAdded = selectedMembers.some(
-          (member) => member.id === user.id
-        );
-
-        // Calculate the share if this user joins the group.
-        const proposedPeople = selectedMembers.length + 2;
-
-        const proposedShare =
-          Math.ceil((totalPrice * 100) / proposedPeople) / 100;
-
-        const canAfford =
-          user.walletBalance >= proposedShare &&
-          organizerBalance >= proposedShare;
-
-        return {
-          ...user,
-          alreadyAdded,
-          proposedShare,
-          isAvailable: !alreadyAdded && canAfford,
-        };
+      .catch((requestError) => {
+        if (!signal.aborted) setError(requestError.response?.data?.message || 'Could not load accepted friends and verify the session. Check your connection and try again.');
       });
-  }, [searchQuery, selectedMembers, totalPrice, organizerBalance]);
+    return () => controller.abort();
+  }, [attempt, date, durationId, plannedSize, podId, startTime]));
 
-  const addMember = (user) => {
-    if (!user.isAvailable || user.alreadyAdded) return;
-
-    setSelectedMembers((previous) => [
-      ...previous,
-      {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        walletBalance: user.walletBalance,
-      },
-    ]);
+  const friends = data?.friends || [];
+  const selectedFriends = friends.filter((friend) => selectedIds.includes(friend.id));
+  const totalPeople = selectedFriends.length + 1;
+  const pricePerPerson = organizerShare(data?.slot.price, data?.groupSize);
+  const canSend = Boolean(data && selectedFriends.length > 0 && selectedFriends.length === data.maxInvitees
+    && selectedFriends.every((friend) => friend.available) && pricePerPerson !== null && !sending);
+  const toggleFriend = (id) => {
+    if (!inFlight.current && data?.friends.some((friend) => friend.id === id && (friend.available || selectedIds.includes(id)))) {
+      setSelectedIds((current) => toggleBookingFriend(current, id, data.maxInvitees));
+    }
   };
 
-  const removeMember = (userId) => {
-    setSelectedMembers((previous) =>
-      previous.filter((member) => member.id !== userId)
-    );
-  };
-
-  const allWalletsAvailable = useMemo(() => {
-    return (
-      organizerAvailable &&
-      selectedMembers.every(
-        (member) => member.walletBalance >= pricePerPerson
-      )
-    );
-  }, [organizerAvailable, selectedMembers, pricePerPerson]);
-
-  const canSendInvitations =
-    selectedMembers.length > 0 &&
-    allWalletsAvailable &&
-    !invitationsSent;
-
-  // UI demo action.
-  // Real invitation creation must be handled by the backend.
-  const sendInvitations = () => {
-    if (!canSendInvitations) return false;
-
-    setInvitationsSent(true);
-    return true;
+  const sendInvitations = async () => {
+    if (!canSend || inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
+    setSubmitError('');
+    try {
+      const result = await createGroupInvitations({
+        podId, durationId, startTime: data.slot.startTime,
+        inviteeCustomerProfileIds: selectedFriends.map((friend) => friend.id),
+      });
+      setSelectedIds([]);
+      setSearchQuery('');
+      onCreated(result.booking.id);
+    } catch (requestError) {
+      setSubmitError(requestError.response?.data?.message || 'Could not send invitations. Refresh to check the session and your eligible friends.');
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+    }
   };
 
   return {
-    searchQuery,
-    setSearchQuery,
-
-    availableUsers,
-    selectedMembers,
-
-    totalPrice,
-    totalPeople,
-    pricePerPerson,
-
-    organizerBalance,
-    organizerAvailable,
-    allWalletsAvailable,
-
-    invitationsSent,
-    canSendInvitations,
-
-    addMember,
-    removeMember,
-    sendInvitations,
+    data, error, submitError, sending, canSend, selectedFriends, totalPeople, pricePerPerson, setPlannedSize,
+    searchQuery, setSearchQuery, visibleFriends: searchBookingFriends(friends, searchQuery),
+    toggleFriend, sendInvitations, retry: () => setAttempt((current) => current + 1),
   };
-};
-
-export default useGroupInvitationViewModel;
+}

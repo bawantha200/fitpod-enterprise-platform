@@ -8,9 +8,11 @@ import React, {
   useState,
 } from 'react';
 import apiClient from '../services/api/apiClient';
+import { getBookingTimeSelection, indexBookingTimes, isPermittedDuration } from './bookingTimeOptions';
 
 const BOOKING_TIME_ZONE = 'Asia/Colombo';
 const BookingStateContext = createContext(null);
+const EMPTY_OPTIONS = [];
 
 const logLoadError = (resource, requestPath, error, response) => {
   if (typeof __DEV__ !== 'undefined' && !__DEV__) return;
@@ -70,18 +72,20 @@ const useBookingState = () => {
   const [pods, setPods] = useState([]);
   const [podsLoading, setPodsLoading] = useState(true);
   const [podsError, setPodsError] = useState(null);
-  const [slots, setSlots] = useState([]);
-  const [availabilityByDuration, setAvailabilityByDuration] = useState({});
-  const [availabilityLoading, setAvailabilityLoading] = useState(false);
-  const [availabilityError, setAvailabilityError] = useState(null);
+  const [availability, setAvailability] = useState(null);
+  const [clockTick, setClockTick] = useState(0);
   const [availabilityRefreshKey, setAvailabilityRefreshKey] = useState(0);
-  const [changeoverDurationMinutes, setChangeoverDurationMinutes] = useState(0);
   const stateRef = useRef({});
   const durationsRef = useRef([]);
   const pendingLegacyDurationMinutesRef = useRef(null);
   const availabilityLoadingRef = useRef(false);
   const availabilityRefreshPendingRef = useRef(false);
-  const lastAvailabilityRequestRef = useRef(null);
+  const availabilityKey = `${selectedDateKey}:${selectedPodId}:${availabilityRefreshKey}`;
+  const canLoadAvailability = Boolean(selectedPodId && durations.length
+    && !podsLoading && !durationsLoading && !podsError && !durationsError);
+  const currentAvailability = canLoadAvailability && availability?.key === availabilityKey ? availability : null;
+  const availabilityLoading = canLoadAvailability && !currentAvailability;
+  const availabilityError = currentAvailability?.error || null;
 
   const selectedDuration = useMemo(
     () => durations.find((item) => item.id === selectedDurationId) || null,
@@ -121,7 +125,7 @@ const useBookingState = () => {
         }
         if (!active) return;
 
-        const result = response.data.data;
+        const result = response.data.data.filter(isPermittedDuration);
         durationsRef.current = result;
         setDurations(result);
         const pendingDuration = result.find(
@@ -188,27 +192,19 @@ const useBookingState = () => {
   }, []);
 
   useEffect(() => {
-    if (!selectedPodId || durations.length === 0 || podsLoading || durationsLoading || podsError || durationsError) {
+    if (!canLoadAvailability) {
       availabilityLoadingRef.current = false;
-      setSlots([]);
-      setAvailabilityByDuration({});
-      setAvailabilityLoading(false);
-      setAvailabilityError(null);
+      availabilityRefreshPendingRef.current = false;
       return undefined;
     }
 
     let active = true;
-    const requestKey = `${selectedDateKey}:${selectedPodId}:${durations.map((item) => item.id).join(',')}`;
     const controller = new AbortController();
 
     const loadAvailability = async () => {
       availabilityLoadingRef.current = true;
       availabilityRefreshPendingRef.current = false;
-      lastAvailabilityRequestRef.current = { key: requestKey };
       try {
-        setAvailabilityLoading(true);
-        setAvailabilityError(null);
-        setSlots([]);
         const responses = await Promise.all(durations.map((duration) => apiClient.get('/bookings/availability', {
           params: { date: selectedDateKey, podId: selectedPodId, durationId: duration.id },
           signal: controller.signal,
@@ -220,27 +216,20 @@ const useBookingState = () => {
           durations[index].id,
           response.data.data,
         ]));
-        setAvailabilityByDuration(nextAvailability);
-        setChangeoverDurationMinutes(Number(responses[0]?.data?.data?.changeoverDurationMinutes || 0));
-
-        const currentTime = stateRef.current.selectedTime;
-        const validStartExists = currentTime && Object.values(nextAvailability).some((data) =>
-          (data.slots || []).some((slot) => new Date(slot.startTime).getTime() === currentTime.getTime())
-        );
-        if (currentTime && !validStartExists) {
-          setSelectedTime(null);
-        }
+        const serverTime = Date.parse(responses[0]?.headers?.date);
+        setAvailability({
+          key: availabilityKey,
+          byDuration: nextAvailability,
+          byStart: indexBookingTimes(durations, nextAvailability),
+          clockOffset: Number.isFinite(serverTime) ? serverTime - Date.now() : 0,
+        });
       } catch (error) {
         if (active && error.name !== 'CanceledError' && error.name !== 'AbortError') {
-          setSlots([]);
-          setAvailabilityByDuration({});
-          setSelectedTime(null);
-          setAvailabilityError('Unable to load availability. Please try again.');
+          setAvailability({ key: availabilityKey, error: 'Unable to load availability. Please try again.' });
         }
       } finally {
         if (active) {
           availabilityLoadingRef.current = false;
-          setAvailabilityLoading(false);
         }
       }
     };
@@ -249,40 +238,31 @@ const useBookingState = () => {
     return () => {
       active = false;
       controller.abort();
-      if (lastAvailabilityRequestRef.current?.key === requestKey) {
-        availabilityLoadingRef.current = false;
-      }
+      availabilityLoadingRef.current = false;
     };
-  }, [selectedDateKey, selectedPodId, durations, podsLoading, durationsLoading, podsError, durationsError, availabilityRefreshKey]);
+  }, [availabilityKey, canLoadAvailability, selectedDateKey, selectedPodId, durations]);
 
-  useEffect(() => {
-    setSlots(availabilityByDuration[selectedDurationId]?.slots || []);
-    setChangeoverDurationMinutes(Number(availabilityByDuration[selectedDurationId]?.changeoverDurationMinutes || 0));
-  }, [availabilityByDuration, selectedDurationId]);
-
+  const clockOffset = currentAvailability?.clockOffset || 0;
+  const byStart = currentAvailability?.byStart;
   const startOptions = useMemo(() => {
-    const starts = new Map();
-    Object.values(availabilityByDuration).forEach((data) => (data.slots || []).forEach((slot) => {
-      starts.set(new Date(slot.startTime).getTime(), new Date(slot.startTime));
-    }));
-    return [...starts.values()].sort((a, b) => a - b);
-  }, [availabilityByDuration]);
-  const endOptions = useMemo(() => {
-    if (!selectedTime) return [];
-    return durations.map((item) => {
-      const slot = (availabilityByDuration[item.id]?.slots || []).find((candidate) =>
-        new Date(candidate.startTime).getTime() === selectedTime.getTime()
-      );
-      return slot ? { duration: item, slot, endTime: new Date(slot.endTime) } : null;
-    }).filter(Boolean).sort((a, b) => a.endTime - b.endTime);
-  }, [availabilityByDuration, durations, selectedTime]);
+    const now = Date.now() + clockOffset;
+    return byStart ? [...byStart.keys()].filter((start) => start > now).map((start) => new Date(start)) : [];
+  }, [byStart, clockOffset, clockTick]);
+  const nextStart = startOptions[0]?.getTime();
+  useEffect(() => {
+    if (nextStart === undefined) return undefined;
+    const timeout = Math.min(2147483647, Math.max(1, nextStart - (Date.now() + clockOffset)));
+    const timer = setTimeout(() => setClockTick((tick) => tick + 1), timeout);
+    return () => clearTimeout(timer);
+  }, [nextStart, clockOffset, clockTick]);
 
-  const selectedSlot = useMemo(() => {
-    if (!selectedTime) return null;
-    return slots.find(
-      (slot) => new Date(slot.startTime).getTime() === selectedTime.getTime()
-    ) || null;
-  }, [slots, selectedTime]);
+  const selectedStart = selectedTime?.getTime();
+  const endOptions = selectedStart > Date.now() + clockOffset ? byStart?.get(selectedStart) || EMPTY_OPTIONS : EMPTY_OPTIONS;
+  const selectedSlot = endOptions.find((option) => option.duration.id === selectedDurationId)?.slot || null;
+  const isSelectedSlotCurrent = () => Boolean(selectedSlot && selectedStart > Date.now() + clockOffset
+    && !availabilityRefreshPendingRef.current && !availabilityLoadingRef.current);
+  const slots = currentAvailability?.byDuration?.[selectedDurationId]?.slots || [];
+  const changeoverDurationMinutes = Number(currentAvailability?.byDuration?.[selectedDurationId]?.changeoverDurationMinutes || 0);
 
   const endTime = selectedSlot ? new Date(selectedSlot.endTime) : null;
   const cleaningEndTime = useMemo(() => {
@@ -315,13 +295,12 @@ const useBookingState = () => {
         return new Date(nextDate.getFullYear(), nextDate.getMonth(), 1);
       });
       setSelectedTime(null);
-      setSlots([]);
+      setAvailability(null);
     }
 
     if (params.durationId && params.durationId !== current.selectedDurationId) {
       setSelectedDurationId(params.durationId);
       setSelectedTime(null);
-      setSlots([]);
     } else if (!params.durationId && (params.durationMinutes || params.duration)) {
       const minutes = Number(params.durationMinutes)
         || Number(params.duration) * 60;
@@ -332,7 +311,6 @@ const useBookingState = () => {
       if (durationMatch && durationMatch.id !== current.selectedDurationId) {
         setSelectedDurationId(durationMatch.id);
         setSelectedTime(null);
-        setSlots([]);
       }
     }
 
@@ -340,7 +318,7 @@ const useBookingState = () => {
     if (incomingPodId && incomingPodId !== current.selectedPodId) {
       setSelectedPodId(incomingPodId);
       setSelectedTime(null);
-      setSlots([]);
+      setAvailability(null);
     }
 
     if (params.selectedTime) {
@@ -402,35 +380,52 @@ const useBookingState = () => {
 
   const selectDate = (date) => {
     const dateKey = formatCalendarDate(date);
+    if (dateKey === selectedDateKey) return;
     setSelectedDate(dateFromKey(dateKey));
     setSelectedDateKey(dateKey);
     setSelectedTime(null);
-    setSlots([]);
+    setAvailability(null);
     setCurrentMonth(new Date(date.getFullYear(), date.getMonth(), 1));
   };
 
-  const selectTime = (value) => {
+  const selectTime = useCallback((value) => {
     const startTime = new Date(value?.startTime || value);
-    setSelectedTime(startTime);
-    const available = durations.filter((item) => (availabilityByDuration[item.id]?.slots || []).some(
-      (slot) => new Date(slot.startTime).getTime() === startTime.getTime()
-    ));
-    if (!available.some((item) => item.id === selectedDurationId) && available[0]) {
-      setSelectedDurationId(available[0].id);
+    const start = startTime.getTime();
+    const ends = byStart?.get(start);
+    if (!ends?.length || start <= Date.now() + clockOffset || availabilityRefreshPendingRef.current) return;
+    setSelectedTime((current) => current?.getTime() === start ? current : startTime);
+    setSelectedDurationId((current) => ends.some((option) => option.duration.id === current)
+      ? current : ends[0].duration.id);
+  }, [byStart, clockOffset]);
+
+  const reconcileBookingTime = useCallback(() => {
+    if (!byStart || availabilityRefreshPendingRef.current || availabilityLoadingRef.current) return;
+    const choice = getBookingTimeSelection(byStart, Date.now() + clockOffset, selectedStart, selectedDurationId);
+    if (!choice) {
+      if (selectedStart !== undefined) setSelectedTime(null);
+      return;
     }
-  };
-  const clearSelectedTime = () => setSelectedTime(null);
+    if (choice.start !== selectedStart) setSelectedTime(new Date(choice.start));
+    if (choice.end.duration.id !== selectedDurationId) setSelectedDurationId(choice.end.duration.id);
+  }, [byStart, clockOffset, clockTick, selectedStart, selectedDurationId]);
+
+  const clearSelectedTime = useCallback(() => setSelectedTime(null), []);
   const selectDuration = (durationId) => {
+    if (!durationsRef.current.some((option) => option.id === durationId)) return;
     setSelectedDurationId(durationId);
     setSelectedTime(null);
-    setSlots([]);
   };
-  const selectEndTime = (durationId) => setSelectedDurationId(durationId);
+  const selectEndTime = (durationId) => {
+    if (!availabilityRefreshPendingRef.current && selectedStart > Date.now() + clockOffset
+      && endOptions.some((option) => option.duration.id === durationId)) {
+      setSelectedDurationId(durationId);
+    }
+  };
   const selectPod = (podId) => {
     if (podId === selectedPodId) return;
     setSelectedPodId(podId);
     setSelectedTime(null);
-    setSlots([]);
+    setAvailability(null);
   };
   const selectBookingType = (type) => setBookingType(type);
 
@@ -453,6 +448,9 @@ const useBookingState = () => {
     availabilityError,
     slots,
     startOptions,
+    has60MinuteStart: startOptions.some((start) => byStart.get(start.getTime()).some(
+      (option) => Number(option.duration.durationMinutes) === 60
+    )),
     endOptions,
     timeSlots: slots,
     duration,
@@ -464,6 +462,8 @@ const useBookingState = () => {
     cleaningEndTime,
     changeoverDurationMinutes,
     selectedSlotIsValid: !!selectedSlot,
+    isSelectedSlotCurrent,
+    reconcileBookingTime,
     formatDate,
     formatTime,
     getPaymentNavigationParams,

@@ -34,7 +34,7 @@ const createRepository = (pool, bookingRepository) => ({
 const createPod = async (pool, pods, suffix = 'group') => {
   const name = `${TEST_NAME_PREFIX}${randomUUID()}_${suffix}`;
   const result = await pool.query(
-    "INSERT INTO pods (name, status) VALUES ($1, 'AVAILABLE') RETURNING id, name",
+    "INSERT INTO pods (name, status, capacity) VALUES ($1, 'AVAILABLE', 3) RETURNING id, name",
     [name]
   );
   pods.push(result.rows[0]);
@@ -43,14 +43,26 @@ const createPod = async (pool, pods, suffix = 'group') => {
 
 const getContext = async (pool, bookingRepository) => {
   const customers = await pool.query(`
-    SELECT cp.id AS customer_id, cp.user_id
-      FROM customer_profiles cp
-      JOIN users u ON u.id = cp.user_id
-     WHERE u.user_type = 'CUSTOMER'
+    WITH accepted AS (
+      SELECT sender_customer_id AS owner, receiver_customer_id AS friend
+        FROM customer_friend_requests WHERE status = 'ACCEPTED' AND deleted_at IS NULL
+      UNION
+      SELECT receiver_customer_id, sender_customer_id
+        FROM customer_friend_requests WHERE status = 'ACCEPTED' AND deleted_at IS NULL
+    )
+    SELECT cp.id AS customer_id, cp.user_id,
+           json_agg(json_build_object('customer_id', friend.id, 'user_id', friend.user_id) ORDER BY friend.id) AS invitees
+      FROM accepted a
+      JOIN customer_profiles cp ON cp.user_id = a.owner
+      JOIN users u ON u.id = cp.user_id AND u.user_type = 'CUSTOMER' AND u.deleted_at IS NULL
+      JOIN customer_profiles friend ON friend.user_id = a.friend
+      JOIN users fu ON fu.id = friend.user_id AND fu.user_type = 'CUSTOMER' AND fu.deleted_at IS NULL
+     GROUP BY cp.id, cp.user_id
+    HAVING count(*) >= 2
      ORDER BY cp.id
-     LIMIT 3
+     LIMIT 1
   `);
-  assert.ok(customers.rows.length >= 2, 'The isolated test branch needs at least two registered customer profiles.');
+  assert.ok(customers.rows.length, 'The isolated test branch needs an organizer with two existing accepted friends.');
 
   const durationResult = await pool.query(`
     SELECT id, duration_minutes
@@ -67,7 +79,7 @@ const getContext = async (pool, bookingRepository) => {
   const repository = createRepository(pool, bookingRepository);
   return {
     organizer: customers.rows[0],
-    invitees: customers.rows.slice(1),
+    invitees: customers.rows[0].invitees.slice(0, 2),
     durationId: durationResult.rows[0].id,
     date: dateResult.rows[0].date,
     repository,
@@ -123,8 +135,6 @@ const withFixture = async (run) => {
   let db;
   let originalQuery;
   let originalConnect;
-  let originalGroupExpiry;
-  let restoreGroupExpiry = false;
   try {
     // Import the existing implementation after the test-only DB guard. Its
     // non-injected lifecycle methods use the shared pool object; route that
@@ -139,15 +149,7 @@ const withFixture = async (run) => {
     const bookingService = require('../src/services/bookingService');
     const groupBookingService = require('../src/services/groupBookingService');
     const context = await getContext(pool, bookingRepository);
-    const setGroupExpiry = async (minutes) => {
-      if (!restoreGroupExpiry) {
-        const setting = await pool.query('SELECT group_booking_expiry_minutes FROM booking_settings WHERE id = 1');
-        originalGroupExpiry = setting.rows[0].group_booking_expiry_minutes;
-        restoreGroupExpiry = true;
-      }
-      await pool.query('UPDATE booking_settings SET group_booking_expiry_minutes = $1 WHERE id = 1', [minutes]);
-    };
-    return await run({ pool, identity, pods, context, bookingRepository, bookingService, groupBookingService, setGroupExpiry });
+    return await run({ pool, identity, pods, context, bookingRepository, bookingService, groupBookingService });
   } finally {
     try {
       const podIds = pods.map((pod) => pod.id);
@@ -166,9 +168,6 @@ const withFixture = async (run) => {
         assert.equal(deletedPods.rowCount, pods.length, 'Fixture cleanup must remove every created pod.');
         assert.deepEqual(await countBookingData(pool, podIds), { bookings: 0, participants: 0, price_breakdowns: 0 });
       }
-      if (restoreGroupExpiry) {
-        await pool.query('UPDATE booking_settings SET group_booking_expiry_minutes = $1 WHERE id = 1', [originalGroupExpiry]);
-      }
     } finally {
       if (db) {
         db.query = originalQuery;
@@ -180,9 +179,8 @@ const withFixture = async (run) => {
 };
 
 test('PostgreSQL Group Booking Stage 1 lifecycle', async (t) => {
-  await t.test('creation persists organizer/invitees, exact shares, and configured expiry', async () => {
-    await withFixture(async ({ pool, pods, context, bookingService, groupBookingService, setGroupExpiry }) => {
-      await setGroupExpiry(17);
+  await t.test('creation persists organizer/invitees, exact shares, and one five-minute expiry', async () => {
+    await withFixture(async ({ pool, pods, context, bookingService, groupBookingService }) => {
       const pod = await createPod(pool, pods);
       const { result } = await createGroup(context, pod, bookingService, groupBookingService, 2);
       const saved = await readBookingAndParticipants(pool, result.booking.id);
@@ -203,8 +201,8 @@ test('PostgreSQL Group Booking Stage 1 lifecycle', async (t) => {
         SELECT extract(epoch FROM (hold_expires_at - created_at)) AS expiry_seconds
           FROM bookings WHERE id = $1
       `, [result.booking.id]);
-      assert.ok(Math.abs(Number(expiry.rows[0].expiry_seconds) - 17 * 60) < 2,
-        'The group hold must use the configured PostgreSQL expiry setting.');
+      assert.ok(Math.abs(Number(expiry.rows[0].expiry_seconds) - 300) < 2,
+        'The group hold must use the shared five-minute deadline.');
     });
   });
 

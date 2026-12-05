@@ -13,6 +13,8 @@ import HomeScreen from '../views/screens/HomeScreen';
 import BookingScreen from '../views/screens/BookingScreen';
 import PodDetailsScreen from '../views/screens/PodDetailsScreen';
 import GroupInvitationScreen from '../views/screens/GroupInvitationScreen';
+import GroupInvitationsListScreen from '../views/screens/GroupInvitationsListScreen';
+import GroupInvitationDetailsScreen from '../views/screens/GroupInvitationDetailsScreen';
 import PaymentScreen from '../views/screens/PaymentScreen';
 import BookingConfirmationScreen from '../views/screens/BookingConfirmationScreen';
 import WalletScreen from '../views/screens/WalletScreen';
@@ -27,11 +29,14 @@ import { BookingStateProvider } from '../viewmodels/useBookingViewModel';
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 const BookingHistoryStack = createNativeStackNavigator();
+const darkContent = { backgroundColor: '#000000' };
 
 const BookingHistoryNavigator = () => (
-  <BookingHistoryStack.Navigator screenOptions={{ headerShown: false }}>
+  <BookingHistoryStack.Navigator screenOptions={{ headerShown: false, contentStyle: darkContent }}>
     <BookingHistoryStack.Screen name="MyBookings" component={MyBookingsScreen} />
     <BookingHistoryStack.Screen name="BookingDetails" component={BookingDetailsScreen} />
+    <BookingHistoryStack.Screen name="GroupInvitations" component={GroupInvitationsListScreen} />
+    <BookingHistoryStack.Screen name="GroupInvitationDetails" component={GroupInvitationDetailsScreen} />
   </BookingHistoryStack.Navigator>
 );
 
@@ -54,10 +59,13 @@ const MainTabs = () => {
         <Tab.Screen
           name="BookingHistory"
           component={BookingHistoryNavigator}
-          options={{ popToTopOnBlur: true }}
+          options={{ popToTopOnBlur: true, sceneStyle: darkContent }}
         />
 
         <Tab.Screen name="Bookings" component={BookingScreen} />
+
+        <Tab.Screen name="GroupInvitation" component={GroupInvitationScreen}
+          options={{ tabBarButton: () => null, sceneStyle: darkContent }} />
 
         <Tab.Screen name="Cafe" component={UnavailableTabScreen} />
 
@@ -109,11 +117,7 @@ const AppNavigator = () => {
       <Stack.Screen
         name="MainTabs"
         component={MainTabs}
-      />
-
-      <Stack.Screen
-        name="GroupInvitation"
-        component={GroupInvitationScreen}
+        options={{ contentStyle: darkContent }}
       />
 
       <Stack.Screen

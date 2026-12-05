@@ -26,7 +26,8 @@ const ICONS = {
 const NavigationBar = ({ state, navigation }) => {
   const insets = useSafeAreaInsets();
   const activeRoute = state.routes[state.index];
-  const selectedTab = activeRoute.name === 'BookingConfirmation' ? 'BookingHistory' : activeRoute.name;
+  const selectedTab = activeRoute.name === 'GroupInvitation' ? 'Bookings'
+    : activeRoute.name === 'BookingConfirmation' ? 'BookingHistory' : activeRoute.name;
 
   return (
     <View

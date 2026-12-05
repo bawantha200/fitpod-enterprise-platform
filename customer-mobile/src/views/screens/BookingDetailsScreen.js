@@ -6,7 +6,11 @@ import { CalendarDays, Clock3 } from 'lucide-react-native';
 import Text from '../components/AppText';
 import AccessPassCard from '../components/AccessPassCard';
 import BookingHeader from '../components/BookingHeader';
+import { formatShare, GroupConfirmationReview, GroupHoldCountdown, GroupParticipants, InvitationNotice } from '../components/GroupInvitationUI';
 import apiClient from '../../services/api/apiClient';
+import { getGroupInvitationDetails } from '../../services/groupBookingService';
+import { formatDuration } from '../../utils/formatDuration';
+import { useFocusedInvitationPolling } from '../../viewmodels/useGroupInvitations';
 
 const GREEN = '#B6FF00';
 const TIME_ZONE = 'Asia/Colombo';
@@ -45,7 +49,45 @@ const Section = ({ title, icon: Icon, children }) => (
   </View>
 );
 
-const BookingDetailsScreen = ({ route }) => {
+function GroupStatus({ bookingId, navigation }) {
+  const [snapshot, setSnapshot] = useState(null);
+  const [error, setError] = useState('');
+  const load = useCallback(async (signal) => {
+    try {
+      const booking = await getGroupInvitationDetails({ bookingId }, signal);
+      if (signal.aborted) return;
+      setSnapshot({ booking, offset: Date.parse(booking.server_now) - Date.now() || 0 });
+      setError('');
+    } catch (requestError) {
+      if (!signal.aborted) setError(requestError.response?.data?.message || 'Could not load group progress.');
+    }
+  }, [bookingId]);
+  const refresh = useFocusedInvitationPolling(load);
+  if (!snapshot || error) return <InvitationNotice loading={!error} error={error} onRetry={refresh} />;
+  const { booking, offset } = snapshot;
+  return (
+    <>
+      <Section title="Group Booking" icon={Clock3}>
+        <DetailRow label="Organizer" value={booking.organizer_name} />
+        <DetailRow label="Current booking status" value={booking.is_expired ? 'EXPIRED' : booking.status} />
+        <DetailRow label="Current payment status" value={booking.payment_status} />
+        <DetailRow label="Estimated share" value={formatShare(booking.viewer.splitAmount)} />
+        {booking.status === 'PENDING' && !booking.is_expired && booking.workflow?.phase !== 'REVIEW' && (
+          <GroupHoldCountdown expiresAt={booking.workflow?.invitation_expires_at || booking.hold_expires_at} offset={offset} />
+        )}
+        <Text className="mt-2 text-xs text-[#A0A0A0]">Automatic Wallet Payment is unavailable.</Text>
+      </Section>
+      <GroupConfirmationReview booking={booking} offset={offset} />
+      <GroupParticipants booking={booking} />
+      <TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('GroupInvitationDetails', { bookingId })}
+        className="min-h-11 items-center justify-center rounded-xl border border-[#303030] bg-[#171717] px-3">
+        <Text className="text-sm font-semibold text-[#B6FF00]">View group booking</Text>
+      </TouchableOpacity>
+    </>
+  );
+}
+
+const BookingDetailsScreen = ({ navigation, route }) => {
   const { bookingId } = route.params || {};
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -93,7 +135,7 @@ const BookingDetailsScreen = ({ route }) => {
   const durationMinutes = booking
     ? Math.max(0, Math.round((new Date(booking.end_time) - new Date(booking.start_time)) / 60000))
     : 0;
-  const duration = durationMinutes >= 60
+  const duration = booking?.booking_type === 'SHARED' ? formatDuration(durationMinutes) : durationMinutes >= 60
     ? `${durationMinutes / 60} hour${durationMinutes === 60 ? '' : 's'}`
     : `${durationMinutes} minutes`;
   const bookingType = booking?.booking_type === 'SOLO'
@@ -195,6 +237,9 @@ const BookingDetailsScreen = ({ route }) => {
               {booking.payment_date ? <DetailRow label="Payment date" value={formatDateTime(booking.payment_date)} /> : null}
               {booking.transaction_id ? <DetailRow label="Reference ID" value={booking.transaction_id} selectable /> : null}
             </Section>
+            {booking.booking_type === 'SHARED' && (
+              <GroupStatus key={booking.id} bookingId={booking.id} navigation={navigation} />
+            )}
           </>
         ) : null}
       </ScrollView>

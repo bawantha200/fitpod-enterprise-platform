@@ -1,25 +1,46 @@
 const groupBookingService = require('../services/groupBookingService');
 const { successResponse } = require('../utils/apiResponse');
 
-const createGroupBooking = async (req, res, next) => {
-  try {
-    const result = await groupBookingService.createGroupBooking({
-      userId: req.user?.id,
-      podId: req.body.podId,
-      durationId: req.body.durationId,
-      startTime: req.body.startTime,
-      inviteeCustomerProfileIds: req.body.inviteeCustomerProfileIds,
-    });
-    return successResponse(res, 'Group booking created successfully.', result, 201);
-  } catch (error) {
-    return next(error);
-  }
-};
+const createGroupBooking = (_req, _res, next) => next(Object.assign(
+  new Error('Group booking is unavailable while split wallet payments are being prepared.'),
+  { statusCode: 503 }
+));
 
 const listInvitations = async (req, res, next) => {
   try {
     const result = await groupBookingService.listGroupInvitations(req.user?.id);
     return successResponse(res, 'Group booking invitations retrieved successfully.', result);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+const listAcceptedFriends = async (req, res, next) => {
+  try {
+    const result = await groupBookingService.listAcceptedBookingFriends(req.user?.id);
+    return successResponse(res, 'Eligible booking friends retrieved successfully.', result);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+const getFriendWalletEligibility = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    const { podId, durationId, startTime, participantCount } = req.body;
+    const friends = await groupBookingService.getFriendWalletEligibility({
+      userId: req.user.id, podId, durationId, startTime, participantCount,
+    });
+    return successResponse(res, 'Friend eligibility preview.', friends);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+const getReceivedInvitation = async (req, res, next) => {
+  try {
+    const result = await groupBookingService.getReceivedInvitation(req.params.invitationId, req.user?.id);
+    return successResponse(res, 'Group booking invitation retrieved successfully.', result);
   } catch (error) {
     return next(error);
   }
@@ -59,6 +80,9 @@ const cancelGroupBooking = async (req, res, next) => {
 module.exports = {
   createGroupBooking,
   listInvitations,
+  listAcceptedFriends,
+  getFriendWalletEligibility,
+  getReceivedInvitation,
   getGroupBooking,
   respondToInvitation,
   cancelGroupBooking,

@@ -90,6 +90,22 @@ test('PayHere retries reuse the order without extending the five-minute booking 
   }
 });
 
+test('manual group PayHere checkout cannot create an order', async (t) => {
+  const statements = [];
+  t.mock.method(pool, 'connect', async () => ({
+    query: async (sql) => {
+      statements.push(sql.trim());
+      return { rows: [{ booking_type: 'SHARED', booking_status: 'PENDING', payment_status: 'PENDING' }] };
+    },
+    release() {},
+  }));
+  await assert.rejects(bookingPayhereRepository.createCheckoutOrder({
+    bookingId, userId: 'customer-user', orderId: 'BK-NOT-CREATED',
+  }), { statusCode: 409, message: /do not support PayHere/ });
+  assert.ok(!statements.some((sql) => sql.startsWith('INSERT INTO payments')));
+  assert.equal(statements.at(-1), 'ROLLBACK');
+});
+
 test('successful direct PayHere notification completes only its booking and creates an access passcode', async () => {
   const originalConnect = pool.connect;
   const statements = [];

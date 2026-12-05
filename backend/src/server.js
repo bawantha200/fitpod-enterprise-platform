@@ -2,12 +2,18 @@ require("dotenv").config();
 
 const app = require("./app");
 const bookingService = require("./services/bookingService");
+const { recoverGroupDeadlines } = require("./repositories/groupWalletWorkflowRepository");
 const cron = require("node-cron");
 
 const PORT = process.env.PORT || 5000;
 
 // Reconcile expired holds and complete paid bookings every minute.
 cron.schedule("* * * * *", async () => {
+  try {
+    await recoverGroupDeadlines();
+  } catch (error) {
+    console.error("Group deadline recovery failed:", error.message);
+  }
   try {
     const expiredCount =
       await bookingService.releaseExpiredBookingHolds();

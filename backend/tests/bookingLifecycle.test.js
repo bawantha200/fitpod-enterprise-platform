@@ -84,16 +84,16 @@ test('a duplicate wallet payment cannot debit an already confirmed booking', asy
   }, { bookingStatus: 'CONFIRMED', bookingPaymentStatus: 'COMPLETED' });
 });
 
-test('group wallet payment requires every participant to accept', async () => {
+test('manual group wallet checkout rolls back before reading or updating any wallet', async () => {
   await withWalletClient(async (statements) => {
     await assert.rejects(
       bookingRepository.payBookingWithWallet({ bookingId, userId: 'customer-user' }),
-      /All group participants must accept/
+      /do not support manual wallet checkout/
     );
-    assert.ok(statements.some((sql) => sql.startsWith('SELECT bool_and')));
+    assert.ok(!statements.some((sql) => sql.startsWith('SELECT w.id')));
     assert.ok(!statements.some((sql) => sql.startsWith('UPDATE wallets')));
     assert.equal(statements.at(-1), 'ROLLBACK');
-  }, { bookingType: 'SHARED', allAccepted: false });
+  }, { bookingType: 'SHARED' });
 });
 
 test('completion scheduler updates only confirmed paid bookings whose end time has passed', async () => {

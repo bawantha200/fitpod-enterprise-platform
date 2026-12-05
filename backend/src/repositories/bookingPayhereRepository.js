@@ -10,13 +10,6 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
       `SELECT b.id, b.customer_id, b.total_amount, b.payment_status,
               b.status AS booking_status, b.hold_expires_at,
               b.booking_type,
-              (b.booking_type <> 'SHARED' OR (
-                EXISTS (SELECT 1 FROM booking_participants bp WHERE bp.booking_id = b.id)
-                AND NOT EXISTS (
-                  SELECT 1 FROM booking_participants bp
-                   WHERE bp.booking_id = b.id AND bp.status IS DISTINCT FROM 'ACCEPTED'
-                )
-              )) AS group_ready,
               (b.hold_expires_at IS NULL OR b.hold_expires_at <= clock_timestamp()) AS hold_expired,
               u.name, u.email, cp.phone
          FROM bookings b
@@ -28,10 +21,12 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
     );
     const booking = bookingResult.rows[0];
     if (!booking) throw Object.assign(new Error('Booking not found.'), { statusCode: 404 });
+    if (booking.booking_type === 'SHARED') {
+      throw Object.assign(new Error('Group bookings do not support PayHere checkout.'), { statusCode: 409 });
+    }
     if (
       booking.booking_status !== 'PENDING' ||
       booking.payment_status !== 'PENDING' ||
-      !booking.group_ready ||
       booking.hold_expired
     ) {
       throw Object.assign(new Error('Booking hold has expired or is already paid.'), { statusCode: 409 });
