@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, CalendarDays, Clock3 } from 'lucide-react-native';
+import { CalendarDays, Clock3 } from 'lucide-react-native';
 import Text from '../components/AppText';
 import AccessPassCard from '../components/AccessPassCard';
+import BookingHeader from '../components/BookingHeader';
 import apiClient from '../../services/api/apiClient';
 
 const GREEN = '#B6FF00';
@@ -44,7 +45,7 @@ const Section = ({ title, icon: Icon, children }) => (
   </View>
 );
 
-const BookingDetailsScreen = ({ navigation, route }) => {
+const BookingDetailsScreen = ({ route }) => {
   const { bookingId } = route.params || {};
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -133,18 +134,11 @@ const BookingDetailsScreen = ({ navigation, route }) => {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#000000' }} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
+      <BookingHeader title="Booking Details" />
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 52 }}
       >
-        <View className="flex-row items-center justify-between pt-4">
-          <TouchableOpacity className="h-10 w-10 items-center justify-center rounded-full border border-[#303030] bg-[#171717]" onPress={() => navigation.goBack()} accessibilityLabel="Go back">
-            <ArrowLeft size={20} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text className="text-lg font-bold text-white">Booking Details</Text>
-          <View className="h-10 w-10" />
-        </View>
-
         {loading && !booking ? <View className="items-center py-16"><ActivityIndicator size="large" color={GREEN} /><Text className="mt-3 text-sm text-[#A0A0A0]">Loading details…</Text></View> : null}
 
         {!loading && error && !booking ? (

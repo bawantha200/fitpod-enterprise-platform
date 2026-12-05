@@ -15,12 +15,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 
 import {
-  ArrowLeft,
   CalendarDays,
   Clock,
   ChevronRight,
   Dumbbell,
 } from 'lucide-react-native';
+
+import BookingHeader from '../components/BookingHeader';
 
 import CustomCalendar from '../components/CustomCalendar';
 import BookingTimeWheels from '../components/BookingTimeWheels';
@@ -34,7 +35,6 @@ import {
 } from '../../services/bookingHoldService';
 
 const GREEN = '#B6FF00';
-const WHITE = '#FFFFFF';
 const BACKGROUND = '#000000';
 
 const BookingScreen = ({ navigation, route }) => {
@@ -245,26 +245,7 @@ const BookingScreen = ({ navigation, route }) => {
         backgroundColor={BACKGROUND}
       />
 
-      {/* Header */}
-      <View className="flex-row items-center px-5 py-4 border-b border-[#303030]">
-        <TouchableOpacity
-          className="w-10 h-10 rounded-full bg-[#171717] items-center justify-center"
-          onPress={() => navigation.goBack()}
-          activeOpacity={0.7}
-        >
-          <ArrowLeft size={23} color={WHITE} />
-        </TouchableOpacity>
-
-        <View className="flex-1 ml-4">
-          <Text className="text-white text-base font-bold">
-            Booking details
-          </Text>
-        </View>
-
-        <Text className="text-white text-xl font-extrabold">
-          FitPod
-        </Text>
-      </View>
+      <BookingHeader title="New Booking" />
 
       <ScrollView
         style={{

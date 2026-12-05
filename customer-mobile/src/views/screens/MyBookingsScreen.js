@@ -10,8 +10,9 @@ import {
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, CalendarDays, ChevronRight, Search, Ticket } from 'lucide-react-native';
+import { CalendarDays, ChevronRight, Search, Ticket } from 'lucide-react-native';
 import Text from '../components/AppText';
+import BookingHeader from '../components/BookingHeader';
 import apiClient from '../../services/api/apiClient';
 
 const GREEN = '#B6FF00';
@@ -123,6 +124,7 @@ const MyBookingsScreen = ({ navigation }) => {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#000000' }} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
+      <BookingHeader title="My Bookings" />
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 32 }}
@@ -130,14 +132,6 @@ const MyBookingsScreen = ({ navigation }) => {
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadBookings(true)} tintColor={GREEN} colors={[GREEN]} />}
       >
-        <View className="flex-row items-center justify-between pt-4">
-          <TouchableOpacity className="h-10 w-10 items-center justify-center rounded-full bg-[#171717] border border-[#303030]" onPress={() => navigation.goBack()} accessibilityLabel="Go back">
-            <ArrowLeft size={20} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text className="text-[26px] font-extrabold tracking-tight text-white">My Bookings</Text>
-          <View className="h-10 w-10" />
-        </View>
-
         <View className="mt-7 mb-5 flex-row items-end justify-between">
           <View>
             <Text className="text-sm text-[#A0A0A0]">Your booking history</Text>
