@@ -184,7 +184,7 @@ const WalletScreen = ({ navigation }) => {
               Recent transactions
             </Text>
 
-            <TouchableOpacity onPress={() => navigation.navigate('MyBookings')}>
+            <TouchableOpacity onPress={() => navigation.navigate('WalletHistory')}>
               <Text className="text-sm font-semibold text-[#B6FF00]">
                 All history
               </Text>
@@ -199,7 +199,7 @@ const WalletScreen = ({ navigation }) => {
               </Text>
             ) : null}
 
-            {transactions.map((item, index) => {
+            {transactions.slice(0, 5).map((item, index) => {
               const isCredit = item.type === 'credit';
               const Icon = isCredit ? ArrowDownLeft : ArrowUpRight;
 

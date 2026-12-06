@@ -56,13 +56,13 @@ const request = async (path, options = {}) => {
  *   { status: 'pending',   orderId }          paid, but backend not confirmed yet
  * Throws an Error when the payment fails.
  */
-export const startPayment = async ({ amount }) => {
+export const startPayment = async ({ amount, bookingId }) => {
   if (PAYMENT_MODE === 'demo') {
     await wait(1200);
     return { status: 'success', orderId: `WT-${Date.now()}` };
   }
 
-  return startPayHerePayment({ amount });
+  return bookingId ? startPayHereBookingPayment({ bookingId }) : startPayHerePayment({ amount });
 };
 
 const openPayHere = (paymentObject) => {
@@ -103,6 +103,29 @@ const waitUntilPaid = async (orderId) => {
   }
 
   return { status: 'pending', orderId };
+};
+
+const waitUntilBookingPaid = async (orderId) => {
+  for (let i = 0; i < POLL_MAX_TRIES; i += 1) {
+    const payment = await request(`/api/bookings/payhere/${orderId}`);
+    if (payment.status === 'paid') return { status: 'success', orderId, booking: payment.booking };
+    if (payment.status === 'failed') throw new Error('Booking payment was not completed.');
+    await wait(POLL_INTERVAL_MS);
+  }
+  return { status: 'pending', orderId };
+};
+
+const startPayHereBookingPayment = async ({ bookingId }) => {
+  const order = await request(`/api/bookings/${bookingId}/payhere`, { method: 'POST', body: JSON.stringify({}) });
+  const outcome = await openPayHere({
+    sandbox: order.sandbox, merchant_id: order.merchantId, notify_url: order.notifyUrl,
+    order_id: order.orderId, items: order.items, amount: order.amount, currency: order.currency,
+    hash: order.hash, first_name: order.firstName, last_name: order.lastName, email: order.email,
+    phone: order.phone, address: order.address, city: order.city, country: order.country,
+  });
+  if (outcome.type === 'dismissed') return { status: 'cancelled', orderId: order.orderId };
+  if (outcome.type === 'error') throw new Error(String(outcome.errorData || 'PayHere payment failed.'));
+  return waitUntilBookingPaid(order.orderId);
 };
 
 const startPayHerePayment = async ({ amount }) => {

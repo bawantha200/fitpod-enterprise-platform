@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Text from '../components/AppText';
+
 import {
   View,
   ScrollView,
@@ -18,6 +19,10 @@ import {
   CalendarDays,
   ChevronRight,
   MessageCircle,
+  Coffee,
+  Salad,
+  Dumbbell,
+  CheckCircle2,
 } from 'lucide-react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -157,7 +162,7 @@ const HomeScreen = ({ navigation }) => {
     }
   };
 
-  // Navigation
+  // Navigate between screens
   const goTo = (screenName) => {
     if (screenName === 'Home') return;
 
@@ -166,15 +171,25 @@ const HomeScreen = ({ navigation }) => {
       return;
     }
 
-    const rootNavigation = navigation.getParent();
-    const rootRoutes =
-      rootNavigation?.getState?.()?.routeNames || [];
+    // Search current navigator and parent navigators
+    let currentNavigation = navigation;
 
-    if (rootRoutes.includes(screenName)) {
-      rootNavigation.navigate(screenName);
-    } else {
-      console.log(`${screenName} screen is not connected yet`);
+    while (currentNavigation) {
+      const routes =
+        currentNavigation.getState?.()?.routeNames || [];
+
+      if (routes.includes(screenName)) {
+        currentNavigation.navigate(screenName);
+        return;
+      }
+
+      currentNavigation = currentNavigation.getParent?.();
     }
+
+    Alert.alert(
+      'Screen Not Available',
+      `${screenName} screen has not been registered in the navigator yet.`
+    );
   };
 
   const bookingDurationMinutes = nextBooking
@@ -192,19 +207,29 @@ const HomeScreen = ({ navigation }) => {
       id: 'smoothie',
       name: 'Protein smoothie',
       price: 'Rs. 650',
-      emoji: '🥤',
+      icon: 'coffee',
     },
     {
       id: 'bowl',
       name: 'Energy bowl',
       price: 'Rs. 900',
-      emoji: '🥣',
+      icon: 'salad',
     },
   ];
 
   const displayCafeItems = cafeItems?.length
     ? cafeItems.slice(0, 2)
     : fallbackCafeItems;
+
+  const renderCafeIcon = (item, index) => {
+    const iconName = item.icon || (index === 0 ? 'coffee' : 'salad');
+
+    if (iconName === 'salad') {
+      return <Salad size={34} color={GREEN} strokeWidth={1.6} />;
+    }
+
+    return <Coffee size={34} color={GREEN} strokeWidth={1.6} />;
+  };
 
   return (
     <SafeAreaView
@@ -241,6 +266,7 @@ const HomeScreen = ({ navigation }) => {
 
         {/* Header */}
         <View className="flex-row items-center justify-between pt-4 pb-6">
+
           <View className="flex-row items-center">
             <Text className="text-[28px] font-extrabold tracking-tight text-[#B6FF00]">
                 .
@@ -251,6 +277,8 @@ const HomeScreen = ({ navigation }) => {
           </View>
 
           <View className="flex-row items-center gap-3">
+
+            {/* Notifications */}
             <TouchableOpacity
               className="w-10 h-10 rounded-full bg-[#171717] items-center justify-center border border-[#303030]"
               accessibilityLabel="Wallet"
@@ -259,6 +287,7 @@ const HomeScreen = ({ navigation }) => {
               <Wallet size={21} color={WHITE} strokeWidth={1.8} />
             </TouchableOpacity>
 
+            {/* Profile */}
             <TouchableOpacity
               className="w-10 h-10 rounded-full bg-[#171717] items-center justify-center border border-[#303030]"
               accessibilityLabel="Notifications"
@@ -273,6 +302,7 @@ const HomeScreen = ({ navigation }) => {
 
         {/* Welcome */}
         <View className="flex-row items-center justify-between mb-5">
+
           <View>
             <Text className="text-[#A0A0A0] text-sm mb-1">
               Welcome Back!
@@ -288,6 +318,7 @@ const HomeScreen = ({ navigation }) => {
               YOUR SPACE. YOUR PACE.
             </Text>
           </View>
+
         </View>
 
         {activeHold && activeHoldSeconds > 0 && (
@@ -401,6 +432,14 @@ const HomeScreen = ({ navigation }) => {
 
         {/* Pod Information */}
         <View className="mb-6">
+
+          <View className="flex-row items-center">
+            <Dumbbell size={19} color={GREEN} />
+
+            <Text className="text-white text-lg font-bold ml-2">
+              {pod?.name || 'FitPod Private Fitness Pod'}
+            </Text>
+          </View>
           <Text className="text-white text-lg font-bold">
             {selectedPod?.name || 'FitPod Private Fitness Pod'}
           </Text>
@@ -410,6 +449,7 @@ const HomeScreen = ({ navigation }) => {
           </Text>
 
           <View className="flex-row items-center justify-between mt-3">
+
             <Text className="text-[#B6FF00] text-base font-bold">
               {podsLoading ? 'Loading available pods...' : selectedPod ? 'Pricing shown per available time' : 'Pod unavailable'}
             </Text>
@@ -417,6 +457,7 @@ const HomeScreen = ({ navigation }) => {
             <Text className="text-[#777777] text-[10px]">
               {podsError ? 'Unable to load pods' : selectedPod?.location || 'Available at selected times'}
             </Text>
+
           </View>
         </View>
 
@@ -424,11 +465,17 @@ const HomeScreen = ({ navigation }) => {
         <View className="bg-[#171717] rounded-2xl border border-[#303030] p-4 mb-7">
 
           <View className="flex-row items-center justify-between mb-5">
+
             <Text className="text-white text-lg font-bold">
               Book Your Pod
             </Text>
 
-            <CalendarDays size={19} color={GREEN} strokeWidth={1.8} />
+            <CalendarDays
+              size={19}
+              color={GREEN}
+              strokeWidth={1.8}
+            />
+
           </View>
 
           {/* Booking date shortcut */}
@@ -450,6 +497,7 @@ const HomeScreen = ({ navigation }) => {
 
                 <CalendarDays size={16} color={MUTED} />
               </TouchableOpacity>
+
             </View>
 
           </View>
@@ -457,6 +505,7 @@ const HomeScreen = ({ navigation }) => {
           {/* Custom Calendar */}
           {showCalendar && (
             <View className="mt-4">
+
               <CustomCalendar
                 selectedDate={selectedDate}
                 onDateSelect={(date) => {
@@ -472,6 +521,7 @@ const HomeScreen = ({ navigation }) => {
           </View>
 
           <View className="flex-row gap-2 mt-4">
+
             {['Individual', 'Group'].map((type) => {
               const selected = bookingType === type;
               return (
@@ -486,6 +536,7 @@ const HomeScreen = ({ navigation }) => {
                 </TouchableOpacity>
               );
             })}
+
           </View>
 
           <View className="border-t border-[#303030] mt-5 pt-4">
@@ -496,6 +547,7 @@ const HomeScreen = ({ navigation }) => {
               <Text className="max-w-[50%] text-right text-[#B6FF00] text-lg font-bold">
                 {selectedSlot ? `${totalCurrency} ${Number(totalPrice).toLocaleString('en-LK')}` : '--'}
               </Text>
+
             </View>
             <Text className="text-[#A0A0A0] text-[10px] mt-2">
               {cleaningEndTime ? `Session ends at ${formatTime(cleaningEndTime)}` : 'The backend price is shown for each available time.'}
@@ -519,10 +571,12 @@ const HomeScreen = ({ navigation }) => {
               strokeWidth={2.4}
             />
           </TouchableOpacity>
+
         </View>
 
         {/* Upcoming Session */}
         <View className="mb-7">
+
           <Text className="text-white text-lg font-bold mb-4">
             Your next private session
           </Text>
@@ -630,7 +684,9 @@ const HomeScreen = ({ navigation }) => {
 
         {/* Cafe */}
         <View className="mb-7">
+
           <View className="flex-row items-center justify-between mb-4">
+
             <Text className="text-white text-lg font-bold">
               Fuel your next move
             </Text>
@@ -640,9 +696,11 @@ const HomeScreen = ({ navigation }) => {
                 VIEW ALL
               </Text>
             </TouchableOpacity>
+
           </View>
 
           <View className="flex-row gap-3">
+
             {displayCafeItems.map((item, index) => (
               <TouchableOpacity
                 key={item.id || item.name || index}
@@ -650,10 +708,9 @@ const HomeScreen = ({ navigation }) => {
                 onPress={() => goTo('Cafe')}
                 activeOpacity={0.9}
               >
+
                 <View className="h-24 rounded-lg bg-[#252525] items-center justify-center mb-3">
-                  <Text className="text-4xl">
-                    {item.emoji || (index === 0 ? '🥤' : '🥣')}
-                  </Text>
+                  {renderCafeIcon(item, index)}
                 </View>
 
                 <Text
@@ -666,22 +723,30 @@ const HomeScreen = ({ navigation }) => {
                 <Text className="text-[#B6FF00] text-xs font-bold mt-2">
                   {item.price}
                 </Text>
+
               </TouchableOpacity>
             ))}
+
           </View>
         </View>
 
-        {/* Customer Support Assistant */}
+        {/* Customer Support */}
         <TouchableOpacity
           className="flex-row items-center bg-[#171717] border border-[#303030] rounded-2xl p-4 mb-7"
           onPress={() => goTo('Chatbot')}
           activeOpacity={0.88}
         >
+
           <View className="w-11 h-11 rounded-full bg-[#252525] items-center justify-center">
-            <MessageCircle size={21} color={GREEN} strokeWidth={1.9} />
+            <MessageCircle
+              size={21}
+              color={GREEN}
+              strokeWidth={1.9}
+            />
           </View>
 
           <View className="flex-1 ml-3 mr-2">
+
             <Text className="text-white font-bold text-sm">
               Need a hand?
             </Text>
@@ -689,23 +754,28 @@ const HomeScreen = ({ navigation }) => {
             <Text className="text-[#A0A0A0] text-xs mt-1 leading-5">
               Chat with our FitPod assistant about bookings, payments and more.
             </Text>
+
           </View>
 
           <ChevronRight size={20} color={GREEN} />
+
         </TouchableOpacity>
 
         {/* Inside FitPod Updates */}
         <View className="mb-6">
+
           <Text className="text-white text-lg font-bold mb-4">
             Inside FitPod
           </Text>
 
           {updates?.length ? (
+
             updates.slice(0, 2).map((item, index) => (
               <View
                 className="bg-[#171717] border border-[#303030] rounded-xl p-4 mb-3"
                 key={item.id || index}
               >
+
                 <Text className="text-[#B6FF00] text-[9px] font-bold tracking-wider">
                   {index === 0 ? 'WHAT’S NEW · 27 OCT' : 'CAFE UPDATE'}
                 </Text>
@@ -717,11 +787,16 @@ const HomeScreen = ({ navigation }) => {
                 <Text className="text-[#A0A0A0] text-xs mt-2 leading-5">
                   {item.description}
                 </Text>
+
               </View>
             ))
+
           ) : (
+
             <>
+
               <View className="bg-[#171717] border border-[#303030] rounded-xl p-4 mb-3">
+
                 <Text className="text-[#B6FF00] text-[9px] font-bold tracking-wider">
                   WHAT’S NEW · 27 OCT
                 </Text>
@@ -733,9 +808,11 @@ const HomeScreen = ({ navigation }) => {
                 <Text className="text-[#A0A0A0] text-xs mt-2 leading-5">
                   Choose your preferred time slot, invite your friends and make the pod yours.
                 </Text>
+
               </View>
 
               <View className="bg-[#171717] border border-[#303030] rounded-xl p-4">
+
                 <Text className="text-[#B6FF00] text-[9px] font-bold tracking-wider">
                   CAFE UPDATE
                 </Text>
@@ -747,15 +824,31 @@ const HomeScreen = ({ navigation }) => {
                 <Text className="text-[#A0A0A0] text-xs mt-2 leading-5">
                   Protein smoothies and fresh energy bowls are now on the menu.
                 </Text>
+
               </View>
+
             </>
+
           )}
+
         </View>
 
         {/* Backend Status */}
-        <Text className="text-[#777777] text-[10px] text-center mb-3">
-          Backend: {connectionStatus}
-        </Text>
+        <View className="flex-row items-center justify-center mb-3">
+
+          <View
+            className={`w-2 h-2 rounded-full mr-2 ${
+              connectionStatus === 'connected'
+                ? 'bg-[#B6FF00]'
+                : 'bg-red-500'
+            }`}
+          />
+
+          <Text className="text-[#777777] text-[10px]">
+            Backend: {connectionStatus}
+          </Text>
+
+        </View>
 
       </ScrollView>
     </SafeAreaView>
