@@ -281,16 +281,22 @@ const findBookingById = async (bookingId, customerId) => {
        JOIN pods p ON p.id = b.pod_id
        LEFT JOIN booking_participants viewer ON b.booking_type = 'SHARED' AND viewer.booking_id = b.id AND viewer.customer_id = $2
        LEFT JOIN LATERAL (
-         SELECT payment_gateway AS payment_method,
-                paid_at AS payment_date, status AS viewer_payment_status,
-                COALESCE(gateway_transaction_id::text, merchant_order_id, id::text) AS transaction_id
-           FROM payments
-          WHERE booking_id = b.id AND customer_id = $2 AND payment_type = 'BOOKING'
-          ORDER BY paid_at DESC NULLS LAST
+         SELECT pay.payment_gateway AS payment_method,
+                pay.paid_at AS payment_date, pay.status AS viewer_payment_status,
+                COALESCE(pay.gateway_transaction_id::text, pay.merchant_order_id, pay.id::text) AS transaction_id
+           FROM payments pay
+          WHERE pay.booking_id = b.id AND pay.customer_id = $2 AND pay.payment_type = 'BOOKING'
+          ORDER BY CASE WHEN b.status = 'CANCELLED' AND b.payment_status = 'COMPLETED'
+                          AND pay.status = 'SUCCESS' AND (pay.payment_gateway = 'WALLET' OR EXISTS (
+                            SELECT 1 FROM booking_passcodes issued
+                             WHERE issued.booking_id = b.id AND issued.created_at = pay.paid_at
+                          )) THEN 0 ELSE 1 END,
+                   pay.paid_at DESC NULLS LAST
           LIMIT 1
        ) payment ON TRUE
        LEFT JOIN booking_passcodes bp ON bp.booking_id = b.id
-         AND b.status IN ('CONFIRMED', 'COMPLETED') AND b.payment_status = 'COMPLETED'
+         AND (b.status IN ('CONFIRMED', 'COMPLETED') OR (b.status = 'CANCELLED' AND bp.status = 'REVOKED'))
+         AND b.payment_status = 'COMPLETED'
          AND (b.customer_id = $2 OR (viewer.status = 'PAID' AND payment.viewer_payment_status = 'SUCCESS'))
       WHERE b.id = $1
         AND (b.customer_id = $2 OR ${participantHistoryAccess})

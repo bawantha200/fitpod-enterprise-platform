@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CalendarDays, Clock3 } from 'lucide-react-native';
 import Text from '../components/AppText';
 import AccessPassCard from '../components/AccessPassCard';
 import BookingHeader from '../components/BookingHeader';
+import PaidBookingCancellation from '../components/PaidBookingCancellation';
 import { formatShare, GroupBookingReview, GroupHoldCountdown, GroupParticipants, InvitationNotice } from '../components/GroupInvitationUI';
 import apiClient from '../../services/api/apiClient';
 import { getGroupInvitationDetails } from '../../services/groupBookingService';
@@ -91,12 +92,15 @@ function GroupStatus({ bookingId, navigation }) {
 
 const BookingDetailsScreen = ({ navigation, route }) => {
   const { bookingId } = route.params || {};
+  const focused = useIsFocused();
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [passcodeVisible, setPasscodeVisible] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
+  const [requestStartedAt, setRequestStartedAt] = useState(undefined);
+  const refreshVersion = useRef(0);
 
   useEffect(() => {
     setPasscodeVisible(false);
@@ -108,26 +112,61 @@ const BookingDetailsScreen = ({ navigation, route }) => {
       setLoading(false);
       return;
     }
+    const version = ++refreshVersion.current;
     setLoading(true);
     setError('');
     try {
+      const startedAt = performance.now();
       const response = await apiClient.get(`/bookings/${encodeURIComponent(bookingId)}`);
+      if (version !== refreshVersion.current) return;
       const details = response.data?.data || null;
       setBooking(details);
+      setRequestStartedAt(startedAt);
       if (details?.server_now) {
-        setServerClockOffsetMs(new Date(details.server_now).getTime() - Date.now());
+        const receivedAt = Date.now();
+        setNow(receivedAt);
+        setServerClockOffsetMs(new Date(details.server_now).getTime() - receivedAt);
       }
       if (!response.data?.data) setError('Booking details are unavailable.');
     } catch (requestError) {
+      if (version !== refreshVersion.current) return;
+      setBooking((current) => current && { ...current, paid_cancellation: null });
       setError(requestError.response?.status === 404
         ? 'This booking could not be found.'
         : requestError.response?.data?.message || 'Could not load booking details. Please try again.');
     } finally {
-      setLoading(false);
+      if (version === refreshVersion.current) setLoading(false);
     }
   }, [bookingId]);
 
-  useFocusEffect(useCallback(() => { loadBooking(); }, [loadBooking]));
+  useFocusEffect(useCallback(() => {
+    loadBooking();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') loadBooking();
+      else setLoading(true);
+    });
+    return () => subscription.remove();
+  }, [loadBooking]));
+
+  const cancelPaidBooking = useCallback(async () => {
+    const response = await apiClient.post(`/bookings/${encodeURIComponent(bookingId)}/cancel-paid`);
+    const cancelled = response.data?.data;
+    if (cancelled?.status !== 'CANCELLED' || cancelled.booking_id !== bookingId) {
+      throw new Error('Invalid cancellation response.');
+    }
+    refreshVersion.current += 1;
+    setPasscodeVisible(false);
+    setBooking((current) => current?.id === bookingId ? {
+      ...current,
+      status: cancelled.status,
+      payment_status: cancelled.payment_status,
+      cancelled_at: cancelled.cancelled_at,
+      access_passcode: null,
+      access_passcode_status: 'REVOKED',
+      paid_cancellation: null,
+    } : current);
+    await loadBooking();
+  }, [bookingId, loadBooking]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000);
@@ -193,7 +232,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
           </View>
         ) : null}
 
-        {booking ? (
+        {booking?.id === bookingId && booking ? (
           <>
             <View className="mt-1 mb-4">
               <AccessPassCard
@@ -226,6 +265,9 @@ const BookingDetailsScreen = ({ navigation, route }) => {
               <DetailRow label="Pod" value={booking.pod_name} />
               <DetailRow label="Booking type" value={bookingType} />
               <DetailRow label="Booking status" value={bookingDisplayStatus} valueColor={bookingDisplayStatus === 'CANCELLED' || bookingDisplayStatus === 'EXPIRED' ? '#F87171' : GREEN} />
+              {bookingDisplayStatus === 'CANCELLED' && booking.cancelled_at && (
+                <DetailRow label="Cancelled at" value={formatDateTime(booking.cancelled_at)} />
+              )}
               <DetailRow label="Created At" value={formatDateTime(booking.created_at)} />
               <DetailRow label="Booking date" value={formatDate(booking.start_time)} />
               <DetailRow label="Start time" value={formatTime(booking.start_time)} />
@@ -235,7 +277,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
 
             <Section title="Payment Information" icon={Clock3}>
               {booking.payment_method ? <DetailRow label="Payment method" value={booking.payment_method} /> : null}
-              <DetailRow label="Payment status" value={booking.payment_status} />
+              <DetailRow label="Payment status" value={booking.payment_status === 'COMPLETED' ? 'Paid' : booking.payment_status} />
               <DetailRow label="Total amount" value={`LKR ${Number(booking.total_amount || 0).toLocaleString('en-LK')}`} valueColor={GREEN} />
               {booking.booking_type === 'SHARED' && booking.viewer_share != null && (
                 <DetailRow label="Your share" value={formatShare(booking.viewer_share)} />
@@ -246,6 +288,12 @@ const BookingDetailsScreen = ({ navigation, route }) => {
               {booking.payment_date ? <DetailRow label="Payment date" value={formatDateTime(booking.payment_date)} /> : null}
               {booking.transaction_id ? <DetailRow label="Reference ID" value={booking.transaction_id} selectable /> : null}
             </Section>
+            {booking.is_organizer && booking.status === 'CONFIRMED' && booking.payment_status === 'COMPLETED' && (
+              <PaidBookingCancellation key={booking.id} preview={booking.paid_cancellation} requestStartedAt={requestStartedAt}
+                refreshing={loading} focused={focused} bookingType={bookingType} bookingDate={formatDate(booking.start_time)}
+                sessionTime={`${formatTime(booking.start_time)} – ${formatTime(booking.end_time)}`} totalAmount={booking.total_amount}
+                onCancel={cancelPaidBooking} onRefresh={loadBooking} />
+            )}
             {booking.booking_type === 'SHARED' && (
               <GroupStatus key={booking.id} bookingId={booking.id} navigation={navigation} />
             )}

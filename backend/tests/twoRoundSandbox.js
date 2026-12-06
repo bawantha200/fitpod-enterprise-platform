@@ -9,6 +9,7 @@ const fixtureTables = ['users', 'customer_profiles', 'wallets', 'payments', 'wal
 const groupTables = ['customer_friend_requests', 'group_booking_workflows', 'group_booking_participant_terms',
   'group_booking_eligibility_limits', 'group_booking_round_authorizations', 'group_booking_events', 'group_booking_round_two_requests'];
 const fixtureAccounts = ['organizer', 'friend-one', 'friend-two'];
+const disposableExecutors = new WeakSet();
 
 const createTwoRoundSandbox = async (password, { attach = false } = {}) => {
   if (!attach && (typeof password !== 'string' || password.length < 12)) throw new Error('Use a test-only password of at least 12 characters.');
@@ -32,6 +33,7 @@ const createTwoRoundSandbox = async (password, { attach = false } = {}) => {
     },
   };
   const close = async () => {
+    disposableExecutors.delete(executor);
     db.query = original.query;
     db.connect = original.connect;
     if (previousJwt === undefined) delete process.env.JWT_SECRET;
@@ -90,15 +92,20 @@ const createTwoRoundSandbox = async (password, { attach = false } = {}) => {
       "INSERT INTO pods (name, status, capacity) VALUES ('Two-Round Test Pod', 'AVAILABLE', $1) RETURNING id",
       [accounts.length]
     );
+    disposableExecutors.add(executor);
     return { executor, close, accounts, pod, schema };
   } catch (error) { await close(); throw error; }
 };
 
-const createSandboxApp = (executor) => {
+const createSandboxApp = (executor, { paidCancellationDev = false } = {}) => {
+  if (paidCancellationDev && (process.env.NODE_ENV === 'production' || !disposableExecutors.has(executor))) {
+    throw new Error('Paid cancellation development mode requires a disposable test sandbox.');
+  }
   const express = require('express');
   const cors = require('cors');
   const app = express();
   app.locals.groupBooking = { creationEnabled: true, executor };
+  if (paidCancellationDev) app.locals.paidBookingCancellation = { mode: 'ISOLATED_DEVELOPMENT', executor };
   app.use(cors({
     origin: ['http://localhost:8081', 'http://127.0.0.1:8081'],
     methods: ['GET', 'POST'],

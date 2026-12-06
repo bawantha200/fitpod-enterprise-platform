@@ -44,6 +44,7 @@ async function renderScreen(file, apiClient, route = {}) {
   const mount = [];
   const cleanups = [];
   const requests = [];
+  const appStateListeners = new Set();
   const react = {
     createElement, Fragment, memo: (component) => component,
     useState(initial) {
@@ -54,11 +55,17 @@ async function renderScreen(file, apiClient, route = {}) {
     useRef(initial) { const key = slot++; return state[key] ??= { current: initial }; },
     useMemo(factory) { return factory(); }, useCallback(callback) { return callback; }, useEffect() {},
   };
-  const native = new Proxy({ AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } }, {
+  const native = new Proxy({ AppState: { currentState: 'active', addEventListener(_, listener) {
+    appStateListeners.add(listener);
+    return { remove: () => appStateListeners.delete(listener) };
+  } } }, {
     get: (target, name) => target[name] || name,
   });
   const navigationHooks = { useIsFocused: () => true, useFocusEffect: (callback) => { mount[focusSlot++] ??= callback; } };
-  const client = { get(...args) { const request = apiClient.get(...args); requests.push(request); return request; } };
+  const client = {
+    get(...args) { const request = apiClient.get(...args); requests.push(request); return request; },
+    post(...args) { const request = apiClient.post(...args); requests.push(request); return request; },
+  };
   const service = load('services/groupBookingService.js', { './api/apiClient': client });
   const common = { react, 'react-native': native, '@react-navigation/native': navigationHooks, 'lucide-react-native': hosts,
     'react-native-safe-area-context': hosts, './AppText': 'AppText', './BookingHeader': 'BookingHeader' };
@@ -66,10 +73,12 @@ async function renderScreen(file, apiClient, route = {}) {
   const ui = load('views/components/GroupInvitationUI.js', common);
   const card = load('views/components/BookingHistoryCard.js', { ...common, './GroupInvitationUI': ui }).default;
   const accessPassCard = load('views/components/AccessPassCard.js', common).default;
+  const paidCancellation = load('views/components/PaidBookingCancellation.js', common).default;
   const screen = load(`views/screens/${file}.js`, { ...common,
     '../components/AppText': 'AppText', '../components/BookingHeader': 'BookingHeader', '../components/GroupInvitationUI': ui,
     '../components/BookingHistoryCard': card, '../components/BookingHistoryFilters': 'Filters', '../components/BookingHistorySummary': 'Summary',
     '../components/AccessPassCard': accessPassCard,
+    '../components/PaidBookingCancellation': paidCancellation,
     '../../services/api/apiClient': client, '../../services/groupBookingService': service, '../../viewmodels/useGroupInvitations': viewModel,
   }).default;
   const destinations = [];
@@ -78,6 +87,7 @@ async function renderScreen(file, apiClient, route = {}) {
     if (Array.isArray(node)) return node.map(renderBookingDetailsChildren);
     if (!isValidElement(node) || node.type === accessPassCard) return node;
     const children = typeof node.type === 'function' ? node.type(node.props) : node.props.children;
+    if (node.type === paidCancellation && !node.props.preview) return null;
     return cloneElement(node, null, renderBookingDetailsChildren(children));
   }
   function render() {
@@ -99,7 +109,8 @@ async function renderScreen(file, apiClient, route = {}) {
       await new Promise(setImmediate);
       tree = render();
     }
-    return { tree, destinations, render };
+    const screenAppStateListener = appStateListeners.values().next().value;
+    return { tree, destinations, render, emitAppState: (state) => screenAppStateListener?.(state) };
   } finally { cleanups.forEach((cleanup) => cleanup?.()); }
 }
 
@@ -180,4 +191,4 @@ async function assertAccessPassRendered(client, bookingId, passcode, { status = 
   assert.deepEqual(destinations, []);
 }
 
-module.exports = { assertReviewRendered, assertConfirmedHistoryRendered, assertAccessPassRendered };
+module.exports = { assertReviewRendered, assertConfirmedHistoryRendered, assertAccessPassRendered, load, find, words, renderScreen };

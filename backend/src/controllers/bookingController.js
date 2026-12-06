@@ -1,4 +1,5 @@
 const bookingService = require('../services/bookingService');
+const { cancelPaidBooking } = require('../services/paidBookingCancellationService');
 const { successResponse } = require('../utils/apiResponse');
 
 const getBookingDurations = async (req, res, next) => {
@@ -77,7 +78,9 @@ const getBookingById = async (req, res, next) => {
     const userId = req.user?.id;
 
     const booking =
-      await bookingService.getBookingById(bookingId, userId);
+      await bookingService.getBookingById(bookingId, userId, {
+        paidCancellationRuntime: req.app?.locals.paidBookingCancellation,
+      });
 
     return successResponse(
       res,
@@ -101,6 +104,15 @@ const payWithWallet = async (req, res, next) => {
 const cancelBooking = async (req, res, next) => {
   try {
     const result = await bookingService.cancelBooking(req.params.bookingId, req.user.id);
+    return successResponse(res, 'Booking cancelled successfully.', result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+const cancelPaid = async (req, res, next) => {
+  try {
+    const result = await cancelPaidBooking(req.params.bookingId, req.user.id, req.app.locals.paidBookingCancellation);
     return successResponse(res, 'Booking cancelled successfully.', result);
   } catch (error) {
     next(error);
@@ -139,6 +151,7 @@ module.exports = {
   getBookingById,
   payWithWallet,
   cancelBooking,
+  cancelPaid,
   getMyBookings,
   releaseExpiredBookingHolds,
 };

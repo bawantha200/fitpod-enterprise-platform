@@ -1,4 +1,5 @@
 const bookingRepository = require('../repositories/bookingRepository');
+const { getPaidCancellationPreview } = require('./paidBookingCancellationService');
 
 // Create an error with an HTTP status code
 const createServiceError = (message, statusCode = 400) => {
@@ -626,7 +627,7 @@ const createBooking = async ({
 };
 
 // Get booking details
-const getBookingById = async (bookingId, userId, { repository = bookingRepository } = {}) => {
+const getBookingById = async (bookingId, userId, { repository = bookingRepository, paidCancellationRuntime } = {}) => {
   if (!bookingId) {
     throw createServiceError(
       'Booking ID is required.',
@@ -648,7 +649,10 @@ const getBookingById = async (bookingId, userId, { repository = bookingRepositor
     );
   }
 
-  return booking;
+  const paidCancellation = booking.is_organizer && booking.status === 'CONFIRMED' && booking.payment_status === 'COMPLETED'
+    ? await getPaidCancellationPreview(bookingId, customerId, paidCancellationRuntime)
+    : null;
+  return { ...booking, paid_cancellation: paidCancellation };
 };
 
 const payWithWallet = async (bookingId, userId) => {
