@@ -242,11 +242,12 @@ const HomeScreen = ({ navigation }) => {
         {/* Header */}
         <View className="flex-row items-center justify-between pt-4 pb-6">
           <View className="flex-row items-center">
-            <Text className="text-white text-[27px] font-extrabold tracking-tight">
-              FitPod
-            </Text>
-
-            <View className="w-[7px] h-[7px] rounded-full bg-[#B6FF00] ml-1 mt-3" />
+            <Text className="text-[28px] font-extrabold tracking-tight text-[#B6FF00]">
+                .
+              </Text>
+              <Text className="text-[28px] font-extrabold tracking-tight text-white">
+                FitPod
+              </Text>
           </View>
 
           <View className="flex-row items-center gap-3">
