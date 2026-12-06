@@ -107,20 +107,19 @@ test('rejects a selected pod that is missing or in maintenance', async () => {
 
 test('changeover rejects candidates immediately before and after an existing booking', async () => {
   for (const existing of [
-    { start_time: '2030-05-12T22:00:00.000Z', end_time: '2030-05-12T22:30:00.000Z', status: 'CONFIRMED' },
-    { start_time: '2030-05-12T23:30:00.000Z', end_time: '2030-05-13T00:00:00.000Z', status: 'CONFIRMED' },
+    { start_time: '2030-05-12T22:00:00.000Z', end_time: '2030-05-12T22:30:00.000Z', status: 'CONFIRMED', payment_status: 'COMPLETED' },
+    { start_time: '2030-05-12T23:30:00.000Z', end_time: '2030-05-13T00:00:00.000Z', status: 'CONFIRMED', payment_status: 'COMPLETED' },
   ]) {
     const repository = createRepo({ ...SNAPSHOT, bookings: [{ ...existing, hold_expires_at: null }] });
     await assert.rejects(createBooking(repository), (error) => error.statusCode === 409);
   }
 });
 
-test('confirmed bookings block despite expired or absent holds; active holds block too', async () => {
+test('confirmed bookings block despite expired holds; pending holds block only while their hold is valid', async () => {
   for (const booking of [
-    { status: 'CONFIRMED', payment_status: 'PENDING', hold_expires_at: '2020-01-01T00:00:00Z' },
-    { status: 'ACTIVE', payment_status: 'SUCCESS', hold_expires_at: '2020-01-01T00:00:00Z' },
-    { status: 'ACTIVE', payment_status: 'PENDING', hold_expires_at: null },
-    { status: 'ACTIVE', payment_status: 'PENDING', hold_expires_at: '2030-05-12T01:00:00Z' },
+    { status: 'CONFIRMED', payment_status: 'COMPLETED', hold_expires_at: '2020-01-01T00:00:00Z' },
+    { status: 'CONFIRMED', payment_status: 'COMPLETED', hold_expires_at: '2020-01-01T00:00:00Z' },
+    { status: 'PENDING', payment_status: 'PENDING', hold_expires_at: '2030-05-12T01:00:00Z' },
   ]) {
     const repository = createRepo({ ...SNAPSHOT, bookings: [{ ...booking, start_time: START, end_time: '2030-05-12T23:30:00Z' }] });
     await assert.rejects(createBooking(repository), (error) => error.statusCode === 409);
@@ -129,10 +128,22 @@ test('confirmed bookings block despite expired or absent holds; active holds blo
 
 test('expired, cancelled, and deleted bookings do not block', async () => {
   const bookings = [
-    { status: 'ACTIVE', payment_status: 'PENDING', hold_expires_at: '2020-01-01T00:00:00Z' },
+    { status: 'PENDING', payment_status: 'PENDING', hold_expires_at: '2020-05-12T00:00:00Z' },
     { status: 'CANCELLED', hold_expires_at: null },
     { status: 'DELETED', hold_expires_at: null },
   ].map((booking) => ({ ...booking, start_time: START, end_time: '2030-05-12T23:30:00Z' }));
+  const result = await createBooking(createRepo({ ...SNAPSHOT, bookings }));
+  assert.equal(result.booking.id, '44444444-4444-4444-8444-444444444444');
+});
+
+test('a pending booking without a valid expiry timestamp does not block availability', async () => {
+  const bookings = [{
+    status: 'PENDING',
+    payment_status: 'PENDING',
+    hold_expires_at: null,
+    start_time: START,
+    end_time: '2030-05-12T23:30:00Z',
+  }];
   const result = await createBooking(createRepo({ ...SNAPSHOT, bookings }));
   assert.equal(result.booking.id, '44444444-4444-4444-8444-444444444444');
 });
@@ -268,6 +279,9 @@ const withMockPgClient = async (run, { podStatus = 'AVAILABLE', failOn } = {}) =
       if (text.includes('clock_timestamp() AS database_now')) {
         return { rowCount: 1, rows: [{ database_now: new Date('2030-05-12T00:00:00Z') }] };
       }
+      if (text.includes('clock_timestamp() AS server_now')) {
+        return { rowCount: 1, rows: [{ server_now: new Date('2030-05-12T00:00:01Z') }] };
+      }
       if (text.includes('INSERT INTO bookings')) {
         return { rowCount: 1, rows: [{ id: '44444444-4444-4444-8444-444444444444', total_amount: '2000.00' }] };
       }
@@ -302,9 +316,13 @@ test('hold and pricing breakdown inserts commit in the pod-locked transaction', 
     const bookingIndex = statements.findIndex((sql) => sql.includes('INSERT INTO bookings'));
     const breakdownIndex = statements.findIndex((sql) => sql.includes('INSERT INTO booking_price_breakdowns'));
     const commitIndex = statements.indexOf('COMMIT');
+    const bookingInsert = statements.queryParams.find(({ text }) => text.includes('INSERT INTO bookings'));
     assert.ok(lockIndex >= 0 && lockIndex < bookingIndex);
     assert.ok(bookingIndex < breakdownIndex && breakdownIndex < commitIndex);
+    assert.equal(bookingInsert.params[5], 5);
+    assert.match(bookingInsert.text, /'PENDING', 'PENDING'/);
     assert.equal(result.durationId, DURATION_ID);
+    assert.equal(result.server_now.toISOString(), '2030-05-12T00:00:01.000Z');
   });
 });
 

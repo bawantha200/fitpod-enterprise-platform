@@ -1,5 +1,96 @@
 // backend/src/repositories/walletRepository.js  (PostgreSQL)
 const pool = require('../config/db');
+const { toCents, toDecimal } = require('../utils/groupBookingMoney');
+
+// Transaction ownership stays with the booking operation.
+const recordBookingDebit = async (client, { walletId, customerId, bookingId, amount, orderId }) => {
+  const debit = await client.query(
+    `UPDATE wallets SET balance = balance - $2, updated_at = NOW()
+      WHERE id = $1 AND $2::numeric > 0 AND balance >= $2 RETURNING balance`, [walletId, amount]
+  );
+  if (!debit.rows.length) throw new Error('Wallet debit failed.');
+  const payment = await client.query(
+    `INSERT INTO payments
+       (customer_id, booking_id, payment_type, amount, payment_gateway, merchant_order_id, status, paid_at)
+     VALUES ($1, $2, 'BOOKING', $3, 'WALLET', $4, 'SUCCESS', NOW()) RETURNING id`,
+    [customerId, bookingId, amount, orderId]
+  );
+  const paymentId = payment.rows[0]?.id;
+  if (!paymentId) throw new Error('Booking payment was not recorded.');
+  const ledger = await client.query(
+    `INSERT INTO wallet_transactions
+       (wallet_id, payment_id, amount, transaction_type, reference_id, description)
+     VALUES ($1, $2, $3, 'DEDUCTION', $4, $5)`,
+    [walletId, paymentId, amount, bookingId, `Pod booking ${bookingId}`]
+  );
+  if (ledger.rowCount !== 1) throw new Error('Booking wallet deduction was not recorded.');
+  return { paymentId, walletBalance: Number(debit.rows[0].balance) };
+};
+
+const getBookingWalletEligibility = async (customerIds, thresholdCents, executor = pool) => {
+  const result = await executor.query(
+    `SELECT customer_id FROM wallets WHERE customer_id = ANY($1::uuid[]) AND balance >= $2`,
+    [customerIds, toDecimal(thresholdCents)]
+  );
+  return new Set(result.rows.map((row) => row.customer_id));
+};
+
+const getExactBookingWalletEligibility = async (shares, executor = pool) => {
+  const result = await executor.query(
+    `SELECT w.customer_id FROM wallets w JOIN unnest($1::uuid[], $2::numeric[]) AS share(id, amount)
+        ON share.id = w.customer_id AND w.balance >= share.amount`,
+    [shares.map(({ customerId }) => customerId), shares.map(({ amountCents }) => toDecimal(amountCents))]
+  );
+  return new Set(result.rows.map(({ customer_id }) => customer_id));
+};
+
+const settlementError = (message, code) => Object.assign(new Error(message), { code, statusCode: 409 });
+
+const debitGroupBookingWallets = async (client, { bookingId, charges }) => {
+  const ids = charges.map((charge) => charge.customerId);
+  if (charges.length < 2 || new Set(ids).size !== ids.length || charges.some(({ amountCents, authorizedCents }) =>
+    !Number.isSafeInteger(amountCents) || amountCents <= 0 || !Number.isSafeInteger(authorizedCents) || amountCents > authorizedCents)) {
+    throw settlementError('Invalid or insufficient group payment authorization.', 'GROUP_AUTHORIZATION');
+  }
+  const booking = await client.query('SELECT id FROM bookings WHERE id = $1 FOR UPDATE', [bookingId]);
+  if (!booking.rows.length) throw settlementError('Group booking was not found.', 'GROUP_PAYMENT_CONFLICT');
+  const locked = await client.query(
+    `SELECT id, customer_id, balance FROM wallets WHERE customer_id = ANY($1::uuid[])
+      ORDER BY customer_id FOR UPDATE`, [ids]
+  );
+  const wallets = new Map(locked.rows.map((row) => [row.customer_id, row]));
+  const orderId = (id) => `GB-${bookingId}-${id}`;
+  const previous = await client.query(
+    `SELECT p.id, p.customer_id, p.amount, p.merchant_order_id, p.status, p.payment_gateway,
+            (SELECT CASE WHEN count(*) = 1 THEN count(*) FILTER (
+                       WHERE wt.amount = p.amount AND wt.reference_id = p.booking_id AND w.customer_id = p.customer_id
+                     ) ELSE 0 END
+               FROM wallet_transactions wt JOIN wallets w ON w.id = wt.wallet_id
+              WHERE wt.payment_id = p.id AND wt.transaction_type = 'DEDUCTION') AS ledger_count
+       FROM payments p WHERE p.booking_id = $1 AND p.payment_type = 'BOOKING'`, [bookingId]
+  );
+  if (previous.rows.length) {
+    const byCustomer = new Map(previous.rows.map((row) => [row.customer_id, row]));
+    const isReplay = previous.rows.length === charges.length && charges.every(({ customerId, amountCents }) => {
+      const payment = byCustomer.get(customerId);
+      return payment?.merchant_order_id === orderId(customerId) && payment.status === 'SUCCESS'
+        && payment.payment_gateway === 'WALLET' && toCents(payment.amount) === amountCents && Number(payment.ledger_count) === 1;
+    });
+    if (!isReplay) throw settlementError('Conflicting group payment records.', 'GROUP_PAYMENT_CONFLICT');
+    return charges.map(({ customerId }) => ({ customerId, paymentId: byCustomer.get(customerId).id }));
+  }
+  if (charges.some(({ customerId, amountCents }) => !wallets.has(customerId) || toCents(wallets.get(customerId).balance) < amountCents)) {
+    throw settlementError('A required wallet has insufficient funds.', 'GROUP_INSUFFICIENT_FUNDS');
+  }
+  const payments = [];
+  for (const { customerId, amountCents } of charges) {
+    const { paymentId } = await recordBookingDebit(client, {
+      walletId: wallets.get(customerId).id, customerId, bookingId, amount: toDecimal(amountCents), orderId: orderId(customerId),
+    });
+    payments.push({ customerId, paymentId });
+  }
+  return payments;
+};
 
 // Controller eken enne 'paid' / 'failed' / 'cancelled' wage lowercase ewa.
 // DB CHECK constraint ekata allow wenne PENDING / SUCCESS / FAILED witharai.
@@ -201,6 +292,10 @@ const markTopupStatus = async ({ orderId, status }) => {
 };
 
 module.exports = {
+  recordBookingDebit,
+  debitGroupBookingWallets,
+  getBookingWalletEligibility,
+  getExactBookingWalletEligibility,
   createTopup,
   findTopupByOrderId,
   getBalance,

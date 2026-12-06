@@ -145,8 +145,8 @@ test('confirmed bookings block even when their hold expiry is in the past', asyn
       start_time: '2030-05-12T22:30:00.000Z',
       end_time: '2030-05-12T23:30:00.000Z',
       hold_expires_at: '2030-05-01T00:00:00.000Z',
-      status: 'ACTIVE',
-      payment_status: 'SUCCESS',
+      status: 'CONFIRMED',
+      payment_status: 'COMPLETED',
     }],
   });
   const result = await getAvailability({}, { snapshot });
@@ -155,13 +155,13 @@ test('confirmed bookings block even when their hold expiry is in the past', asyn
   assert.ok(result.slots.some((slot) => slot.startTime === '2030-05-12T23:45:00.000Z'));
 });
 
-test('active temporary holds block matching intervals', async () => {
+test('pending temporary holds block matching intervals until expiry', async () => {
   const snapshot = makeSnapshot({
     bookings: [{
       start_time: '2030-05-12T22:30:00.000Z',
       end_time: '2030-05-12T23:30:00.000Z',
       hold_expires_at: '2030-05-12T23:34:00.000Z',
-      status: 'ACTIVE',
+      status: 'PENDING',
       payment_status: 'PENDING',
     }],
   });
@@ -176,7 +176,7 @@ test('expired temporary holds do not block availability', async () => {
       start_time: '2030-05-12T22:30:00.000Z',
       end_time: '2030-05-12T23:30:00.000Z',
       hold_expires_at: '2030-05-12T21:30:00.000Z',
-      status: 'ACTIVE',
+      status: 'PENDING',
       payment_status: 'PENDING',
     }],
   });

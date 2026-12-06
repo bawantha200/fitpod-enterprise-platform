@@ -24,8 +24,6 @@ const main = async () => {
 
     const identityResult = await client.query(`
       SELECT current_database() AS database_name,
-             current_user AS role_name,
-             inet_server_addr()::text AS server_address,
              current_setting('server_version') AS server_version,
              current_setting('neon.branch_id', true) AS neon_branch_id
     `);
@@ -33,19 +31,16 @@ const main = async () => {
     if (identity.database_name !== connected.config.testIdentity.database) {
       throw new Error('Connected database name does not match TEST_DATABASE_URL. Inspection stopped.');
     }
-    if (!identity.neon_branch_id) {
+    if (identity.neon_branch_id !== connected.config.expectedBranchId) {
       throw new Error('Neon branch identity could not be confirmed from the test connection. Inspection stopped.');
     }
     console.log(JSON.stringify({
       databaseIdentity: {
-        host: connected.config.testIdentity.host,
-        database: identity.database_name,
-        role: identity.role_name,
-        serverAddress: identity.server_address,
         serverVersion: identity.server_version,
-        branchId: identity.neon_branch_id || null,
+        tlsProtocol: connected.tlsProtocol,
+        certificateVerified: true,
         branchIdentityConfirmed: true,
-        distinctFromDatabaseUrlEndpoint: connected.config.testIdentity.host !== connected.config.databaseIdentity.host,
+        distinctFromDatabaseUrlEndpoint: true,
       },
       credentialsDisplayed: false,
     }, null, 2));

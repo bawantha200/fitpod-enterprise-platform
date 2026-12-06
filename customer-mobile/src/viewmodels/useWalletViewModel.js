@@ -50,7 +50,7 @@ const INITIAL_TRANSACTIONS = [
 
 const useWalletViewModel = (navigation) => {
   const [userName, setUserName] = useState('');
-  const [balance, setBalance] = useState(0);
+  const [balance, setBalance] = useState(null);
   const [updatedAt, setUpdatedAt] = useState('');
   const [transactions, setTransactions] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -66,20 +66,23 @@ const useWalletViewModel = (navigation) => {
 
   const loadWallet = useCallback(async () => {
     setLoadError('');
+    setIsLoading(true);
     try {
-      const [walletResponse, transactionResponse] = await Promise.all([
+      const [walletResult, transactionResult] = await Promise.allSettled([
         apiClient.get('/wallet'),
         apiClient.get('/wallet/transactions?limit=20'),
       ]);
-      const wallet = walletResponse.data?.data;
-      const rows = transactionResponse.data?.data?.transactions || [];
-
-      setBalance(Number(wallet?.balance || 0));
+      if (walletResult.status === 'rejected') throw walletResult.reason;
+      const value = walletResult.value.data?.data?.balance;
+      if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Could not verify the wallet balance.');
+      setBalance(value);
       setUpdatedAt(new Date().toLocaleString('en-LK', {
         dateStyle: 'medium',
         timeStyle: 'short',
       }));
-      setTransactions(rows.map((item) => ({
+      const rows = transactionResult.status === 'fulfilled' ? transactionResult.value.data?.data?.transactions : null;
+      if (!Array.isArray(rows)) setLoadError('Could not load wallet transactions. Try again.');
+      setTransactions((Array.isArray(rows) ? rows : []).map((item) => ({
         id: item.referenceId || item.id,
         type: item.type,
         title: item.title,
@@ -93,6 +96,9 @@ const useWalletViewModel = (navigation) => {
         balanceAfter: Number(item.balanceAfter || 0),
       })));
     } catch (error) {
+      setBalance(null);
+      setUpdatedAt('');
+      setTransactions([]);
       setLoadError(error.response?.data?.message || error.message || 'Could not load wallet.');
     } finally {
       setIsLoading(false);
