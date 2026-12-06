@@ -49,6 +49,7 @@ const HomeScreen = ({ navigation }) => {
     selectedTime,
     selectedSlot,
     selectedDuration,
+    duration,
     durations,
     durationsLoading,
     durationsError,
@@ -281,9 +282,6 @@ const HomeScreen = ({ navigation }) => {
           <View className="flex-row items-center">
             <Dumbbell size={19} color={GREEN} />
 
-            <Text className="text-white text-lg font-bold ml-2">
-              {pod?.name || 'FitPod Private Fitness Pod'}
-            </Text>
           </View>
           <Text className="text-white text-lg font-bold">
             {selectedPod?.name || 'FitPod Private Fitness Pod'}

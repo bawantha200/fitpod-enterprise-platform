@@ -148,7 +148,7 @@ const ProfileScreen = () => {
           <TouchableOpacity
             activeOpacity={0.8}
             className="mt-5 bg-[#C6F135] rounded-xl py-3 flex-row items-center justify-center"
-            onPress={() => navigation.navigate('EditProfile')}
+            onPress={() => Alert.alert('Edit Profile', 'Profile editing is not available yet.')}
           >
             <Ionicons name="create-outline" size={18} color="#090909" />
             <Text className="text-black font-bold ml-2">Edit Profile</Text>

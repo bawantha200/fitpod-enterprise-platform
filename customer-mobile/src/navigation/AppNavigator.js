@@ -24,12 +24,8 @@ import ReviewPaymentScreen from '../views/screens/ReviewPaymentScreen';
 import PaymentSuccessScreen from '../views/screens/PaymentSuccessScreen';
 import AccessPassScreen from '../views/screens/AccessPassScreen';
 import { useAuthSession } from '../viewmodels/AuthSessionProvider';
-import WalletScreen from '../views/screens/WalletScreen';
 import WalletHistoryScreen from '../views/screens/WalletHistoryScreen';
 import MyBookingsScreen from '../views/screens/MyBookingsScreen';
-import ReviewPaymentScreen from '../views/screens/ReviewPaymentScreen';
-import PaymentSuccessScreen from '../views/screens/PaymentSuccessScreen';
-import AccessPassScreen from '../views/screens/AccessPassScreen';
 import { BookingStateProvider } from '../viewmodels/useBookingViewModel';
 
 const Stack = createNativeStackNavigator();
@@ -48,16 +44,10 @@ const MainTabs = () => {
           headerShown: false,
         }}
       >
-        <Tab.Screen
-          name="Home"
-          component={HomeScreen}
-        />
+        <Tab.Screen name="Home" component={HomeScreen} />
 
         {/* Booking screen now belongs to Bottom Navigation */}
-        <Tab.Screen
-          name="Bookings"
-          component={BookingScreen}
-        />
+        <Tab.Screen name="Bookings" component={BookingScreen} />
 
         {/* Hidden from the tab bar; opened only from BookingScreen's Change Pod action. */}
         <Tab.Screen
@@ -66,10 +56,7 @@ const MainTabs = () => {
           options={{ tabBarButton: () => null }}
         />
 
-        <Tab.Screen
-          name="Wallet"
-          component={WalletScreen}
-        />
+        <Tab.Screen name="Wallet" component={WalletScreen} />
       </Tab.Navigator>
     </BookingStateProvider>
   );
@@ -92,7 +79,7 @@ const AppNavigator = () => {
     >
       {isAuthenticated ? (
         <>
-          {/* Main Application */}
+          {/* Main Application with bottom navigation */}
           <Stack.Screen name="MainTabs" component={MainTabs} />
 
           {/* Profile */}
@@ -100,11 +87,12 @@ const AppNavigator = () => {
           <Stack.Screen name="Friends" component={FriendsScreen} />
 
           {/* Booking Screens */}
-          <Stack.Screen name="PodDetials" component={PodDetailsScreen} />
+          <Stack.Screen name="PodDetails" component={PodDetailsScreen} />
           <Stack.Screen name="Booking" component={BookingScreen} />
 
           {/* Group Booking */}
           <Stack.Screen name="GroupInvitation" component={GroupInvitationScreen} />
+          <Stack.Screen name="GroupBookingChooseFriends" component={GroupInvitationScreen} />
 
           {/* Payment Screens */}
           <Stack.Screen name="Payment" component={PaymentScreen} />
@@ -115,6 +103,10 @@ const AppNavigator = () => {
             options={{ gestureEnabled: false }}
           />
           <Stack.Screen name="AccessPass" component={AccessPassScreen} />
+
+          {/* Wallet / Bookings */}
+          <Stack.Screen name="WalletHistory" component={WalletHistoryScreen} />
+          <Stack.Screen name="MyBookings" component={MyBookingsScreen} />
         </>
       ) : (
         <>
@@ -123,61 +115,6 @@ const AppNavigator = () => {
           <Stack.Screen name="Registration" component={RegistrationScreen} />
         </>
       )}
-
-      <Stack.Screen
-        name="Login"
-        component={LoginScreen}
-      />
-
-      <Stack.Screen
-        name="Registration"
-        component={RegistrationScreen}
-      />
-
-      {/* Main application with bottom navigation */}
-      <Stack.Screen
-        name="MainTabs"
-        component={MainTabs}
-      />
-
-      <Stack.Screen
-        name="GroupInvitation"
-        component={GroupInvitationScreen}
-      />
-
-      <Stack.Screen
-        name="Payment"
-        component={PaymentScreen}
-      />
-
-      <Stack.Screen
-        name="AccessPass"
-        component={AccessPassScreen}
-      />
-
-      <Stack.Screen
-        name="WalletHistory"
-        component={WalletHistoryScreen}
-      />
-
-      <Stack.Screen
-        name="MyBookings"
-        component={MyBookingsScreen}
-      />
-
-      {/* Wallet top-up flow */}
-      <Stack.Screen
-        name="ReviewPayment"
-        component={ReviewPaymentScreen}
-      />
-
-      <Stack.Screen
-        name="PaymentSuccess"
-        component={PaymentSuccessScreen}
-        options={{
-          gestureEnabled: false,
-        }}
-      />
     </Stack.Navigator>
   );
 };

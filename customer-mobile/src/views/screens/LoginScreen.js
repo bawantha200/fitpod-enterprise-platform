@@ -48,7 +48,7 @@ const LoginScreen = ({ navigation }) => {
     setIsLoading(true);
 
     try {
-      const loginUrl = `${API_BASE_URL}/api/auth/login`;
+      const loginUrl = `${API_BASE_URL}/auth/login`;
       console.log('LOGIN API:', loginUrl);
 
       const response = await fetch(loginUrl, {
