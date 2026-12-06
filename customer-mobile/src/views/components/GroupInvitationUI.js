@@ -13,7 +13,7 @@ export const invitationDuration = (start, end) => formatDuration(Math.round((Dat
 
 export const groupScrollStyle = { flex: 1, backgroundColor: '#000000' };
 
-export function GroupHoldCountdown({ expiresAt, offset = 0 }) {
+export function GroupHoldCountdown({ expiresAt, offset = 0, label = 'Shared hold remaining' }) {
   const [now, setNow] = useState(Date.now);
   useFocusEffect(useCallback(() => {
     let timer;
@@ -33,10 +33,10 @@ export function GroupHoldCountdown({ expiresAt, offset = 0 }) {
     return () => { subscription.remove(); clearInterval(timer); };
   }, [expiresAt, offset]));
   const remaining = remainingGroupHold(expiresAt, now + offset);
-  return remaining ? <Text className="text-xs font-semibold text-[#FB923C]">Shared hold remaining {remaining}</Text> : null;
+  return remaining ? <Text className="text-xs font-semibold text-[#FB923C]">{label} {remaining}</Text> : null;
 }
 
-export function GroupParticipants({ booking }) {
+export function GroupParticipants({ booking, onCancelInvitation, submitting }) {
   const terms = new Map(booking.workflow?.participants?.map((person) => [person.id, person]));
   return (
     <View className="mb-3 gap-3 rounded-2xl border border-[#303030] bg-[#171717] p-4">
@@ -55,6 +55,12 @@ export function GroupParticipants({ booking }) {
               <Text className="text-xs text-[#A0A0A0]">{person.status === 'PAID' ? 'Wallet payment recorded' : booking.payment_status === 'COMPLETED' ? 'Individual payment unverified' : 'No individual payment recorded'}</Text>
             </View>
             <Text className="text-xs text-[#A0A0A0]">{formatShare(person.split_amount)}</Text>
+            {Boolean(onCancelInvitation && !organizer && person.status === 'PENDING') && (
+              <TouchableOpacity accessibilityRole="button" disabled={submitting} onPress={() => onCancelInvitation(person)}
+                className="rounded-md border border-[#F87171] p-2">
+                <Text className="text-xs font-semibold text-[#F87171]">Cancel Invite</Text>
+              </TouchableOpacity>
+            )}
           </View>
         );
       })}
@@ -62,26 +68,35 @@ export function GroupParticipants({ booking }) {
   );
 }
 
-export function GroupConfirmationReview({ booking, offset }) {
+export function GroupBookingReview({ booking, offset }) {
   const workflow = booking.workflow;
-  if (workflow?.phase !== 'REVIEW' || booking.status !== 'PENDING') return null;
+  if (workflow?.protocol_version !== 2 || workflow.round_number !== 2) return null;
   const viewer = booking.participants.find((person) => person.customer_id === booking.viewer.customerId);
   const terms = workflow.participants || [];
   const prior = terms.find((person) => person.id === viewer?.invitation_id);
-  const remaining = terms.filter((person) => person.status === 'ACCEPTED').length;
+  const remaining = booking.participants.filter((person) => Number(person.split_amount) > 0).length;
+  const opening = workflow.phase === 'REVIEW' || workflow.legacy_round_two;
   return (
     <View className="mb-3 gap-2 rounded-2xl border border-[#303030] bg-[#171717] p-4">
-      <Text className="text-sm font-bold text-[#FB923C]">Confirmation Required</Text>
-      <Text className="text-xs text-[#A0A0A0]">The participant list changed. Review the updated shares before confirming.</Text>
-      <GroupHoldCountdown expiresAt={workflow.confirmation_expires_at} offset={offset} />
-      <Text className="text-xs text-white">Participants {terms.length} → {remaining}</Text>
-      <Text className="text-xs text-white">Booking total {formatShare(workflow.original_total)} → {formatShare(booking.total_amount)}</Text>
-      <Text className="text-xs text-white">Your share {formatShare(prior?.original_share)} → {formatShare(viewer?.split_amount)}</Text>
-      <Text className="text-xs text-[#A0A0A0]">Automatic Wallet Payment is unavailable.</Text>
-      {booking.viewer.isOrganizer && <TouchableOpacity disabled accessibilityRole="button" accessibilityState={{ disabled: true }}
-        className="min-h-11 items-center justify-center rounded-lg bg-[#555555] px-3">
-        <Text className="text-xs font-semibold text-white">Continue with Remaining Participants</Text>
-      </TouchableOpacity>}
+      <Text className="text-sm font-bold text-[#FB923C]">Booking Review</Text>
+      <Text className="text-xs text-[#A0A0A0]">{terms.some((person) => person.removed_reason === 'REJECTED')
+        ? 'An invitation was declined. The booking total is now shared by the remaining participants.'
+        : 'The participant list changed. The booking share has been recalculated.'}</Text>
+      {opening && booking.status === 'PENDING' && (
+        <>
+          <GroupHoldCountdown expiresAt={workflow.invitation_expires_at} label="Review opens in" offset={offset} />
+        </>
+      )}
+      <Text className="text-xs text-white">Updated participant count · {remaining}</Text>
+      <Text className="text-xs text-white">Booking total {formatShare(booking.total_amount)}</Text>
+      <Text className="text-xs text-[#A0A0A0]">Previous share {formatShare(prior?.original_share)}</Text>
+      <Text className="text-sm font-bold text-[#B6FF00]">Updated Share {formatShare(viewer?.split_amount)}</Text>
+      {typeof booking.viewer.walletEligible === 'boolean' && (
+        <Text className={`text-xs ${booking.viewer.walletEligible ? 'text-[#4ADE80]' : 'text-[#F87171]'}`}>
+          Wallet eligibility · {booking.viewer.walletEligible ? 'Available' : 'Unavailable'}
+        </Text>
+      )}
+      <Text className="text-xs text-[#A0A0A0]">Payment is deducted only after everyone accepts their updated share.</Text>
     </View>
   );
 }
@@ -91,7 +106,7 @@ export function GroupScreen({ title, navigation, onBack, children }) {
     <SafeAreaView style={groupScrollStyle} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
       <BookingHeader title={title} />
-      {(onBack || navigation.canGoBack()) && (
+      {Boolean(onBack || navigation.canGoBack()) && (
         <TouchableOpacity onPress={onBack || navigation.goBack} accessibilityRole="button" accessibilityLabel="Go back" className="ml-4 h-11 flex-row items-center gap-1 self-start px-1">
           <ChevronLeft size={20} color="#B6FF00" /><Text className="text-sm font-semibold text-[#B6FF00]">Back</Text>
         </TouchableOpacity>
@@ -117,7 +132,7 @@ export function InvitationNotice({ loading, error, text, onRetry }) {
     <View className="items-center rounded-2xl border border-[#303030] bg-[#171717] p-5">
       {loading ? <ActivityIndicator color="#B6FF00" accessibilityLabel="Loading invitations" />
         : <Text className={`text-center text-sm ${error ? 'text-[#F87171]' : 'text-[#A0A0A0]'}`}>{error || text}</Text>}
-      {error && onRetry && (
+      {Boolean(error) && typeof onRetry === 'function' && (
         <TouchableOpacity onPress={onRetry} accessibilityRole="button" className="mt-2 min-h-11 justify-center px-3">
           <Text className="font-bold text-[#B6FF00]">Retry</Text>
         </TouchableOpacity>

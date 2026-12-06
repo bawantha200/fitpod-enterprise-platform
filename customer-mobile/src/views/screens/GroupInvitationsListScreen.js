@@ -24,11 +24,14 @@ export default function GroupInvitationsListScreen({ navigation }) {
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 20 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} tintColor="#B6FF00" colors={['#B6FF00']} />}
         ListHeaderComponent={error && invitations.length > 0 ? <InvitationNotice error={error} onRetry={refresh} /> : null}
-        ListEmptyComponent={<InvitationNotice loading={loading} error={error} onRetry={refresh} text="No received group booking invitations yet." />}
+        ListEmptyComponent={<InvitationNotice loading={loading} error={error} onRetry={refresh} text="No group booking requests yet." />}
         renderItem={({ item }) => {
           const pending = isPendingInvitation(item, now);
+          const mayOpen = !['CONFIRMED', 'COMPLETED'].includes(item.booking_status)
+            || ['ACCEPTED', 'PAID'].includes(item.invitation_status);
           return (
-            <TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('GroupInvitationDetails', { invitationId: item.invitation_id })}
+            <TouchableOpacity accessibilityRole={mayOpen ? 'button' : undefined} disabled={!mayOpen} onPress={() => navigation.navigate('GroupInvitationDetails',
+              item.is_organizer ? { bookingId: item.booking_id } : { invitationId: item.invitation_id })}
               className="mb-2 gap-2 rounded-2xl border border-[#303030] bg-[#171717] p-4">
               <View className="flex-row items-center gap-3">
                 <BookingAvatar name={item.organizer_name} uri={item.organizer_picture_url} />
@@ -37,18 +40,16 @@ export default function GroupInvitationsListScreen({ navigation }) {
                   <Text className="text-xs text-[#A0A0A0]">{item.pod_name}</Text>
                 </View>
                 <Text className={pending ? 'text-xs font-bold text-[#B6FF00]' : 'text-xs font-semibold text-[#A0A0A0]'}>{invitationStatus(item, now)}</Text>
-                <ChevronRight size={16} color="#A0A0A0" />
+                {mayOpen && <ChevronRight size={16} color="#A0A0A0" />}
               </View>
               <Text className="text-xs text-white">{formatHistoryDate(item.start_time, true)} · {formatSessionRange(item.start_time, item.end_time)}</Text>
               <Text className="text-xs text-[#A0A0A0]">{invitationDuration(item.start_time, item.end_time)} · {item.participant_count} participants</Text>
               <Text className="text-sm font-bold text-[#B6FF00]">Your share {formatShare(item.split_amount)}</Text>
-              {item.group_phase === 'REVIEW' && item.booking_status === 'PENDING' && (
-                <Text className="text-xs font-semibold text-[#FB923C]">Confirmation Required</Text>
-              )}
+              <Text className="text-xs text-[#A0A0A0]">{item.group_round === 2 ? 'Booking Review' : 'Group Invitation'}</Text>
               {item.booking_status === 'PENDING' && (pending || item.invitation_status === 'ACCEPTED') && (
                 <GroupHoldCountdown expiresAt={item.group_deadline || item.hold_expires_at} offset={offset} />
               )}
-              {pending && <Text className="text-xs text-[#A0A0A0]">Respond by {formatHistoryDate(item.hold_expires_at)} · {formatHistoryTime(item.hold_expires_at)}</Text>}
+              {pending && <Text className="text-xs text-[#A0A0A0]">Respond by {formatHistoryDate(item.group_deadline || item.hold_expires_at)} · {formatHistoryTime(item.group_deadline || item.hold_expires_at)}</Text>}
             </TouchableOpacity>
           );
         }}

@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { createGroupInvitations, getBookingFriends, getFriendWalletEligibility, getGroupBookingPod, getGroupSlotAvailability } from '../services/groupBookingService';
-import { organizerShare, searchBookingFriends, toggleBookingFriend } from '../utils/groupInvitations';
+import { createGroupInvitations, getBookingFriends, getFriendWalletEligibility, getGroupBookingPod, getGroupSlotAvailability, getGroupCapabilities } from '../services/groupBookingService';
+import { searchBookingFriends, toggleBookingFriend } from '../utils/groupInvitations';
 
 export default function useGroupInvitationViewModel(booking, onCreated) {
   const { selectedPodId: podId, selectedDateKey: date, durationId, startTime } = booking;
@@ -13,7 +13,7 @@ export default function useGroupInvitationViewModel(booking, onCreated) {
   const [sending, setSending] = useState(false);
   const inFlight = useRef(false);
   const [attempt, setAttempt] = useState(0);
-  const [plannedSize, setPlannedSize] = useState(null);
+  const [quote, setQuote] = useState(null);
 
   useFocusEffect(useCallback(() => {
     if (!podId || !date || !durationId || !startTime) {
@@ -25,8 +25,9 @@ export default function useGroupInvitationViewModel(booking, onCreated) {
     setData(null);
     setError('');
     setSubmitError('');
-    Promise.all([getBookingFriends(signal), getGroupBookingPod(podId, signal), getGroupSlotAvailability({ podId, date, durationId }, signal)])
-      .then(async ([friends, pod, availability]) => {
+    Promise.all([getBookingFriends(signal), getGroupBookingPod(podId, signal), getGroupSlotAvailability({ podId, date, durationId }, signal),
+      getGroupCapabilities(signal).catch(() => ({ twoRounds: null }))])
+      .then(([friends, pod, availability, capabilities]) => {
         if (signal.aborted) return;
         const slot = availability.slots.find((item) => Date.parse(item.startTime) === Date.parse(startTime));
         if (!pod || !slot) {
@@ -38,37 +39,44 @@ export default function useGroupInvitationViewModel(booking, onCreated) {
           setError('Could not verify the capacity of this pod. Try again.');
           return;
         }
-        const groupSize = Math.min(plannedSize ?? capacity, capacity);
-        let eligibilityError = '';
-        let eligibility = new Map();
-        if (groupSize > 1 && friends.length) {
-          try {
-            const rows = await getFriendWalletEligibility({ podId, durationId, startTime, participantCount: groupSize }, signal);
-            eligibility = new Map(rows.map(({ id, available }) => [id, available === true]));
-          } catch (requestError) {
-            eligibilityError = requestError.response?.data?.message || 'Could not check wallet eligibility. Try again.';
-          }
-        }
-        if (signal.aborted) return;
-        const visible = friends.map((friend) => ({ ...friend, available: eligibility.get(friend.id) }));
-        const maxInvitees = groupSize - 1;
-        if (!eligibilityError) setSelectedIds((ids) => ids.filter((id) => eligibility.get(id)).slice(0, maxInvitees));
-        setData({ friends: visible, pod, slot, maxInvitees, groupSize, eligibilityError });
+        const maxInvitees = capacity - 1;
+        setSelectedIds((ids) => ids.filter((id) => friends.some((friend) => friend.id === id)).slice(0, maxInvitees));
+        setData({ friends, pod, slot, maxInvitees, enabled: capabilities.twoRounds });
       })
       .catch((requestError) => {
         if (!signal.aborted) setError(requestError.response?.data?.message || 'Could not load accepted friends and verify the session. Check your connection and try again.');
       });
     return () => controller.abort();
-  }, [attempt, date, durationId, plannedSize, podId, startTime]));
+  }, [attempt, date, durationId, podId, startTime]));
 
-  const friends = data?.friends || [];
+  const count = selectedIds.length + 1;
+  useFocusEffect(useCallback(() => {
+    if (!data?.enabled || !data.maxInvitees || !data.friends.length) return undefined;
+    const controller = new AbortController();
+    getFriendWalletEligibility({
+      podId, durationId, startTime, participantCount: Math.max(2, count), selectedFriendIds: selectedIds,
+    }, controller.signal)
+      .then((response) => {
+        if (!controller.signal.aborted) setQuote({
+          ...response, data, selectedIds, eligibility: new Map(response.friends.map(({ id, available }) => [id, available])),
+        });
+      })
+      .catch((requestError) => {
+        if (!controller.signal.aborted) setQuote({ data, selectedIds, error: requestError.response?.data?.message || 'Could not check wallet eligibility. Try again.' });
+      });
+    return () => controller.abort();
+  }, [count, data, durationId, podId, selectedIds, startTime]));
+
+  const currentQuote = quote?.data === data && quote?.selectedIds === selectedIds ? quote : null;
+  const checkingEligibility = Boolean(data?.enabled && data.maxInvitees && data.friends.length && !currentQuote);
+  const friends = (data?.friends || []).map((friend) => ({ ...friend, available: currentQuote?.eligibility?.get(friend.id) }));
   const selectedFriends = friends.filter((friend) => selectedIds.includes(friend.id));
   const totalPeople = selectedFriends.length + 1;
-  const pricePerPerson = organizerShare(data?.slot.price, data?.groupSize);
-  const canSend = Boolean(data && selectedFriends.length > 0 && selectedFriends.length === data.maxInvitees
-    && selectedFriends.every((friend) => friend.available) && pricePerPerson !== null && !sending);
+  const pricePerPerson = currentQuote?.organizerShareCents != null ? currentQuote.organizerShareCents / 100 : null;
+  const canSend = Boolean(data?.enabled && selectedFriends.length > 0 && !sending && currentQuote?.requestKey
+    && currentQuote.organizerAvailable && selectedFriends.every((friend) => friend.available));
   const toggleFriend = (id) => {
-    if (!inFlight.current && data?.friends.some((friend) => friend.id === id && (friend.available || selectedIds.includes(id)))) {
+    if (!inFlight.current && friends.some((friend) => friend.id === id && (friend.available || selectedIds.includes(id)))) {
       setSelectedIds((current) => toggleBookingFriend(current, id, data.maxInvitees));
     }
   };
@@ -81,6 +89,7 @@ export default function useGroupInvitationViewModel(booking, onCreated) {
     try {
       const result = await createGroupInvitations({
         podId, durationId, startTime: data.slot.startTime,
+        requestKey: currentQuote.requestKey, amountCents: currentQuote.organizerShareCents,
         inviteeCustomerProfileIds: selectedFriends.map((friend) => friend.id),
       });
       setSelectedIds([]);
@@ -95,7 +104,9 @@ export default function useGroupInvitationViewModel(booking, onCreated) {
   };
 
   return {
-    data, error, submitError, sending, canSend, selectedFriends, totalPeople, pricePerPerson, setPlannedSize,
+    data, error, submitError, sending, canSend, selectedFriends, totalPeople, pricePerPerson,
+    checkingEligibility, eligibilityError: currentQuote?.error, organizerAvailable: currentQuote?.organizerAvailable,
+    bookingTotal: currentQuote?.totalCents != null ? currentQuote.totalCents / 100 : data?.slot.price,
     searchQuery, setSearchQuery, visibleFriends: searchBookingFriends(friends, searchQuery),
     toggleFriend, sendInvitations, retry: () => setAttempt((current) => current + 1),
   };

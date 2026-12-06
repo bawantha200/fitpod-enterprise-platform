@@ -16,7 +16,7 @@ export function organizerShare(total, participantCount) {
 }
 
 export const isPendingInvitation = (invitation, now) => invitation.actionable === true && invitation.invitation_status === 'PENDING'
-  && Date.parse(invitation.hold_expires_at) > now;
+  && Date.parse(invitation.group_deadline || invitation.hold_expires_at) > now;
 
 export function remainingGroupHold(expiresAt, serverNow) {
   const milliseconds = Date.parse(expiresAt) - serverNow;
@@ -32,8 +32,8 @@ export function invitationStatus(invitation, now) {
   return invitation.invitation_status;
 }
 
-export const updateReceivedInvitation = (rows, { bookingId, response, groupState }) => rows.map((row) => (
-  row.booking_id === bookingId ? {
+export const updateReceivedInvitation = (rows, { bookingId, response, round, groupState }) => rows.map((row) => (
+  row.booking_id === bookingId && row.group_round === round ? {
     ...row, actionable: false, invitation_status: response,
     booking_status: groupState === 'CANCELLED' ? 'CANCELLED' : row.booking_status,
   } : row

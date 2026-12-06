@@ -83,7 +83,7 @@ test('creation rejects malformed selections, duplicate invitees, and inviting th
 test('group booking route authenticates all endpoints and exposes required routes', () => {
   assert.equal(groupBookingRoutes.stack[0].handle, requireCustomerAuth);
   const paths = groupBookingRoutes.stack.filter((item) => item.route).map((item) => item.route.path);
-  assert.deepEqual(paths, ['/', '/friends', '/friends/eligibility', '/invitations', '/invitations/:invitationId', '/:bookingId/invitations/respond', '/:bookingId/cancel', '/:bookingId']);
+  assert.deepEqual(paths, ['/', '/capabilities', '/friends', '/friends/eligibility', '/invitations', '/invitations/:invitationId', '/:bookingId/invitations/respond', '/:bookingId/invitations/:invitationId/cancel', '/:bookingId/cancel', '/:bookingId']);
 });
 
 const withMockPoolClient = async (run, { failAt, inviteeCount, capacity = 4 } = {}) => {

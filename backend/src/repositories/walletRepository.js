@@ -6,7 +6,7 @@ const { toCents, toDecimal } = require('../utils/groupBookingMoney');
 const recordBookingDebit = async (client, { walletId, customerId, bookingId, amount, orderId }) => {
   const debit = await client.query(
     `UPDATE wallets SET balance = balance - $2, updated_at = NOW()
-      WHERE id = $1 RETURNING balance`, [walletId, amount]
+      WHERE id = $1 AND $2::numeric > 0 AND balance >= $2 RETURNING balance`, [walletId, amount]
   );
   if (!debit.rows.length) throw new Error('Wallet debit failed.');
   const payment = await client.query(
@@ -15,13 +15,16 @@ const recordBookingDebit = async (client, { walletId, customerId, bookingId, amo
      VALUES ($1, $2, 'BOOKING', $3, 'WALLET', $4, 'SUCCESS', NOW()) RETURNING id`,
     [customerId, bookingId, amount, orderId]
   );
-  await client.query(
+  const paymentId = payment.rows[0]?.id;
+  if (!paymentId) throw new Error('Booking payment was not recorded.');
+  const ledger = await client.query(
     `INSERT INTO wallet_transactions
        (wallet_id, payment_id, amount, transaction_type, reference_id, description)
      VALUES ($1, $2, $3, 'DEDUCTION', $4, $5)`,
-    [walletId, payment.rows[0].id, amount, bookingId, `Pod booking ${bookingId}`]
+    [walletId, paymentId, amount, bookingId, `Pod booking ${bookingId}`]
   );
-  return { paymentId: payment.rows[0].id, walletBalance: Number(debit.rows[0].balance) };
+  if (ledger.rowCount !== 1) throw new Error('Booking wallet deduction was not recorded.');
+  return { paymentId, walletBalance: Number(debit.rows[0].balance) };
 };
 
 const getBookingWalletEligibility = async (customerIds, thresholdCents, executor = pool) => {
@@ -30,6 +33,15 @@ const getBookingWalletEligibility = async (customerIds, thresholdCents, executor
     [customerIds, toDecimal(thresholdCents)]
   );
   return new Set(result.rows.map((row) => row.customer_id));
+};
+
+const getExactBookingWalletEligibility = async (shares, executor = pool) => {
+  const result = await executor.query(
+    `SELECT w.customer_id FROM wallets w JOIN unnest($1::uuid[], $2::numeric[]) AS share(id, amount)
+        ON share.id = w.customer_id AND w.balance >= share.amount`,
+    [shares.map(({ customerId }) => customerId), shares.map(({ amountCents }) => toDecimal(amountCents))]
+  );
+  return new Set(result.rows.map(({ customer_id }) => customer_id));
 };
 
 const settlementError = (message, code) => Object.assign(new Error(message), { code, statusCode: 409 });
@@ -50,9 +62,11 @@ const debitGroupBookingWallets = async (client, { bookingId, charges }) => {
   const orderId = (id) => `GB-${bookingId}-${id}`;
   const previous = await client.query(
     `SELECT p.id, p.customer_id, p.amount, p.merchant_order_id, p.status, p.payment_gateway,
-            (SELECT count(*) FROM wallet_transactions wt JOIN wallets w ON w.id = wt.wallet_id
-              WHERE wt.payment_id = p.id AND wt.amount = p.amount AND wt.transaction_type = 'DEDUCTION'
-                AND wt.reference_id = p.booking_id AND w.customer_id = p.customer_id) AS ledger_count
+            (SELECT CASE WHEN count(*) = 1 THEN count(*) FILTER (
+                       WHERE wt.amount = p.amount AND wt.reference_id = p.booking_id AND w.customer_id = p.customer_id
+                     ) ELSE 0 END
+               FROM wallet_transactions wt JOIN wallets w ON w.id = wt.wallet_id
+              WHERE wt.payment_id = p.id AND wt.transaction_type = 'DEDUCTION') AS ledger_count
        FROM payments p WHERE p.booking_id = $1 AND p.payment_type = 'BOOKING'`, [bookingId]
   );
   if (previous.rows.length) {
@@ -278,6 +292,7 @@ module.exports = {
   recordBookingDebit,
   debitGroupBookingWallets,
   getBookingWalletEligibility,
+  getExactBookingWalletEligibility,
   createTopup,
   findTopupByOrderId,
   getBalance,

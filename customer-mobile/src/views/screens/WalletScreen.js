@@ -140,11 +140,11 @@ const WalletScreen = ({ navigation }) => {
             </View>
 
             <Text className="mt-6 text-[36px] font-extrabold text-black">
-              {isLoading ? 'Loading…' : formatPrice(balance)}
+              {isLoading ? 'Loading…' : balance == null ? 'Balance unavailable' : formatPrice(balance)}
             </Text>
 
             <Text className="mt-2 text-xs font-medium text-black/60">
-              LKR · Updated {updatedAt}
+              {updatedAt ? `LKR · Updated ${updatedAt}` : 'LKR'}
             </Text>
           </View>
 

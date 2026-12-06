@@ -24,6 +24,8 @@ const withCancellationFixture = async (run, overrides = {}) => {
       if (normalized.startsWith('SELECT 1 FROM payments')) {
         return { rowCount: overrides.pendingPayHere ? 1 : 0, rows: overrides.pendingPayHere ? [{ '?column?': 1 }] : [] };
       }
+      if (overrides.twoRounds && normalized.startsWith('SELECT to_regclass')) return { rows: [{ workflows: 'group_booking_workflows' }] };
+      if (overrides.twoRounds && normalized.startsWith('SELECT g.booking_id')) return { rows: [{ booking_id: bookingId, protocol_version: 2 }] };
       return { rowCount: 1, rows: [] };
     },
     release() {},
@@ -42,6 +44,13 @@ test('active unpaid booking cancellation releases the hold immediately', async (
     assert.ok(statements.some(({ sql, params }) => sql.includes("SET status = 'CANCELLED'") && params[0] === bookingId));
     assert.ok(statements.some(({ sql }) => sql === 'COMMIT'));
   });
+});
+
+test('two-round cancellation must use the group endpoint', async () => {
+  await withCancellationFixture(async (statements) => {
+    await assert.rejects(bookingRepository.cancelBookingHold({ bookingId, userId: 'customer-user' }), { statusCode: 409 });
+    assert.ok(statements.every(({ sql }) => !sql.startsWith('UPDATE bookings')));
+  }, { booking: { booking_type: 'SHARED' }, twoRounds: true });
 });
 
 test('cancellation is refused while PayHere status is pending', async () => {

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { debitGroupBookingWallets, markTopupPaid } = require('../src/repositories/walletRepository');
+const { debitGroupBookingWallets, getBalance, getTransactions, markTopupPaid } = require('../src/repositories/walletRepository');
 const pool = require('../src/config/db');
 const { splitGroupTotal, toCents } = require('../src/utils/groupBookingMoney');
 const { getFriendWalletEligibility } = require('../src/services/groupBookingService');
@@ -14,7 +14,7 @@ const group = {
   ],
 };
 
-const makeClient = ({ balance = '60.00', previous = [] } = {}) => {
+const makeClient = ({ balance = '60.00', previous = [], ledgerRows = 1 } = {}) => {
   const calls = [];
   return { calls, async query(sql, params) {
     calls.push([sql, params]);
@@ -23,6 +23,7 @@ const makeClient = ({ balance = '60.00', previous = [] } = {}) => {
     if (sql.includes('FROM payments p')) return { rows: previous };
     if (sql.includes('UPDATE wallets')) return { rows: [{ balance: '10.00' }] };
     if (sql.includes('INSERT INTO payments')) return { rows: [{ id: params[0] + '-payment' }] };
+    if (sql.includes('INSERT INTO wallet_transactions')) return { rowCount: ledgerRows };
     return { rows: [] };
   } };
 };
@@ -39,11 +40,19 @@ test('wallet batch orders row locks and writes payment and deduction for each pa
   const results = await debitGroupBookingWallets(client, group);
   assert.match(client.calls[0][0], /FROM bookings .* FOR UPDATE/);
   assert.match(client.calls[1][0], /ORDER BY customer_id FOR UPDATE/);
+  assert.match(client.calls[2][0], /CASE WHEN count\(\*\) = 1 THEN count\(\*\) FILTER/);
   assert.deepEqual(results.map(({ paymentId }) => paymentId), ['b-payment', 'a-payment']);
   const debits = client.calls.filter(([sql]) => sql.includes('UPDATE wallets'));
   assert.deepEqual(debits.map(([, params]) => params), [['wallet-b', '50.01'], ['wallet-a', '50.00']]);
   assert.equal(client.calls.filter(([sql]) => sql.includes('INSERT INTO wallet_transactions')).length, 2);
   assert.ok(client.calls.every(([sql]) => !/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)));
+});
+
+test('wallet batch refuses to report success when a deduction ledger insert affects no rows', async () => {
+  const client = makeClient({ ledgerRows: 0 });
+  await assert.rejects(debitGroupBookingWallets(client, group), /wallet deduction was not recorded/i);
+  assert.equal(client.calls.filter(([sql]) => sql.includes('UPDATE wallets')).length, 1);
+  assert.ok(client.calls.every(([sql]) => sql !== 'COMMIT'));
 });
 
 test('wallet batch checks all balances and charge limits before making deductions', async () => {
@@ -93,12 +102,13 @@ test('eligibility uses server quote and planned size and returns only accepted f
   await assert.rejects(getFriendWalletEligibility(request, dependencies), { statusCode: 429 });
 });
 
-const workflowFixture = ({ now, accepted = true, phase = 'INVITING' }) => {
+const workflowFixture = ({ now, accepted = true, phase = 'INVITING', unanswered = false }) => {
   const statements = [];
   const participants = [
     { id: 'owner-participant', customer_id: 'owner', status: 'ACCEPTED', split_amount: '50.00' },
     { id: 'friend-participant', customer_id: 'friend', status: accepted ? 'ACCEPTED' : 'PENDING', split_amount: '50.00' },
   ];
+  if (unanswered) participants.push({ id: 'unanswered', customer_id: 'other-friend', status: 'PENDING', split_amount: '33.33' });
   const database = { connect: async () => ({
     async query(sql, params) {
       statements.push([sql, params]);
@@ -117,17 +127,39 @@ const workflowFixture = ({ now, accepted = true, phase = 'INVITING' }) => {
 };
 
 test('deadline recovery retains the original confirmation ceiling and never charges wallets', async () => {
-  for (const [now, accepted, phase, expected] of [
+  for (const [now, accepted, phase, expected, unanswered] of [
     ['2030-01-01T08:04:00Z', true, 'INVITING', 'INVITING'],
-    ['2030-01-01T08:07:00Z', true, 'INVITING', 'REVIEW'],
+    ['2030-01-01T08:07:00Z', true, 'INVITING', 'REVIEW', true],
+    ['2030-01-01T08:07:00Z', true, 'INVITING', 'EXPIRED'],
     ['2030-01-01T08:10:00Z', true, 'REVIEW', 'EXPIRED'],
     ['2030-01-01T08:05:01Z', false, 'INVITING', 'CANCELLED'],
   ]) {
-    const { database, statements } = workflowFixture({ now, accepted, phase });
+    const { database, statements } = workflowFixture({ now, accepted, phase, unanswered });
     assert.deepEqual(await advanceGroupDeadline('booking', database), { phase: expected });
     assert.ok(statements.every(([sql]) => !/UPDATE wallets|hold_expires_at\s*=/.test(sql)));
     assert.equal(statements.at(-1)[0], 'COMMIT');
   }
+});
+
+test('wallet balance and ledger history retain customer scoping and running balances', async (t) => {
+  t.mock.method(pool, 'query', async (sql, params) => {
+    if (sql.includes('JOIN customer_profiles')) {
+      assert.deepEqual(params, ['wallet-owner-user']);
+      return { rows: [{ balance: '75.00' }] };
+    }
+    if (sql.includes('SELECT id FROM customer_profiles')) return { rows: [{ id: 'wallet-owner' }] };
+    assert.match(sql, /WHERE w.customer_id = \$1/);
+    assert.deepEqual(params, ['wallet-owner', 2]);
+    return { rows: [
+      { id: 'debit', amount: '25.00', transaction_type: 'DEDUCTION', current_balance: '75.00' },
+      { id: 'credit', amount: '100.00', transaction_type: 'TOPUP', current_balance: '75.00' },
+    ] };
+  });
+  assert.equal(await getBalance('wallet-owner-user'), 75);
+  const history = await getTransactions('wallet-owner-user', 2);
+  assert.deepEqual(history.map(({ type, amount, balanceAfter }) => ({ type, amount, balanceAfter })), [
+    { type: 'debit', amount: 25, balanceAfter: 75 }, { type: 'credit', amount: 100, balanceAfter: 100 },
+  ]);
 });
 
 test('early rejection or organizer removal updates the estimate without settling or extending', async () => {

@@ -46,26 +46,17 @@ export default function GroupInvitationScreen({ navigation, route }) {
                   <Text className="text-sm font-semibold text-white">{selected.length} selected{' \u00b7 '}{vm.totalPeople} {vm.totalPeople === 1 ? 'participant' : 'participants'}</Text>
                   <Text className="text-xs text-[#A0A0A0]">Capacity {vm.data.pod.capacity}</Text>
                 </View>
-                <Text className="text-xs text-[#A0A0A0]">Booking total {formatShare(slot.price)}</Text>
-                {!organizerOnly && (
-                  <>
-                    <Text className="text-xs text-[#A0A0A0]">Planned group size for wallet eligibility</Text>
-                    <View className="flex-row flex-wrap gap-2">
-                      {Array.from({ length: Number(vm.data.pod.capacity) - 1 }, (_, index) => index + 2).map((size) => (
-                        <TouchableOpacity key={size} accessibilityRole="button" accessibilityLabel={`${size} planned participants`}
-                          accessibilityState={{ selected: vm.data.groupSize === size }} onPress={() => vm.setPlannedSize(size)}
-                          className="min-h-11 min-w-11 items-center justify-center rounded-lg border border-[#303030]">
-                          <Text style={{ color: vm.data.groupSize === size ? '#B6FF00' : '#FFFFFF' }}>{size}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                    <Text className="text-sm font-bold text-[#B6FF00]">Estimated share for {vm.data.groupSize} {formatShare(vm.pricePerPerson)}</Text>
-                  </>
+                <Text className="text-xs text-[#A0A0A0]">Booking total {formatShare(vm.bookingTotal)}</Text>
+                {vm.pricePerPerson != null && (
+                  <Text className="text-sm font-bold text-[#B6FF00]">Estimated share per person {formatShare(vm.pricePerPerson)}</Text>
                 )}
                 <Text className="text-xs text-[#A0A0A0]">Shares may change if the participant list changes.</Text>
               </View>
             )}
-            {vm.data?.eligibilityError ? <InvitationNotice error={vm.data.eligibilityError} onRetry={vm.retry} /> : null}
+            {vm.data?.enabled === null && (
+              <InvitationNotice error="Could not verify Group Booking availability on this server." onRetry={vm.retry} />
+            )}
+            {!!vm.eligibilityError && <InvitationNotice error={vm.eligibilityError} onRetry={vm.retry} />}
             {organizerOnly && (
               <View className="mb-3">
                 <InvitationNotice text="This pod has room for one person. Choose a pod with at least two seats to invite friends." />
@@ -112,7 +103,8 @@ export default function GroupInvitationScreen({ navigation, route }) {
               <View className="min-w-0 flex-1">
                 <Text className={item.available ? 'text-sm font-semibold text-white' : 'text-sm font-semibold text-[#A0A0A0]'}>{item.name}</Text>
                 <Text className={item.available === false ? 'text-xs text-[#F87171]' : 'text-xs text-[#A0A0A0]'}>
-                  {item.available === true ? 'Available' : item.available === false ? 'Unavailable' : 'Eligibility unavailable'}
+                  {item.available === true ? 'Available' : item.available === false ? 'Unavailable'
+                    : vm.checkingEligibility ? 'Checking eligibility…' : 'Eligibility not checked'}
                 </Text>
               </View>
               <View className={'h-6 w-6 items-center justify-center rounded-md border ' + (checked ? 'border-[#B6FF00] bg-[#B6FF00]' : 'border-[#505050]')}>
@@ -125,10 +117,21 @@ export default function GroupInvitationScreen({ navigation, route }) {
       />
       <View className="border-t border-[#303030] px-5 pb-2 pt-3">
         <Text className="text-xs font-semibold text-white">Automatic Wallet Payment</Text>
-        <Text className="text-xs text-[#A0A0A0]">Split wallet payments and new group reservations are temporarily unavailable.</Text>
-        <TouchableOpacity disabled onPress={vm.sendInvitations} accessibilityRole="button" accessibilityState={{ disabled: true }}
-          className="mt-2 min-h-12 items-center justify-center rounded-xl bg-[#555555] px-3">
-          <Text className="text-center text-sm font-bold text-white">Confirm &amp; Send Invitations</Text>
+        {vm.data?.enabled === false && (
+          <Text className="text-xs text-[#A0A0A0]">Group reservations are disabled on this server.</Text>
+        )}
+        {vm.data?.enabled === true && vm.pricePerPerson != null && (
+          <Text className="text-xs text-[#A0A0A0]">
+            Sending authorizes exactly {formatShare(vm.pricePerPerson)} from your wallet. Payment is deducted only after everyone accepts their current share.
+          </Text>
+        )}
+        {vm.organizerAvailable === false && selected.length > 0 && (
+          <Text className="text-xs text-[#F87171]">Your wallet does not cover the currently selected share.</Text>
+        )}
+        {!!vm.submitError && <Text className="text-xs text-[#F87171]">{vm.submitError}</Text>}
+        <TouchableOpacity disabled={!vm.canSend} onPress={vm.sendInvitations} accessibilityRole="button" accessibilityState={{ disabled: !vm.canSend }}
+          className={`mt-2 min-h-12 items-center justify-center rounded-xl px-3 ${vm.canSend ? 'bg-[#B6FF00]' : 'bg-[#555555]'}`}>
+          <Text className={`text-center text-sm font-bold ${vm.canSend ? 'text-black' : 'text-white'}`}>Confirm &amp; Send Invitations</Text>
         </TouchableOpacity>
       </View>
     </GroupScreen>

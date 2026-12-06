@@ -6,7 +6,7 @@ import { CalendarDays, Clock3 } from 'lucide-react-native';
 import Text from '../components/AppText';
 import AccessPassCard from '../components/AccessPassCard';
 import BookingHeader from '../components/BookingHeader';
-import { formatShare, GroupConfirmationReview, GroupHoldCountdown, GroupParticipants, InvitationNotice } from '../components/GroupInvitationUI';
+import { formatShare, GroupBookingReview, GroupHoldCountdown, GroupParticipants, InvitationNotice } from '../components/GroupInvitationUI';
 import apiClient from '../../services/api/apiClient';
 import { getGroupInvitationDetails } from '../../services/groupBookingService';
 import { formatDuration } from '../../utils/formatDuration';
@@ -73,15 +73,17 @@ function GroupStatus({ bookingId, navigation }) {
         <DetailRow label="Current payment status" value={booking.payment_status} />
         <DetailRow label="Estimated share" value={formatShare(booking.viewer.splitAmount)} />
         {booking.status === 'PENDING' && !booking.is_expired && booking.workflow?.phase !== 'REVIEW' && (
-          <GroupHoldCountdown expiresAt={booking.workflow?.invitation_expires_at || booking.hold_expires_at} offset={offset} />
+          <GroupHoldCountdown expiresAt={booking.viewer.deadline || booking.hold_expires_at} offset={offset} />
         )}
-        <Text className="mt-2 text-xs text-[#A0A0A0]">Automatic Wallet Payment is unavailable.</Text>
+        <Text className="mt-2 text-xs text-[#A0A0A0]">{booking.workflow?.protocol_version === 2
+          ? 'Payment is deducted only after everyone accepts their current share.' : 'Automatic Wallet Payment is unavailable.'}</Text>
       </Section>
-      <GroupConfirmationReview booking={booking} offset={offset} />
+      <GroupBookingReview booking={booking} offset={offset} />
       <GroupParticipants booking={booking} />
       <TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('GroupInvitationDetails', { bookingId })}
         className="min-h-11 items-center justify-center rounded-xl border border-[#303030] bg-[#171717] px-3">
-        <Text className="text-sm font-semibold text-[#B6FF00]">View group booking</Text>
+        <Text className="text-sm font-semibold text-[#B6FF00]">{booking.workflow?.round_number === 2 && booking.viewer.actionable
+          ? 'Open Booking Review' : 'View group booking'}</Text>
       </TouchableOpacity>
     </>
   );
@@ -151,9 +153,10 @@ const BookingDetailsScreen = ({ navigation, route }) => {
     && !['CANCELLED', 'EXPIRED'].includes(booking?.status);
   const passExpired = paymentComplete && (
     passcodeStatus === 'EXPIRED'
-    || (passcodeExpiry !== null && !Number.isNaN(passcodeExpiry) && passcodeExpiry <= Date.now())
+    || (passcodeExpiry !== null && !Number.isNaN(passcodeExpiry) && passcodeExpiry <= now + serverClockOffsetMs)
   );
   const passIsActive = paymentComplete
+    && booking?.status === 'CONFIRMED'
     && !passExpired
     && passcodeStatus === 'ACTIVE'
     && Boolean(booking?.access_passcode);
@@ -234,6 +237,12 @@ const BookingDetailsScreen = ({ navigation, route }) => {
               {booking.payment_method ? <DetailRow label="Payment method" value={booking.payment_method} /> : null}
               <DetailRow label="Payment status" value={booking.payment_status} />
               <DetailRow label="Total amount" value={`LKR ${Number(booking.total_amount || 0).toLocaleString('en-LK')}`} valueColor={GREEN} />
+              {booking.booking_type === 'SHARED' && booking.viewer_share != null && (
+                <DetailRow label="Your share" value={formatShare(booking.viewer_share)} />
+              )}
+              {booking.booking_type === 'SHARED' && booking.viewer_payment_status && (
+                <DetailRow label="Your payment" value={booking.viewer_payment_status === 'SUCCESS' ? 'Paid' : booking.viewer_payment_status} />
+              )}
               {booking.payment_date ? <DetailRow label="Payment date" value={formatDateTime(booking.payment_date)} /> : null}
               {booking.transaction_id ? <DetailRow label="Reference ID" value={booking.transaction_id} selectable /> : null}
             </Section>

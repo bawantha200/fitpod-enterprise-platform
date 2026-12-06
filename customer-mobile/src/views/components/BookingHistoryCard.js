@@ -56,11 +56,17 @@ const BookingHistoryCard = memo(({ booking, onOpen, offset }) => {
 
       {progress && (
         <View className="mt-2 gap-1">
-          {booking.group_phase === 'REVIEW' && <Text className="text-xs font-semibold text-[#FB923C]">Confirmation Required</Text>}
+          {!!booking.group_round && !booking.group_ready && (
+            <Text className="text-xs font-semibold text-[#FB923C]">{booking.group_round === 2 ? 'Booking Review' : 'Awaiting Responses'}</Text>
+          )}
+          {booking.group_ready && <Text className="text-xs text-[#B6FF00]">Settling wallet payments</Text>}
           <GroupHoldCountdown expiresAt={booking.group_deadline || booking.hold_expires_at} offset={offset} />
           <Text className="text-[11px] text-[#A0A0A0]">{progress.accepted} accepted · {progress.pending} pending · {progress.declined} rejected · {progress.expired} expired</Text>
           <Text className="text-[11px] text-[#A0A0A0]">Estimated share {formatShare(progress.estimated_share)}</Text>
         </View>
+      )}
+      {!progress && booking.booking_type === 'SHARED' && booking.viewer_share != null && (
+        <Text className="mt-1 text-[11px] text-[#A0A0A0]">Your share {formatShare(booking.viewer_share)}</Text>
       )}
       <View className="mt-1.5 flex-row items-center gap-2">
         <Text className="min-w-0 flex-1 text-[11px] text-[#A0A0A0]">

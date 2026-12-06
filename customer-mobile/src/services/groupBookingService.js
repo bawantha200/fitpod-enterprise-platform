@@ -14,9 +14,20 @@ export const getBookingFriends = async (signal) => {
   return friends;
 };
 export const getReceivedInvitations = (signal) => read(`${ROOT}/invitations`, signal);
-export const getFriendWalletEligibility = async (params, signal) => (
-  await apiClient.post(`${ROOT}/friends/eligibility`, params, { signal })
-).data.data;
+export const getGroupCapabilities = async (signal) => {
+  const result = await read(`${ROOT}/capabilities`, signal);
+  if (typeof result?.twoRounds !== 'boolean') throw new Error('Invalid Group Booking capabilities.');
+  return result;
+};
+export const getFriendWalletEligibility = async (params, signal) => {
+  const quote = (await apiClient.post(`${ROOT}/friends/eligibility`, params, { signal })).data.data;
+  if (!Array.isArray(quote?.friends) || quote.friends.some((friend) => typeof friend?.id !== 'string' || typeof friend.available !== 'boolean')
+    || !Number.isSafeInteger(quote.totalCents) || !Number.isSafeInteger(quote.organizerShareCents)
+    || typeof quote.organizerAvailable !== 'boolean' || typeof quote.requestKey !== 'string') {
+    throw new Error('Invalid wallet eligibility quote.');
+  }
+  return quote;
+};
 export const getGroupInvitationDetails = ({ invitationId, bookingId }, signal) => (
   read(invitationId ? `${ROOT}/invitations/${encodeURIComponent(invitationId)}` : bookingPath(bookingId), signal)
 );
@@ -33,8 +44,12 @@ export const subscribeToInvitationResponses = (listener) => {
   return () => { responseListeners.delete(listener); };
 };
 
-export const respondToGroupInvitation = async (bookingId, response) => {
-  const result = (await apiClient.post(`${bookingPath(bookingId)}/invitations/respond`, { response })).data.data;
-  for (const listener of responseListeners) listener({ bookingId, response, groupState: result.groupState });
+export const cancelGroupInvitation = async (bookingId, invitationId) => (
+  await apiClient.post(`${bookingPath(bookingId)}/invitations/${encodeURIComponent(invitationId)}/cancel`)
+).data.data;
+
+export const respondToGroupInvitation = async (bookingId, response, authorization) => {
+  const result = (await apiClient.post(`${bookingPath(bookingId)}/invitations/respond`, { response, ...authorization })).data.data;
+  for (const listener of responseListeners) listener({ bookingId, response, round: authorization?.round, groupState: result.groupState || result.phase });
   return result;
 };

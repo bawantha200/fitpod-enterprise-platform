@@ -51,7 +51,7 @@ export default function useGroupInvitations() {
   const serverNow = now + (snapshot?.offset || 0);
   const invitations = snapshot?.rows || [];
   const pending = invitations.filter((invitation) => isPendingInvitation(invitation, serverNow));
-  const nextExpiry = pending.length ? Math.min(...pending.map((item) => Date.parse(item.hold_expires_at))) : null;
+  const nextExpiry = pending.length ? Math.min(...pending.map((item) => Date.parse(item.group_deadline || item.hold_expires_at))) : null;
   useEffect(() => {
     if (!focused || nextExpiry === null) return undefined;
     const remaining = nextExpiry - (Date.now() + (snapshot?.offset || 0));

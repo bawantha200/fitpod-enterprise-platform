@@ -31,6 +31,14 @@ const getCustomerProfileId = async (userId, executor = pool) => {
   return result.rows[0]?.id || null;
 };
 
+const isActiveBookingCustomer = async (userId, executor = pool) => {
+  const { rows: [result] } = await executor.query(`SELECT EXISTS (
+    SELECT 1 FROM users u JOIN customer_profiles cp ON cp.user_id = u.id
+    WHERE u.id = $1 AND u.user_type = 'CUSTOMER' AND u.account_status = 'ACTIVE' AND u.deleted_at IS NULL
+  ) AS active`, [userId]);
+  return result.active;
+};
+
 // Get the active default pricing rule
 const getDefaultPricingRule = async () => {
   const result = await pool.query(
@@ -251,47 +259,55 @@ const createBookingHold = async ({
   }
 };
 
-// Get booking details
+const participantHistoryAccess = "(viewer.status IN ('ACCEPTED', 'PAID') OR to_jsonb(viewer)->>'accepted_at' IS NOT NULL)";
+
+// Booking history access and access-pass authorization are separate. Payment references are viewer-scoped.
 const findBookingById = async (bookingId, customerId) => {
   const result = await pool.query(
     `SELECT b.*, clock_timestamp() AS server_now,
             p.name AS pod_name,
+            (b.customer_id = $2) AS is_organizer, viewer.split_amount AS viewer_share,
             bp.passcode_ciphertext,
             bp.passcode_iv,
             bp.passcode_auth_tag,
             bp.status AS passcode_status,
             bp.valid_from AS passcode_valid_from,
             bp.valid_until AS passcode_valid_until,
+            (b.status = 'CONFIRMED' AND bp.status = 'ACTIVE' AND bp.valid_until > statement_timestamp()) AS can_decrypt_passcode,
             payment.payment_method,
             payment.payment_date,
-            payment.transaction_id
+            payment.transaction_id, payment.viewer_payment_status
        FROM bookings b
        JOIN pods p ON p.id = b.pod_id
-       LEFT JOIN booking_passcodes bp ON bp.booking_id = b.id
+       LEFT JOIN booking_participants viewer ON b.booking_type = 'SHARED' AND viewer.booking_id = b.id AND viewer.customer_id = $2
        LEFT JOIN LATERAL (
          SELECT payment_gateway AS payment_method,
-                paid_at AS payment_date,
+                paid_at AS payment_date, status AS viewer_payment_status,
                 COALESCE(gateway_transaction_id::text, merchant_order_id, id::text) AS transaction_id
            FROM payments
-          WHERE booking_id = b.id AND customer_id = b.customer_id AND payment_type = 'BOOKING'
+          WHERE booking_id = b.id AND customer_id = $2 AND payment_type = 'BOOKING'
           ORDER BY paid_at DESC NULLS LAST
           LIMIT 1
        ) payment ON TRUE
+       LEFT JOIN booking_passcodes bp ON bp.booking_id = b.id
+         AND b.status IN ('CONFIRMED', 'COMPLETED') AND b.payment_status = 'COMPLETED'
+         AND (b.customer_id = $2 OR (viewer.status = 'PAID' AND payment.viewer_payment_status = 'SUCCESS'))
       WHERE b.id = $1
-        AND b.customer_id = $2
+        AND (b.customer_id = $2 OR ${participantHistoryAccess})
         AND b.deleted_at IS NULL`,
     [bookingId, customerId]
   );
 
   const row = result.rows[0];
   if (!row) return null;
+  const { passcode_ciphertext, passcode_iv, passcode_auth_tag, can_decrypt_passcode, ...booking } = row;
   return {
-    ...row,
-    access_passcode: row.passcode_ciphertext
+    ...booking,
+    access_passcode: can_decrypt_passcode && passcode_ciphertext
       ? decryptPasscode({
-          ciphertext: row.passcode_ciphertext,
-          iv: row.passcode_iv,
-          authTag: row.passcode_auth_tag,
+          ciphertext: passcode_ciphertext,
+          iv: passcode_iv,
+          authTag: passcode_auth_tag,
         })
       : null,
     access_passcode_status: row.passcode_status,
@@ -303,26 +319,34 @@ const findBookingById = async (bookingId, customerId) => {
 
 const findBookingsByUserId = async (userId) => {
   const result = await pool.query(
-    `SELECT b.id, b.pod_id, b.booking_type, b.start_time, b.end_time, b.created_at,
+    `WITH customer AS (SELECT id FROM customer_profiles WHERE user_id = $1), visible AS (
+       SELECT b.id FROM bookings b JOIN customer c ON c.id = b.customer_id
+       UNION
+       SELECT b.id FROM booking_participants viewer JOIN customer c ON c.id = viewer.customer_id
+       JOIN bookings b ON b.id = viewer.booking_id AND b.booking_type = 'SHARED'
+       WHERE ${participantHistoryAccess}
+     ) SELECT b.id, b.pod_id, b.booking_type, b.start_time, b.end_time, b.created_at,
             b.hold_expires_at, clock_timestamp() AS server_now,
             b.total_amount, b.payment_status, b.status, p.name AS pod_name, p.location AS pod_location,
+            (b.customer_id = c.id) AS is_organizer, viewer.split_amount AS viewer_share,
             CASE WHEN b.booking_type = 'SHARED' AND b.status = 'PENDING' THEN (
               SELECT json_build_object(
                 'accepted', count(*) FILTER (WHERE bp.status IN ('ACCEPTED', 'PAID')),
                 'pending', count(*) FILTER (WHERE bp.status = 'PENDING'),
                 'declined', count(*) FILTER (WHERE bp.status = 'DECLINED'),
                 'expired', count(*) FILTER (WHERE bp.status = 'EXPIRED'),
-                'estimated_share', max(bp.split_amount) FILTER (WHERE bp.customer_id = b.customer_id)
+                'estimated_share', max(bp.split_amount) FILTER (WHERE bp.customer_id = c.id)
               ) FROM booking_participants bp WHERE bp.booking_id = b.id
             ) END AS group_progress,
             (SELECT pay.merchant_order_id FROM payments pay
               WHERE pay.booking_id = b.id AND pay.payment_type = 'BOOKING'
+                AND pay.customer_id = c.id AND b.customer_id = c.id
                 AND pay.payment_gateway = 'PAYHERE' AND pay.status = 'PENDING'
               ORDER BY pay.created_at DESC LIMIT 1) AS payhere_order_id
-       FROM bookings b
-       JOIN customer_profiles cp ON cp.id = b.customer_id
+       FROM visible JOIN bookings b ON b.id = visible.id CROSS JOIN customer c
+       LEFT JOIN booking_participants viewer ON b.booking_type = 'SHARED' AND viewer.booking_id = b.id AND viewer.customer_id = c.id
        LEFT JOIN pods p ON p.id = b.pod_id
-      WHERE cp.user_id = $1 AND b.deleted_at IS NULL
+      WHERE b.deleted_at IS NULL
       ORDER BY b.start_time DESC`,
     [userId]
   );
@@ -330,8 +354,9 @@ const findBookingsByUserId = async (userId) => {
   const workflows = await groupWalletWorkflow.getWorkflowViews(groups);
   return result.rows.map((row) => {
     const workflow = workflows.get(row.id);
-    return workflow ? { ...row, group_phase: workflow.phase, group_deadline: workflow.phase === 'REVIEW'
-      ? workflow.confirmation_expires_at : workflow.invitation_expires_at } : row;
+    return workflow ? { ...row, group_phase: workflow.phase, group_round: workflow.round_number,
+      group_ready: Boolean(workflow.ready_at), group_deadline: workflow.phase === 'REVIEW' || workflow.round_number === 2
+        ? workflow.confirmation_expires_at : workflow.invitation_expires_at } : row;
   });
 };
 
@@ -432,7 +457,7 @@ const cancelBookingHold = async ({ bookingId, userId }) => {
   try {
     await client.query('BEGIN');
     const result = await client.query(
-      `SELECT b.id, b.status, b.payment_status, b.hold_expires_at,
+      `SELECT b.id, b.status, b.payment_status, b.hold_expires_at, b.booking_type,
               (b.hold_expires_at IS NOT NULL AND b.hold_expires_at <= clock_timestamp()) AS is_expired
          FROM bookings b
          JOIN customer_profiles cp ON cp.id = b.customer_id
@@ -442,6 +467,9 @@ const cancelBookingHold = async ({ bookingId, userId }) => {
     );
     const booking = result.rows[0];
     if (!booking) throw Object.assign(new Error('Booking not found.'), { statusCode: 404 });
+    if (booking.booking_type === 'SHARED' && (await groupWalletWorkflow.getWorkflowView(bookingId, client))?.protocol_version === 2) {
+      throw Object.assign(new Error('Use Group Booking cancellation for shared bookings.'), { statusCode: 409 });
+    }
     if (booking.status === 'CANCELLED') {
       await client.query('COMMIT');
       return { cancelled: true, alreadyCancelled: true };
@@ -548,13 +576,15 @@ const listAcceptedBookingFriends = async (customerId, executor = pool, inviteeId
     `WITH eligible AS (
        SELECT friend.id, u.name
          FROM customer_profiles owner
+         JOIN users organizer ON organizer.id = owner.user_id
          JOIN customer_friend_requests r
            ON (r.sender_customer_id = owner.user_id OR r.receiver_customer_id = owner.user_id)
          JOIN customer_profiles friend ON friend.user_id = CASE
            WHEN r.sender_customer_id = owner.user_id THEN r.receiver_customer_id ELSE r.sender_customer_id END
          JOIN users u ON u.id = friend.user_id
         WHERE owner.id = $1 AND r.status = 'ACCEPTED' AND r.deleted_at IS NULL
-          AND friend.id <> owner.id AND u.user_type = 'CUSTOMER' AND u.deleted_at IS NULL
+          AND organizer.user_type = 'CUSTOMER' AND organizer.account_status = 'ACTIVE' AND organizer.deleted_at IS NULL
+          AND friend.id <> owner.id AND u.user_type = 'CUSTOMER' AND u.account_status = 'ACTIVE' AND u.deleted_at IS NULL
           AND ($2::uuid[] IS NULL OR friend.id = ANY($2::uuid[]))
         ${inviteeIds ? 'FOR SHARE OF r' : ''}
      ) SELECT DISTINCT id, name FROM eligible ORDER BY name, id`,
@@ -593,6 +623,7 @@ const createGroupBooking = async ({
   startTime,
   validateAndPrice,
   organizerAuthorization,
+  exactRequest,
 }, executorPool = pool) => {
   const client = await executorPool.connect();
   try {
@@ -637,7 +668,10 @@ const createGroupBooking = async ({
     const totalCents = toCents(calculated.totalAmount);
     const shares = splitGroupTotal(totalCents, organizerId, inviteeCustomerProfileIds);
     if (shares.some(({ amountCents }) => amountCents <= 0)) throw new Error('Calculated group booking total is invalid.');
-    if (organizerAuthorization) {
+    if (exactRequest) {
+      const eligible = await walletRepository.getExactBookingWalletEligibility(shares, client);
+      if (eligible.size !== shares.length) throw Object.assign(new Error('One or more participants are unavailable.'), { statusCode: 409 });
+    } else if (organizerAuthorization) {
       const eligible = await walletRepository.getBookingWalletEligibility(shares.map(({ customerId }) => customerId), shares[0].amountCents, client);
       if (eligible.size !== shares.length) throw Object.assign(new Error('One or more wallets do not cover the estimate.'), { statusCode: 409 });
     }
@@ -680,7 +714,8 @@ const createGroupBooking = async ({
         [booking.id, participant.customerId, participant.splitAmount, participant.status]
       );
     }
-    if (organizerAuthorization) await groupWalletWorkflow.stageGroupWorkflow(client, { booking, organizerAuthorization });
+    if (exactRequest) await require('./twoRoundGroupRepository').stageTwoRound(client, booking, exactRequest);
+    else if (organizerAuthorization) await groupWalletWorkflow.stageGroupWorkflow(client, { booking, organizerAuthorization });
 
     await client.query('COMMIT');
     return { booking, participants, ...calculated };
@@ -700,6 +735,9 @@ const listGroupInvitations = async (customerId) => {
             p.id AS pod_id, p.name AS pod_name,
             organizer.id AS organizer_id, organizer.name AS organizer_name,
             (SELECT count(*)::int FROM booking_participants members WHERE members.booking_id = b.id) AS participant_count,
+            (SELECT count(*)::int FROM booking_participants members WHERE members.booking_id = b.id
+               AND members.status IN ('PENDING', 'ACCEPTED', 'PAID')) AS active_participant_count,
+            b.customer_id = bp.customer_id AS is_organizer,
             statement_timestamp() AS server_now,
             (b.status = 'EXPIRED' OR (b.status = 'PENDING' AND b.hold_expires_at <= statement_timestamp())) AS is_expired,
             COALESCE(bp.status = 'PENDING' AND b.status = 'PENDING' AND b.payment_status = 'PENDING'
@@ -710,7 +748,7 @@ const listGroupInvitations = async (customerId) => {
        JOIN customer_profiles organizer_profile ON organizer_profile.id = b.customer_id
        JOIN users organizer ON organizer.id = organizer_profile.user_id
       WHERE bp.customer_id = $1 AND b.booking_type = 'SHARED'
-        AND b.customer_id <> bp.customer_id AND b.deleted_at IS NULL
+        AND b.deleted_at IS NULL
       ORDER BY b.created_at DESC`,
     [customerId]
   );
@@ -721,7 +759,7 @@ const findReceivedInvitationBookingId = async (invitationId, customerId) => {
   const result = await pool.query(
     `SELECT b.id FROM booking_participants bp
        JOIN bookings b ON b.id = bp.booking_id
-      WHERE bp.id = $1 AND bp.customer_id = $2 AND b.customer_id <> bp.customer_id
+      WHERE bp.id = $1 AND bp.customer_id = $2
         AND b.booking_type = 'SHARED' AND b.deleted_at IS NULL`,
     [invitationId, customerId]
   );
@@ -745,6 +783,7 @@ const getGroupBookingDetails = async (bookingId, customerId) => {
         AND (b.customer_id = $2 OR EXISTS (
           SELECT 1 FROM booking_participants access
            WHERE access.booking_id = b.id AND access.customer_id = $2
+             AND (b.status NOT IN ('CONFIRMED', 'COMPLETED') OR access.status IN ('ACCEPTED', 'PAID'))
         ))`,
     [bookingId, customerId]
   );
@@ -1103,6 +1142,7 @@ const getAvailabilitySnapshot = async ({ podId, date, weekday }, executorPool = 
 };
 
 module.exports = {
+  isActiveBookingCustomer,
   getActivePod,
   getCustomerProfileId,
   getDefaultPricingRule,

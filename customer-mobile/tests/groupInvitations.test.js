@@ -51,6 +51,15 @@ test('pending card count excludes expired, cancelled, and answered invitations',
   }
 });
 
+test('a delayed initial response cannot hide a refreshed booking review request', () => {
+  const now = Date.parse('2026-12-05T10:00:00Z');
+  const review = { booking_id: 'one', group_round: 2, invitation_status: 'PENDING', actionable: true, group_deadline: '2026-12-05T10:01:00Z' };
+  const [refreshed] = updateReceivedInvitation([review], { bookingId: 'one', round: 1, response: 'ACCEPTED' });
+  assert.equal(refreshed, review);
+  assert.equal(isPendingInvitation(refreshed, now), true);
+  assert.equal(updateReceivedInvitation([review], { bookingId: 'one', round: 2, response: 'ACCEPTED' })[0].actionable, false);
+});
+
 test('foreground polling serializes refreshes and clears timers and requests when paused', async () => {
   const scheduled = new Map();
   let timerId = 0;

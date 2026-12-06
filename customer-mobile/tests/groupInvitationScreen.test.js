@@ -36,10 +36,12 @@ function words(node) {
   return node && typeof node === 'object' ? words(node.props?.children) : String(node || '');
 }
 
-function setup({ capacity = 3, friends = FRIENDS, unavailable = [] } = {}) {
+function setup({ capacity = 3, friends = FRIENDS, unavailable = [], enabled = true, failCapabilities = false } = {}) {
   let cursor = 0;
   let focusCursor = 0;
   let failFriends = false;
+  let failEligibility = false;
+  const eligibilityRequests = [];
   const state = [];
   const effects = [];
   const requests = [];
@@ -67,14 +69,22 @@ function setup({ capacity = 3, friends = FRIENDS, unavailable = [] } = {}) {
   const apiClient = {
     async get(url) {
       if (url.endsWith('/friends') && failFriends) throw new Error('Offline');
-      const data = url.endsWith('/friends') ? friends : url === '/pods'
+      if (url.endsWith('/capabilities') && failCapabilities) throw new Error('Offline');
+      const data = url.endsWith('/capabilities') ? { twoRounds: enabled } : url.endsWith('/friends') ? friends : url === '/pods'
         ? [{ id: 'pod-a', name: 'FitPod', isAvailable: true, capacity }]
         : { slots: [{ startTime: time, endTime: '2026-12-05T11:00:00.000Z', price: 100 }] };
       return { data: { data } };
     },
     async post(url, body) {
       if (url.endsWith('/eligibility')) {
-        return { data: { data: friends.map(({ id, name }) => ({ id, name, available: !unavailable.includes(id) })) } };
+        eligibilityRequests.push(body);
+        if (failEligibility) throw { response: { data: { message: 'Wallet eligibility preview is not available yet.' } } };
+        const count = body.selectedFriendIds.length + 1;
+        return { data: { data: {
+          friends: friends.map(({ id, name }) => ({ id, name, available: !unavailable.includes(id) })),
+          totalCents: 10000, participantCount: count, organizerShareCents: Math.ceil(10000 / count),
+          requestKey: 'quote-key', organizerAvailable: true,
+        } } };
       }
       requests.push({ url, body });
       return { data: { data: { booking: { id: 'group-a' } } } };
@@ -111,28 +121,30 @@ function setup({ capacity = 3, friends = FRIENDS, unavailable = [] } = {}) {
       header: words(list.props.ListHeaderComponent),
     };
   }
-  return { render, requests, destinations, fail: (value) => { failFriends = value; } };
+  async function flush() { render(); await tick(); render(); await tick(); return render(); }
+  return { render, flush, requests, destinations, eligibilityRequests,
+    fail: (value) => { failFriends = value; }, failEligibility: (value) => { failEligibility = value; } };
 }
 
-test('rendered composer persists multiple selections and previews the share while sending is gated', async () => {
+test('rendered composer persists multiple selections and updates the share', async () => {
   const app = setup();
   assert.equal(app.render().list.props.ListEmptyComponent.props.loading, true);
-  await tick();
-  let view = app.render();
+  let view = await app.flush();
   assert.equal(view.control('Confirm & Send Invitations').props.disabled, true);
   view.rows[0].props.onPress();
-  view = app.render();
+  view = await app.flush();
   assert.equal(view.rows[0].props.accessibilityState.checked, true);
   assert.equal(view.rows[0].props.style.borderColor, '#B6FF00');
   assert.equal(view.rows[0].props.style.backgroundColor, '#242C13');
   assert.ok(find(view.rows[0], (node) => node.type === 'Check'));
-  assert.match(view.header, /2 participants.*Estimated share for 3 LKR 33\.34/);
+  assert.match(view.header, /2 participants.*Estimated share per person LKR 50/);
   view.rows[0].props.onPress();
   assert.equal(app.render().rows[0].props.accessibilityState.checked, false);
-  view = app.render();
+  view = await app.flush();
   view.rows[0].props.onPress();
+  view = await app.flush();
   view.rows[1].props.onPress();
-  view = app.render();
+  view = await app.flush();
   assert.equal(view.rows[2].props.disabled, true);
   assert.match(view.header, /3 participants.*LKR 33\.34/);
   view.search.props.onChangeText('Arun');
@@ -143,18 +155,83 @@ test('rendered composer persists multiple selections and previews the share whil
   view = app.render();
   const chip = find(view.list.props.ListHeaderComponent, (node) => node.props?.accessibilityLabel === 'Remove Nimali');
   chip.props.onPress();
-  view = app.render();
+  view = await app.flush();
   assert.equal(view.rows[0].props.accessibilityState.checked, false);
   assert.equal(view.rows[1].props.accessibilityState.checked, true);
-  assert.equal(view.control('Confirm & Send Invitations').props.disabled, true);
+  assert.equal(view.control('Confirm & Send Invitations').props.disabled, false);
   assert.deepEqual(app.requests, []);
+});
+
+test('the regular API keeps Group Booking gated without querying eligibility', async () => {
+  const app = setup({ enabled: false });
+  const view = await app.flush();
+  assert.equal(view.control('Confirm & Send Invitations').props.disabled, true);
+  assert.deepEqual(app.eligibilityRequests, []);
+  assert.match(words(view.rows[0]), /Eligibility not checked/);
+});
+
+test('an eligibility API error leaves status unchecked and retry restores the actual quote', async () => {
+  const app = setup();
+  app.failEligibility(true);
+  let view = await app.flush();
+  const notice = find(view.list.props.ListHeaderComponent, (node) => node.props?.error === 'Wallet eligibility preview is not available yet.');
+  assert.ok(notice);
+  assert.match(words(view.rows[0]), /Eligibility not checked/);
+  assert.equal(view.rows[0].props.disabled, true);
+  assert.equal(view.control('Confirm & Send Invitations').props.disabled, true);
+  app.failEligibility(false);
+  notice.props.onRetry();
+  view = await app.flush();
+  assert.match(words(view.rows[0]), /NimaliAvailable/);
+  assert.equal(view.rows[0].props.disabled, false);
+});
+
+test('a capability request failure is distinguishable from a deliberate server gate', async () => {
+  const app = setup({ failCapabilities: true });
+  const view = await app.flush();
+  assert.ok(find(view.list.props.ListHeaderComponent, (node) => node.props?.error === 'Could not verify Group Booking availability on this server.'));
+  assert.equal(view.control('Confirm & Send Invitations').props.disabled, true);
+  assert.deepEqual(app.eligibilityRequests, []);
+});
+
+test('InvitationNotice renders loading, empty and error states with the real React Native Web View', (t) => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const native = require('react-native-web');
+  const { InvitationNotice } = loadComponent('views/components/GroupInvitationUI.js', {
+    react: React, 'react-native': native, 'react-native-safe-area-context': hosts,
+    'lucide-react-native': hosts, '@react-navigation/native': {}, './BookingHeader': 'BookingHeader', './AppText': native.Text,
+  });
+  const errors = t.mock.method(console, 'error', () => {});
+  renderToStaticMarkup(createElement(native.View, null, ''));
+  const isTextNodeWarning = ({ arguments: [message] }) => String(message).includes('Unexpected text node:');
+  assert.ok(errors.mock.calls.some(isTextNodeWarning));
+  errors.mock.resetCalls();
+  const onRetry = () => {};
+  renderToStaticMarkup(createElement(InvitationNotice, { loading: true, error: '', onRetry }));
+  assert.match(renderToStaticMarkup(createElement(InvitationNotice, { error: '', text: 'No friends.', onRetry })), /No friends/);
+  assert.match(renderToStaticMarkup(createElement(InvitationNotice, { error: 'Could not check eligibility.', onRetry })), /Retry/);
+  assert.ok(!errors.mock.calls.some(isTextNodeWarning));
+});
+
+test('isolated composer sends the server quote key and exact organizer amount', async () => {
+  const app = setup({ enabled: true });
+  let view = await app.flush();
+  view.rows[0].props.onPress();
+  view = await app.flush();
+  const button = view.control('Confirm & Send Invitations');
+  assert.equal(button.props.disabled, false);
+  await button.props.onPress();
+  assert.deepEqual(app.requests[0].body, {
+    podId: 'pod-a', durationId: 'duration-a', startTime: time, requestKey: 'quote-key',
+    amountCents: 5000, inviteeCustomerProfileIds: ['profile-a'],
+  });
+  assert.deepEqual(app.destinations.at(-1), ['BookingHistory', { screen: 'MyBookings' }]);
 });
 
 test('unavailable friends remain searchable and locked', async () => {
   const app = setup({ unavailable: ['profile-b'] });
-  app.render();
-  await tick();
-  let screen = app.render();
+  let screen = await app.flush();
   screen.search.props.onChangeText('Arun');
   screen = app.render();
   assert.equal(screen.rows.length, 1);
@@ -257,25 +334,149 @@ test('Home and New Booking pass the full selection into invitations, and Individ
   }
 });
 
+function renderInvitationDetails(booking, services = {}, native = hosts, navigation = { canGoBack: () => false }) {
+  const react = {
+    createElement, useCallback: (callback) => callback, useEffect() {}, useRef: (current) => ({ current }),
+    useState: (initial) => [initial === null ? booking : initial, () => {}],
+  };
+  const ui = { BookingAvatar: 'Avatar', GroupBookingReview: 'BookingReview', GroupHoldCountdown: 'Countdown', GroupParticipants: 'Participants',
+    GroupScreen: 'GroupScreen', InvitationNotice: 'Notice', formatShare: String, invitationDuration: () => '1 hour' };
+  const { default: Screen } = loadComponent('views/screens/GroupInvitationDetailsScreen.js', {
+    react, 'react-native': native, '../components/AppText': 'AppText', '../components/GroupInvitationUI': ui,
+    '../../services/groupBookingService': services, '../../viewmodels/useGroupInvitations': { useFocusedInvitationPolling: () => async () => {} },
+  });
+  const entry = Screen({ navigation, route: { params: { bookingId: booking.id } } });
+  return entry.type(entry.props);
+}
+
 test('rendered organizer details offers cancellation and omits acceptance and checkout', () => {
   const booking = {
     id: 'group-a', status: 'PENDING', payment_status: 'PENDING', groupState: 'READY_FOR_PAYMENT',
     hold_expires_at: new Date(Date.now() + 120000).toISOString(), organizer_name: 'Organizer',
     participants: [], viewer: { isOrganizer: true, actionable: true, splitAmount: 50 },
   };
-  const react = {
-    createElement, useCallback: (callback) => callback, useEffect() {}, useRef: (current) => ({ current }),
-    useState: (initial) => [initial === null ? booking : initial, () => {}],
-  };
-  const ui = { BookingAvatar: 'Avatar', GroupConfirmationReview: 'Review', GroupHoldCountdown: 'Countdown', GroupParticipants: 'Participants',
-    GroupScreen: 'GroupScreen', InvitationNotice: 'Notice', formatShare: String, invitationDuration: () => '1 hour' };
-  const { default: Screen } = loadComponent('views/screens/GroupInvitationDetailsScreen.js', {
-    react, 'react-native': hosts, '../components/AppText': 'AppText', '../components/GroupInvitationUI': ui,
-    '../../services/groupBookingService': {}, '../../viewmodels/useGroupInvitations': { useFocusedInvitationPolling: () => async () => {} },
-  });
-  const entry = Screen({ navigation: {}, route: { params: { bookingId: booking.id } } });
-  const tree = entry.type(entry.props);
+  const tree = renderInvitationDetails(booking);
   assert.match(words(tree), /Cancel Group Booking/);
   assert.doesNotMatch(words(tree), /Accept Invitation|Continue to Payment/);
   assert.equal(find(tree, (node) => node.type === 'Countdown').props.expiresAt, booking.hold_expires_at);
+});
+
+test('rendered updated requests give the organizer and friend the same deadline and individual revised-share actions', async () => {
+  const confirmationDeadline = new Date(Date.now() + 120000).toISOString();
+  const booking = {
+    id: 'group-a', status: 'PENDING', payment_status: 'PENDING', groupState: 'INVITING',
+    participants: [], viewer: { isOrganizer: false, actionable: true, invitationStatus: 'PENDING', invitationId: 'invite', splitAmount: '50.01', walletEligible: true, deadline: confirmationDeadline },
+    workflow: { protocol_version: 2, phase: 'INVITING', round_number: 2, confirmation_expires_at: confirmationDeadline,
+      invitation_expires_at: confirmationDeadline, participants: [{ id: 'invite', original_share: '33.34' }] },
+  };
+  const requests = [];
+  for (const isOrganizer of [false, true]) {
+    const tree = renderInvitationDetails({ ...booking, viewer: { ...booking.viewer, isOrganizer } },
+      { async respondToGroupInvitation(...args) { requests.push(args); } });
+    assert.equal(find(tree, (node) => node.type === 'Countdown').props.expiresAt, confirmationDeadline);
+    assert.doesNotMatch(words(tree), /Send Updated|Round 0?[12]|First Round|Second Round/);
+    assert.ok(find(tree, (node) => node.type === 'BookingReview'));
+    const accept = find(tree, (node) => node.type === 'TouchableOpacity' && words(node) === 'Accept Updated Share');
+    assert.ok(find(tree, (node) => node.type === 'TouchableOpacity' && words(node) === 'Decline Booking'));
+    await accept.props.onPress();
+  }
+  assert.deepEqual(requests, Array(2).fill(['group-a', 'ACCEPTED', { round: 2, amountCents: 5001 }]));
+});
+
+test('the organizer must confirm rejection of their revised share in a native dialog', async () => {
+  const now = Date.now();
+  const calls = [];
+  let options;
+  const native = new Proxy({ Platform: { OS: 'android' }, Alert: { alert(_title, _description, buttons) { options = buttons; } } }, {
+    get: (target, name) => target[name] || name,
+  });
+  const booking = {
+    id: 'group-a', status: 'PENDING', payment_status: 'PENDING', participants: [],
+    workflow: { protocol_version: 2, round_number: 2, phase: 'INVITING',
+      invitation_expires_at: new Date(now - 1000).toISOString(), confirmation_expires_at: new Date(now + 120000).toISOString() },
+    viewer: { isOrganizer: true, actionable: true, walletEligible: true, invitationStatus: 'PENDING', splitAmount: 50 },
+  };
+  const tree = renderInvitationDetails(booking, { async respondToGroupInvitation(...args) { calls.push(args); } }, native);
+  find(tree, (node) => node.type === 'TouchableOpacity' && words(node) === 'Decline Booking').props.onPress();
+  assert.deepEqual(calls, []);
+  assert.equal(options[0].style, 'cancel');
+  await options[1].onPress();
+  assert.deepEqual(calls, [['group-a', 'DECLINED', { round: 2 }]]);
+});
+
+test('zero-balance invitations disable acceptance in both rounds and allow confirmed rejection on Expo Web', async (t) => {
+  const calls = [];
+  let confirmed = false;
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'confirm');
+  Object.defineProperty(globalThis, 'confirm', { configurable: true, value: () => confirmed });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'confirm', original);
+    else delete globalThis.confirm;
+  });
+  const web = { ...Object.fromEntries(['ActivityIndicator', 'RefreshControl', 'ScrollView', 'TouchableOpacity', 'View'].map((name) => [name, name])), Platform: { OS: 'web' } };
+  const deadline = new Date(Date.now() + 120000).toISOString();
+  for (const round of [1, 2]) {
+    const booking = {
+      id: 'group-a', status: 'PENDING', payment_status: 'PENDING', groupState: 'INVITING', participants: [],
+      viewer: { actionable: true, invitationStatus: 'PENDING', splitAmount: 50, walletEligible: false },
+      workflow: { protocol_version: 2, phase: 'INVITING', round_number: round, invitation_expires_at: deadline, confirmation_expires_at: deadline },
+    };
+    const tree = renderInvitationDetails(booking, { async respondToGroupInvitation(...args) { calls.push(args); } }, web);
+    const accept = find(tree, (node) => node.type === 'TouchableOpacity' && /^Accept /.test(words(node)));
+    const reject = find(tree, (node) => node.type === 'TouchableOpacity' && /^Decline /.test(words(node)));
+    assert.equal(accept.props.disabled, true);
+    assert.match(words(tree), /Your wallet does not cover this share/);
+    await accept.props.onPress();
+    confirmed = false;
+    await reject.props.onPress();
+    assert.equal(calls.length, round - 1);
+    confirmed = true;
+    await reject.props.onPress();
+    assert.deepEqual(calls.at(-1), ['group-a', 'DECLINED', { round }]);
+  }
+  const owner = renderInvitationDetails({ id: 'group-a', status: 'PENDING', payment_status: 'PENDING', participants: [],
+    hold_expires_at: deadline, viewer: { isOrganizer: true } }, { async cancelGroupBooking(id) { calls.push(id); } }, web,
+  { popTo(screen) { calls.push(screen); } });
+  await find(owner, (node) => node.type === 'TouchableOpacity' && words(node) === 'Cancel Group Booking').props.onPress();
+  assert.deepEqual(calls.slice(-2), ['group-a', 'MyBookings']);
+});
+
+test('Wallet screen displays verified zero and funded balances and labels failed balance reads', async () => {
+  for (const fixture of [{ balance: 0 }, { balance: 99700.25 }, { balance: 2500, failLedger: true }, {}]) {
+    let cursor = 0;
+    let focus;
+    const state = [];
+    const react = {
+      createElement, useCallback: (fn) => fn, useEffect() {},
+      useState(initial) {
+        const key = cursor++;
+        if (!(key in state)) state[key] = initial;
+        return [state[key], (value) => { state[key] = value; }];
+      },
+    };
+    const client = { async get(url) {
+      if (url === '/wallet' && fixture.balance === undefined) throw new Error('Wallet endpoint unavailable');
+      if (url !== '/wallet' && fixture.failLedger) throw new Error('Ledger unavailable');
+      return { data: { data: url === '/wallet' ? { balance: fixture.balance, currency: 'LKR' } : { transactions: [] } } };
+    } };
+    const viewModel = loadComponent('viewmodels/useWalletViewModel.js', {
+      react, '@react-navigation/native': { useFocusEffect: (fn) => { focus = fn; } },
+      '@react-native-async-storage/async-storage': {}, '../config/api': {}, '../services/api/apiClient': client,
+    });
+    const { default: Wallet } = loadComponent('views/screens/WalletScreen.js', {
+      react, 'react-native': hosts, 'lucide-react-native': hosts, 'react-native-safe-area-context': hosts,
+      '../components/AppText': 'AppText', '../components/AddMoneyModal': 'AddMoneyModal',
+      '../../viewmodels/useWalletViewModel': viewModel, '../../services/api/apiClient': client,
+    });
+    const render = () => { cursor = 0; return Wallet({ navigation: {} }); };
+    render(); focus(); await tick();
+    const content = words(render());
+    if (fixture.balance === undefined) {
+      assert.match(content, /Balance unavailable.*Wallet endpoint unavailable/);
+      assert.doesNotMatch(content, /Rs\. 0\.00/);
+    } else {
+      assert.ok(content.includes(`Rs. ${fixture.balance.toLocaleString('en-US', { minimumFractionDigits: 2 })}`));
+      if (fixture.failLedger) assert.match(content, /Could not load wallet transactions/);
+    }
+  }
 });
