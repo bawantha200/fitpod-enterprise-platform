@@ -1,4 +1,3 @@
-import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate} from 'react-router-dom';
 
 
@@ -18,6 +17,7 @@ import WalletPage from './customer/views/pages/WalletPage';
 import UserManagementPage from './admin/views/pages/UserManagementPage';
 import PromotionManagementPage from './admin/views/pages/PromotionManagementPage';
 import AuditLogsPage from './admin/views/pages/AuditLogsPage';
+import PageSettingsPage from './admin/views/pages/PageSettingsPage';
 
 
 function App() {
@@ -40,6 +40,7 @@ function App() {
           <Route path="bookings" element={<BookingManagementPage />} />
           <Route path="users" element={<UserManagementPage />} />
           <Route path="promotions" element={<PromotionManagementPage />} />
+          <Route path="page-settings" element={<PageSettingsPage />} />
           <Route path="audit-logs" element={<AuditLogsPage />} />
           <Route path="*" element={<ComingSoonPage />} />
 
