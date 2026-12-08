@@ -18,19 +18,22 @@ import UserManagementPage from './admin/views/pages/UserManagementPage';
 import PromotionManagementPage from './admin/views/pages/PromotionManagementPage';
 import AuditLogsPage from './admin/views/pages/AuditLogsPage';
 import PageSettingsPage from './admin/views/pages/PageSettingsPage';
+import { CustomerWebsiteContentBoundary } from './customer/viewmodels/WebsiteContentProvider';
 
 
 function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/about" element={<AboutUsPage />} />
-        <Route path="/services" element={<ServicesPage />} />
-        <Route path="/our-pod" element={<OurPodPage />} />
-        <Route path="/contact" element={<ContactUsPage />} />
-        <Route path="/faq" element={<FAQPage />} />
-        <Route path="/cafe" element={<CafePage />} />
+        <Route element={<CustomerWebsiteContentBoundary />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/about" element={<AboutUsPage />} />
+          <Route path="/services" element={<ServicesPage />} />
+          <Route path="/our-pod" element={<OurPodPage />} />
+          <Route path="/contact" element={<ContactUsPage />} />
+          <Route path="/faq" element={<FAQPage />} />
+          <Route path="/cafe" element={<CafePage />} />
+        </Route>
 
       
         <Route path="/admin" element={<AdminLayout />}>

@@ -137,7 +137,7 @@ export const createInitialAboutContent = () => ({
       eyebrow: 'NOT ANOTHER CROWDED GYM', heading: "Privacy isn't an upgrade. It's the whole idea.",
       description: 'FitPod is a fully equipped workout space you reserve for a fixed session. Train alone or with selected friends, without sharing your pod with strangers. Your time, your people, your privacy.',
       secondaryStatement: 'Less waiting.\nLess noise.\nMore you.',
-      supportingDescription: 'Book your preferred session, arrive at your scheduled time, and enjoy your own private workout environment. With smart access and a dedicated space, you can focus on what matters most â€” your fitness journey.',
+      supportingDescription: 'Book your preferred session, arrive at your scheduled time, and enjoy your own private workout environment. With smart access and a dedicated space, you can focus on what matters most — your fitness journey.',
       featureLabels: ['Private Space', 'Flexible Sessions'],
     },
     missionVision: {
@@ -283,8 +283,8 @@ export const createInitialFaqContent = () => ({
       items: faqItems.map((item) => ({ ...item })),
     },
     contactCta: {
-      eyebrow: 'STILL CURIOUS?', heading: 'LETâ€™S TALK.',
-      description: 'Ask the FitPod Assistant or send our team a message. Weâ€™re here to help with bookings, smart access, the cafe and general support.',
+      eyebrow: 'STILL CURIOUS?', heading: 'LET’S TALK.',
+      description: 'Ask the FitPod Assistant or send our team a message. We’re here to help with bookings, smart access, the cafe and general support.',
       buttonLabel: 'Contact Us',
     },
   },
@@ -304,7 +304,7 @@ const contactFaqItems = [
 export const createInitialContactContent = () => ({
   contentId: 'contact',
   sections: {
-    hero: { eyebrow: 'LETâ€™S CONNECT', headingLine1: 'WEâ€™RE HERE', headingLine2: 'FOR YOUR NEXT MOVE.', description: 'A question about your booking, the pod or our cafe? Start a conversation with FitPod.' },
+    hero: { eyebrow: 'LET’S CONNECT', headingLine1: 'WE’RE HERE', headingLine2: 'FOR YOUR NEXT MOVE.', description: 'A question about your booking, the pod or our cafe? Start a conversation with FitPod.' },
     formContent: {
       heading: 'Send us a message',
       fields: [
@@ -353,7 +353,7 @@ export const createInitialCafeContent = () => ({
       eyebrow: 'FUEL YOUR FITNESS JOURNEY', headingLine1: 'Feel good,', headingLine2: 'from within.',
       paragraphOne: 'Fitness and nourishment belong together. The FitPod cafe brings fresh juices, smoothies and natural drinks into the same considered experience.',
       paragraphTwo: 'Simple ingredients. A slower moment. Better energy for whatever comes next.',
-      ctaLabel: 'Explore Our Drinks â†“',
+      ctaLabel: 'Explore Our Drinks ↓',
     },
     closingCta: { eyebrow: 'MOVE. REFUEL. REPEAT.', headingLine1: 'YOUR NEXT', headingLine2: 'FEEL-GOOD MOMENT.', buttonLabel: 'Explore Our Menu' },
   },
