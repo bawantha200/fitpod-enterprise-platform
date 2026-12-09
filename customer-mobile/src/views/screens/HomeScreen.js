@@ -1,5 +1,4 @@
-
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Text from '../components/AppText';
 
 import {
@@ -7,14 +6,17 @@ import {
   ScrollView,
   TouchableOpacity,
   StatusBar,
+  Image,
+  StyleSheet,
+  RefreshControl,
+  ActivityIndicator,
   Alert,
 } from 'react-native';
 
 import {
   Bell,
-  UserRound,
+  Wallet,
   CalendarDays,
-  Clock,
   ChevronRight,
   MessageCircle,
   Coffee,
@@ -24,62 +26,160 @@ import {
 } from 'lucide-react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
-
+import apiClient from '../../services/api/apiClient';
 import useHomeViewModel from '../../viewmodels/useHomeViewModel';
 import useBookingViewModel from '../../viewmodels/useBookingViewModel';
 import CustomCalendar from '../components/CustomCalendar';
-import DurationSelector from '../components/DurationSelector';
-import BookingTimeSelector from '../components/BookingTimeSelector';
+import StealthTimePicker from '../components/StealthTimePicker';
+import useBookingFlow from '../../viewmodels/useBookingFlow';
+import { formatDuration } from '../../utils/formatDuration';
+import {
+  clearActiveBookingHold,
+  getActiveBookingHold,
+  hydrateActiveBookingHold,
+  markBookingHoldExpired,
+} from '../../services/bookingHoldService';
 
 const GREEN = '#B6FF00';
 const BACKGROUND = '#000000';
 const WHITE = '#FFFFFF';
 const MUTED = '#A0A0A0';
 
-const formatPrice = (price, currency = 'LKR') =>
-  `${currency} ${Number(price).toLocaleString('en-LK')}`;
-
 const HomeScreen = ({ navigation }) => {
+  const [userName, setUserName] = useState('');
+  const [banner, setBanner] = useState(null);
+  const [nextBooking, setNextBooking] = useState(null);
+  const [bookingLoading, setBookingLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
-  const [showTimePicker, setShowTimePicker] = useState(false);
   const { connectionStatus, cafeItems, updates } = useHomeViewModel();
+  const booking = useBookingViewModel();
   const {
     selectedPod,
     selectedDate,
-    selectedTime,
-    selectedSlot,
-    selectedDuration,
-    duration,
-    durations,
-    durationsLoading,
-    durationsError,
     podsLoading,
     podsError,
-    availabilityLoading,
-    availabilityError,
+    selectedSlot,
+    selectedDuration,
     bookingType,
-    setBookingType,
+    selectBookingType,
     totalPrice,
     totalCurrency,
     endTime,
     cleaningEndTime,
-    slots,
-    selectedSlotIsValid,
     handleDateChange,
-    handleDurationChange,
-    handleTimeSelect,
     formatDate,
     formatTime,
-    getPaymentNavigationParams,
-  } = useBookingViewModel();
+    refreshAvailability,
+  } = booking;
+  const { activeHold, activeHoldSeconds, canContinue, creatingHold, continueToPayment, pickerProps } =
+    useBookingFlow(navigation, booking, !bookingLoading);
+
+  const loadUser = async () => {
+    try {
+      const response = await apiClient.get('/auth/me');
+      setUserName(response.data.data.name || 'Customer');
+    } catch (error) {
+      console.log('Failed to load user:', error.message);
+    }
+  };
+
+  const loadBanner = async () => {
+    try {
+      const response = await apiClient.get('/banners/active');
+      setBanner(response.data.data);
+    } catch (error) {
+      console.log('Failed to load banner:', error.message);
+    }
+  };
+
+  const loadNextBooking = async () => {
+    try {
+      const response = await apiClient.get('/bookings/my');
+
+      const bookings = response.data?.data?.bookings || [];
+      const now = new Date();
+
+      const pendingHold = bookings.find((item) => (
+        item.status === 'PENDING'
+        && item.payment_status === 'PENDING'
+        && item.hold_expires_at
+        && new Date(item.hold_expires_at) > new Date(item.server_now)
+      ));
+      if (pendingHold) {
+        hydrateActiveBookingHold(pendingHold);
+      } else {
+        const localHold = getActiveBookingHold();
+        if (localHold) {
+          const backendHold = bookings.find((item) => item.id === localHold.id);
+          if (!backendHold || backendHold.status !== 'PENDING' || backendHold.payment_status !== 'PENDING') {
+            clearActiveBookingHold(localHold.id);
+          } else if (new Date(backendHold.hold_expires_at) <= new Date(backendHold.server_now)) {
+            markBookingHoldExpired(localHold.id);
+          }
+        }
+      }
+
+      const upcomingBookings = bookings
+        .filter((booking) => {
+          return (
+            booking.status === 'CONFIRMED' &&
+            booking.payment_status === 'COMPLETED' &&
+            new Date(booking.start_time) > now
+          );
+        })
+        .sort(
+          (a, b) =>
+            new Date(a.start_time) - new Date(b.start_time)
+        );
+
+      setNextBooking(upcomingBookings[0] || null);
+    } catch (error) {
+      console.log(
+        'Failed to load upcoming booking:',
+        error.response?.data || error.message
+      );
+      setNextBooking(null);
+    } finally {
+      setBookingLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadUser();
+  }, []);
+
+  useEffect(() => {
+    loadBanner();
+  }, []);
+
+  useEffect(() => {
+    loadNextBooking();
+  }, []);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        loadUser(),
+        loadBanner(),
+        loadNextBooking(),
+      ]);
+      if (refreshAvailability) {
+        refreshAvailability();
+      }
+    } catch (error) {
+      console.log('Failed to refresh HomeScreen:', error.message);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   // Navigate between screens
   const goTo = (screenName) => {
     if (screenName === 'Home') return;
 
-    const tabRoutes = ['Home', 'Bookings', 'Wallet'];
-
-    if (tabRoutes.includes(screenName)) {
+    if (navigation.getState().routeNames.includes(screenName)) {
       navigation.navigate(screenName);
       return;
     }
@@ -105,46 +205,14 @@ const HomeScreen = ({ navigation }) => {
     );
   };
 
-  // Continue booking 
-  const handleContinue = () => {
-    if (!selectedSlotIsValid) {
-      Alert.alert(
-        'Select a time slot',
-        'Please select a valid available start time.'
-      );
+  const bookingDurationMinutes = nextBooking
+    ? Math.round(
+        (new Date(nextBooking.end_time) - new Date(nextBooking.start_time)) /
+          60000
+      )
+    : 0;
 
-      setShowTimePicker(true);
-      return;
-    }
-
-    const bookingNavigation =
-      navigation.getParent?.();
-
-    const bookingRoutes =
-      bookingNavigation?.getState?.()?.routeNames || [];
-
-    if (bookingRoutes.includes('Booking')) {
-      bookingNavigation.navigate('Booking', {
-        selectedDate: formatDate(selectedDate),
-        selectedTime: formatTime(selectedTime),
-        duration,
-        bookingType,
-        totalPrice,
-      });
-    } else {
-      goTo('Booking');
-    }
-    if (bookingType === 'Group') {
-      Alert.alert(
-        'Group booking unavailable',
-        'Group invitations will be available after a real booking reservation is supported.'
-      );
-      return;
-    }
-
-    navigation.getParent()?.navigate('Payment', getPaymentNavigationParams());
-  };
-
+  const bookingDuration = formatDuration(bookingDurationMinutes);
 
   // Cafe fallback data
   const fallbackCafeItems = [
@@ -199,46 +267,49 @@ const HomeScreen = ({ navigation }) => {
           paddingHorizontal: 20,
           paddingBottom: 30,
         }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={GREEN}
+            colors={[GREEN]}
+          />
+        }
       >
 
         {/* Header */}
         <View className="flex-row items-center justify-between pt-4 pb-6">
 
           <View className="flex-row items-center">
-            <Text className="text-white text-[27px] font-extrabold tracking-tight">
+            <Text className="text-[28px] font-extrabold tracking-tight text-[#B6FF00]">
+              .
+            </Text>
+            <Text className="text-[28px] font-extrabold tracking-tight text-white">
               FitPod
             </Text>
-
-            <View className="w-[7px] h-[7px] rounded-full bg-[#B6FF00] ml-1 mt-3" />
           </View>
 
           <View className="flex-row items-center gap-3">
 
+            {/* Wallet */}
+            <TouchableOpacity
+              className="w-10 h-10 rounded-full bg-[#171717] items-center justify-center border border-[#303030]"
+              accessibilityLabel="Wallet"
+              onPress={() => goTo('Wallet')}
+            >
+              <Wallet size={21} color={WHITE} strokeWidth={1.8} />
+            </TouchableOpacity>
+
             {/* Notifications */}
             <TouchableOpacity
               className="w-10 h-10 rounded-full bg-[#171717] items-center justify-center border border-[#303030]"
-              onPress={() => goTo('Notifications')}
-              activeOpacity={0.8}
+              accessibilityLabel="Notifications"
+              onPress={() =>
+                console.log('Notifications coming soon')
+              }
             >
-              <Bell
-                size={21}
-                color={WHITE}
-                strokeWidth={1.8}
-              />
+              <Bell size={21} color={WHITE} strokeWidth={1.8} />
             </TouchableOpacity>
-
-            {/* Profile */}
-            <TouchableOpacity
-  onPress={() => goTo('Profile')}
-  activeOpacity={0.8}
->
-  <UserRound
-    size={21}
-    color="#B6FF00"
-    strokeWidth={1.8}
-  />
-</TouchableOpacity>
-
           </View>
         </View>
 
@@ -251,7 +322,7 @@ const HomeScreen = ({ navigation }) => {
             </Text>
 
             <Text className="text-white text-[22px] font-bold">
-              Nethmi Perera
+              {userName || 'Loading...'}
             </Text>
           </View>
 
@@ -263,17 +334,113 @@ const HomeScreen = ({ navigation }) => {
 
         </View>
 
+        {activeHold && activeHoldSeconds > 0 && (
+          <View className="bg-[#171717] border border-[#303030] rounded-2xl p-4 mb-5">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-[#B6FF00] text-[10px] font-bold tracking-widest">PENDING RESERVATION</Text>
+              <Text className={`text-lg font-extrabold ${activeHoldSeconds < 60 ? 'text-[#FFB020]' : 'text-[#B6FF00]'}`}>
+                {`${String(Math.floor(activeHoldSeconds / 60)).padStart(2, '0')}:${String(activeHoldSeconds % 60).padStart(2, '0')}`}
+              </Text>
+            </View>
+            <Text className="text-white text-sm font-semibold mt-3">
+              {new Date(activeHold.start_time).toLocaleDateString('en-GB', {
+                weekday: 'short', day: '2-digit', month: 'short', timeZone: 'Asia/Colombo',
+              })}
+              {' · '}
+              {new Date(activeHold.start_time).toLocaleTimeString('en-US', {
+                hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo',
+              })}
+              {' – '}
+              {new Date(activeHold.end_time).toLocaleTimeString('en-US', {
+                hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo',
+              })}
+            </Text>
+            <TouchableOpacity
+              className="bg-[#B6FF00] rounded-xl py-3 mt-4 items-center"
+              onPress={() => continueToPayment({ resumeOnly: true })}
+              disabled={creatingHold}
+            >
+              <Text className="text-black text-sm font-bold">{activeHold.booking_type === 'SHARED' ? 'View Group Booking' : 'Continue to Payment'}</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Hero Banner */}
-        <View className="h-[155px] rounded-2xl overflow-hidden bg-[#242424] border border-[#303030] justify-end p-5 mb-5">
+        <View
+          style={{
+            height: 155,
+            width: '100%',
+            borderRadius: 16,
+            overflow: 'hidden',
+            backgroundColor: '#242424',
+            marginBottom: 20,
+          }}
+        >
+          {/* Background Image */}
+          {banner?.image_url && (
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+              }}
+            >
+              <Image
+                source={{ uri: banner.image_url }}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                }}
+                resizeMode="cover"
+              />
+            </View>
+          )}
 
-          <View className="absolute inset-0 bg-[#171717] opacity-60" />
+          {/* Dark Overlay */}
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: 'rgba(0,0,0,0.5)',
+            }}
+          />
 
-          <Text className="text-white text-[23px] font-extrabold max-w-[230px]">
-            Big energy. Just your space.
-          </Text>
+          {/* Content */}
+          <View
+            style={{
+              flex: 1,
+              justifyContent: 'flex-end',
+              padding: 20,
+            }}
+          >
+            <Text
+              style={{
+                color: WHITE,
+                fontSize: 23,
+                fontWeight: '800',
+                maxWidth: 230,
+              }}
+            >
+              {banner?.title || 'Big energy. Just your space.'}
+            </Text>
 
-          <View className="w-10 h-1 bg-[#B6FF00] rounded-full mt-3" />
-
+            <View
+              style={{
+                width: 40,
+                height: 4,
+                backgroundColor: GREEN,
+                borderRadius: 10,
+                marginTop: 12,
+              }}
+            />
+          </View>
         </View>
 
         {/* Pod Information */}
@@ -282,10 +449,10 @@ const HomeScreen = ({ navigation }) => {
           <View className="flex-row items-center">
             <Dumbbell size={19} color={GREEN} />
 
+            <Text className="text-white text-lg font-bold ml-2">
+              {selectedPod?.name || 'FitPod Private Fitness Pod'}
+            </Text>
           </View>
-          <Text className="text-white text-lg font-bold">
-            {selectedPod?.name || 'FitPod Private Fitness Pod'}
-          </Text>
 
           <Text className="text-[#A0A0A0] text-xs mt-2">
             Up to 4 · Treadmill · Dumbbells · Bench · Mat
@@ -321,11 +488,9 @@ const HomeScreen = ({ navigation }) => {
 
           </View>
 
-          {/* Date and Start Time */}
-          <View className="flex-row gap-3">
-
-            <View className="flex-1">
-
+          {/* Booking date shortcut */}
+          <View>
+            <View className="w-full">
               <Text className="text-[#A0A0A0] text-xs mb-2">
                 Date
               </Text>
@@ -334,7 +499,6 @@ const HomeScreen = ({ navigation }) => {
                 className="h-12 bg-[#222222] border border-[#303030] rounded-xl px-3 flex-row items-center justify-between"
                 onPress={() => {
                   setShowCalendar(!showCalendar);
-                  setShowTimePicker(false);
                 }}
               >
                 <Text className="text-white text-xs">
@@ -342,34 +506,6 @@ const HomeScreen = ({ navigation }) => {
                 </Text>
 
                 <CalendarDays size={16} color={MUTED} />
-              </TouchableOpacity>
-
-            </View>
-
-            <View className="flex-1">
-
-              <Text className="text-[#A0A0A0] text-xs mb-2">
-                Start Time
-              </Text>
-
-              <TouchableOpacity
-                className={`h-12 bg-[#222222] border rounded-xl px-3 flex-row items-center justify-between ${
-                  selectedSlotIsValid
-                    ? 'border-[#303030]'
-                    : 'border-red-500'
-                }`}
-                onPress={() => {
-                  setShowTimePicker(!showTimePicker);
-                  setShowCalendar(false);
-                }}
-              >
-                <Text className="text-white text-xs">
-                  {selectedSlotIsValid
-                    ? formatTime(selectedTime)
-                    : 'Select a slot'}
-                </Text>
-
-                <Clock size={16} color={MUTED} />
               </TouchableOpacity>
 
             </View>
@@ -385,208 +521,58 @@ const HomeScreen = ({ navigation }) => {
                 onDateSelect={(date) => {
                   handleDateChange(date);
                   setShowCalendar(false);
-                  setShowTimePicker(false);
                 }}
-              />
-
-            </View>
-          )}
-
-          {/* Time Slots */}
-          {showTimePicker && (
-            <View className="mt-5">
-
-              <Text className="text-white text-sm font-semibold mb-2">
-                Available Start Times
-              </Text>
-
-              <Text className="text-[#A0A0A0] text-xs mb-3">
-                Select a fixed time slot for your {duration}-hour booking.
-              </Text>
-
-              {timeSlots.length > 0 ? (
-
-                <View className="flex-row flex-wrap gap-2">
-
-                  {timeSlots.map((time) => {
-                    const selected =
-                      selectedTime.getHours() === time.getHours() &&
-                      selectedTime.getMinutes() === time.getMinutes();
-
-                    return (
-                      <TouchableOpacity
-                        key={time.toISOString()}
-                        className={`w-[30%] py-3 rounded-lg items-center border ${
-                          selected
-                            ? 'bg-[#B6FF00] border-[#B6FF00]'
-                            : 'bg-[#222222] border-[#303030]'
-                        }`}
-                        onPress={() => {
-                          handleTimeSelect(time);
-                          setShowTimePicker(false);
-                        }}
-                      >
-                        <Text
-                          className={`text-xs font-semibold ${
-                            selected
-                              ? 'text-black'
-                              : 'text-white'
-                          }`}
-                        >
-                          {formatTime(time)}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-
-                </View>
-
-              ) : (
-
-                <Text className="text-red-400 text-xs">
-                  No available slots for this date and duration.
-                  Please select another date.
-                </Text>
-
-              )}
-
-              <BookingTimeSelector
-                slots={slots}
-                selectedStartTime={selectedSlot?.startTime}
-                onSelectSlot={(slot) => {
-                  handleTimeSelect(slot);
-                  setShowTimePicker(false);
-                }}
-                formatTime={formatTime}
-                formatPrice={formatPrice}
-                loading={availabilityLoading || durationsLoading || podsLoading}
-                error={availabilityError || podsError || durationsError}
               />
             </View>
           )}
 
-          {/* Duration */}
-          <View className="mt-5">
-
-            <Text className="text-[#A0A0A0] text-xs mb-3">
-              Duration
-            </Text>
-
-            <View className="flex-row gap-2">
-
-              {[1, 2, 3].map((hours) => {
-                const selected = duration === hours;
-
-                return (
-                  <TouchableOpacity
-                    key={hours}
-                    className={`flex-1 py-3 rounded-lg items-center border ${
-                      selected
-                        ? 'bg-[#B6FF00] border-[#B6FF00]'
-                        : 'bg-[#222222] border-[#303030]'
-                    }`}
-                    onPress={() => {
-                      handleDurationChange(hours);
-                      setShowTimePicker(false);
-                    }}
-                  >
-                    <Text
-                      className={`text-xs font-semibold ${
-                        selected
-                          ? 'text-black'
-                          : 'text-white'
-                      }`}
-                    >
-                      {hours} {hours === 1 ? 'Hour' : 'Hours'}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-
-            </View>
-            <DurationSelector
-              durations={durations}
-              selectedDurationId={selectedDuration?.id}
-              onSelectDuration={handleDurationChange}
-              loading={durationsLoading}
-              error={durationsError}
-            />
+          <View className="mt-5 rounded-xl bg-black px-3 pt-3">
+            <StealthTimePicker {...pickerProps} />
           </View>
 
-          {/* Booking Type */}
           <View className="flex-row gap-2 mt-4">
 
             {['Individual', 'Group'].map((type) => {
               const selected = bookingType === type;
-
               return (
                 <TouchableOpacity
                   key={type}
                   className={`flex-1 py-3 rounded-lg items-center border ${
-                    selected
-                      ? 'bg-[#B6FF00] border-[#B6FF00]'
-                      : 'bg-[#222222] border-[#303030]'
+                    selected ? 'bg-[#B6FF00] border-[#B6FF00]' : 'bg-[#222222] border-[#303030]'
                   }`}
-                  onPress={() => setBookingType(type)}
+                  onPress={() => selectBookingType(type)}
                 >
-                  <Text
-                    className={`text-xs font-semibold ${
-                      selected
-                        ? 'text-black'
-                        : 'text-white'
-                    }`}
-                  >
-                    {type}
-                  </Text>
+                  <Text className={`text-xs font-semibold ${selected ? 'text-black' : 'text-white'}`}>{type}</Text>
                 </TouchableOpacity>
               );
             })}
 
           </View>
 
-          {/* Booking Summary */}
           <View className="border-t border-[#303030] mt-5 pt-4">
-
-            <View className="flex-row items-center justify-between">
-
-              <Text className="text-white text-xs font-medium">
-                {selectedDuration?.displayLabel || 'Select duration'}
-                {selectedSlot ? ` · Ends ${formatTime(endTime)}` : ''}
+            <View className="flex-row items-center justify-between gap-3">
+              <Text className="min-w-0 flex-1 text-white text-xs font-medium">
+                {selectedSlot ? `${formatDuration(selectedDuration?.durationMinutes)} · Ends ${formatTime(endTime)}` : 'Select an available time'}
               </Text>
-
-              <Text className="text-[#B6FF00] text-lg font-bold">
-                {selectedSlot ? formatPrice(totalPrice, totalCurrency) : '--'}
+              <Text className="max-w-[50%] text-right text-[#B6FF00] text-lg font-bold">
+                {selectedSlot ? `${totalCurrency} ${Number(totalPrice).toLocaleString('en-LK')}` : '--'}
               </Text>
 
             </View>
-
             <Text className="text-[#A0A0A0] text-[10px] mt-2">
-              {cleaningEndTime
-                ? `Session ends at ${formatTime(cleaningEndTime)}`
-                : 'The backend price is shown for each available time.'}
+              {cleaningEndTime ? `Session ends at ${formatTime(cleaningEndTime)}` : 'The backend price is shown for each available time.'}
             </Text>
-
-            {duration > 1 && (
-              <Text className="text-[#A0A0A0] text-[10px] mt-2">
-                Includes {(duration - 1) * 15} min extra time between slots.
-              </Text>
-            )}
-
           </View>
 
-          {/* Continue Button */}
           <TouchableOpacity
-            className={`mt-5 h-12 rounded-xl flex-row items-center justify-center ${
-              selectedSlotIsValid && selectedPod && selectedDuration && !availabilityLoading
-                ? 'bg-[#B6FF00]'
-                : 'bg-[#555555]'
-            }`}
-            onPress={handleContinue}
-            disabled={!selectedSlotIsValid || !selectedPod || !selectedDuration || availabilityLoading}
+            className={`mt-5 h-12 rounded-xl flex-row items-center justify-center ${canContinue ? 'bg-[#B6FF00]' : 'bg-[#555555]'}`}
+            onPress={() => continueToPayment()}
+            disabled={!canContinue}
             activeOpacity={0.85}
           >
-            <Text className="text-black font-bold text-sm">
-              Continue to Payment
+            {creatingHold && <ActivityIndicator color={BACKGROUND} style={{ marginRight: 8 }} />}
+            <Text className="text-black text-sm font-bold">
+              {creatingHold ? 'Checking reservation...' : bookingType === 'Group' ? 'Invite Friends' : 'Continue to Payment'}
             </Text>
 
             <ChevronRight
@@ -606,56 +592,103 @@ const HomeScreen = ({ navigation }) => {
           </Text>
 
           <View className="bg-[#171717] border border-[#303030] rounded-2xl p-4">
+            {bookingLoading ? (
+              <Text className="text-[#A0A0A0] text-sm">
+                Loading your upcoming booking...
+              </Text>
+            ) : nextBooking ? (
+              <>
+                <View className="flex-row gap-2 mb-4">
+                  {['UPCOMING', 'PAID'].map((badge) => (
+                    <View
+                      key={badge}
+                      className="border border-[#B6FF00] rounded-full px-3 py-1"
+                    >
+                      <Text className="text-[#B6FF00] text-[9px] font-bold">
+                        {badge}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
 
-            <View className="flex-row gap-2 mb-4">
+                <Text className="text-white text-base font-bold">
+                  {nextBooking.pod_name || 'FitPod Private Fitness Pod'}
+                </Text>
 
-              {['UPCOMING', 'PAID'].map((badge) => (
-                <View
-                  key={badge}
-                  className="border border-[#B6FF00] rounded-full px-3 py-1"
-                >
-                  <Text className="text-[#B6FF00] text-[9px] font-bold">
-                    {badge}
+                <Text className="text-[#A0A0A0] text-xs mt-2">
+                  {new Date(nextBooking.start_time).toLocaleDateString('en-US', {
+                    weekday: 'short',
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                    timeZone: 'Asia/Colombo',
+                  })}
+                  {' · '}
+                  {new Date(nextBooking.start_time).toLocaleTimeString('en-US', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true,
+                    timeZone: 'Asia/Colombo',
+                  })}
+                  {'–'}
+                  {new Date(nextBooking.end_time).toLocaleTimeString('en-US', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true,
+                    timeZone: 'Asia/Colombo',
+                  })}
+                </Text>
+
+                <View className="flex-row justify-between items-center gap-3 mt-4">
+                  <Text className="min-w-0 flex-1 text-[#A0A0A0] text-xs">
+                    {nextBooking.booking_type === 'SOLO'
+                      ? 'Individual'
+                      : nextBooking.booking_type === 'SHARED'
+                        ? 'Group'
+                        : nextBooking.booking_type}
+                    {bookingDuration ? ` · ${bookingDuration}` : ''}
+                  </Text>
+
+                  <Text className="max-w-[50%] text-right text-[#B6FF00] font-bold">
+                    Rs. {Number(nextBooking.total_amount).toLocaleString('en-LK')}
                   </Text>
                 </View>
-              ))}
 
-            </View>
+                <Text className="text-[#777777] text-[10px] mt-3">
+                  Booking ID: {nextBooking.id.slice(0, 8).toUpperCase()}
+                </Text>
 
-            <Text className="text-white text-base font-bold">
-              FitPod Private Fitness Pod
-            </Text>
+                <TouchableOpacity
+                  className="mt-4 h-11 rounded-lg border border-[#B6FF00] items-center justify-center"
+                  onPress={() => goTo('BookingHistory')}
+                  activeOpacity={0.85}
+                >
+                  <Text className="text-[#B6FF00] text-xs font-bold">
+                    View Booking
+                  </Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <Text className="text-white text-base font-bold">
+                  No upcoming bookings
+                </Text>
 
-            <Text className="text-[#A0A0A0] text-xs mt-2">
-              Fri 30 Oct 2026 · 06:15 PM–08:15 PM
-            </Text>
+                <Text className="text-[#A0A0A0] text-xs mt-2">
+                  You don't have any upcoming paid sessions.
+                </Text>
 
-            <View className="flex-row justify-between items-center mt-4">
-
-              <Text className="text-[#A0A0A0] text-xs">
-                Individual · 2 hours
-              </Text>
-
-              <Text className="text-[#B6FF00] font-bold">
-                Rs. 4,000
-              </Text>
-
-            </View>
-
-            <Text className="text-[#777777] text-[10px] mt-3">
-              FP-261030-014
-            </Text>
-
-            <TouchableOpacity
-              className="mt-4 h-11 rounded-lg border border-[#B6FF00] items-center justify-center"
-              onPress={() => goTo('Bookings')}
-              activeOpacity={0.85}
-            >
-              <Text className="text-[#B6FF00] text-xs font-bold">
-                View Booking
-              </Text>
-            </TouchableOpacity>
-
+                <TouchableOpacity
+                  className="mt-4 h-11 rounded-lg border border-[#B6FF00] items-center justify-center"
+                  onPress={() => goTo('BookingHistory')}
+                  activeOpacity={0.85}
+                >
+                  <Text className="text-[#B6FF00] text-xs font-bold">
+                    View Bookings
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
         </View>
 

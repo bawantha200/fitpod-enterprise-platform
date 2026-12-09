@@ -19,17 +19,34 @@ import WalletScreen from '../views/screens/WalletScreen';
 
 // Booking and Payment Screens
 import GroupInvitationScreen from '../views/screens/GroupInvitationScreen';
+import GroupInvitationsListScreen from '../views/screens/GroupInvitationsListScreen';
+import GroupInvitationDetailsScreen from '../views/screens/GroupInvitationDetailsScreen';
 import PaymentScreen from '../views/screens/PaymentScreen';
+import BookingConfirmationScreen from '../views/screens/BookingConfirmationScreen';
 import ReviewPaymentScreen from '../views/screens/ReviewPaymentScreen';
 import PaymentSuccessScreen from '../views/screens/PaymentSuccessScreen';
 import AccessPassScreen from '../views/screens/AccessPassScreen';
 import { useAuthSession } from '../viewmodels/AuthSessionProvider';
 import WalletHistoryScreen from '../views/screens/WalletHistoryScreen';
 import MyBookingsScreen from '../views/screens/MyBookingsScreen';
+import BookingDetailsScreen from '../views/screens/BookingDetailsScreen';
+import UnavailableTabScreen from '../views/screens/UnavailableTabScreen';
+
 import { BookingStateProvider } from '../viewmodels/useBookingViewModel';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
+const BookingHistoryStack = createNativeStackNavigator();
+const darkContent = { backgroundColor: '#000000' };
+
+const BookingHistoryNavigator = () => (
+  <BookingHistoryStack.Navigator screenOptions={{ headerShown: false, contentStyle: darkContent }}>
+    <BookingHistoryStack.Screen name="MyBookings" component={MyBookingsScreen} />
+    <BookingHistoryStack.Screen name="BookingDetails" component={BookingDetailsScreen} />
+    <BookingHistoryStack.Screen name="GroupInvitations" component={GroupInvitationsListScreen} />
+    <BookingHistoryStack.Screen name="GroupInvitationDetails" component={GroupInvitationDetailsScreen} />
+  </BookingHistoryStack.Navigator>
+);
 
 // ==========================================
 // MAIN BOTTOM TAB NAVIGATION
@@ -46,8 +63,35 @@ const MainTabs = () => {
       >
         <Tab.Screen name="Home" component={HomeScreen} />
 
+
         {/* Booking screen now belongs to Bottom Navigation */}
         <Tab.Screen name="Bookings" component={BookingScreen} />
+
+        <Tab.Screen
+          name="BookingHistory"
+          component={BookingHistoryNavigator}
+          options={{ popToTopOnBlur: true, sceneStyle: darkContent }}
+        />
+
+        <Tab.Screen name="GroupInvitation" component={GroupInvitationScreen}
+          options={{ tabBarButton: () => null, sceneStyle: darkContent }} />
+
+        <Tab.Screen name="Cafe" component={UnavailableTabScreen} />
+
+        <Tab.Screen name="Profile" component={ProfileScreen} />
+
+        <Tab.Screen
+          name="Wallet"
+          component={WalletScreen}
+          options={{ tabBarButton: () => null }}
+        />
+
+        <Tab.Screen
+          name="BookingConfirmation"
+          component={BookingConfirmationScreen}
+          options={{ tabBarButton: () => null }}
+        />
+
 
         {/* Hidden from the tab bar; opened only from BookingScreen's Change Pod action. */}
         <Tab.Screen
@@ -55,8 +99,6 @@ const MainTabs = () => {
           component={PodDetailsScreen}
           options={{ tabBarButton: () => null }}
         />
-
-        <Tab.Screen name="Wallet" component={WalletScreen} />
       </Tab.Navigator>
     </BookingStateProvider>
   );
@@ -115,6 +157,8 @@ const AppNavigator = () => {
           <Stack.Screen name="Registration" component={RegistrationScreen} />
         </>
       )}
+
+
     </Stack.Navigator>
   );
 };

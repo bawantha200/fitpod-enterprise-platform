@@ -1,4 +1,3 @@
-import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate} from 'react-router-dom';
 
 
@@ -15,19 +14,25 @@ import ComingSoonPage from './admin/views/pages/ComingSoonPage';
 import PodManagementPage from './admin/views/pages/PodManagementPage';
 import BookingManagementPage from './admin/views/pages/BookingManagementPage';
 import WalletPage from './customer/views/pages/WalletPage';
+import LoginPage from './customer/views/pages/LoginPage';
+import CustomerLayout from './customer/views/components/CustomerLayout';
 
 
 function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/about" element={<AboutUsPage />} />
-        <Route path="/services" element={<ServicesPage />} />
-        <Route path="/our-pod" element={<OurPodPage />} />
-        <Route path="/contact" element={<ContactUsPage />} />
-        <Route path="/faq" element={<FAQPage />} />
-        <Route path="/cafe" element={<CafePage />} />
+        <Route element={<CustomerLayout />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/about" element={<AboutUsPage />} />
+          <Route path="/services" element={<ServicesPage />} />
+          <Route path="/our-pod" element={<OurPodPage />} />
+          <Route path="/contact" element={<ContactUsPage />} />
+          <Route path="/faq" element={<FAQPage />} />
+          <Route path="/cafe" element={<CafePage />} />
+          <Route path="/wallet" element={<WalletPage />} />
+        </Route>
+        <Route path="/login" element={<LoginPage />} />
 
         {/* Admin section: every page inside shows the sidebar and top bar */}
         <Route path="/admin" element={<AdminLayout />}>
@@ -42,7 +47,6 @@ function App() {
           <Route path="*" element={<ComingSoonPage />} />
 
           </Route>
-        <Route path="/wallet" element={<WalletPage />} />
       </Routes>
     </BrowserRouter>
   );

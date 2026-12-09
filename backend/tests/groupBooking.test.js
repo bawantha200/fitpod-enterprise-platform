@@ -83,10 +83,10 @@ test('creation rejects malformed selections, duplicate invitees, and inviting th
 test('group booking route authenticates all endpoints and exposes required routes', () => {
   assert.equal(groupBookingRoutes.stack[0].handle, requireCustomerAuth);
   const paths = groupBookingRoutes.stack.filter((item) => item.route).map((item) => item.route.path);
-  assert.deepEqual(paths, ['/', '/invitations', '/:bookingId/invitations/respond', '/:bookingId/cancel', '/:bookingId']);
+  assert.deepEqual(paths, ['/', '/capabilities', '/friends', '/friends/eligibility', '/invitations', '/invitations/:invitationId', '/:bookingId/invitations/respond', '/:bookingId/invitations/:invitationId/cancel', '/:bookingId/cancel', '/:bookingId']);
 });
 
-const withMockPoolClient = async (run, { failAt, inviteeCount } = {}) => {
+const withMockPoolClient = async (run, { failAt, inviteeCount, capacity = 4 } = {}) => {
   const calls = [];
   const originalConnect = pool.connect;
   pool.connect = async () => ({
@@ -94,17 +94,16 @@ const withMockPoolClient = async (run, { failAt, inviteeCount } = {}) => {
       const text = String(sql).replace(/\s+/g, ' ').trim();
       calls.push({ text, params });
       if (failAt && text.includes(failAt)) throw new Error(`mock failure: ${failAt}`);
-      if (text.startsWith('SELECT id, name, status FROM pods')) {
-        return { rowCount: 1, rows: [{ id: POD_ID, name: 'Pod', status: 'AVAILABLE' }] };
+      if (text.startsWith('SELECT id, name, status, capacity FROM pods')) {
+        return { rowCount: 1, rows: [{ id: POD_ID, name: 'Pod', status: 'AVAILABLE', capacity }] };
       }
       if (text.includes('FROM booking_settings')) {
         return { rowCount: 1, rows: [{ id: 1, timezone: 'Asia/Colombo', availability_interval_minutes: 15, hold_duration_minutes: 5, changeover_duration_minutes: 15, group_booking_expiry_minutes: 10 }] };
       }
-      if (text.includes('SELECT group_booking_expiry_minutes')) {
-        return { rowCount: 1, rows: [{ group_booking_expiry_minutes: 10 }] };
-      }
-      if (text.includes('FROM customer_profiles cp')) {
-        const ids = Array.isArray(params?.[0]) ? params[0] : [INVITEE_A];
+      if (text.startsWith('WITH eligible AS')) {
+        assert.equal(params[0], ORGANIZER_ID);
+        assert.match(text, /FOR SHARE OF r/);
+        const ids = params[1];
         const count = inviteeCount === undefined ? ids.length : inviteeCount;
         return { rowCount: count, rows: ids.slice(0, count).map((id) => ({ id })) };
       }
@@ -112,7 +111,7 @@ const withMockPoolClient = async (run, { failAt, inviteeCount } = {}) => {
         return { rowCount: 1, rows: [{ database_now: new Date(START) }] };
       }
       if (text.startsWith('INSERT INTO bookings')) {
-        return { rowCount: 1, rows: [{ id: BOOKING_ID, booking_type: 'SHARED', total_amount: '100.01', status: 'ACTIVE', payment_status: 'PENDING', hold_expires_at: '2030-05-12T22:40:00Z' }] };
+        return { rowCount: 1, rows: [{ id: BOOKING_ID, booking_type: 'SHARED', total_amount: '100.01', status: 'PENDING', payment_status: 'PENDING', hold_expires_at: '2030-05-12T22:40:00Z' }] };
       }
       return { rowCount: 1, rows: [] };
     },
@@ -121,7 +120,7 @@ const withMockPoolClient = async (run, { failAt, inviteeCount } = {}) => {
   try { return await run(calls); } finally { pool.connect = originalConnect; }
 };
 
-test('repository creates the booking and participant shares atomically with configured expiry', async () => {
+test('repository creates a five-minute group hold and accepts the organizer in the same transaction', async () => {
   await withMockPoolClient(async (calls) => {
     const result = await bookingRepository.createGroupBooking({
       organizerId: ORGANIZER_ID,
@@ -138,10 +137,20 @@ test('repository creates the booking and participant shares atomically with conf
     assert.equal(result.participants.reduce((sum, participant) => sum + Math.round(participant.splitAmount * 100), 0), 10001);
     assert.equal(inserts.length, 3);
     const bookingInsert = calls.find((call) => call.text.startsWith('INSERT INTO bookings'));
-    assert.match(bookingInsert.text, /clock_timestamp\(\) \+ \(\$5 \* INTERVAL '1 minute'\)/);
-    assert.equal(bookingInsert.params[4], 10);
+    assert.match(bookingInsert.text, /clock_timestamp\(\) \+ INTERVAL '5 minutes'/);
+    assert.equal(bookingInsert.params[4], 100.01);
+    assert.equal(result.participants[0].status, 'ACCEPTED');
+    assert.ok(result.participants.slice(1).every((participant) => participant.status === 'PENDING'));
     assert.ok(calls.findIndex((call) => call.text.includes('FOR UPDATE')) < calls.findIndex((call) => call.text.startsWith('INSERT INTO bookings')));
     assert.equal(calls.at(-1).text, 'COMMIT');
+  });
+});
+
+test('group creation HTTP endpoint fails closed while wallet authorization is unavailable', async () => {
+  const { createGroupBooking } = require('../src/controllers/groupBookingController');
+  await createGroupBooking({}, {}, (error) => {
+    assert.equal(error.statusCode, 503);
+    assert.match(error.message, /split wallet payments/);
   });
 });
 
@@ -156,16 +165,63 @@ test('repository rolls back the booking when participant registration fails', as
   }, { failAt: 'INSERT INTO booking_participants' });
 });
 
-test('repository rejects an unregistered invitee and rolls back before creating a booking', async () => {
+test('repository rejects invitees outside accepted friendships before creating a booking', async () => {
   await withMockPoolClient(async (calls) => {
     await assert.rejects(bookingRepository.createGroupBooking({
       organizerId: ORGANIZER_ID, inviteeCustomerProfileIds: [INVITEE_A], podId: POD_ID, startTime: START,
       validateAndPrice: async () => assert.fail('invitee validation must happen first'),
-    }), (error) => error.statusCode === 400);
+    }), (error) => error.statusCode === 403);
     assert.ok(calls.some((call) => call.text.includes('JOIN users')));
     assert.ok(calls.some((call) => call.text === 'ROLLBACK'));
     assert.ok(!calls.some((call) => call.text.startsWith('INSERT INTO bookings')));
   }, { inviteeCount: 0 });
+});
+
+test('locked pod capacity includes the organizer and rejects oversized parties', async () => {
+  await withMockPoolClient(async (calls) => {
+    await assert.rejects(bookingRepository.createGroupBooking({
+      organizerId: ORGANIZER_ID, inviteeCustomerProfileIds: [INVITEE_A, INVITEE_B], podId: POD_ID, startTime: START,
+      validateAndPrice: async () => assert.fail('capacity must be validated before pricing'),
+    }), (error) => error.statusCode === 400);
+    assert.ok(!calls.some((call) => call.text.startsWith('INSERT INTO bookings')));
+    assert.equal(calls.at(-1).text, 'ROLLBACK');
+  }, { capacity: 2 });
+});
+
+test('friend lookup joins both user-ID directions and rejects nonaccepted or deleted friendships in SQL', async () => {
+  const rows = [{ id: INVITEE_A, name: 'Outbound friend' }, { id: INVITEE_B, name: 'Inbound friend' }];
+  const result = await bookingRepository.listAcceptedBookingFriends(ORGANIZER_ID, { async query(sql, params) {
+    assert.deepEqual(params, [ORGANIZER_ID, null]);
+    assert.match(sql, /r\.sender_customer_id = owner\.user_id OR r\.receiver_customer_id = owner\.user_id/);
+    assert.match(sql, /THEN r\.receiver_customer_id ELSE r\.sender_customer_id END/);
+    assert.match(sql, /r\.status = 'ACCEPTED' AND r\.deleted_at IS NULL/);
+    assert.match(sql, /friend\.id <> owner\.id/);
+    assert.match(sql, /SELECT DISTINCT id, name/);
+    return { rows };
+  } });
+  assert.deepEqual(result, rows);
+});
+
+test('received invitation lookup checks participant ownership before opening details', async () => {
+  const repository = {
+    getCustomerProfileId: async () => INVITEE_A,
+    findReceivedInvitationBookingId: async (id, customer) => {
+      assert.equal(customer, INVITEE_A);
+      return id === INVITEE_B ? BOOKING_ID : null;
+    },
+    getGroupBookingDetails: async (id, customer) => {
+      assert.equal(id, BOOKING_ID);
+      assert.equal(customer, INVITEE_A);
+      return { customer_id: ORGANIZER_ID, status: 'PENDING', payment_status: 'PENDING', is_expired: false,
+        participants: [{ customer_id: INVITEE_A, invitation_id: INVITEE_B, status: 'PENDING', split_amount: '100.00' }] };
+    },
+  };
+  const details = await groupBookingService.getReceivedInvitation(INVITEE_B, USER_ID, { repository });
+  assert.equal(details.viewer.invitationId, INVITEE_B);
+  assert.equal(details.viewer.actionable, true);
+  assert.equal(details.viewer.isOrganizer, false);
+  assert.equal(details.viewer.splitAmount, '100.00');
+  await assert.rejects(groupBookingService.getReceivedInvitation(ORGANIZER_ID, USER_ID, { repository }), (error) => error.statusCode === 404);
 });
 
 test('invitation response repository commits accepted/rejected state changes under booking lock', async () => {
@@ -175,7 +231,7 @@ test('invitation response repository commits accepted/rejected state changes und
     async query(sql) {
       const text = String(sql).replace(/\s+/g, ' ').trim();
       calls.push(text);
-      if (text.startsWith('SELECT id, customer_id, status, payment_status')) return { rows: [{ id: BOOKING_ID, customer_id: ORGANIZER_ID, status: 'ACTIVE', payment_status: 'PENDING', hold_expires_at: '2999-01-01T00:00:00Z', is_expired: false }] };
+      if (text.startsWith('SELECT id, customer_id, status, payment_status')) return { rows: [{ id: BOOKING_ID, customer_id: ORGANIZER_ID, status: 'PENDING', payment_status: 'PENDING', hold_expires_at: '2999-01-01T00:00:00Z', is_expired: false }] };
       if (text.startsWith('SELECT id, status FROM booking_participants')) return { rows: [{ id: 'participant-id', status: 'PENDING' }] };
       return { rowCount: 1, rows: [] };
     }, release() {},
@@ -184,11 +240,12 @@ test('invitation response repository commits accepted/rejected state changes und
     const accepted = await bookingRepository.respondToGroupInvitation({ bookingId: BOOKING_ID, customerId: INVITEE_A, response: 'ACCEPTED' });
     assert.equal(accepted.responded, true);
     assert.ok(calls[1].includes('FOR UPDATE'));
-    assert.ok(calls.includes('UPDATE booking_participants SET status = $2 WHERE id = $1 AND status = \'PENDING\''));
+    assert.ok(calls.some((sql) => sql.startsWith("UPDATE booking_participants SET status = $2 WHERE id = $1 AND status = 'PENDING'")
+      && sql.includes('b.hold_expires_at > clock_timestamp()')));
   } finally { pool.connect = originalConnect; }
 });
 
-const withInvitationClient = async (run, { bookingOverrides = {}, participantStatus = 'PENDING' } = {}) => {
+const withInvitationClient = async (run, { bookingOverrides = {}, participantStatus = 'PENDING', expiredAtWrite = false } = {}) => {
   const originalConnect = pool.connect;
   const calls = [];
   pool.connect = async () => ({
@@ -196,9 +253,10 @@ const withInvitationClient = async (run, { bookingOverrides = {}, participantSta
       const text = String(sql).replace(/\s+/g, ' ').trim();
       calls.push(text);
       if (text.startsWith('SELECT id, customer_id, status, payment_status')) {
-        return { rows: [{ id: BOOKING_ID, customer_id: ORGANIZER_ID, status: 'ACTIVE', payment_status: 'PENDING', hold_expires_at: '2999-01-01T00:00:00Z', is_expired: false, ...bookingOverrides }] };
+        return { rows: [{ id: BOOKING_ID, customer_id: ORGANIZER_ID, status: 'PENDING', payment_status: 'PENDING', hold_expires_at: '2999-01-01T00:00:00Z', is_expired: false, ...bookingOverrides }] };
       }
       if (text.startsWith('SELECT id, status FROM booking_participants')) return { rows: [{ id: 'participant-id', status: participantStatus }] };
+      if (expiredAtWrite && text.startsWith('UPDATE booking_participants SET status = $2')) return { rowCount: 0, rows: [] };
       return { rowCount: 1, rows: [] };
     }, release() {},
   });
@@ -214,6 +272,15 @@ test('declining an invitation cancels the group and expires remaining pending in
     assert.ok(calls.some((sql) => sql.includes("UPDATE booking_participants SET status = 'EXPIRED'")));
     assert.equal(calls.at(-1), 'COMMIT');
   });
+});
+
+test('invitation response fails if the deadline passes before the locked write', async () => {
+  await withInvitationClient(async (calls) => {
+    const result = await bookingRepository.respondToGroupInvitation({ bookingId: BOOKING_ID, customerId: INVITEE_A, response: 'ACCEPTED' });
+    assert.equal(result.statusCode, 410);
+    assert.equal(calls.at(-1), 'ROLLBACK');
+    assert.ok(!calls.some((sql) => sql.includes('bool_and')));
+  }, { expiredAtWrite: true });
 });
 
 test('expired invitation responses return 410 and commit transactional expiration', async () => {
@@ -253,9 +320,9 @@ test('cancellation ownership is enforced in the locked booking query', async () 
   } finally { pool.connect = originalConnect; }
 });
 
-test('READY_FOR_PAYMENT requires active, pending, unexpired booking and all accepted participants', async () => {
+test('READY_FOR_PAYMENT requires a pending, unexpired booking and all accepted participants', async () => {
   const baseBooking = {
-    status: 'ACTIVE', payment_status: 'PENDING', is_expired: false,
+    status: 'PENDING', payment_status: 'PENDING', is_expired: false,
     participants: [{ status: 'ACCEPTED' }, { status: 'ACCEPTED' }],
   };
   const repository = (booking) => ({
@@ -278,7 +345,7 @@ test('READY_FOR_PAYMENT requires active, pending, unexpired booking and all acce
   assert.equal(await state({ participants: [{ status: 'ACCEPTED' }, { status: 'PENDING' }] }), 'INVITING');
 });
 
-const withCancellationClient = async (run, { status = 'ACTIVE', paymentStatus = 'PENDING', isExpired = false } = {}) => {
+const withCancellationClient = async (run, { status = 'PENDING', paymentStatus = 'PENDING', isExpired = false } = {}) => {
   const originalConnect = pool.connect;
   const calls = [];
   pool.connect = async () => ({
