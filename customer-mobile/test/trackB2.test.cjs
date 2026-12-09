@@ -12,13 +12,13 @@ function compile(relativePath) {
     filename, configFile: false, babelrc: false,
     plugins: ["@babel/plugin-transform-modules-commonjs", "@babel/plugin-transform-react-jsx"],
   });
-  const execute = new Function("module", "exports", "require", "fetch", "__DEV__", code);
-  return (dependencies = {}, fetchStub = globalThis.fetch, dev = false) => {
+  const execute = new Function("module", "exports", "require", "fetch", "__DEV__", "process", code);
+  return (dependencies = {}, fetchStub = globalThis.fetch, dev = false, env = process.env) => {
     const module = { exports: {} };
     execute(module, module.exports, name => {
       assert.ok(Object.hasOwn(dependencies, name), `Isolated mobile import is not mapped: ${name}`);
       return dependencies[name];
-    }, fetchStub, dev);
+    }, fetchStub, dev, { env });
     return module.exports;
   };
 }
@@ -27,6 +27,7 @@ const social = compile("services/directSocialAuth.js")();
 const loadSession = compile("services/authSessionService.js");
 const loadProvider = compile("viewmodels/AuthSessionProvider.js");
 const loadLogin = compile("views/screens/LoginScreen.js");
+const loadNativeAuth = compile("services/nativeCustomerAuth.js");
 const loadEntry = compile("../index.js");
 const loadPreview = compile("views/TrackB3Preview.js");
 const googleQualification = compile("services/googleQualification.js")({ "./directSocialAuth": social });
@@ -38,6 +39,76 @@ const token = "synthetic.fitpod.jwt";
 const user = { id: "customer-1", name: "Synthetic Customer", email: "test@example.test", userType: "CUSTOMER" };
 const response = data => Response.json({ success: true, data });
 const errorResponse = (status, code) => Response.json({ success: false, message: "raw-provider-marker", data: { code } }, { status });
+
+function loadNativeAuthForUrl(baseUrl, { dev = false, optIn, fetchStub, bridge } = {}) {
+  return loadNativeAuth({
+    expo: { requireOptionalNativeModule: () => bridge },
+    "react-native": { Platform: { OS: "android" } },
+    "../config/api": { API_BASE_URL: baseUrl },
+    "./directSocialAuth": social,
+  }, fetchStub, dev, {
+    EXPO_PUBLIC_ALLOW_INSECURE_DEV_LAN: optIn,
+    EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: "synthetic.apps.googleusercontent.com",
+  }).nativeCustomerAuth;
+}
+
+test("Android native Google sign-in uses the opted-in development LAN for nonce and exchange", async () => {
+  const requests = [];
+  const nativeCustomerAuth = loadNativeAuthForUrl("http://192.168.243.34:5000/api", {
+    dev: true,
+    optIn: "true",
+    bridge: {
+      providerAuthAllowed: () => true,
+      async signInGoogle(receivedNonce, clientId) {
+        assert.equal(receivedNonce, nonce);
+        assert.equal(clientId, "synthetic.apps.googleusercontent.com");
+        return { type: "success", idToken };
+      },
+    },
+    async fetchStub(url, options) {
+      assert.equal(options.method, "POST");
+      assert.equal(options.redirect, "error");
+      requests.push([url, JSON.parse(options.body)]);
+      return requests.length === 1 ? response({ nonce, nonceProof }) : response({ token, user });
+    },
+  });
+  assert.deepEqual(await nativeCustomerAuth().signIn("google", () => true), { status: "success", token, user });
+  assert.deepEqual(requests, [
+    ["http://192.168.243.34:5000/api/auth/google/nonce", {}],
+    ["http://192.168.243.34:5000/api/auth/google", { idToken, nonceProof }],
+  ]);
+});
+
+test("native auth requires exact development opt-in for private IPv4 HTTP and HTTPS in production", () => {
+  const unsafeUrl = /A secure FitPod API URL is required/;
+  for (const host of ["10.1.2.3", "172.16.0.1", "172.31.255.254", "192.168.243.34"]) {
+    const url = `http://${host}:5000/api`;
+    assert.doesNotThrow(loadNativeAuthForUrl(url, { dev: true, optIn: "true" }), url);
+    assert.throws(loadNativeAuthForUrl(url, { optIn: "true" }), unsafeUrl, url);
+    for (const optIn of [undefined, "false", "TRUE", "1"]) {
+      assert.throws(loadNativeAuthForUrl(url, { dev: true, optIn }), unsafeUrl, url);
+    }
+  }
+  for (const host of ["localhost", "127.0.0.1"]) {
+    const url = `http://${host}:5000/api`;
+    assert.doesNotThrow(loadNativeAuthForUrl(url, { dev: true }), url);
+    assert.throws(loadNativeAuthForUrl(url, { optIn: "true" }), unsafeUrl, url);
+  }
+  assert.doesNotThrow(loadNativeAuthForUrl("https://fitpod.example.invalid/api"));
+});
+
+test("development LAN opt-in rejects other hosts, credentials, queries, and fragments", () => {
+  const options = { dev: true, optIn: "true" };
+  for (const host of ["172.15.0.1", "172.32.0.1", "192.169.1.1", "169.254.1.1", "8.8.8.8",
+    "192.168.1.1.example.test", "192.168.257", "0xc0a80101", "[fd00::1]"]) {
+    const url = `http://${host}:5000/api`;
+    assert.throws(loadNativeAuthForUrl(url, options), /A secure FitPod API URL is required/, url);
+  }
+  for (const url of ["http://name:password@192.168.1.1/api", "http://192.168.1.1/api?debug=true",
+    "http://192.168.1.1/api#fragment", "https://fitpod.example.invalid/api?", "https://fitpod.example.invalid/api#"]) {
+    assert.throws(loadNativeAuthForUrl(url, options), /A secure FitPod API URL is required/, url);
+  }
+});
 
 function createSdkHarness({ googleResult, facebookResult, currentToken, platform = "android" } = {}) {
   const sdkCalls = [];
