@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
-const { createElement } = require('react');
+const { createElement, Fragment } = require('react');
 const { transformFileSync } = require('@babel/core');
 
 // Render the real JSX and view model with native hosts and HTTP stubbed.
@@ -272,8 +272,8 @@ test('friend fetch failure presents retry and a successful empty response presen
   assert.match(empty.text, /no accepted friends/);
 });
 
-test('invitation routes render with the real five-button tab bar and correct active tab', () => {
-  const react = { createElement };
+test('authenticated tabs open Profile and keep the correct active tab on invitation routes', () => {
+  const react = { createElement, Fragment };
   const safeArea = { useSafeAreaInsets: () => ({ bottom: 17, left: 0, right: 0 }) };
   const navbar = loadComponent('views/components/NavigationBar.js', {
     react, 'react-native': hosts, 'react-native-safe-area-context': safeArea, 'lucide-react-native': hosts,
@@ -282,14 +282,21 @@ test('invitation routes render with the real five-button tab bar and correct act
     react, '@react-navigation/native-stack': { createNativeStackNavigator: () => ({ Navigator: 'Stack', Screen: 'StackScreen' }) },
     '@react-navigation/bottom-tabs': { createBottomTabNavigator: () => ({ Navigator: 'Tabs', Screen: 'TabScreen' }) },
     '../views/components/NavigationBar': navbar, '../viewmodels/useBookingViewModel': { BookingStateProvider: 'BookingStateProvider' },
+    '../viewmodels/AuthSessionProvider': { useAuthSession: () => ({ status: 'authenticated' }) },
   };
   for (const name of ['Login', 'Registration', 'Home', 'Booking', 'PodDetails', 'GroupInvitation', 'GroupInvitationsList',
     'GroupInvitationDetails', 'Payment', 'BookingConfirmation', 'Wallet', 'ReviewPayment', 'PaymentSuccess',
-    'AccessPass', 'MyBookings', 'BookingDetails', 'UnavailableTab']) modules[`../views/screens/${name}Screen`] = name;
+    'AccessPass', 'MyBookings', 'BookingDetails', 'UnavailableTab', 'Profile', 'LinkProvider', 'Friends',
+    'WalletHistory']) modules[`../views/screens/${name}Screen`] = name;
   const { default: AppNavigator } = loadComponent('navigation/AppNavigator.js', modules);
   const root = AppNavigator();
   const tabs = find(root, (node) => node.props?.name === 'MainTabs').props.component().props.children;
   const history = find(tabs, (node) => node.props?.name === 'BookingHistory').props.component();
+  assert.deepEqual(tabs.props.children.filter((node) => node.props.name === 'Profile').map((node) => node.props.component), ['Profile']);
+  assert.equal(find(root, (node) => node.props?.name === 'Profile'), undefined);
+  for (const action of ['Friends', 'LinkProvider']) {
+    assert.ok(find(root, (node) => node.props?.name === action));
+  }
   assert.equal(find(tabs, (node) => node.props?.name === 'GroupInvitation').props.options.sceneStyle.backgroundColor, '#000000');
   assert.equal(history.props.screenOptions.contentStyle.backgroundColor, '#000000');
   for (const name of ['GroupInvitations', 'GroupInvitationDetails']) {
@@ -297,13 +304,19 @@ test('invitation routes render with the real five-button tab bar and correct act
     assert.equal(find(root, (node) => node.props?.name === name), undefined);
   }
   const routes = tabs.props.children.filter(Boolean).map(({ props }) => ({ key: props.name, name: props.name }));
-  for (const [active, label] of [['GroupInvitation', 'Create booking'], ['BookingHistory', 'Bookings']]) {
+  for (const [active, label] of [['GroupInvitation', 'Create booking'], ['BookingHistory', 'Bookings'], ['Profile', 'Profile']]) {
     const bar = tabs.props.tabBar({ state: { routes, index: routes.findIndex(({ name }) => name === active) }, navigation: {} });
     const rendered = bar.type(bar.props);
     assert.equal(rendered.props.style.paddingBottom, 17);
     assert.deepEqual(rendered.props.children.map((button) => button.props.accessibilityLabel), ['Home', 'Bookings', 'Create booking', 'Cafe', 'Profile']);
     assert.equal(find(rendered, (node) => node.props?.accessibilityState?.selected).props.accessibilityLabel, label);
   }
+  const destinations = [];
+  const navigation = { emit: () => ({ defaultPrevented: false }), navigate: (route) => destinations.push(route) };
+  const bar = tabs.props.tabBar({ state: { routes, index: routes.findIndex(({ name }) => name === 'Home') }, navigation });
+  const profileButton = find(bar.type(bar.props), (node) => node.props?.accessibilityLabel === 'Profile');
+  profileButton.props.onPress();
+  assert.deepEqual(destinations, ['Profile']);
 });
 
 test('Home and New Booking pass the full selection into invitations, and Individual still creates a hold', async () => {

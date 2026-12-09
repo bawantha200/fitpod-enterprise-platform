@@ -17,7 +17,7 @@ import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
 import apiClient from '../../services/api/apiClient';
 import { isAuthSessionRevisionCurrent, reserveAuthSessionRevision } from '../../services/authSessionService';
 
-const RegistrationScreen = () => {
+const RegistrationScreen = ({ navigation }) => {
   const { establishSession } = useAuthSession();
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
