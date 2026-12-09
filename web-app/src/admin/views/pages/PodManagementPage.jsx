@@ -1,351 +1,93 @@
-
 import usePodManagement from '../../viewmodels/usePodManagement';
+import { podStatuses } from '../../models/podModel';
 
-const statusStyles = {
-  operational: 'bg-[#20301A] text-[#52D98B]',
-  maintenance: 'bg-[#352A1C] text-[#FFAF55]',
-  inactive: 'bg-neutral-800 text-neutral-400',
-};
+const inputClass = 'w-full bg-[#202020] border border-[#303030] rounded-lg px-3 py-3 text-sm outline-none focus:border-[#B6FF00]';
+const labelClass = 'block text-xs text-neutral-400 mb-2';
 
 function PodManagementPage() {
   const {
-    pods,
-    formData,
-    handleChange,
-    savePodDetails,
-    updatePricing,
+    filteredPods, selectedId, selectPod, selectedPod, search, statusFilter,
+    updateSearch, updateStatusFilter, loading, error, success, refreshPods,
   } = usePodManagement();
-
-  const pod = pods[0];
+  const status = selectedPod ? podStatuses[selectedPod.status] : null;
 
   return (
-    <div className="w-full text-white">
-
-      {/* Page Heading */}
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-7">
-
+    <div className="w-full min-w-0 text-white">
+      <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-3xl font-bold">
-            One pod. Perfectly managed.
-          </h2>
-
-          <p className="text-sm text-neutral-400 mt-2">
-            Configure your only physical fitness pod, equipment,
-            pricing and operational status.
-          </p>
+          <h2 className="text-2xl font-bold sm:text-3xl">Pod management</h2>
+          <p className="mt-2 text-sm text-neutral-400">View pod details, equipment, pricing and current status.</p>
         </div>
-
-        <div className="bg-[#20301A] text-[#52D98B] px-3 py-2 rounded-md text-xs font-semibold">
-          ● 1 physical pod · Operational
-        </div>
-
+        <button type="button" onClick={refreshPods} disabled={loading} className="rounded-lg border border-[#303030] bg-[#202020] px-4 py-3 text-sm font-semibold hover:bg-neutral-800 disabled:cursor-wait disabled:opacity-50">{loading ? 'Loading…' : 'Refresh pods'}</button>
       </div>
 
-      {/* Main Content */}
-      <div className="grid grid-cols-1 lg:grid-cols-[375px_1fr] gap-5">
+      {error && <div role="alert" className="mb-5 rounded-lg border border-red-900 bg-red-950/50 p-3 text-sm text-red-200">Could not load pod data: {error}</div>}
+      {!error && success && <div role="status" className="mb-5 rounded-lg border border-green-900 bg-green-950/40 p-3 text-sm text-green-200">{success}</div>}
 
-        {/* LEFT COLUMN */}
-        <div className="space-y-5">
-
-          {/* Pod Information Card */}
-          <div className="bg-[#171717] border border-[#303030] rounded-xl p-5 space-y-4">
-
-            <div className="flex justify-between items-center">
-              <h3 className="text-base font-semibold">
-                {pod.name}
-              </h3>
-
-              <span className="text-xs text-neutral-400">
-                {pod.id}
-              </span>
+      {loading ? <div role="status" className="rounded-xl border border-[#303030] bg-[#171717] p-5 text-sm text-neutral-300">Loading pods…</div> : error ? null : (
+        <>
+          <div className="mb-5 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end">
+            <div className="min-w-0">
+              <label htmlFor="pod-search" className={labelClass}>Search pods</label>
+              <input id="pod-search" value={search} onChange={(event) => updateSearch(event.target.value)} placeholder="Name, location or ID" className={inputClass} />
             </div>
-
-            {/* Pod Image */}
-            <div className="h-48 w-full rounded-lg bg-[#202020] overflow-hidden">
-              <img
-                src="https://placehold.co/600x350"
-                alt="FitPod Colombo"
-                className="w-full h-full object-cover"
-              />
+            <div className="min-w-0">
+              <label htmlFor="pod-status-filter" className={labelClass}>Filter by status</label>
+              <select id="pod-status-filter" value={statusFilter} onChange={(event) => updateStatusFilter(event.target.value)} className={inputClass}>
+                <option value="all">All statuses</option>
+                {Object.entries(podStatuses).map(([value, item]) => <option key={value} value={value}>{item.label}</option>)}
+              </select>
             </div>
-
-            {/* Pod Details */}
-            <div className="space-y-4 text-sm">
-
-              <div className="flex justify-between">
-                <span className="text-neutral-400">Location</span>
-                <span>{pod.location}</span>
-              </div>
-
-              <div className="flex justify-between">
-                <span className="text-neutral-400">Capacity</span>
-                <span>{pod.capacity} people maximum</span>
-              </div>
-
-              <div className="flex justify-between">
-                <span className="text-neutral-400">Rate</span>
-                <span>
-                  LKR {pod.hourlyRate.toLocaleString()} / hour
-                </span>
-              </div>
-
-              <div className="flex justify-between">
-                <span className="text-neutral-400">
-                  Operating hours
-                </span>
-                <span>{pod.operatingHours}</span>
-              </div>
-
+            <div className="min-w-0">
+              <label htmlFor="pod-select" className={labelClass}>Select pod</label>
+              <select id="pod-select" value={selectedId} onChange={(event) => selectPod(event.target.value)} className={inputClass}>
+                {filteredPods.map((pod) => <option key={pod.id} value={pod.id}>{pod.name} · {pod.location || 'No location'}</option>)}
+              </select>
             </div>
-
-            {/* Status */}
-            <div>
-              <span
-                className={`inline-block px-3 py-1 rounded-md text-xs font-semibold capitalize ${
-                  statusStyles[pod.status]
-                }`}
-              >
-                ● {pod.status}
-              </span>
-            </div>
-
-            <p className="text-xs text-neutral-400">
-              Door controller: {pod.doorController}
-              <br />
-              Simulated connection. Last inspected {pod.lastInspected}.
-            </p>
-
           </div>
 
-          {/* Maintenance Schedule */}
-          <div className="bg-[#171717] border border-[#303030] rounded-xl p-5 space-y-4">
+          {!filteredPods.length ? <div className="rounded-xl border border-[#303030] bg-[#171717] p-6 text-sm text-neutral-300">
+            {search || statusFilter !== 'all' ? 'No pods match the current search or status filter.' : 'No pods are currently available in the public pod listing.'}
+          </div> : <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[375px_minmax(0,1fr)]">
+            <div className="min-w-0 space-y-5 rounded-xl border border-[#303030] bg-[#171717] p-5">
+              <div className="flex min-w-0 items-center justify-between gap-3">
+                <h3 className="truncate text-base font-semibold">{selectedPod?.name}</h3>
+                {selectedPod && <span className="shrink-0 break-all text-xs text-neutral-400">{selectedPod.id}</span>}
+              </div>
+              {selectedPod?.image_url ? (
+                <div className="h-48 w-full overflow-hidden rounded-lg bg-[#202020]"><img src={selectedPod.image_url} alt={selectedPod.name} className="h-full w-full object-cover" /></div>
+              ) : <div className="flex h-40 items-center justify-center rounded-lg bg-[#202020] text-xs text-neutral-500">No pod image</div>}
+              <div className="space-y-4 text-sm">
+                <div className="flex justify-between gap-4"><span className="text-neutral-400">Location</span><span className="break-words text-right">{selectedPod.location || '—'}</span></div>
+                <div className="flex justify-between gap-4"><span className="text-neutral-400">Capacity</span><span>{selectedPod.capacity} people maximum</span></div>
+                <div className="flex justify-between gap-4"><span className="text-neutral-400">Rate</span><span>{selectedPod.hourlyRate == null ? 'Not set' : `LKR ${selectedPod.hourlyRate.toLocaleString()} / hour`}</span></div>
+              </div>
+              {status && <span className={`inline-block rounded-md px-3 py-1 text-xs font-semibold ${status.style}`}>● {status.label}</span>}
+              {selectedPod.description && <p className="break-words text-sm text-neutral-300">{selectedPod.description}</p>}
+            </div>
 
-            <h3 className="text-base font-semibold">
-              Maintenance schedule
-            </h3>
-
-            <p className="text-sm">
-              Next service · {pod.maintenance.date},
-              {' '}{pod.maintenance.time}
-            </p>
-
-            <p className="text-xs text-neutral-400">
-              {pod.maintenance.description}
-              {' '}This period is blocked from new bookings.
-            </p>
-
-            <button
-              type="button"
-              onClick={() =>
-                alert('Maintenance management will be implemented next.')
-              }
-              className="w-full bg-[#202020] border border-[#303030] hover:bg-neutral-800 rounded-lg py-3 text-sm font-semibold"
-            >
-              Manage maintenance
-            </button>
-
-          </div>
-
-        </div>
-
-        {/* RIGHT COLUMN */}
-        <div className="space-y-5">
-
-          {/* Edit Pod Information */}
-          <div className="bg-[#171717] border border-[#303030] rounded-xl p-5 space-y-5">
-
-            <h3 className="text-base font-semibold">
-              Edit pod information
-            </h3>
-
-            {/* Pod Name and Capacity */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-
+            <div className="min-w-0 space-y-5 rounded-xl border border-[#303030] bg-[#171717] p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold">Pod details</h3>
+                  <p className="mt-1 text-xs text-neutral-400">Read-only listing from the existing public pods API.</p>
+                </div>
+                <span className="rounded-md bg-neutral-800 px-3 py-1 text-xs font-semibold text-neutral-300">Read only</span>
+              </div>
               <div>
-                <label className="block text-xs text-neutral-400 mb-2">
-                  Pod name
-                </label>
-
-                <input
-                  type="text"
-                  name="name"
-                  value={formData.name}
-                  onChange={handleChange}
-                  className="w-full bg-[#202020] border border-[#303030] rounded-lg px-3 py-3 text-sm outline-none focus:border-[#B6FF00]"
-                />
+                <h4 className="mb-2 text-xs text-neutral-400">Equipment</h4>
+                {selectedPod.equipment.length ? (
+                  <ul className="flex flex-wrap gap-2">{selectedPod.equipment.map((item, index) => <li key={`${item}-${index}`} className="max-w-full break-words rounded-md bg-[#202020] px-3 py-2 text-sm">{item}</li>)}</ul>
+                ) : <p className="text-sm text-neutral-500">No equipment listed.</p>}
               </div>
-
-              <div>
-                <label className="block text-xs text-neutral-400 mb-2">
-                  Maximum capacity
-                </label>
-
-                <input
-                  type="number"
-                  name="capacity"
-                  min="1"
-                  value={formData.capacity}
-                  onChange={handleChange}
-                  className="w-full bg-[#202020] border border-[#303030] rounded-lg px-3 py-3 text-sm outline-none focus:border-[#B6FF00]"
-                />
+              <div className="rounded-lg border border-[#303030] bg-[#202020] p-4">
+                <h4 className="text-sm font-semibold">Admin changes unavailable</h4>
+                <p className="mt-2 text-xs leading-5 text-neutral-400">Create and update actions, device assignment, status changes, maintenance scheduling and deletion remain unavailable until Admin authorization is integrated.</p>
               </div>
-
             </div>
-
-            {/* Description */}
-            <div>
-              <label className="block text-xs text-neutral-400 mb-2">
-                Description
-              </label>
-
-              <textarea
-                name="description"
-                value={formData.description}
-                onChange={handleChange}
-                rows="2"
-                className="w-full bg-[#202020] border border-[#303030] rounded-lg px-3 py-3 text-sm outline-none focus:border-[#B6FF00] resize-none"
-              />
-            </div>
-
-            {/* Equipment */}
-            <div>
-              <label className="block text-xs text-neutral-400 mb-2">
-                Equipment
-              </label>
-
-              <textarea
-                name="equipment"
-                value={formData.equipment}
-                onChange={handleChange}
-                rows="2"
-                className="w-full bg-[#202020] border border-[#303030] rounded-lg px-3 py-3 text-sm outline-none focus:border-[#B6FF00] resize-none"
-              />
-            </div>
-
-            {/* Pricing and Status */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-
-              <div>
-                <label className="block text-xs text-neutral-400 mb-2">
-                  Hourly rental (LKR)
-                </label>
-
-                <input
-                  type="number"
-                  name="hourlyRate"
-                  min="0"
-                  value={formData.hourlyRate}
-                  onChange={handleChange}
-                  className="w-full bg-[#202020] border border-[#303030] rounded-lg px-3 py-3 text-sm outline-none focus:border-[#B6FF00]"
-                />
-
-                <p className="text-xs text-neutral-500 mt-2">
-                  90 minutes = LKR{' '}
-                  {(Number(formData.hourlyRate) * 1.5).toLocaleString()}
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-xs text-neutral-400 mb-2">
-                  Status
-                </label>
-
-                <select
-                  name="status"
-                  value={formData.status}
-                  onChange={handleChange}
-                  className="w-full bg-[#202020] border border-[#303030] rounded-lg px-3 py-3 text-sm outline-none focus:border-[#B6FF00]"
-                >
-                  <option value="operational">Operational</option>
-                  <option value="maintenance">Maintenance</option>
-                  <option value="inactive">Inactive</option>
-                </select>
-              </div>
-
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex flex-wrap gap-3">
-
-              <button
-                type="button"
-                onClick={savePodDetails}
-                className="bg-[#B6FF00] hover:bg-[#a4e600] text-black px-5 py-3 rounded-lg text-sm font-semibold"
-              >
-                ✓ Save pod details
-              </button>
-
-              <button
-                type="button"
-                onClick={updatePricing}
-                className="bg-[#202020] border border-[#303030] hover:bg-neutral-800 text-white px-5 py-3 rounded-lg text-sm font-semibold"
-              >
-                Update pricing
-              </button>
-
-            </div>
-
-          </div>
-
-          {/* Maintenance State */}
-          <div className="bg-[#171717] border border-[#303030] rounded-xl p-5 space-y-5">
-
-            <div className="flex justify-between items-center">
-              <h3 className="text-base font-semibold">
-                Maintenance state
-              </h3>
-
-              <span className="text-xs text-neutral-400">
-                Preview
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-4">
-
-              <div className="flex-1">
-                <h4 className="text-sm font-semibold">
-                  Pause new bookings
-                </h4>
-
-                <p className="text-xs text-neutral-400 mt-2">
-                  Existing reservations must be reviewed before
-                  maintenance begins.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() =>
-                  alert('Downtime scheduling will be implemented next.')
-                }
-                className="bg-[#202020] border border-[#303030] hover:bg-neutral-800 rounded-lg px-4 py-3 text-sm font-semibold"
-              >
-                Schedule downtime
-              </button>
-
-            </div>
-
-            {/* Maintenance Notice */}
-            <div className="bg-[#352A1C] border border-[#59401F] rounded-lg p-4">
-
-              <p className="text-sm text-[#FFAF55] font-semibold">
-                Scheduled maintenance · {pod.maintenance.date},
-                {' '}{pod.maintenance.time}
-              </p>
-
-              <p className="text-xs text-neutral-400 mt-2">
-                The pod will show as unavailable only during this
-                interval. Customers cannot book overlapping sessions.
-              </p>
-
-            </div>
-
-          </div>
-
-        </div>
-
-      </div>
-
+          </div>}
+        </>
+      )}
     </div>
   );
 }

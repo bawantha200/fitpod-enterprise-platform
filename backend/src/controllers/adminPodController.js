@@ -1,0 +1,23 @@
+const { successResponse } = require('../utils/apiResponse');
+const { createAdminPodService } = require('../services/adminPodService');
+
+const createAdminPodController = (service = createAdminPodService()) => ({
+  list: async (req, res, next) => {
+    try { return successResponse(res, 'Pods retrieved successfully.', await service.listPods()); }
+    catch (error) { return next(error); }
+  },
+  get: async (req, res, next) => {
+    try { return successResponse(res, 'Pod retrieved successfully.', await service.getPod(req.params.id)); }
+    catch (error) { return next(error); }
+  },
+  create: async (req, res, next) => {
+    try { return successResponse(res, 'Pod created successfully.', await service.createPod(req.body), 201); }
+    catch (error) { return next(error); }
+  },
+  update: async (req, res, next) => {
+    try { return successResponse(res, 'Pod updated successfully.', await service.updatePod(req.params.id, req.body)); }
+    catch (error) { return next(error); }
+  },
+});
+
+module.exports = { ...createAdminPodController(), createAdminPodController };

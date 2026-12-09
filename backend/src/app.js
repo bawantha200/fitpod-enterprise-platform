@@ -10,6 +10,8 @@ const friendRoutes = require("./routes/friendRoutes");
 const groupBookingRoutes = require("./routes/groupBookingRoutes");
 const authRoutes = require("./routes/authRoutes");
 const podRoutes = require("./routes/podRoutes");
+const publicWebsiteContentRoutes = require("./routes/publicWebsiteContentRoutes").router;
+const bannerRoutes = require("./routes/bannerRoutes");
 
 const notFoundMiddleware = require("./middleware/notFoundMiddleware");
 const errorMiddleware = require("./middleware/errorMiddleware");
@@ -19,20 +21,25 @@ const app = express();
 
 app.use(helmet()); 
 
-app.use(cors({
-  origin: true,
+const corsOptions = {
+  origin: "http://localhost:8081",
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
-}));
+};
 
-app.options(/.*/, cors());
+app.use(cors(corsOptions));
+app.options(/.*/, cors(corsOptions));
 
+// Parse CMS requests with a smaller limit before the global JSON parser.
+app.use("/api/admin/website-contents", express.json({ limit: "256kb" }));
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
 
 app.use((req, res, next) => {
-  if (req.method === "POST" && /^\/api\/auth\/(google|facebook)$/.test(req.path)) {
+  if (/^\/api\/(admin\/)?website-contents(?:\/|$)/.test(req.path)) {
+    console.log("CMS request body omitted");
+  } else if (req.method === "POST" && /^\/api\/auth\/(google|facebook)$/.test(req.path)) {
     console.log("Request Body: [social authentication credentials redacted]");
   } else {
     console.log('Request Body:', req.body);
@@ -91,7 +98,9 @@ app.use("/api/friends", friendRoutes);
 app.use("/api/group-bookings", groupBookingRoutes);
 app.use("/api/pods", podRoutes);
 app.use("/api/auth", authLimiter, authRoutes); 
+app.use("/api/website-contents", publicWebsiteContentRoutes);
 
+app.use("/api/banners", bannerRoutes);
 // ==========================================
 // 4. Error Handling
 // ==========================================

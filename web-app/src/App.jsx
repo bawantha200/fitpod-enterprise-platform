@@ -1,4 +1,3 @@
-import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate} from 'react-router-dom';
 
 
@@ -16,30 +15,37 @@ import PodManagementPage from './admin/views/pages/PodManagementPage';
 import BookingManagementPage from './admin/views/pages/BookingManagementPage';
 import WalletPage from './customer/views/pages/WalletPage';
 import { getCafeInventoryRoutes } from './cafe-inventory';
+import UserManagementPage from './admin/views/pages/UserManagementPage';
+import PromotionManagementPage from './admin/views/pages/PromotionManagementPage';
+import AuditLogsPage from './admin/views/pages/AuditLogsPage';
+import PageSettingsPage from './admin/views/pages/PageSettingsPage';
+import { CustomerWebsiteContentBoundary } from './customer/viewmodels/WebsiteContentProvider';
 
 
 function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/about" element={<AboutUsPage />} />
-        <Route path="/services" element={<ServicesPage />} />
-        <Route path="/our-pod" element={<OurPodPage />} />
-        <Route path="/contact" element={<ContactUsPage />} />
-        <Route path="/faq" element={<FAQPage />} />
-        <Route path="/cafe" element={<CafePage />} />
+        <Route element={<CustomerWebsiteContentBoundary />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/about" element={<AboutUsPage />} />
+          <Route path="/services" element={<ServicesPage />} />
+          <Route path="/our-pod" element={<OurPodPage />} />
+          <Route path="/contact" element={<ContactUsPage />} />
+          <Route path="/faq" element={<FAQPage />} />
+          <Route path="/cafe" element={<CafePage />} />
+        </Route>
 
-        {/* Admin section: every page inside shows the sidebar and top bar */}
+      
         <Route path="/admin" element={<AdminLayout />}>
-
-          {/* /admin ගිය විට Dashboard එකට redirect වෙනවා */}
           <Route index element={<Navigate to="dashboard" replace />} />
-
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="pods" element={<PodManagementPage />} />
           <Route path="bookings" element={<BookingManagementPage />} />
-
+          <Route path="users" element={<UserManagementPage />} />
+          <Route path="promotions" element={<PromotionManagementPage />} />
+          <Route path="page-settings" element={<PageSettingsPage />} />
+          <Route path="audit-logs" element={<AuditLogsPage />} />
           <Route path="*" element={<ComingSoonPage />} />
 
           </Route>
