@@ -60,10 +60,13 @@ const PaymentSuccessScreen = ({ navigation, route }) => {
       {/* Header */}
       <View className="flex-row items-center justify-between px-6 pb-5 pt-4">
         <View className="flex-row items-center">
+           <Text className="text-[28px] font-extrabold tracking-tight text-[#B6FF00]">
+                .
+              </Text>
           <Text className="text-[28px] font-extrabold tracking-tight text-white">
             FitPod
           </Text>
-          <View className="ml-1.5 h-2 w-2 rounded-full bg-[#B6FF00]" />
+          
         </View>
 
         <View className="flex-row items-center gap-5">

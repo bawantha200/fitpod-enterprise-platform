@@ -24,6 +24,7 @@ const AccessPassScreen = ({ navigation, route }) => {
     guestName = 'Guest',
     bookingId = '--',
     otp = '',
+    passcodeStatus = 'DEMO_ONLY',
     validOn = '--',
     accessTime = '--',
     duration = '--',
@@ -58,7 +59,7 @@ const AccessPassScreen = ({ navigation, route }) => {
           </Text>
         </View>
 
-        <Text className="text-xs font-extrabold text-[#B6FF00]">FitPod</Text>
+        <Text className="text-xs font-extrabold text-[#B6FF00]">.FitPod</Text>
       </View>
 
       <ScrollView
@@ -102,7 +103,7 @@ const AccessPassScreen = ({ navigation, route }) => {
           {otp ? (
             <>
               <Text className="text-center text-[10px] text-[#A0A0A0]">
-                SIX-DIGIT OTP
+                {passcodeStatus === 'ACTIVE' ? 'SMART LOCK PASSCODE' : 'DEVELOPMENT DEMO CODE'}
               </Text>
 
               <View className="mt-3 flex-row justify-center">
@@ -121,6 +122,11 @@ const AccessPassScreen = ({ navigation, route }) => {
                     </View>
                   ))}
               </View>
+              {passcodeStatus !== 'ACTIVE' && (
+                <Text className="mt-2 text-center text-[10px] text-[#FFB86B]">
+                  Demo only. Tuya is not connected; this code will not unlock the pod.
+                </Text>
+              )}
             </>
           ) : (
             <Text className="text-center text-xs text-[#A0A0A0]">

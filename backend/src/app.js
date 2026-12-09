@@ -10,6 +10,8 @@ const { createDirectSocialComposition } = require("./services/directSocialCompos
 const walletRoutes = require("./routes/walletRoutes");
 const bookingRoutes = require("./routes/bookingRoutes");
 const friendRoutes = require("./routes/friendRoutes");
+const groupBookingRoutes = require("./routes/groupBookingRoutes");
+const podRoutes = require("./routes/podRoutes");
 const { handleDirectSocialBodyError } = require("./controllers/directSocialController");
 
 const notFoundMiddleware = require("./middleware/notFoundMiddleware");
@@ -117,6 +119,8 @@ app.use("/api/wallet", walletRoutes);
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/friends", friendRoutes);
 
+app.use("/api/group-bookings", groupBookingRoutes);
+app.use("/api/pods", podRoutes);
 app.use("/api/auth", authLimiter, createAuthRouter(createDirectSocialComposition(pool)));
 
 // ==========================================

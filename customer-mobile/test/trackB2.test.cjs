@@ -202,6 +202,53 @@ test("logout revokes the FitPod JWT before clearing the local session", async ()
   assert.equal(mobile.storage.has("fitpod_user"), false);
 });
 
+test("booking, wallet and PayHere requests use the stored FitPod session after Google sign-in", async () => {
+  const mobile = createMobileHarness();
+  await button(mobile.render(), "Continue with Google").onPress();
+  const apiBase = "https://fitpod.example.invalid/api";
+  let intercept;
+  compile("services/api/apiClient.js")({
+    "../../config/api": { API_BASE_URL: apiBase },
+    "../authSessionService": mobile.session,
+    axios: {
+      create(config) {
+        assert.equal(config.baseURL, apiBase);
+        return { interceptors: { request: { use(handler) { intercept = handler; } } } };
+      },
+    },
+  });
+  const booking = await intercept({ url: "/bookings/mine", headers: {} });
+  assert.equal(booking.headers.Authorization, `Bearer ${token}`);
+
+  const requests = [];
+  const fetchStub = async (url, options) => {
+    assert.equal(options.headers.Authorization, `Bearer ${token}`);
+    requests.push(url);
+    if (url.endsWith("/wallet")) return response({ balance: 250 });
+    if (url.endsWith("/payhere/checkout-order")) return response({ status: "paid" });
+    return response({ orderId: "checkout-order" });
+  };
+  const dependencies = {
+    "../config/api": { API_BASE_URL: apiBase },
+    "./authSessionService": mobile.session,
+  };
+  const { getWalletBalance } = compile("services/walletService.js")(dependencies, fetchStub);
+  assert.equal(await getWalletBalance(), 250);
+  const { startPayment } = compile("services/paymentService.js")({
+    ...dependencies,
+    "react-native": { NativeModules: { PayhereOfficial: {} } },
+    "@payhere/payhere-mobilesdk-reactnative": {
+      default: { startPayment(_order, completed) { completed("synthetic-payment"); } },
+    },
+  }, fetchStub);
+  assert.equal((await startPayment({ bookingId: "booking-1" })).status, "success");
+  assert.deepEqual(requests, [
+    `${apiBase}/wallet`,
+    `${apiBase}/bookings/booking-1/payhere`,
+    `${apiBase}/bookings/payhere/checkout-order`,
+  ]);
+});
+
 test("Facebook signs in an existing customer after email permission is declined", async () => {
   const mobile = createMobileHarness();
   await button(mobile.render(), "Continue with Facebook").onPress();

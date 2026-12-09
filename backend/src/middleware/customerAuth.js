@@ -19,6 +19,9 @@ const customerAuth = async (req, res, next) => {
     if (!decoded.userId) {
       return res.status(401).json({ success: false, message: "Invalid or expired token" });
     }
+    if (String(decoded.userType).toUpperCase() !== "CUSTOMER") {
+      return res.status(401).json({ success: false, message: "Customer authentication required" });
+    }
 
     const tokenHash = crypto.createHash("sha256").update(authorization.slice(7)).digest("hex");
     const revoked = await pool.query(

@@ -1,9 +1,8 @@
-
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 
-// Shared bottom nav bar
+// Shared bottom navigation
 import Navbar from '../views/components/NavigationBar';
 
 // Authentication Screens
@@ -18,6 +17,8 @@ import FriendsScreen from '../views/screens/FriendsScreen';
 import BookingScreen from '../views/screens/BookingScreen';
 import PodDetailsScreen from '../views/screens/PodDetailsScreen';
 import WalletScreen from '../views/screens/WalletScreen';
+import WalletHistoryScreen from '../views/screens/WalletHistoryScreen';
+import MyBookingsScreen from '../views/screens/MyBookingsScreen';
 
 // Booking and Payment Screens
 import GroupInvitationScreen from '../views/screens/GroupInvitationScreen';
@@ -26,6 +27,7 @@ import ReviewPaymentScreen from '../views/screens/ReviewPaymentScreen';
 import PaymentSuccessScreen from '../views/screens/PaymentSuccessScreen';
 import AccessPassScreen from '../views/screens/AccessPassScreen';
 import { useAuthSession } from '../viewmodels/AuthSessionProvider';
+import { BookingStateProvider } from '../viewmodels/useBookingViewModel';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -35,28 +37,38 @@ const Tab = createBottomTabNavigator();
 // ==========================================
 const MainTabs = () => {
   return (
-    <Tab.Navigator
-      initialRouteName="Home"
-      tabBar={(props) => <Navbar {...props} />}
-      screenOptions={{
-        headerShown: false,
-      }}
-    >
-      <Tab.Screen
-        name="Home"
-        component={HomeScreen}
-      />
+    <BookingStateProvider>
+      <Tab.Navigator
+        initialRouteName="Home"
+        tabBar={(props) => <Navbar {...props} />}
+        screenOptions={{
+          headerShown: false,
+        }}
+      >
+        <Tab.Screen
+          name="Home"
+          component={HomeScreen}
+        />
 
-      <Tab.Screen
-        name="Bookings"
-        component={PodDetailsScreen}
-      />
+        {/* Booking screen now belongs to Bottom Navigation */}
+        <Tab.Screen
+          name="Bookings"
+          component={BookingScreen}
+        />
 
-      <Tab.Screen
-        name="Wallet"
-        component={WalletScreen}
-      />
-    </Tab.Navigator>
+        {/* Hidden from the tab bar; opened only from BookingScreen's Change Pod action. */}
+        <Tab.Screen
+          name="PodDetails"
+          component={PodDetailsScreen}
+          options={{ tabBarButton: () => null }}
+        />
+
+        <Tab.Screen
+          name="Wallet"
+          component={WalletScreen}
+        />
+      </Tab.Navigator>
+    </BookingStateProvider>
   );
 };
 
@@ -101,6 +113,8 @@ const AppNavigator = () => {
             options={{ gestureEnabled: false }}
           />
           <Stack.Screen name="AccessPass" component={AccessPassScreen} />
+          <Stack.Screen name="WalletHistory" component={WalletHistoryScreen} />
+          <Stack.Screen name="MyBookings" component={MyBookingsScreen} />
         </>
       ) : (
         <>

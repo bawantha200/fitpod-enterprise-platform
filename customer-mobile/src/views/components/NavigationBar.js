@@ -36,7 +36,7 @@ const NavigationBar = ({ state, navigation }) => {
         borderTopWidth: 1,
       }}
     >
-      {state.routes.map((route, index) => {
+      {state.routes.filter((route) => route.name !== 'PodDetails').map((route, index) => {
         const focused = state.index === index;
         const Icon = ICONS[route.name];
 

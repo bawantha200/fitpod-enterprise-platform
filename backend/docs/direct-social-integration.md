@@ -4,6 +4,8 @@ The normal mobile entry is `App.js`. Android uses the native Credential Manager 
 
 The legacy Better Auth service, mobile client, and Google session-exchange route have been retired from the active repository. Logout revokes the FitPod JWT and clears the existing session storage. Historical Better Auth database objects and mappings remain in place. The original mapping migration remains in `backend/database/migrations`, and the retired service's schema SQL is preserved for reference in `backend/database/history`.
 
+New customers receive a zero-balance wallet in the same transaction as their account and profile. The mobile booking, wallet, and payment requests use the same stored FitPod session as sign-in.
+
 ## Android development
 
 Use the normal local ARM64 development APK and start Metro with `EXPO_NO_DOTENV=1`, `EXPO_OFFLINE=1`, `EXPO_NO_TELEMETRY=1`, `EXPO_PUBLIC_API_URL=http://127.0.0.1:5001/api`, and `expo start --dev-client --localhost --port 8096`. Keep `FITPOD_ISOLATED_ENTRY` unset for the normal app. The isolated tools own their separate entry points and ports. On the selected USB phone, map ports with `adb -s <device> reverse --no-rebind tcp:8096 tcp:8096` and `adb -s <device> reverse --no-rebind tcp:5001 tcp:5001`. Verify the existing installation signer before an approved update. The integration uses package `com.fitpod.customer` and SHA-1 `5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25` for the debug certificate. The local development APK intentionally uses Metro for JavaScript.

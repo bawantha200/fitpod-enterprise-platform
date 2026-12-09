@@ -12,6 +12,12 @@ async function provisionCustomer(client, { name, email, passwordHash, phone }) {
      RETURNING id, phone, height, weight`,
     [user.id, phone || null]
   );
+  await client.query(
+    `INSERT INTO public.wallets (customer_id, balance)
+     VALUES ($1, 0)
+     ON CONFLICT (customer_id) DO NOTHING`,
+    [profile.id]
+  );
   return { user, profile };
 }
 

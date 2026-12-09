@@ -483,6 +483,7 @@ function sqlFixture({ mappings = [], users = [user], profiles = [profile], owner
       if (sql.includes("FROM public.users")) return { rows: users };
       if (sql.startsWith("INSERT INTO public.users")) return { rows: [{ ...user, email: params[1] }] };
       if (sql.startsWith("INSERT INTO public.customer_profiles")) return { rows: [profile] };
+      if (sql.startsWith("INSERT INTO public.wallets")) return { rowCount: 1 };
       if (sql.startsWith("INSERT INTO public.user_auth_providers")) return { rows: [{ id: "mapping", user_id: user.id }] };
       assert.match(sql, /^(?:BEGIN|COMMIT|ROLLBACK|SELECT pg_advisory_xact_lock)/);
       return { rows: [] };
@@ -557,11 +558,11 @@ test("SQL adapter creates a new customer with shared provisioning and commits pr
   assert.equal(await login("GOOGLE", { idToken: "synthetic-token" }), "session-issued");
   const writes = statements.filter(([sql]) => sql.startsWith("INSERT"));
   assert.deepEqual(writes.map(([sql]) => sql.split(" ")[2]), [
-    "public.users", "public.customer_profiles", "public.user_auth_providers",
+    "public.users", "public.customer_profiles", "public.wallets", "public.user_auth_providers",
   ]);
   assert.deepEqual(writes.map(([, params]) => params), [
     [user.name, "test@gmail.com", "synthetic-password-hash", "CUSTOMER", "ACTIVE"],
-    [user.id, null], [user.id, "GOOGLE", googleClaims.sub],
+    [user.id, null], [profile.id], [user.id, "GOOGLE", googleClaims.sub],
   ]);
 });
 
@@ -666,6 +667,7 @@ test("existing password registration, login and customer authorization keep thei
       assert.equal(registrationPayload.user.id, user.id);
       assert.equal(jwt.verify(registrationPayload.token, process.env.JWT_SECRET).userType, "CUSTOMER");
       assert.equal(registration.statements.at(-2)[0], "COMMIT");
+      assert.deepEqual(registration.statements.find(([sql]) => sql.startsWith("INSERT INTO public.wallets"))?.[1], [profile.id]);
 
       const response = await post("/api/auth/login", { email: ` ${user.email.toUpperCase()} `, password });
       assert.equal(response.status, 200);

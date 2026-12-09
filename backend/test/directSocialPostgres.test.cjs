@@ -31,6 +31,9 @@ test('real PostgreSQL enforces the auth migrations, shared challenges, identity 
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid UNIQUE NOT NULL REFERENCES public.users(id),
         phone varchar, height numeric, weight numeric
       );
+      CREATE TABLE public.wallets (
+        customer_id uuid PRIMARY KEY REFERENCES public.customer_profiles(id), balance numeric NOT NULL
+      );
       CREATE TABLE public.better_auth_user_mappings (id uuid PRIMARY KEY, fitpod_user_id uuid REFERENCES public.users(id));
     `);
     await pool.query(sql('20261204_create_user_auth_providers.sql'));

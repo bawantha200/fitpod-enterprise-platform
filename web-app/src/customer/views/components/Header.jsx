@@ -16,7 +16,7 @@ import {
 const navLinks = [
   { label: 'Home', href: '/', icon: Home, end: true },
   { label: 'Bookings', href: '/our-pod', icon: CalendarDays },
-  { label: 'Wallet', href: '/wallet', icon: Wallet },
+  // { label: 'Wallet', href: '/wallet', icon: Wallet },
   { label: 'About Us', href: '/about', icon: Info },
   { label: 'Services', href: '/services', icon: Dumbbell },
   { label: 'Cafe', href: '/cafe', icon: Coffee },
@@ -94,9 +94,10 @@ const Header = () => {
         <nav
           id="mobile-navigation"
           aria-label="Mobile navigation"
-          className="absolute inset-x-0 top-full border-b border-white/10 bg-[#0A0B09]/[0.98] px-5 pb-5 pt-3 shadow-2xl backdrop-blur-xl sm:px-8 xl:hidden"
+          className="absolute inset-x-0 top-full max-h-[calc(100vh-82px)] overflow-y-auto border-b border-white/10 bg-[#0A0B09]/[0.98] px-5 pb-5 pt-3 shadow-2xl backdrop-blur-xl sm:px-8 xl:hidden"
         >
-          <div className="mx-auto grid max-w-[720px] grid-cols-2 gap-2">
+          {/* One link under another (single column) */}
+          <div className="mx-auto flex max-w-[720px] flex-col gap-2">
             {navLinks.map(({ label, href, icon: Icon, end }) => (
               <NavLink
                 key={label}
@@ -104,14 +105,14 @@ const Header = () => {
                 end={end}
                 onClick={closeMobileMenu}
                 className={({ isActive }) =>
-                  `flex min-h-12 items-center gap-3 rounded-xl border px-3.5 py-3 text-sm font-semibold transition-colors ${
+                  `flex min-h-12 w-full items-center gap-3 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors ${
                     isActive
                       ? 'border-[#B6FF00]/25 bg-[#B6FF00]/10 text-[#B6FF00]'
                       : 'border-white/[0.06] bg-white/[0.025] text-white/80 hover:border-white/15 hover:text-white'
                   }`
                 }
               >
-                <Icon size={17} strokeWidth={1.9} />
+                <Icon size={18} strokeWidth={1.9} />
                 {label}
               </NavLink>
             ))}
@@ -121,7 +122,7 @@ const Header = () => {
             <Link
               to="/our-pod"
               onClick={closeMobileMenu}
-              className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#B6FF00] px-4 py-3 text-sm font-extrabold text-black transition hover:bg-white"
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#B6FF00] px-4 py-3 text-sm font-extrabold text-black transition hover:bg-white"
             >
               Book Your Pod <ArrowUpRight size={17} />
             </Link>
