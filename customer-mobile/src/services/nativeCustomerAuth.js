@@ -3,11 +3,27 @@ import { Platform } from 'react-native';
 import { API_BASE_URL } from '../config/api';
 import { createNativeAndroidSocialAuth } from './directSocialAuth';
 
+function isPrivateIPv4(hostname) {
+  const octets = hostname.split('.');
+  if (octets.length !== 4 || !octets.every(octet => /^(0|[1-9]\d{0,2})$/.test(octet) && Number(octet) <= 255)) {
+    return false;
+  }
+  const [first, second] = octets.map(Number);
+  return first === 10 || (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168);
+}
+
 export function nativeCustomerAuth(link) {
   const url = new URL(API_BASE_URL);
-  const loopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
-  if (url.username || url.password || url.search || url.hash ||
-      (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:'))) {
+  const authority = API_BASE_URL.match(/^https?:\/\/([^/\\?#]+)/i)?.[1];
+  // Match the configured HTTP host before URL normalization can reinterpret an IPv4 literal.
+  const httpHost = authority?.match(/^([^:]+)(?::\d+)?$/)?.[1] ?? '';
+  const loopback = httpHost === '127.0.0.1' || httpHost.toLowerCase() === 'localhost';
+  const allowDevHttp = __DEV__ && url.protocol === 'http:' && (loopback ||
+    (process.env.EXPO_PUBLIC_ALLOW_INSECURE_DEV_LAN === 'true' && isPrivateIPv4(httpHost)));
+
+  if (!authority || authority.includes('@') || /[\\?#]/.test(API_BASE_URL) ||
+      url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !allowDevHttp)) {
     throw new Error('A secure FitPod API URL is required.');
   }
   const root = url.href.replace(/\/+$/, '').replace(/\/api$/i, '');

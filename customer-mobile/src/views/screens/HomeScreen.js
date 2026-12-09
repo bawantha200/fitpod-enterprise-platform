@@ -11,6 +11,7 @@ import {
   StyleSheet,
   RefreshControl,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 
 import {
@@ -437,12 +438,9 @@ const HomeScreen = ({ navigation }) => {
             <Dumbbell size={19} color={GREEN} />
 
             <Text className="text-white text-lg font-bold ml-2">
-              {pod?.name || 'FitPod Private Fitness Pod'}
+              {selectedPod?.name || 'FitPod Private Fitness Pod'}
             </Text>
           </View>
-          <Text className="text-white text-lg font-bold">
-            {selectedPod?.name || 'FitPod Private Fitness Pod'}
-          </Text>
 
           <Text className="text-[#A0A0A0] text-xs mt-2">
             Up to 4 · Treadmill · Dumbbells · Bench · Mat
