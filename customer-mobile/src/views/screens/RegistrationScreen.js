@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Eye, EyeOff } from 'lucide-react-native';
 import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
 import apiClient from '../../services/api/apiClient';
+import { isAuthSessionRevisionCurrent, reserveAuthSessionRevision } from '../../services/authSessionService';
 
 const RegistrationScreen = () => {
   const { establishSession } = useAuthSession();
@@ -66,7 +67,9 @@ const RegistrationScreen = () => {
     }
 
     if (isLoading) return;
+    const revision = reserveAuthSessionRevision();
     setIsLoading(true);
+
     try {
       const response = await apiClient.post('/auth/register', {
         name: fullName.trim(),
@@ -95,55 +98,66 @@ const RegistrationScreen = () => {
   };
 
   /*
+      const apiRoot = API_BASE_URL.replace(/\/+$/, '').replace(/\/api$/i, '');
+      const registerUrl = `${apiRoot}/api/auth/register`;
 
-    const response = await apiClient.post('/api/auth/register', {
-      name: fullName.trim(),
-      email: email.trim().toLowerCase(),
-      password: password,
-      userType: 'CUSTOMER',
-      phone: phone.trim() || null,
-    });
+      const response = await fetch(registerUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: fullName.trim(),
+          email: normalizedEmail,
+          password: password,
+          phone: phone.trim() || null,
+        }),
+      });
 
-    const data = response.data;
+      const data = await response.json();
+      if (!isAuthSessionRevisionCurrent(revision)) return;
+      const status = Number.isInteger(response.status) && response.status >= 100 && response.status <= 599
+        ? response.status
+        : null;
+      if (status !== null) console.info('[Auth] Registration HTTP status', status);
 
-    if (!data.success) {
-      Alert.alert('Registration Failed', data.message || 'Something went wrong.');
-      return;
-    }
+      if (!response.ok || !data.success) {
+        const validationMessages = [
+          'Name, email and password are required',
+          'Password must be at least 8 characters long',
+        ];
+        const messages = {
+          400: validationMessages.includes(data.message) ? data.message : 'Check your registration details and try again.',
+          409: 'Email address already registered.',
+          429: 'Too many attempts. Please try again later.',
+        };
+        Alert.alert('Registration Failed', messages[status] || 'FitPod could not create your account. Please try again.');
+        return;
+      }
 
-    // Success
-    await AsyncStorage.setItem('authToken', data.data.token);
-    await AsyncStorage.setItem('user', JSON.stringify(data.data.user));
+      if (!data.data?.token || !data.data?.user) {
+        Alert.alert(
+          'Registration Failed',
+          'Authentication details were not received.'
+        );
+        return;
+      }
 
       // Login screen එකේ keys වලටම save කරනවා
-      await establishSession(data.data.token, data.data.user, true);
+      await establishSession(data.data.token, data.data.user, true, revision);
+      if (!isAuthSessionRevisionCurrent(revision)) return;
 
       Alert.alert('Success', 'Account created successfully!', [
         { text: 'OK' },
       ]);
-    } catch (error) {
-      console.error('REGISTER ERROR:', error);
-    Alert.alert('Success', 'Account created successfully!', [
-      { text: 'OK', onPress: () => navigation.replace('MainTabs') }
-    ]);
-
-  } catch (error) {
-    console.error('Registration Error:', error.response?.data || error.message);
-
-    if (error.response) {
-      Alert.alert(
-        'Registration Failed',
-        error.response.data?.message || 'Something went wrong.'
-      );
-    } else {
+    } catch {
+      if (!isAuthSessionRevisionCurrent(revision)) return;
+      console.warn('[Auth] Request failed.', { operation: 'registration' });
       Alert.alert(
         'Network Error',
         'Could not connect to the server. Please try again.'
       );
+    } finally {
+      setIsLoading(false);
     }
-  } finally {
-    setIsLoading(false);
-  }
   };
 
   */

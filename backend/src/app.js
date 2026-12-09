@@ -1,3 +1,4 @@
+const { METHODS } = require("node:http");
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -5,12 +6,15 @@ const rateLimit = require("express-rate-limit");
 const pool = require("./config/db");
 const { createCorsOptions } = require('./config/corsOptions');
 
+const { createAuthRouter } = require("./routes/authRoutes");
+const { createDirectSocialComposition } = require("./services/directSocialComposition");
 const walletRoutes = require("./routes/walletRoutes");
 const bookingRoutes = require("./routes/bookingRoutes");
 const friendRoutes = require("./routes/friendRoutes");
 const groupBookingRoutes = require("./routes/groupBookingRoutes");
-const authRoutes = require("./routes/authRoutes");
 const podRoutes = require("./routes/podRoutes");
+const { handleDirectSocialBodyError } = require("./controllers/directSocialController");
+const publicWebsiteContentRoutes = require("./routes/publicWebsiteContentRoutes").router;
 const bannerRoutes = require("./routes/bannerRoutes");
 
 const notFoundMiddleware = require("./middleware/notFoundMiddleware");
@@ -26,8 +30,55 @@ const corsOptions = createCorsOptions();
 app.use(cors(corsOptions));
 app.options(/.*/, cors(corsOptions));
 
+const directSocialPath = /^\/api\/auth\/(?:google(?:\/nonce|\/link)?|facebook(?:\/link)?)\/?$/i;
+const directSocialLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 10,
+  skip: req => req.method !== "POST",
+  message: { success: false, message: "Too many social sign-in attempts. Please try again after a minute." },
+});
+const parseSocialJson = express.json({ limit: "40kb", inflate: false });
+app.use(directSocialPath, (req, res, next) => {
+  if (req.method === "POST") res.set("Cache-Control", "no-store");
+  next();
+}, directSocialLimiter, (req, res, next) => {
+  if (req.method !== "POST") return next();
+  if (req.is(["*/*"]) && !req.is("application/json")) {
+    return handleDirectSocialBodyError({ status: 415 }, req, res, next);
+  }
+  return parseSocialJson(req, res, next);
+}, handleDirectSocialBodyError);
+
+// Parse CMS requests with a smaller limit before the global JSON parser.
+app.use("/api/admin/website-contents", express.json({ limit: "256kb" }));
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+
+
+app.use((req, res, next) => {
+  const startedAt = performance.now();
+  const method = METHODS.includes(req.method) ? req.method : "UNKNOWN";
+
+  res.once("finish", () => {
+    // Express stores the registered route template here, without request values.
+    const route = typeof req.route?.path === "string" ? req.route.path : null;
+    console.info("HTTP request", {
+      method,
+      route,
+      status: res.statusCode,
+      durationMs: Math.round(performance.now() - startedAt),
+    });
+  });
+
+  if (/^\/api\/(admin\/)?website-contents(?:\/|$)/.test(req.path)) {
+    console.log("CMS request body omitted");
+  } else if (req.method === "POST" && /^\/api\/auth\/(google|facebook)$/.test(req.path)) {
+    console.log("Request Body: [social authentication credentials redacted]");
+  } else {
+    console.log('Request Body:', req.body);
+  }
+  next();
+});
 
 
 const generalLimiter = rateLimit({
@@ -79,7 +130,9 @@ app.use("/api/friends", friendRoutes);
 
 app.use("/api/group-bookings", groupBookingRoutes);
 app.use("/api/pods", podRoutes);
-app.use("/api/auth", authLimiter, authRoutes); 
+app.use("/api/auth", authLimiter, createAuthRouter(createDirectSocialComposition(pool)));
+app.use("/api/website-contents", publicWebsiteContentRoutes);
+
 app.use("/api/banners", bannerRoutes);
 // ==========================================
 // 4. Error Handling

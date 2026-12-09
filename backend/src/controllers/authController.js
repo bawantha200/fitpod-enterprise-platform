@@ -26,9 +26,10 @@ const register = async (req, res, next) => {
     );
 
   } catch (error) {
-    console.error("REGISTER ERROR:", error);
+    res.status(error.statusCode || 500);
+    console.error("Authentication request failed", { operation: "register", status: res.statusCode });
 
-    return res.status(error.statusCode || 500).json(
+    return res.json(
       apiResponse(
         false,
         error.message || "Registration failed",
@@ -60,9 +61,10 @@ const login = async (req, res, next) => {
     );
 
   } catch (error) {
-    console.error("LOGIN ERROR:", error);
+    res.status(error.statusCode || 500);
+    console.error("Authentication request failed", { operation: "login", status: res.statusCode });
 
-    return res.status(error.statusCode || 500).json(
+    return res.json(
       apiResponse(
         false,
         error.message || "Login failed",
@@ -91,9 +93,10 @@ const getMe = async (req, res, next) => {
     );
 
   } catch (error) {
-    console.error("GET CURRENT USER ERROR:", error);
+    res.status(error.statusCode || 500);
+    console.error("Authentication request failed", { operation: "get_current_user", status: res.statusCode });
 
-    return res.status(error.statusCode || 500).json(
+    return res.json(
       apiResponse(
         false,
         error.message || "Failed to fetch user",
@@ -103,18 +106,19 @@ const getMe = async (req, res, next) => {
   }
 };
 
-const socialLogin = provider => async (req, res) => {
+const logout = async (req, res) => {
+  res.set("Cache-Control", "no-store");
   try {
-    const result = await authService.socialLogin(provider, req.body || {});
-    return res.status(200).json(
-      apiResponse(true, `${provider} authentication successful`, result)
-    );
+    await authService.revokeSession(req.headers.authorization);
+    return res.status(200).json(apiResponse(true, "Logout successful", null));
   } catch (error) {
-    // Provider tokens and secrets are intentionally never logged.
     const statusCode = error.statusCode || 500;
-    const data = error.code ? { code: error.code } : null;
     return res.status(statusCode).json(
-      apiResponse(false, error.message || "Social authentication failed", data)
+      apiResponse(
+        false,
+        statusCode < 500 ? error.message : "Logout could not be completed. Please try again.",
+        null
+      )
     );
   }
 };
@@ -126,6 +130,5 @@ module.exports = {
   register,
   login,
   getMe,
-  googleLogin: socialLogin("GOOGLE"),
-  facebookLogin: socialLogin("FACEBOOK"),
+  logout,
 };

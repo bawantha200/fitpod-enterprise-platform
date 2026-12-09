@@ -169,23 +169,27 @@ test('customer auth rejects requests without a bearer token', () => {
   assert.equal(responseCode, 401);
 });
 
-const callCustomerAuth = (authorization) => {
+const callCustomerAuth = async (authorization) => {
   let responseCode;
   let nextCalled = false;
   let requestUser;
   const req = { headers: authorization ? { authorization } : {} };
   const res = { status(code) { responseCode = code; return this; }, json() { return this; } };
-  requireCustomerAuth(req, res, () => { nextCalled = true; requestUser = req.user; });
+  await requireCustomerAuth(req, res, (error) => {
+    if (error) throw error;
+    nextCalled = true;
+    requestUser = req.user;
+  });
   return { responseCode, nextCalled, requestUser };
 };
 
-test('customer auth rejects an invalid signature and expired token', () => {
+test('customer auth rejects an invalid signature and expired token', async () => {
   const originalSecret = process.env.JWT_SECRET;
   process.env.JWT_SECRET = 'booking-review-test-secret';
   try {
-    const invalid = callCustomerAuth('Bearer not-a-valid-jwt');
+    const invalid = await callCustomerAuth('Bearer not-a-valid-jwt');
     const expiredToken = jwt.sign({ userId: '55555555-5555-4555-8555-555555555555', userType: 'CUSTOMER' }, process.env.JWT_SECRET, { expiresIn: -1 });
-    const expired = callCustomerAuth(`Bearer ${expiredToken}`);
+    const expired = await callCustomerAuth(`Bearer ${expiredToken}`);
     assert.equal(invalid.responseCode, 401);
     assert.equal(expired.responseCode, 401);
   } finally {
@@ -194,17 +198,29 @@ test('customer auth rejects an invalid signature and expired token', () => {
   }
 });
 
-test('customer auth accepts the existing login token shape and rejects non-customer roles', () => {
+test('customer auth accepts an active customer token and rejects revoked or non-customer tokens', async (t) => {
   const originalSecret = process.env.JWT_SECRET;
   process.env.JWT_SECRET = 'booking-review-test-secret';
   try {
-    const token = jwt.sign({ userId: '55555555-5555-4555-8555-555555555555', email: 'customer@example.test', userType: 'CUSTOMER' }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    const result = callCustomerAuth(`Bearer ${token}`);
+    const userId = '55555555-5555-4555-8555-555555555555';
+    const token = jwt.sign({ userId, email: 'customer@example.test', userType: 'CUSTOMER' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    let revoked = false;
+    const query = t.mock.method(pool, 'query', async (sql, params) => {
+      if (sql.includes('revoked_auth_sessions')) return { rowCount: Number(revoked) };
+      assert.match(sql, /JOIN customer_profiles/);
+      assert.deepEqual(params, [userId]);
+      return { rowCount: 1, rows: [{ id: userId }] };
+    });
+    const result = await callCustomerAuth(`Bearer ${token}`);
     assert.equal(result.nextCalled, true);
-    assert.equal(result.requestUser.id, '55555555-5555-4555-8555-555555555555');
+    assert.equal(result.requestUser.id, userId);
+
+    revoked = true;
+    assert.equal((await callCustomerAuth(`Bearer ${token}`)).responseCode, 401);
 
     const staffToken = jwt.sign({ userId: '66666666-6666-4666-8666-666666666666', userType: 'STAFF' }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    assert.equal(callCustomerAuth(`Bearer ${staffToken}`).responseCode, 401);
+    assert.equal((await callCustomerAuth(`Bearer ${staffToken}`)).responseCode, 401);
+    assert.equal(query.mock.callCount(), 3);
   } finally {
     if (originalSecret === undefined) delete process.env.JWT_SECRET;
     else process.env.JWT_SECRET = originalSecret;

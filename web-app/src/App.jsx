@@ -16,6 +16,12 @@ import BookingManagementPage from './admin/views/pages/BookingManagementPage';
 import WalletPage from './customer/views/pages/WalletPage';
 import LoginPage from './customer/views/pages/LoginPage';
 import CustomerLayout from './customer/views/components/CustomerLayout';
+import { getCafeInventoryRoutes } from './cafe-inventory';
+import UserManagementPage from './admin/views/pages/UserManagementPage';
+import PromotionManagementPage from './admin/views/pages/PromotionManagementPage';
+import AuditLogsPage from './admin/views/pages/AuditLogsPage';
+import PageSettingsPage from './admin/views/pages/PageSettingsPage';
+import { CustomerWebsiteContentBoundary } from './customer/viewmodels/WebsiteContentProvider';
 
 
 function App() {
@@ -23,6 +29,7 @@ function App() {
     <BrowserRouter>
       <Routes>
         <Route element={<CustomerLayout />}>
+        <Route element={<CustomerWebsiteContentBoundary />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/about" element={<AboutUsPage />} />
           <Route path="/services" element={<ServicesPage />} />
@@ -35,19 +42,26 @@ function App() {
         <Route path="/login" element={<LoginPage />} />
 
         {/* Admin section: every page inside shows the sidebar and top bar */}
+        </Route>
+
+      
         <Route path="/admin" element={<AdminLayout />}>
-
-          {/* /admin ගිය විට Dashboard එකට redirect වෙනවා */}
           <Route index element={<Navigate to="dashboard" replace />} />
-
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="pods" element={<PodManagementPage />} />
           <Route path="bookings" element={<BookingManagementPage />} />
-
+          <Route path="users" element={<UserManagementPage />} />
+          <Route path="promotions" element={<PromotionManagementPage />} />
+          <Route path="page-settings" element={<PageSettingsPage />} />
+          <Route path="audit-logs" element={<AuditLogsPage />} />
           <Route path="*" element={<ComingSoonPage />} />
 
           </Route>
+        <Route path="/wallet" element={<WalletPage />} />
+
+        {getCafeInventoryRoutes()}
       </Routes>
+    
     </BrowserRouter>
   );
 }

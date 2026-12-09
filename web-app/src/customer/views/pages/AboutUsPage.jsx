@@ -9,6 +9,7 @@ import {
 
 import Header from '../components/Header';
 import Footer from '../components/Footer';
+import { useWebsiteContent } from '../../viewmodels/WebsiteContentProvider';
 
 const GREEN = '#B6FF00';
 const BACKGROUND = '#0A0A0A';
@@ -19,6 +20,9 @@ const LIGHT = '#D8D8D8';
 const OLIVE = '#263018';
 
 const AboutUsPage = () => {
+  const content = useWebsiteContent('about')?.sections;
+  const conceptHeadingParts = (content?.concept?.heading || "Privacy isn't an upgrade. It's the whole idea.")
+    .split(/(?<=\.)\s+/);
   const buttonPrimary =
     'inline-flex min-h-12 items-center justify-center gap-2 rounded-[10px] bg-[#B6FF00] px-5 py-3.5 text-[13px] font-semibold tracking-[0.3px] text-black transition-all duration-200 hover:-translate-y-1 hover:bg-[#A5E600]';
 
@@ -42,34 +46,33 @@ const AboutUsPage = () => {
               className="mb-6 text-xs font-bold tracking-[0.3em]"
               style={{ color: GREEN }}
             >
-              ABOUT FITPOD
+              {content?.hero?.eyebrow || 'ABOUT FITPOD'}
             </p>
 
             <h1 className="max-w-xl text-5xl font-black leading-[1.05] tracking-tight md:text-6xl lg:text-7xl">
-              MORE SPACE
+              {content?.hero?.headingLine1 || 'MORE SPACE'}
               <br />
-              FOR <span style={{ color: GREEN }}>YOU.</span>
+              {(content?.hero?.headingLine2 || 'FOR YOU.').split(' ').slice(0, -1).join(' ')}{' '}
+              <span style={{ color: GREEN }}>{(content?.hero?.headingLine2 || 'FOR YOU.').split(' ').at(-1)}</span>
             </h1>
 
             <p
               className="mt-8 max-w-lg text-base leading-8 md:text-lg"
               style={{ color: MUTED }}
             >
-              Fitness should feel personal. We are creating a more
-              considered way to move in Sri Lanka: a private smart gym
-              pod, reserved for you and the people you choose.
+              {content?.hero?.description || 'Fitness should feel personal. We are creating a more considered way to move in Sri Lanka: a private smart gym pod, reserved for you and the people you choose.'}
             </p>
 
             <a href="/our-pod" className={`${buttonPrimary} mt-10`}>
-              Explore Our Pod
+              {content?.hero?.ctaLabel || 'Explore Our Pod'}
               <ArrowUpRight size={18} />
             </a>
           </div>
 
           <div className="relative">
             <img
-              src="https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=1200&q=85"
-              alt="Modern private fitness space"
+              src={content?.hero?.image || 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=1200&q=85'}
+              alt={content?.hero?.imageAlt || 'Modern private fitness space'}
               className="relative z-10 h-[350px] w-full object-cover md:h-[430px]"
             />
 
@@ -90,14 +93,12 @@ const AboutUsPage = () => {
                   className="mb-6 text-xs font-bold tracking-[0.3em]"
                   style={{ color: GREEN }}
                 >
-                  NOT ANOTHER CROWDED GYM
+                  {content?.concept?.eyebrow || 'NOT ANOTHER CROWDED GYM'}
                 </p>
 
                 <h2 className="max-w-xl text-4xl font-black leading-tight md:text-5xl">
-                  Privacy isn't an upgrade.
-                  <span style={{ color: GREEN }}>
-                    {' '}It's the whole idea.
-                  </span>
+                  {conceptHeadingParts[0]}
+                  {conceptHeadingParts.length > 1 && <span style={{ color: GREEN }}> {conceptHeadingParts.slice(1).join(' ')}</span>}
                 </h2>
               </div>
 
@@ -106,10 +107,7 @@ const AboutUsPage = () => {
                   className="text-base leading-8 md:text-lg"
                   style={{ color: MUTED }}
                 >
-                  FitPod is a fully equipped workout space you reserve
-                  for a fixed session. Train alone or with selected
-                  friends, without sharing your pod with strangers.
-                  Your time, your people, your privacy.
+                  {content?.concept?.description || 'FitPod is a fully equipped workout space you reserve for a fixed session. Train alone or with selected friends, without sharing your pod with strangers. Your time, your people, your privacy.'}
                 </p>
               </div>
             </div>
@@ -119,11 +117,7 @@ const AboutUsPage = () => {
               style={{ borderColor: BORDER }}
             >
               <h3 className="text-3xl font-black leading-tight md:text-4xl">
-                Less waiting.
-                <br />
-                Less noise.
-                <br />
-                <span style={{ color: GREEN }}>More you.</span>
+                {(content?.concept?.secondaryStatement || 'Less waiting.\nLess noise.\nMore you.').split('\n').map((line, index) => <React.Fragment key={line}>{index > 0 && <br />}{index === 2 ? <span style={{ color: GREEN }}>{line}</span> : line}</React.Fragment>)}
               </h3>
 
               <div>
@@ -131,24 +125,21 @@ const AboutUsPage = () => {
                   className="text-base leading-8"
                   style={{ color: MUTED }}
                 >
-                  Book your preferred session, arrive at your scheduled
-                  time, and enjoy your own private workout environment.
-                  With smart access and a dedicated space, you can focus
-                  on what matters most — your fitness journey.
+                  {content?.concept?.supportingDescription || 'Book your preferred session, arrive at your scheduled time, and enjoy your own private workout environment. With smart access and a dedicated space, you can focus on what matters most — your fitness journey.'}
                 </p>
 
                 <div className="mt-8 flex flex-wrap gap-6">
                   <div className="flex items-center gap-3">
                     <ShieldCheck size={22} style={{ color: GREEN }} />
                     <span className="text-sm font-semibold">
-                      Private Space
+                      {content?.concept?.featureLabels?.[0] || 'Private Space'}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-3">
                     <Clock size={22} style={{ color: GREEN }} />
                     <span className="text-sm font-semibold">
-                      Flexible Sessions
+                      {content?.concept?.featureLabels?.[1] || 'Flexible Sessions'}
                     </span>
                   </div>
                 </div>
@@ -164,13 +155,13 @@ const AboutUsPage = () => {
               className="mb-5 text-xs font-bold tracking-[0.3em]"
               style={{ color: GREEN }}
             >
-              WHAT MOVES US
+              {content?.missionVision?.eyebrow || 'WHAT MOVES US'}
             </p>
 
             <h2 className="text-4xl font-black md:text-5xl">
-              A better experience,
+              {(content?.missionVision?.heading || 'A better experience,\nfrom the inside out.').split('\n')[0]}
               <br className="hidden md:block" />
-              from the inside out.
+              {(content?.missionVision?.heading || 'A better experience,\nfrom the inside out.').split('\n')[1]}
             </h2>
           </div>
 
@@ -198,20 +189,18 @@ const AboutUsPage = () => {
                 className="mb-4 text-xs font-bold tracking-[0.25em]"
                 style={{ color: GREEN }}
               >
-                OUR MISSION
+                {content?.missionVision?.cards?.[0]?.label || 'OUR MISSION'}
               </p>
 
               <h3 className="mb-5 text-3xl font-black">
-                Make fitness personal.
+                {content?.missionVision?.cards?.[0]?.title || 'Make fitness personal.'}
               </h3>
 
               <p
                 className="max-w-md text-sm leading-8 md:text-base"
                 style={{ color: MUTED }}
               >
-                To make fitness more comfortable, accessible, and
-                personal by providing private, smart, and fully equipped
-                workout spaces that fit different lifestyles.
+                {content?.missionVision?.cards?.[0]?.description || 'To make fitness more comfortable, accessible, and personal by providing private, smart, and fully equipped workout spaces that fit different lifestyles.'}
               </p>
             </div>
 
@@ -237,20 +226,18 @@ const AboutUsPage = () => {
                 className="mb-4 text-xs font-bold tracking-[0.25em]"
                 style={{ color: GREEN }}
               >
-                OUR VISION
+                {content?.missionVision?.cards?.[1]?.label || 'OUR VISION'}
               </p>
 
               <h3 className="mb-5 text-3xl font-black">
-                Wellness that fits your life.
+                {content?.missionVision?.cards?.[1]?.title || 'Wellness that fits your life.'}
               </h3>
 
               <p
                 className="max-w-md text-sm leading-8 md:text-base"
                 style={{ color: MUTED }}
               >
-                To redefine the fitness experience in Sri Lanka through
-                convenient private workout spaces and a more thoughtful
-                approach to everyday wellness.
+                {content?.missionVision?.cards?.[1]?.description || 'To redefine the fitness experience in Sri Lanka through convenient private workout spaces and a more thoughtful approach to everyday wellness.'}
               </p>
             </div>
 
@@ -263,8 +250,8 @@ const AboutUsPage = () => {
 
             <div className="relative">
               <img
-                src="https://images.unsplash.com/photo-1490645935967-10de6ba17061?w=1200&q=85"
-                alt="Fresh healthy food and nutrition"
+                src={content?.cafePromotion?.image || 'https://images.unsplash.com/photo-1490645935967-10de6ba17061?w=1200&q=85'}
+                alt={content?.cafePromotion?.imageAlt || 'Fresh healthy food and nutrition'}
                 className="h-[350px] w-full object-cover md:h-[430px]"
               />
 
@@ -279,25 +266,22 @@ const AboutUsPage = () => {
                 className="mb-6 text-xs font-bold tracking-[0.3em]"
                 style={{ color: GREEN }}
               >
-                TRAIN WELL. FEEL WELL.
+                {content?.cafePromotion?.eyebrow || 'TRAIN WELL. FEEL WELL.'}
               </p>
 
               <h2 className="text-4xl font-black leading-tight md:text-5xl">
-                Your workout is just the beginning.
+                {content?.cafePromotion?.heading || 'Your workout is just the beginning.'}
               </h2>
 
               <p
                 className="mt-7 text-base leading-8"
                 style={{ color: MUTED }}
               >
-                A great fitness journey goes beyond the workout.
-                Complement your training with fresh juices, smoothies,
-                and nutritious options at our natural nutrition cafe.
-                Because feeling good starts from within.
+                {content?.cafePromotion?.description || 'A great fitness journey goes beyond the workout. Complement your training with fresh juices, smoothies, and nutritious options at our natural nutrition cafe. Because feeling good starts from within.'}
               </p>
 
               <a href="/cafe" className={`${buttonOutline} mt-9`}>
-                Explore Our Cafe
+                {content?.cafePromotion?.ctaLabel || 'Explore Our Cafe'}
                 <ArrowUpRight size={18} />
               </a>
             </div>
@@ -314,27 +298,26 @@ const AboutUsPage = () => {
             className="mb-6 text-xs font-bold tracking-[0.3em]"
             style={{ color: GREEN }}
           >
-            MAKE ROOM FOR YOUR NEXT CHAPTER
+            {content?.closingCta?.eyebrow || 'MAKE ROOM FOR YOUR NEXT CHAPTER'}
           </p>
 
           <h2 className="mx-auto max-w-3xl text-4xl font-black leading-tight md:text-6xl">
-            YOUR SPACE IS
-            <span style={{ color: GREEN }}> WAITING.</span>
+            {content?.closingCta?.headingLine1 || 'YOUR SPACE IS'}
+            <span style={{ color: GREEN }}> {content?.closingCta?.headingLine2 || 'WAITING.'}</span>
           </h2>
 
           <p
             className="mx-auto mt-6 max-w-xl text-sm leading-7 md:text-base"
             style={{ color: LIGHT }}
           >
-            Your fitness journey deserves a space of its own.
-            Make your next move with FitPod.
+            {content?.closingCta?.description || 'Your fitness journey deserves a space of its own. Make your next move with FitPod.'}
           </p>
 
           <a
             href="/customer/login"
             className={`${buttonPrimary} mt-10`}
           >
-            Book Your Pod
+            {content?.closingCta?.buttonLabel || 'Book Your Pod'}
             <ArrowUpRight size={18} />
           </a>
         </section>

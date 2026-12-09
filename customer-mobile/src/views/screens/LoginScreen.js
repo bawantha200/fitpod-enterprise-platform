@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
   TextInput,
   TouchableOpacity,
+  ActivityIndicator,
   StatusBar,
   KeyboardAvoidingView,
   Platform,
@@ -14,14 +15,26 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Mail, Lock, Eye, EyeOff } from 'lucide-react-native';
 import { API_BASE_URL } from '../../config/api';
 import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
+import { isAuthSessionRevisionCurrent, reserveAuthSessionRevision } from '../../services/authSessionService';
+import { directSocialFeedback } from '../../services/directSocialAuth';
+import { nativeCustomerAuth } from '../../services/nativeCustomerAuth';
 
-const LoginScreen = ({ navigation }) => {
+const LoginScreen = ({ navigation, isolatedAuth }) => {
   const { establishSession } = useAuthSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [activeProvider, setActiveProvider] = useState(null);
+  const loginInProgress = useRef(false);
+  const mounted = useRef(true);
+  const isBusy = isLoading || Boolean(activeProvider);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const showMessage = (title, message) => {
     if (Platform.OS === 'web') {
@@ -32,6 +45,7 @@ const LoginScreen = ({ navigation }) => {
   };
 
   const handleLogin = async () => {
+    if (loginInProgress.current) return;
     const normalizedEmail = email.trim().toLowerCase();
 
     if (!normalizedEmail || !password) {
@@ -44,7 +58,8 @@ const LoginScreen = ({ navigation }) => {
       return;
     }
 
-    if (isLoading) return;
+    const revision = reserveAuthSessionRevision();
+    loginInProgress.current = true;
     setIsLoading(true);
 
     try {
@@ -59,15 +74,32 @@ const LoginScreen = ({ navigation }) => {
           password: password,
         }),
       });
+      const credentials = { email: normalizedEmail, password };
+      const loginPath = '/api/auth/login';
+      const apiRoot = API_BASE_URL.replace(/\/+$/, '').replace(/\/api$/i, '');
+      const response = isolatedAuth
+        ? await isolatedAuth.post(loginPath, credentials)
+        : await fetch(`${apiRoot}${loginPath}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(credentials),
+        });
 
       const result = await response.json();
-      console.log('LOGIN STATUS:', response.status);
+      if (!isAuthSessionRevisionCurrent(revision)) return;
+      const status = Number.isInteger(response.status) && response.status >= 100 && response.status <= 599
+        ? response.status
+        : null;
+      if (status !== null) console.info('[Auth] Password login HTTP status', status);
 
       if (!response.ok || !result.success) {
-        showMessage(
-          'Login Failed',
-          result.message || 'Invalid email or password.'
-        );
+        const messages = {
+          400: 'Check your email and password and try again.',
+          401: 'Invalid email or password.',
+          403: 'Your account is not active. Please contact support.',
+          429: 'Too many attempts. Please try again later.',
+        };
+        showMessage('Login Failed', messages[status] || 'FitPod could not sign you in. Please try again.');
         return;
       }
 
@@ -82,18 +114,43 @@ const LoginScreen = ({ navigation }) => {
         return;
       }
 
-      await establishSession(token, user, rememberMe);
-
-      console.log('LOGIN SUCCESSFUL');
-    } catch (error) {
-      console.error('LOGIN FETCH ERROR:', error);
+      await establishSession(token, user, rememberMe, revision);
+    } catch {
+      if (!isAuthSessionRevisionCurrent(revision)) return;
+      console.warn('[Auth] Request failed.', { operation: 'password_login' });
       showMessage(
         'Connection Error',
-        error.message ||
-          'Unable to connect to the server. Please check your connection.'
+        'Unable to complete sign-in. Check your connection and try again.'
       );
     } finally {
-      setIsLoading(false);
+      loginInProgress.current = false;
+      if (mounted.current) setIsLoading(false);
+    }
+  };
+
+  const handleSocialLogin = async provider => {
+    if (loginInProgress.current) return;
+    const revision = reserveAuthSessionRevision();
+    const isCurrent = () => mounted.current && isAuthSessionRevisionCurrent(revision);
+    const label = provider === 'google' ? 'Google' : 'Facebook';
+    loginInProgress.current = true;
+    setActiveProvider(provider);
+
+    try {
+      const result = await (isolatedAuth || nativeCustomerAuth()).signIn(provider, isCurrent);
+      if (!isCurrent()) return;
+      if (result.status === 'cancelled') {
+        showMessage(`${label} Sign-In Cancelled`, 'You can try again whenever you are ready.');
+        return;
+      }
+
+      await establishSession(result.token, result.user, true, revision);
+    } catch (error) {
+      if (!isCurrent()) return;
+      showMessage(...directSocialFeedback(provider, error));
+    } finally {
+      loginInProgress.current = false;
+      if (mounted.current) setActiveProvider(null);
     }
   };
 
@@ -239,11 +296,11 @@ const LoginScreen = ({ navigation }) => {
           {/* Login Button */}
           <TouchableOpacity
             className={`h-[58px] rounded-[15px] bg-[#C6FF4A] flex-row items-center justify-center ${
-              isLoading ? 'opacity-60' : ''
+              isBusy ? 'opacity-60' : ''
             }`}
             onPress={handleLogin}
             activeOpacity={0.8}
-            disabled={isLoading}
+            disabled={isBusy}
           >
             <Text className="text-[#090909] text-base font-bold">
               {isLoading ? 'Please wait...' : 'Login'}
@@ -267,32 +324,34 @@ const LoginScreen = ({ navigation }) => {
           {/* Social Buttons */}
           <View className="gap-[14px]">
             <TouchableOpacity
-              className="h-14 rounded-[14px] border border-[#303030] bg-[#171717] flex-row items-center justify-center"
-              onPress={() =>
-                showMessage('Google', 'Google sign-in will be added soon.')
-              }
+              className={`h-14 rounded-[14px] border border-[#303030] bg-[#171717] flex-row items-center justify-center ${activeProvider === 'google' ? 'opacity-60' : ''}`}
+              onPress={() => handleSocialLogin('google')}
+              disabled={isBusy}
               activeOpacity={0.7}
             >
-              <Text className="text-white text-[19px] font-bold mr-[13px]">
-                G
-              </Text>
+              {activeProvider === 'google' ? (
+                <ActivityIndicator color="#C6FF4A" style={{ marginRight: 10 }} />
+              ) : (
+                <Text className="text-white text-[19px] font-bold mr-[13px]">G</Text>
+              )}
               <Text className="text-white text-sm font-semibold">
-                Continue with Google
+                {activeProvider === 'google' ? 'Connecting to Google...' : 'Continue with Google'}
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               className="h-14 rounded-[14px] border border-[#303030] bg-[#171717] flex-row items-center justify-center"
-              onPress={() =>
-                showMessage('Facebook', 'Facebook sign-in will be added soon.')
-              }
+              onPress={() => handleSocialLogin('facebook')}
+              disabled={isBusy}
               activeOpacity={0.7}
             >
-              <Text className="text-white text-[22px] font-bold mr-[13px]">
-                f
-              </Text>
+              {activeProvider === 'facebook' ? (
+                <ActivityIndicator color="#C6FF4A" style={{ marginRight: 10 }} />
+              ) : (
+                <Text className="text-white text-[22px] font-bold mr-[13px]">f</Text>
+              )}
               <Text className="text-white text-sm font-semibold">
-                Continue with Facebook
+                {activeProvider === 'facebook' ? 'Connecting to Facebook...' : 'Continue with Facebook'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -304,6 +363,7 @@ const LoginScreen = ({ navigation }) => {
             </Text>
             <TouchableOpacity
               onPress={() => navigation.navigate('Registration')}
+              disabled={isBusy}
               activeOpacity={0.7}
             >
               <Text className="text-[#C6FF4A] text-sm font-bold">Sign Up</Text>

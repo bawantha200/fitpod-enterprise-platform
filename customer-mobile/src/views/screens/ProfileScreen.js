@@ -1,13 +1,13 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  BackHandler,
+  Modal,
   View,
   Text,
   ScrollView,
   TouchableOpacity,
   Switch,
-  Alert,
-  Platform,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -16,6 +16,18 @@ import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
 const ProfileScreen = () => {
   const navigation = useNavigation();
   const { user: sessionUser, signOut } = useAuthSession();
+  const [logoutVisible, setLogoutVisible] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
+
+  useEffect(() => {
+    if (!logoutVisible) return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!loggingOut) setLogoutVisible(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [logoutVisible, loggingOut]);
 
   const [bookingNotifications, setBookingNotifications] = useState(true);
   const [offersNotifications, setOffersNotifications] = useState(false);
@@ -26,31 +38,16 @@ const ProfileScreen = () => {
   };
 
   const handleLogout = async () => {
-    const logoutAction = async () => {
-      try {
-        await signOut();
-      } catch (error) {
-        console.log('Logout Error:', error);
-        Alert.alert('Error', 'Unable to logout. Please try again.');
-      }
-    };
-
-    if (Platform.OS === 'web') {
-      const confirmed = window.confirm('Are you sure you want to logout?');
-      if (confirmed) await logoutAction();
-    } else {
-      Alert.alert(
-        'Logout',
-        'Are you sure you want to logout?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Logout',
-            style: 'destructive',
-            onPress: logoutAction,
-          },
-        ]
-      );
+    if (loggingOut) return;
+    setLoggingOut(true);
+    setLogoutError('');
+    try {
+      await signOut();
+      setLogoutVisible(false);
+    } catch (error) {
+      setLogoutError(error?.message || 'Unable to log out. Please check your connection and try again.');
+    } finally {
+      setLoggingOut(false);
     }
   };
 
@@ -255,6 +252,9 @@ const ProfileScreen = () => {
               subtitle="Keep your account secure"
               icon="lock-closed-outline"
             />
+            <TouchableOpacity className="py-4" onPress={() => navigation.navigate('LinkProvider')}>
+              <Text className="text-white text-sm font-semibold">Link Google or Facebook</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -313,7 +313,7 @@ const ProfileScreen = () => {
         <View className="px-6 mt-10">
           <TouchableOpacity
             activeOpacity={0.8}
-            onPress={handleLogout}
+            onPress={() => { setLogoutError(''); setLogoutVisible(true); }}
             className="flex-row items-center justify-center bg-[#251313] border border-[#512323] rounded-xl py-4"
           >
             <MaterialCommunityIcons
@@ -334,6 +334,49 @@ const ProfileScreen = () => {
           </Text>
         </View>
       </ScrollView>
+      <Modal
+        visible={logoutVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => { if (!loggingOut) setLogoutVisible(false); }}
+      >
+        <View className="flex-1 bg-black/75 items-center justify-center px-6">
+          <View className="w-full max-w-md bg-[#151515] border border-[#343D20] rounded-3xl p-6">
+            <View className="w-14 h-14 rounded-2xl bg-[#252D17] items-center justify-center self-center mb-5">
+              <MaterialCommunityIcons name="logout" size={26} color="#C6F135" />
+            </View>
+            <Text className="text-white text-xl font-bold text-center">Are you sure?</Text>
+            <Text className="text-gray-400 text-sm text-center mt-3 leading-5">
+              Are you sure you want to log out of your FitPod account?
+            </Text>
+            {!!logoutError && (
+              <Text accessibilityRole="alert" className="text-[#FF7777] text-sm text-center mt-4">
+                {logoutError}
+              </Text>
+            )}
+            <View className="flex-row mt-7">
+              <TouchableOpacity
+                accessibilityRole="button"
+                disabled={loggingOut}
+                onPress={() => setLogoutVisible(false)}
+                className="flex-1 rounded-xl border border-[#383838] py-3.5 items-center mr-3"
+              >
+                <Text className="text-white font-semibold">Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="button"
+                disabled={loggingOut}
+                onPress={handleLogout}
+                className="flex-1 rounded-xl bg-[#C6F135] py-3.5 items-center"
+              >
+                <Text className="text-[#090909] font-bold">
+                  {loggingOut ? 'Logging out…' : 'Yes, Logout'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
