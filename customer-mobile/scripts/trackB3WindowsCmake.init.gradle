@@ -1,0 +1,27 @@
+// Optional Windows-only staging for the local debug build. The native source tree stays in place.
+def stagingRoot = System.getProperty('fitpod.trackb3.cmakeRoot')
+def cmakeVersion = System.getProperty('fitpod.trackb3.cmakeVersion')
+if (System.getProperty('fitpod.trackb42.separateBuild') == 'true') {
+  gradle.beforeProject { project ->
+    if (project.path == ':app') {
+      project.layout.buildDirectory.set(project.layout.projectDirectory.dir('build/track-b42'))
+    }
+  }
+}
+if (stagingRoot) {
+  gradle.beforeProject { project ->
+    ['com.android.application', 'com.android.library'].each { pluginId ->
+      project.pluginManager.withPlugin(pluginId) {
+        project.extensions.getByName('androidComponents').finalizeDsl { android ->
+          def cmake = android.externalNativeBuild.cmake
+          // React Native assigns the app's CMakeLists during its own finalizeDsl callback.
+          if (pluginId == 'com.android.application' || cmake.path) {
+            cmake.buildStagingDirectory = new File(stagingRoot, project.name)
+            if (cmakeVersion) cmake.version = cmakeVersion
+            android.defaultConfig.externalNativeBuild.cmake.arguments '-DCMAKE_OBJECT_PATH_MAX=220'
+          }
+        }
+      }
+    }
+  }
+}

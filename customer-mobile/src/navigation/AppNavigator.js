@@ -12,10 +12,13 @@ import RegistrationScreen from '../views/screens/RegistrationScreen';
 // Main Screens
 import HomeScreen from '../views/screens/HomeScreen';
 import ProfileScreen from '../views/screens/ProfileScreen';
+import LinkProviderScreen from '../views/screens/LinkProviderScreen';
 import FriendsScreen from '../views/screens/FriendsScreen';
 import BookingScreen from '../views/screens/BookingScreen';
 import PodDetailsScreen from '../views/screens/PodDetailsScreen';
 import WalletScreen from '../views/screens/WalletScreen';
+import WalletHistoryScreen from '../views/screens/WalletHistoryScreen';
+import MyBookingsScreen from '../views/screens/MyBookingsScreen';
 
 // Booking and Payment Screens
 import GroupInvitationScreen from '../views/screens/GroupInvitationScreen';
@@ -130,6 +133,7 @@ const AppNavigator = () => {
 
           {/* Profile */}
           <Stack.Screen name="Profile" component={ProfileScreen} />
+          <Stack.Screen name="LinkProvider" component={LinkProviderScreen} />
           <Stack.Screen name="Friends" component={FriendsScreen} />
 
           {/* Booking Screens */}
@@ -148,6 +152,8 @@ const AppNavigator = () => {
             options={{ gestureEnabled: false }}
           />
           <Stack.Screen name="AccessPass" component={AccessPassScreen} />
+          <Stack.Screen name="WalletHistory" component={WalletHistoryScreen} />
+          <Stack.Screen name="MyBookings" component={MyBookingsScreen} />
         </>
       ) : (
         <>

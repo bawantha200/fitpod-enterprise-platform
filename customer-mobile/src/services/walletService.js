@@ -2,13 +2,12 @@
 
 // paymentService.js eke use karana ekama backend URL eka
 import { API_BASE_URL as CONFIG_API_URL } from '../config/api';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { TOKEN_KEY } from '../config/api';
+import { getStoredAuthToken } from './authSessionService';
 
 const API_BASE_URL = CONFIG_API_URL.replace(/\/api\/?$/, '');
 
 export const getWalletBalance = async () => {
-  const token = await AsyncStorage.getItem(TOKEN_KEY);
+  const token = await getStoredAuthToken();
   if (!token) throw new Error('Please log in to view your wallet.');
 
   const response = await fetch(`${API_BASE_URL}/api/wallet`, {
