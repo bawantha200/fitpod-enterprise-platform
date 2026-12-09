@@ -6,7 +6,7 @@ import {
   Home,
   CalendarDays,
   Coffee,
-  Wallet,
+  Plus,
   User,
 } from 'lucide-react-native';
 
@@ -17,28 +17,35 @@ const WHITE = '#FFFFFF';
 
 const ICONS = {
   Home,
-  Bookings: CalendarDays,
+  BookingHistory: CalendarDays,
+  Bookings: Plus,
   Cafe: Coffee,
-  Wallet,
   Profile: User,
 };
 
 const NavigationBar = ({ state, navigation }) => {
   const insets = useSafeAreaInsets();
+  const activeRoute = state.routes[state.index];
+  const selectedTab = activeRoute.name === 'GroupInvitation' ? 'Bookings'
+    : activeRoute.name === 'BookingConfirmation' ? 'BookingHistory' : activeRoute.name;
 
   return (
     <View
-      className="flex-row border-t px-1"
+      className="flex-row border-t"
       style={{
         backgroundColor: BACKGROUND,
         borderTopColor: BORDER,
         paddingBottom: insets.bottom,
+        paddingLeft: insets.left + 4,
+        paddingRight: insets.right + 4,
         borderTopWidth: 1,
       }}
     >
-      {state.routes.filter((route) => route.name !== 'PodDetails').map((route, index) => {
-        const focused = state.index === index;
+      {state.routes.filter((route) => ICONS[route.name]).map((route) => {
+        const focused = selectedTab === route.name;
         const Icon = ICONS[route.name];
+        const isCreateBooking = route.name === 'Bookings';
+        const label = route.name === 'BookingHistory' ? 'Bookings' : route.name;
 
         const onPress = () => {
           const event = navigation.emit({
@@ -47,7 +54,7 @@ const NavigationBar = ({ state, navigation }) => {
             canPreventDefault: true,
           });
 
-          if (!focused && !event.defaultPrevented) {
+          if (activeRoute.key !== route.key && !event.defaultPrevented) {
             navigation.navigate(route.name);
           }
         };
@@ -56,26 +63,33 @@ const NavigationBar = ({ state, navigation }) => {
           <TouchableOpacity
             key={route.key}
             className="flex-1 h-[62px] items-center justify-center"
+            accessibilityRole="tab"
+            accessibilityLabel={isCreateBooking ? 'Create booking' : label}
+            accessibilityState={{ selected: focused }}
             onPress={onPress}
             activeOpacity={0.8}
           >
-            {Icon && (
-              <Icon
-                size={21}
-                color={focused ? GREEN : WHITE}
-                strokeWidth={1.8}
-              />
+            {isCreateBooking ? (
+              <View
+                className="h-11 w-11 items-center justify-center rounded-full"
+                style={{ backgroundColor: GREEN }}
+              >
+                <Icon size={24} color={BACKGROUND} strokeWidth={2.4} />
+              </View>
+            ) : (
+              <>
+                <Icon size={21} color={focused ? GREEN : WHITE} strokeWidth={1.8} />
+                <Text
+                  className="text-[10px] mt-[5px]"
+                  style={{
+                    color: focused ? GREEN : WHITE,
+                    fontWeight: focused ? '600' : '400',
+                  }}
+                >
+                  {label}
+                </Text>
+              </>
             )}
-
-            <Text
-              className="text-[10px] mt-[5px]"
-              style={{
-                color: focused ? GREEN : WHITE,
-                fontWeight: focused ? '600' : '400',
-              }}
-            >
-              {route.name}
-            </Text>
           </TouchableOpacity>
         );
       })}

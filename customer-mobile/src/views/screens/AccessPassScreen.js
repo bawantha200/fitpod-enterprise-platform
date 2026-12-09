@@ -1,21 +1,14 @@
 import React from 'react';
 import { View, ScrollView, TouchableOpacity, StatusBar } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, QrCode, Lock } from 'lucide-react-native';
+import { ArrowLeft, Lock } from 'lucide-react-native';
 
 import Text from '../components/AppText';
+import AccessPassCard from '../components/AccessPassCard';
 
 const GREEN = '#B6FF00';
 const WHITE = '#FFFFFF';
 const BACKGROUND = '#000000';
-
-// Row used in the pass card (label on the left, value on the right)
-const InfoRow = ({ label, value }) => (
-  <View className="flex-row items-center justify-between">
-    <Text className="text-[13px] text-[#A0A0A0]">{label}</Text>
-    <Text className="text-[13px] font-medium text-white">{value}</Text>
-  </View>
-);
 
 const AccessPassScreen = ({ navigation, route }) => {
   // Values come from route.params (PaymentScreen / booking backend).
@@ -74,85 +67,20 @@ const AccessPassScreen = ({ navigation, route }) => {
           Keep your pass private. Use it at the pod door.
         </Text>
 
-        {/* Pass card */}
-        <View className="mt-4 rounded-[18px] bg-[#171717] p-5">
-          {/* Card header */}
-          <View className="flex-row items-start justify-between">
-            <Text className="flex-1 text-[11px] font-bold text-[#B6FF00]">
-              FITPOD / DIGITAL PASS
-            </Text>
-
-            <View className="rounded-full border border-[#B6FF00] bg-black px-[9px] py-[5px]">
-              <Text className="text-[10px] font-semibold text-[#B6FF00]">
-                {status}
-              </Text>
-            </View>
-          </View>
-
-          <Text className="mt-3 text-base font-bold text-white">
-            FitPod Private Fitness Pod
-          </Text>
-
-          <Text className="mt-3 text-[11px] text-[#A0A0A0]">
-            {guestName} · {bookingId}
-          </Text>
-
-          <View className="my-3 h-px bg-[#303030]" />
-
-          {/* OTP */}
-          {otp ? (
-            <>
-              <Text className="text-center text-[10px] text-[#A0A0A0]">
-                {passcodeStatus === 'ACTIVE' ? 'SMART LOCK PASSCODE' : 'DEVELOPMENT DEMO CODE'}
-              </Text>
-
-              <View className="mt-3 flex-row justify-center">
-                {String(otp)
-                  .split('')
-                  .map((digit, index) => (
-                    <View
-                      key={index}
-                      className={`h-12 w-10 items-center justify-center rounded-lg bg-black ${
-                        index > 0 ? 'ml-[7px]' : ''
-                      }`}
-                    >
-                      <Text className="text-[27px] font-bold text-[#B6FF00]">
-                        {digit}
-                      </Text>
-                    </View>
-                  ))}
-              </View>
-              {passcodeStatus !== 'ACTIVE' && (
-                <Text className="mt-2 text-center text-[10px] text-[#FFB86B]">
-                  Demo only. Tuya is not connected; this code will not unlock the pod.
-                </Text>
-              )}
-            </>
-          ) : (
-            <Text className="text-center text-xs text-[#A0A0A0]">
-              OTP will be available once your booking is confirmed.
-            </Text>
-          )}
-
-          {/* QR placeholder */}
-          <View className="mt-4 items-center">
-            <View className="h-[132px] w-[132px] items-center justify-center rounded-xl bg-white">
-              <QrCode size={80} color={BACKGROUND} strokeWidth={1.8} />
-              <Text className="mt-[7px] text-[9px] font-bold text-black">
-                DEMO · NOT SCANNABLE
-              </Text>
-            </View>
-          </View>
-
-          {/* Details */}
-          <View className="mt-4">
-            <InfoRow label="Valid on" value={validOn} />
-            <View className="h-3" />
-            <InfoRow label="Valid access time" value={accessTime} />
-            <View className="h-3" />
-            <InfoRow label="Duration" value={duration} />
-          </View>
-        </View>
+        <AccessPassCard
+          guestName={guestName}
+          bookingId={bookingId}
+          statusLabel={status}
+          passStatus={passcodeStatus}
+          passcode={otp}
+          canRevealPasscode={Boolean(otp)}
+          validOn={validOn}
+          accessTime={accessTime}
+          duration={duration}
+          demoOnly={passcodeStatus !== 'ACTIVE'}
+          showQrPlaceholder
+          unavailableMessage="OTP will be available once your booking is confirmed."
+        />
 
         {/* Access scheduled notice */}
         <View className="mt-4 flex-row items-start rounded-xl border border-[#303030] p-[13px]">

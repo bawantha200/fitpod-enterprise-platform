@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import Text from '../components/AppText';
 
 import {
@@ -6,32 +6,33 @@ import {
   ScrollView,
   TouchableOpacity,
   StatusBar,
-  Alert,
   ActivityIndicator,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from '@react-navigation/native';
 
 import {
-  ArrowLeft,
   CalendarDays,
   Clock,
   ChevronRight,
   Dumbbell,
 } from 'lucide-react-native';
 
+import BookingHeader from '../components/BookingHeader';
+
 import CustomCalendar from '../components/CustomCalendar';
-import DurationSelector from '../components/DurationSelector';
-import BookingTimeSelector from '../components/BookingTimeSelector';
+import StealthTimePicker from '../components/StealthTimePicker';
 import useBookingViewModel from '../../viewmodels/useBookingViewModel';
+import useBookingFlow from '../../viewmodels/useBookingFlow';
+import { formatDuration } from '../../utils/formatDuration';
 
 const GREEN = '#B6FF00';
-const WHITE = '#FFFFFF';
 const BACKGROUND = '#000000';
+const EMPTY_PARAMS = {};
 
 const BookingScreen = ({ navigation, route }) => {
-  const params = route?.params || {};
+  const params = route?.params || EMPTY_PARAMS;
+  const booking = useBookingViewModel();
   const {
     selectedDate,
     selectedDateKey,
@@ -40,13 +41,8 @@ const BookingScreen = ({ navigation, route }) => {
     selectedPod,
     selectedPodId,
     selectedDuration,
-    durations,
-    durationsLoading,
-    durationsError,
     podsLoading,
     podsError,
-    availabilityLoading,
-    availabilityError,
     duration,
     bookingType,
     totalPrice,
@@ -54,45 +50,23 @@ const BookingScreen = ({ navigation, route }) => {
     endTime,
     cleaningEndTime,
     changeoverDurationMinutes,
-    slots,
-    selectedSlotIsValid,
     formatDate,
     formatTime,
     selectDate,
-    selectTime,
-    selectDuration,
     selectBookingType,
     syncBookingParams,
-    refreshAvailability,
-    getPaymentNavigationParams,
-  } = useBookingViewModel();
-  const firstFocus = useRef(true);
+  } = booking;
+  const [appliedParams, setAppliedParams] = useState(null);
+  const { activeHold, activeHoldSeconds, canContinue, creatingHold, continueToPayment, pickerProps } =
+    useBookingFlow(navigation, booking, appliedParams === params);
+  let continueLabel = 'Continue to Payment';
+  if (activeHoldSeconds > 0 && activeHold.booking_type === 'SHARED') continueLabel = 'View Group Booking';
+  if (!activeHoldSeconds && bookingType === 'Group') continueLabel = 'Invite Friends';
 
   useEffect(() => {
     syncBookingParams(params);
-  }, [
-    params.selectedDateKey,
-    params.selectedDate,
-    params.selectedTime,
-    params.selectedPodId,
-    params.selectedPod?.id,
-    params.durationId,
-    params.durationMinutes,
-    params.duration,
-    params.bookingType,
-    syncBookingParams,
-  ]);
-
-  useFocusEffect(
-    useCallback(() => {
-      if (firstFocus.current) {
-        firstFocus.current = false;
-        return undefined;
-      }
-      refreshAvailability();
-      return undefined;
-    }, [refreshAvailability])
-  );
+    setAppliedParams(params);
+  }, [params, syncBookingParams]);
 
   // Navigate to Pod Details only when user wants to change pod
   const handleChangePod = () => {
@@ -113,36 +87,6 @@ const BookingScreen = ({ navigation, route }) => {
     });
   };
 
-  // Check selected time
-  // Continue with the selected availability
-  const handleContinue = () => {
-    if (!selectedPodId) {
-      Alert.alert(
-        'Select a Pod',
-        'Please select a fitness pod before continuing.'
-      );
-      return;
-    }
-
-    if (!selectedSlotIsValid) {
-      Alert.alert(
-        'Select a Time Slot',
-        'Please select an available time slot before continuing.'
-      );
-      return;
-    }
-
-    if (bookingType === 'Group') {
-      Alert.alert(
-        'Group booking unavailable',
-        'Group invitations will be available after a real booking reservation is supported.'
-      );
-      return;
-    }
-
-    navigation.getParent()?.navigate('Payment', getPaymentNavigationParams());
-  };
-
   return (
     <SafeAreaView
       style={{
@@ -158,26 +102,7 @@ const BookingScreen = ({ navigation, route }) => {
         backgroundColor={BACKGROUND}
       />
 
-      {/* Header */}
-      <View className="flex-row items-center px-5 py-4 border-b border-[#303030]">
-        <TouchableOpacity
-          className="w-10 h-10 rounded-full bg-[#171717] items-center justify-center"
-          onPress={() => navigation.goBack()}
-          activeOpacity={0.7}
-        >
-          <ArrowLeft size={23} color={WHITE} />
-        </TouchableOpacity>
-
-        <View className="flex-1 ml-4">
-          <Text className="text-white text-base font-bold">
-            Booking details
-          </Text>
-        </View>
-
-        <Text className="text-white text-xl font-extrabold">
-          FitPod
-        </Text>
-      </View>
+      <BookingHeader title="New Booking" />
 
       <ScrollView
         style={{
@@ -191,6 +116,31 @@ const BookingScreen = ({ navigation, route }) => {
         }}
         showsVerticalScrollIndicator={false}
       >
+
+        {activeHold && activeHoldSeconds > 0 && (
+          <View className="bg-[#171717] border border-[#B6FF00] rounded-2xl p-4 mb-6">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-[#B6FF00] text-[10px] font-bold tracking-widest">YOUR TEMPORARY RESERVATION</Text>
+              <Text className={`text-lg font-extrabold ${activeHoldSeconds < 60 ? 'text-[#FFB020]' : 'text-[#B6FF00]'}`}>
+                {`${String(Math.floor(activeHoldSeconds / 60)).padStart(2, '0')}:${String(activeHoldSeconds % 60).padStart(2, '0')}`}
+              </Text>
+            </View>
+            <Text className="text-white text-sm font-semibold mt-3">
+              {new Date(activeHold.start_time).toLocaleDateString('en-GB', {
+                weekday: 'short', day: '2-digit', month: 'short', timeZone: 'Asia/Colombo',
+              })}
+              {' · '}
+              {new Date(activeHold.start_time).toLocaleTimeString('en-US', {
+                hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo',
+              })}
+              {' – '}
+              {new Date(activeHold.end_time).toLocaleTimeString('en-US', {
+                hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo',
+              })}
+            </Text>
+            <Text className="text-[#A0A0A0] text-xs mt-1">This time is held for you while you complete payment.</Text>
+          </View>
+        )}
 
         {/* Introduction */}
         <View className="mb-6">
@@ -292,32 +242,8 @@ const BookingScreen = ({ navigation, route }) => {
 
         {/* Time Selection */}
         <View className="mb-6">
-          <BookingTimeSelector
-            slots={slots}
-            selectedStartTime={selectedSlot?.startTime}
-            onSelectSlot={selectTime}
-            formatTime={formatTime}
-            formatPrice={(price, currency = 'LKR') => (
-              `${currency} ${Number(price).toLocaleString('en-LK')}`
-            )}
-            loading={availabilityLoading || podsLoading || durationsLoading}
-            error={availabilityError || podsError || durationsError}
-          />
-        </View>
-
-        {/* Duration */}
-        <View className="mb-6">
-          <Text className="text-white text-lg font-bold mb-4">
-            Session Duration
-          </Text>
-
-          <DurationSelector
-            durations={durations}
-            selectedDurationId={selectedDuration?.id}
-            onSelectDuration={selectDuration}
-            loading={durationsLoading}
-            error={durationsError}
-          />
+          <Text className="text-white text-lg font-bold mb-3">Select Time</Text>
+          <StealthTimePicker {...pickerProps} />
         </View>
 
         {/* Booking Type */}
@@ -377,13 +303,13 @@ const BookingScreen = ({ navigation, route }) => {
 
             {selectedSlot ? (
               <>
-                <View className="flex-row h-12 rounded-lg overflow-hidden">
+                <View className="flex-row min-h-12 rounded-lg overflow-hidden">
                   <View
-                    className="bg-[#B6FF00] items-center justify-center px-1"
+                    className="bg-[#B6FF00] items-center justify-center px-1 py-2"
                     style={{ flex: selectedDuration?.durationMinutes || 1 }}
                   >
-                    <Text className="text-black text-[10px] font-bold" numberOfLines={1}>
-                      Workout · {selectedDuration?.durationMinutes} min
+                    <Text className="text-center text-black text-[10px] font-bold">
+                      Workout · {formatDuration(selectedDuration?.durationMinutes)}
                     </Text>
                   </View>
                   {changeoverDurationMinutes > 0 && (
@@ -476,13 +402,13 @@ const BookingScreen = ({ navigation, route }) => {
               </Text>
             </View>
 
-            <View className="flex-row justify-between mb-4">
+            <View className="flex-row justify-between gap-3 mb-4">
               <Text className="text-[#A0A0A0] text-xs">
                 Duration
               </Text>
 
-              <Text className="text-white text-xs font-semibold">
-                {selectedDuration?.displayLabel || '--'}
+              <Text className="min-w-0 flex-1 text-right text-white text-xs font-semibold">
+                {formatDuration(selectedDuration?.durationMinutes) || '--'}
               </Text>
             </View>
 
@@ -534,16 +460,17 @@ const BookingScreen = ({ navigation, route }) => {
       >
         <TouchableOpacity
           className={`h-14 rounded-xl flex-row items-center justify-center ${
-            selectedSlotIsValid && selectedPodId && !podsLoading && !availabilityLoading
+            canContinue
               ? 'bg-[#B6FF00]'
               : 'bg-[#555555]'
           }`}
-          onPress={handleContinue}
-          disabled={!selectedSlotIsValid || !selectedPodId || podsLoading || podsError || availabilityLoading || durationsLoading || !selectedDuration}
+          onPress={() => continueToPayment()}
+          disabled={!canContinue}
           activeOpacity={0.85}
         >
+          {creatingHold && <ActivityIndicator color={BACKGROUND} style={{ marginRight: 8 }} />}
           <Text className="text-black font-bold text-sm">
-            Continue to Payment
+            {creatingHold ? 'Checking reservation...' : continueLabel}
           </Text>
 
           <ChevronRight
