@@ -1,9 +1,8 @@
 const errorMiddleware = (err, req, res, next) => {
-  console.error(err.stack);
+  res.status(err.statusCode || 500);
+  console.error("Unhandled request error", { status: res.statusCode });
 
-  const statusCode = err.statusCode || 500;
-
-  res.status(statusCode).json({
+  res.json({
     success: false,
     message: err.message || "Internal Server Error",
   });

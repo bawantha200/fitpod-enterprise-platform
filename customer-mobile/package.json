@@ -34,6 +34,9 @@
   },
   "scripts": {
     "start": "expo start",
+    "test:track-b2": "node ./test/trackB2.test.cjs",
+    "start:track-b3": "node ./scripts/startTrackB3.cjs",
+    "start:track-b42": "node ./scripts/startTrackB42.cjs",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web"

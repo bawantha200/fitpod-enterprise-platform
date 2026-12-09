@@ -13,6 +13,7 @@ import RegistrationScreen from '../views/screens/RegistrationScreen';
 // Main Screens
 import HomeScreen from '../views/screens/HomeScreen';
 import ProfileScreen from '../views/screens/ProfileScreen';
+import LinkProviderScreen from '../views/screens/LinkProviderScreen';
 import FriendsScreen from '../views/screens/FriendsScreen';
 import BookingScreen from '../views/screens/BookingScreen';
 import PodDetailsScreen from '../views/screens/PodDetailsScreen';
@@ -81,6 +82,7 @@ const AppNavigator = () => {
 
           {/* Profile */}
           <Stack.Screen name="Profile" component={ProfileScreen} />
+          <Stack.Screen name="LinkProvider" component={LinkProviderScreen} />
           <Stack.Screen name="Friends" component={FriendsScreen} />
 
           {/* Booking Screens */}

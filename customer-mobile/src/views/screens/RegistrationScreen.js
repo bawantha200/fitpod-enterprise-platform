@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Eye, EyeOff } from 'lucide-react-native';
 import { API_BASE_URL } from '../../config/api';
 import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
+import { isAuthSessionRevisionCurrent, reserveAuthSessionRevision } from '../../services/authSessionService';
 
 const RegistrationScreen = () => {
   const { establishSession } = useAuthSession();
@@ -66,12 +67,12 @@ const RegistrationScreen = () => {
     }
 
     if (isLoading) return;
+    const revision = reserveAuthSessionRevision();
     setIsLoading(true);
 
     try {
       const apiRoot = API_BASE_URL.replace(/\/+$/, '').replace(/\/api$/i, '');
       const registerUrl = `${apiRoot}/api/auth/register`;
-      console.log('REGISTER URL:', registerUrl);
 
       const response = await fetch(registerUrl, {
         method: 'POST',
@@ -85,13 +86,23 @@ const RegistrationScreen = () => {
       });
 
       const data = await response.json();
-      console.log('REGISTER STATUS:', response.status);
+      if (!isAuthSessionRevisionCurrent(revision)) return;
+      const status = Number.isInteger(response.status) && response.status >= 100 && response.status <= 599
+        ? response.status
+        : null;
+      if (status !== null) console.info('[Auth] Registration HTTP status', status);
 
       if (!response.ok || !data.success) {
-        Alert.alert(
-          'Registration Failed',
-          data.message || 'Something went wrong.'
-        );
+        const validationMessages = [
+          'Name, email and password are required',
+          'Password must be at least 8 characters long',
+        ];
+        const messages = {
+          400: validationMessages.includes(data.message) ? data.message : 'Check your registration details and try again.',
+          409: 'Email address already registered.',
+          429: 'Too many attempts. Please try again later.',
+        };
+        Alert.alert('Registration Failed', messages[status] || 'FitPod could not create your account. Please try again.');
         return;
       }
 
@@ -104,13 +115,15 @@ const RegistrationScreen = () => {
       }
 
       // Login screen එකේ keys වලටම save කරනවා
-      await establishSession(data.data.token, data.data.user, true);
+      await establishSession(data.data.token, data.data.user, true, revision);
+      if (!isAuthSessionRevisionCurrent(revision)) return;
 
       Alert.alert('Success', 'Account created successfully!', [
         { text: 'OK' },
       ]);
-    } catch (error) {
-      console.error('REGISTER ERROR:', error);
+    } catch {
+      if (!isAuthSessionRevisionCurrent(revision)) return;
+      console.warn('[Auth] Request failed.', { operation: 'registration' });
       Alert.alert(
         'Network Error',
         'Could not connect to the server. Please try again.'

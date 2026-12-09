@@ -3,164 +3,47 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const pool = require("../config/db");
-const {
-  verifyGoogleIdToken,
-  verifyFacebookAccessToken,
-} = require("./socialIdentityVerifier");
+const { provisionCustomer } = require("./customerProvisioning");
 
-const createSocialAuthError = (message, statusCode, code) => {
-  const error = new Error(message);
-  error.statusCode = statusCode;
-  error.code = code;
-  return error;
-};
-
-const verifySocialIdentity = async (provider, credentials) => {
-  if (provider === "GOOGLE") {
-    return verifyGoogleIdToken(credentials?.idToken);
-  }
-  if (provider === "FACEBOOK") {
-    return verifyFacebookAccessToken(credentials?.accessToken);
-  }
-  throw createSocialAuthError("Unsupported authentication provider.", 400, "UNSUPPORTED_PROVIDER");
-};
-
-const issueCustomerSession = (user, profile) => {
-  // Keep the CUSTOMER JWT claims and expiry identical to the existing login flow.
-  const token = jwt.sign(
-    {
-      userId: user.id,
-      email: user.email,
-      userType: user.user_type,
-      role: null,
-    },
-    process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
-  );
-
-  return {
-    token,
-    user: {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      userType: user.user_type,
-      profile,
-    },
-  };
-};
-
-const findMappedCustomer = async (client, provider, providerUserId, lock = false) => {
-  const result = await client.query(
-    `SELECT u.id, u.name, u.email, u.user_type, u.account_status, u.deleted_at,
-            cp.id AS profile_id, cp.phone, cp.height, cp.weight
-     FROM user_auth_providers p
-     JOIN users u ON u.id = p.user_id
-     LEFT JOIN customer_profiles cp ON cp.user_id = u.id
-     WHERE p.provider = $1 AND p.provider_user_id = $2
-     ${lock ? "FOR UPDATE OF u" : ""}`,
-    [provider, providerUserId]
-  );
-  return result.rows[0] || null;
-};
-
-const socialLogin = async (provider, credentials) => {
-  const identity = await verifySocialIdentity(provider, credentials);
-  const email = identity.email.trim().toLowerCase();
-  const name = identity.name.trim();
-  if (!email || !name || !identity.providerUserId) {
-    throw createSocialAuthError("The provider did not return the profile information required for FitPod.", 422, "PROVIDER_PROFILE_INCOMPLETE");
-  }
-
-  const client = await pool.connect();
-  let transactionStarted = false;
-  try {
-    await client.query("BEGIN");
-    transactionStarted = true;
-
-    // Serialize both provider identity and email resolution. Sorting lock keys
-    // gives concurrent sign-ins a consistent lock order and avoids deadlocks.
-    const lockKeys = [
-      `email:${email}`,
-      `provider:${provider}:${identity.providerUserId}`,
-    ].sort();
-    for (const lockKey of lockKeys) {
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [lockKey]);
-    }
-
-    let user = await findMappedCustomer(client, provider, identity.providerUserId, true);
-    let profile;
-
-    if (user) {
-      if (user.deleted_at || user.account_status !== "ACTIVE") {
-        throw createSocialAuthError("This FitPod account is inactive. Please contact support.", 403, "ACCOUNT_INACTIVE");
-      }
-      if (user.user_type !== "CUSTOMER" || !user.profile_id) {
-        throw createSocialAuthError("This provider is not linked to an eligible customer account.", 403, "CUSTOMER_ACCOUNT_REQUIRED");
-      }
-      profile = {
-        id: user.profile_id,
-        phone: user.phone,
-        height: user.height,
-        weight: user.weight,
-      };
-    } else {
-      const existingEmail = await client.query(
-        `SELECT id FROM users WHERE LOWER(email) = $1 LIMIT 1`,
-        [email]
-      );
-      if (existingEmail.rows.length) {
-        throw createSocialAuthError(
-          "An account already uses this email. Automatic linking is disabled; sign in with the existing method or contact support.",
-          409,
-          "ACCOUNT_LINKING_REQUIRED"
-        );
-      }
-
-      const randomPassword = crypto.randomBytes(48).toString("base64url");
-      const passwordHash = await bcrypt.hash(randomPassword, 10);
-      const userResult = await client.query(
-        `INSERT INTO users (name, email, password_hash, user_type, account_status)
-         VALUES ($1, $2, $3, 'CUSTOMER', 'ACTIVE')
-         RETURNING id, name, email, user_type, account_status, deleted_at`,
-        [name, email, passwordHash]
-      );
-      user = userResult.rows[0];
-
-      const profileResult = await client.query(
-        `INSERT INTO customer_profiles (user_id)
-         VALUES ($1)
-         RETURNING id, phone, height, weight`,
-        [user.id]
-      );
-      profile = profileResult.rows[0];
-
-      await client.query(
-        `INSERT INTO user_auth_providers (user_id, provider, provider_user_id)
-         VALUES ($1, $2, $3)`,
-        [user.id, provider, identity.providerUserId]
-      );
-    }
-
-    await client.query("COMMIT");
-    transactionStarted = false;
-    return issueCustomerSession(user, profile);
-  } catch (error) {
-    if (transactionStarted) await client.query("ROLLBACK");
-    if (error.code === "23505") {
-      if (error.constraint === "users_email_key") {
-        throw createSocialAuthError(
-          "An account already uses this email. Automatic linking is disabled; sign in with the existing method or contact support.",
-          409,
-          "ACCOUNT_LINKING_REQUIRED"
-        );
-      }
-      throw createSocialAuthError("This provider account is already linked. Please try signing in again.", 409, "PROVIDER_IDENTITY_CONFLICT");
-    }
+const getBearerToken = authHeader => {
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    const error = new Error("No token provided");
+    error.statusCode = 401;
     throw error;
-  } finally {
-    client.release();
   }
+  return authHeader.slice(7);
+};
+
+const isSessionRevoked = async token => {
+  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  const result = await pool.query(
+    "SELECT 1 FROM revoked_auth_sessions WHERE token_hash = $1 AND expires_at > NOW()",
+    [tokenHash]
+  );
+  return result.rowCount > 0;
+};
+
+const revokeSession = async authHeader => {
+  const token = getBearerToken(authHeader);
+  let decoded;
+  try {
+    decoded = jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    const error = new Error("Invalid or expired token");
+    error.statusCode = 401;
+    throw error;
+  }
+  if (!Number.isInteger(decoded.exp)) {
+    const error = new Error("Invalid or expired token");
+    error.statusCode = 401;
+    throw error;
+  }
+  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  await pool.query(
+    `INSERT INTO revoked_auth_sessions (token_hash, expires_at)
+     VALUES ($1, to_timestamp($2)) ON CONFLICT (token_hash) DO NOTHING`,
+    [tokenHash, decoded.exp]
+  );
 };
 
 // ==========================================
@@ -206,29 +89,9 @@ const register = async ({ name, email, password, phone }) => {
     // Hash password
     const passwordHash = await bcrypt.hash(password, 10);
 
-    // Create CUSTOMER user
-    const userResult = await client.query(
-      `INSERT INTO users 
-       (name, email, password_hash, user_type, account_status)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, name, email, user_type`,
-      [
-        name.trim(),
-        normalizedEmail,
-        passwordHash,
-        "CUSTOMER",
-        "ACTIVE",
-      ]
-    );
-
-    const user = userResult.rows[0];
-
-    // Create customer profile
-    await client.query(
-      `INSERT INTO customer_profiles (user_id, phone)
-       VALUES ($1, $2)`,
-      [user.id, phone || null]
-    );
+    const { user } = await provisionCustomer(client, {
+      name: name.trim(), email: normalizedEmail, passwordHash, phone,
+    });
 
     // Create JWT
     const token = jwt.sign(
@@ -380,6 +243,12 @@ const getMe = async (authHeader) => {
 
   const token = authHeader.split(" ")[1];
 
+  if (await isSessionRevoked(token)) {
+    const error = new Error("Invalid or expired token");
+    error.statusCode = 401;
+    throw error;
+  }
+
   let decoded;
 
   try {
@@ -419,4 +288,9 @@ const getMe = async (authHeader) => {
 // ==========================================
 // EXPORT
 // ==========================================
-module.exports = { register, login, getMe, socialLogin };
+module.exports = {
+  register,
+  login,
+  getMe,
+  revokeSession,
+};

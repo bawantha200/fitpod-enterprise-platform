@@ -1,26 +1,34 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { USER_KEY } from '../config/api';
 import {
+  cacheRestoredSessionUser,
   clearAuthSession,
   getCurrentUser,
   getStoredAuthToken,
+  isAuthSessionRevisionCurrent,
   normalizeUser,
+  revokeAuthSession,
+  runAuthSessionChange,
   saveAuthSession,
 } from '../services/authSessionService';
 
 const AuthSessionContext = createContext(null);
+
+export const IsolatedSessionBoundary = ({ children, establishSession }) => (
+  <AuthSessionContext.Provider value={{ establishSession }}>{children}</AuthSessionContext.Provider>
+);
 
 export const AuthSessionProvider = ({ children }) => {
   const [status, setStatus] = useState('checking');
   const [user, setUser] = useState(null);
   const [startupError, setStartupError] = useState('');
 
-  const initialize = useCallback(async () => {
+  const initialize = useCallback((isActive = () => true) => runAuthSessionChange(async revision => {
+    const isCurrent = () => isActive() && isAuthSessionRevisionCurrent(revision);
     setStatus('checking');
     setStartupError('');
     try {
-      const token = await getStoredAuthToken();
+      const token = await getStoredAuthToken(revision);
+      if (!isCurrent()) return;
       if (!token) {
         console.info('[AuthSession] No saved token found during startup.');
         setUser(null);
@@ -30,52 +38,78 @@ export const AuthSessionProvider = ({ children }) => {
 
       console.info('[AuthSession] Saved token found during startup.');
       const { response, result } = await getCurrentUser(token);
+      if (!isCurrent()) return;
       const userNotFound = response.status === 404 && result.message === 'User not found';
       if (response.status === 401 || response.status === 403 || userNotFound) {
-        const reason = response.status === 401
-          ? 'the backend rejected the token (HTTP 401)'
-          : response.status === 403
-            ? 'the backend rejected the account (HTTP 403)'
-            : 'the backend confirmed that the token user no longer exists';
-        await clearAuthSession(reason);
+        if (!await clearAuthSession('startup rejected', revision, token, isActive) || !isCurrent()) return;
         setUser(null);
         setStatus('anonymous');
         return;
       }
       if (!response.ok || !result.success || !result.data) {
-        throw new Error(result.message || 'Could not verify your saved session.');
+        throw new Error('Could not verify your saved session.');
       }
 
       const currentUser = normalizeUser(result.data);
-      await AsyncStorage.setItem(USER_KEY, JSON.stringify(currentUser));
+      if (!await cacheRestoredSessionUser(token, currentUser, revision, isActive) || !isCurrent()) return;
       setUser(currentUser);
       setStatus('authenticated');
       console.info('[AuthSession] Session restored successfully.');
-    } catch (error) {
-      console.warn('[AuthSession] Session restoration failed; saved token was retained.', error.message);
-      setStartupError(error.message || 'Could not verify your saved session.');
+    } catch {
+      if (!isCurrent()) return;
+      console.warn('[AuthSession] Session restoration failed.', { operation: 'restore_session' });
+      setUser(null);
+      setStartupError('Could not verify your saved session. Please try again.');
       setStatus('unavailable');
     }
-  }, []);
+  }), []);
 
   useEffect(() => {
-    initialize();
+    let active = true;
+    initialize(() => active);
+    return () => { active = false; };
   }, [initialize]);
+  const retryInitialization = useCallback(() => initialize(), [initialize]);
 
-  const establishSession = useCallback(async (token, nextUser, remember = true) => {
+  const establishSession = useCallback((token, nextUser, remember = true, requestedRevision) => runAuthSessionChange(async revision => {
     const normalizedUser = normalizeUser(nextUser);
-    await saveAuthSession(token, normalizedUser, remember);
+    try {
+      await saveAuthSession(token, normalizedUser, remember, revision);
+    } catch {
+      if (!isAuthSessionRevisionCurrent(revision)) return;
+      const message = 'Could not save your FitPod session. Please try again.';
+      setUser(null);
+      setStartupError(message);
+      setStatus('unavailable');
+      throw new Error(message);
+    }
+    if (!isAuthSessionRevisionCurrent(revision)) return;
     setUser(normalizedUser);
     setStartupError('');
     setStatus('authenticated');
-  }, []);
+  }, requestedRevision), []);
 
-  const signOut = useCallback(async () => {
-    await clearAuthSession('the customer explicitly logged out');
-    setUser(null);
-    setStartupError('');
-    setStatus('anonymous');
-  }, []);
+  const signOut = useCallback(() => runAuthSessionChange(async revision => {
+    let token;
+    try {
+      token = await getStoredAuthToken(revision, { migrate: false });
+    } catch {
+      if (!isAuthSessionRevisionCurrent(revision)) return;
+      throw new Error('Could not read your saved FitPod session. Please try again.');
+    }
+    if (!isAuthSessionRevisionCurrent(revision)) return;
+    await revokeAuthSession(token);
+    if (!isAuthSessionRevisionCurrent(revision)) return;
+    try {
+      await clearAuthSession('the customer explicitly logged out', revision);
+    } finally {
+      if (isAuthSessionRevisionCurrent(revision)) {
+        setUser(null);
+        setStartupError('');
+        setStatus('anonymous');
+      }
+    }
+  }), []);
 
   const value = useMemo(() => ({
     status,
@@ -83,8 +117,8 @@ export const AuthSessionProvider = ({ children }) => {
     startupError,
     establishSession,
     signOut,
-    retryInitialization: initialize,
-  }), [status, user, startupError, establishSession, signOut, initialize]);
+    retryInitialization,
+  }), [status, user, startupError, establishSession, signOut, retryInitialization]);
 
   return <AuthSessionContext.Provider value={value}>{children}</AuthSessionContext.Provider>;
 };

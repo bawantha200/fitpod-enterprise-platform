@@ -1,0 +1,40 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.fitpod.socialauth'
+version = '1.0.0'
+
+def facebookAppId = providers.gradleProperty('fitpodTrackBFacebookAppId').orElse('0').get()
+if (!(facebookAppId ==~ /[0-9]+/)) {
+  throw new GradleException('Use a numeric nonproduction Facebook App ID.')
+}
+def providerAuthAllowed = providers.gradleProperty('fitpodTrackBAllowProviderAuth').orElse('false').get() == 'true'
+def googleQualification = providers.gradleProperty('fitpodTrackBGoogleQualification').orElse('false').get() == 'true'
+if (googleQualification && (providerAuthAllowed || facebookAppId != '0' ||
+    System.getProperty('fitpod.trackb42.separateBuild') != 'true')) {
+  throw new GradleException('Track B.4.2 requires the separate Google-only build with Facebook disabled.')
+}
+
+android {
+  namespace 'com.fitpod.socialauth'
+  buildFeatures { buildConfig true }
+  buildTypes {
+    debug {
+      buildConfigField 'boolean', 'TRACK_B_PROVIDER_AUTH', providerAuthAllowed.toString()
+      buildConfigField 'boolean', 'TRACK_B_GOOGLE_QUALIFICATION', googleQualification.toString()
+      buildConfigField 'String', 'TRACK_B_FACEBOOK_APP_ID', '"' + facebookAppId + '"'
+      manifestPlaceholders = [fitpodFacebookScheme: 'fb' + facebookAppId,
+                              fitpodFacebookRedirectEnabled: (providerAuthAllowed && facebookAppId != '0').toString()]
+    }
+  }
+}
+
+dependencies {
+  debugImplementation 'androidx.activity:activity:1.10.1'
+  debugImplementation 'androidx.credentials:credentials:1.6.0'
+  debugImplementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+  debugImplementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'
+  debugImplementation 'com.facebook.android:facebook-login:18.3.0'
+}

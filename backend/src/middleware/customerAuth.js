@@ -1,4 +1,5 @@
 const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
 const pool = require("../config/db");
 
 const customerAuth = async (req, res, next) => {
@@ -16,6 +17,15 @@ const customerAuth = async (req, res, next) => {
     }
 
     if (!decoded.userId) {
+      return res.status(401).json({ success: false, message: "Invalid or expired token" });
+    }
+
+    const tokenHash = crypto.createHash("sha256").update(authorization.slice(7)).digest("hex");
+    const revoked = await pool.query(
+      "SELECT 1 FROM revoked_auth_sessions WHERE token_hash = $1 AND expires_at > NOW()",
+      [tokenHash]
+    );
+    if (revoked.rowCount > 0) {
       return res.status(401).json({ success: false, message: "Invalid or expired token" });
     }
 

@@ -1,13 +1,16 @@
+const { METHODS } = require("node:http");
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit"); 
 const pool = require("./config/db");
 
-const authRoutes = require("./routes/authRoutes");
+const { createAuthRouter } = require("./routes/authRoutes");
+const { createDirectSocialComposition } = require("./services/directSocialComposition");
 const walletRoutes = require("./routes/walletRoutes");
 const bookingRoutes = require("./routes/bookingRoutes");
 const friendRoutes = require("./routes/friendRoutes");
+const { handleDirectSocialBodyError } = require("./controllers/directSocialController");
 
 const notFoundMiddleware = require("./middleware/notFoundMiddleware");
 const errorMiddleware = require("./middleware/errorMiddleware");
@@ -25,16 +28,44 @@ app.use(cors({
 
 app.options(/.*/, cors());
 
+const directSocialPath = /^\/api\/auth\/(?:google(?:\/nonce|\/link)?|facebook(?:\/link)?)\/?$/i;
+const directSocialLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 10,
+  skip: req => req.method !== "POST",
+  message: { success: false, message: "Too many social sign-in attempts. Please try again after a minute." },
+});
+const parseSocialJson = express.json({ limit: "40kb", inflate: false });
+app.use(directSocialPath, (req, res, next) => {
+  if (req.method === "POST") res.set("Cache-Control", "no-store");
+  next();
+}, directSocialLimiter, (req, res, next) => {
+  if (req.method !== "POST") return next();
+  if (req.is(["*/*"]) && !req.is("application/json")) {
+    return handleDirectSocialBodyError({ status: 415 }, req, res, next);
+  }
+  return parseSocialJson(req, res, next);
+}, handleDirectSocialBodyError);
+
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
 
 app.use((req, res, next) => {
-  if (req.method === "POST" && /^\/api\/auth\/(google|facebook)$/.test(req.path)) {
-    console.log("Request Body: [social authentication credentials redacted]");
-  } else {
-    console.log('Request Body:', req.body);
-  }
+  const startedAt = performance.now();
+  const method = METHODS.includes(req.method) ? req.method : "UNKNOWN";
+
+  res.once("finish", () => {
+    // Express stores the registered route template here, without request values.
+    const route = typeof req.route?.path === "string" ? req.route.path : null;
+    console.info("HTTP request", {
+      method,
+      route,
+      status: res.statusCode,
+      durationMs: Math.round(performance.now() - startedAt),
+    });
+  });
+
   next();
 });
 
@@ -86,7 +117,7 @@ app.use("/api/wallet", walletRoutes);
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/friends", friendRoutes);
 
-app.use("/api/auth", authLimiter, authRoutes); 
+app.use("/api/auth", authLimiter, createAuthRouter(createDirectSocialComposition(pool)));
 
 // ==========================================
 // 4. Error Handling
