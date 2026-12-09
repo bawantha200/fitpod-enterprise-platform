@@ -1,19 +1,17 @@
-import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useMemo, useState } from 'react';
 import {
   ShoppingBag,
   Plus,
   Minus,
   X,
-  ArrowLeft,
   ArrowUpRight,
   ShoppingCart,
   Trash2,
-  Check,
 } from 'lucide-react';
 
 import Header from '../components/Header';
 import Footer from '../components/Footer';
+import { useWebsiteContent } from '../../viewmodels/WebsiteContentProvider';
 
 const categories = [
   'All Drinks',
@@ -108,6 +106,7 @@ const formatPrice = (price) =>
   `Rs. ${Number(price).toLocaleString('en-LK')}`;
 
 function CafePage() {
+  const content = useWebsiteContent('cafe')?.sections;
   const [activeCategory, setActiveCategory] = useState('All Drinks');
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [selectedQuantity, setSelectedQuantity] = useState(1);
@@ -190,33 +189,32 @@ function CafePage() {
         <section className="px-6 py-16 sm:px-10 sm:py-20 lg:px-16 lg:py-24">
           <div className="mx-auto max-w-[1312px] space-y-8">
             <p className="text-xs font-semibold tracking-[2px] text-[#B6FF00]">
-              THE FITPOD NATURAL NUTRITION CAFE
+              {content?.hero?.eyebrow || 'THE FITPOD NATURAL NUTRITION CAFE'}
             </p>
 
             <h1 className="text-5xl font-bold leading-[1.05] tracking-[-2px] text-white sm:text-6xl">
-              GOOD ENERGY.
+              {content?.hero?.headingLine1 || 'GOOD ENERGY.'}
               <br />
-              NATURALLY.
+              {content?.hero?.headingLine2 || 'NATURALLY.'}
             </h1>
 
             <p className="max-w-[640px] text-base leading-6 text-[#A0A0A0]">
-              Fresh ingredients. Thoughtful choices. A little
-              time to refuel, before or after your workout.
+              {content?.hero?.description || 'Fresh ingredients. Thoughtful choices. A little time to refuel, before or after your workout.'}
             </p>
 
             <div className="relative h-[300px] overflow-hidden rounded-2xl sm:h-[400px] lg:h-[540px]">
               <img
-                src="https://images.unsplash.com/photo-1547592180-85f173990554?w=1800"
-                alt="Fresh natural drinks"
+                src={content?.hero?.image || 'https://images.unsplash.com/photo-1547592180-85f173990554?w=1800'}
+                alt={content?.hero?.imageAlt || 'Fresh natural drinks'}
                 className="h-full w-full object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-r from-black/60 to-transparent" />
               <div className="absolute bottom-8 left-8 max-w-md">
                 <p className="text-xs font-semibold tracking-[2px] text-[#B6FF00]">
-                  MOVE. REFUEL. REPEAT.
+                  {content?.hero?.overlayEyebrow || 'MOVE. REFUEL. REPEAT.'}
                 </p>
                 <h2 className="mt-3 text-3xl font-bold text-white sm:text-4xl">
-                  Your feel-good stop.
+                  {content?.hero?.overlayHeading || 'Your feel-good stop.'}
                 </h2>
               </div>
             </div>
@@ -230,16 +228,15 @@ function CafePage() {
             <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
               <div className="space-y-4">
                 <p className="text-xs font-semibold tracking-[2px] text-[#B6FF00]">
-                  FRESHLY MADE FOR YOU
+                {content?.menuIntroduction?.eyebrow || 'FRESHLY MADE FOR YOU'}
                 </p>
 
                 <h2 className="text-4xl font-bold text-white sm:text-5xl">
-                  Explore our menu.
+                  {content?.menuIntroduction?.heading || 'Explore our menu.'}
                 </h2>
 
                 <p className="max-w-xl text-sm leading-6 text-[#A0A0A0]">
-                  Discover refreshing drinks made to complement
-                  your FitPod experience.
+                  {content?.menuIntroduction?.description || 'Discover refreshing drinks made to complement your FitPod experience.'}
                 </p>
               </div>
 
@@ -365,31 +362,28 @@ function CafePage() {
         <section className="px-6 py-20 sm:px-10 lg:px-16">
           <div className="mx-auto grid max-w-[1312px] items-center gap-10 lg:grid-cols-2">
             <img
-              src="https://images.unsplash.com/photo-1490645935967-10de6ba17061?w=1200"
-              alt="Fresh natural ingredients"
+              src={content?.cafeExperience?.image || 'https://images.unsplash.com/photo-1490645935967-10de6ba17061?w=1200'}
+              alt={content?.cafeExperience?.imageAlt || 'Fresh natural ingredients'}
               className="h-[360px] w-full rounded-2xl object-cover sm:h-[430px]"
             />
 
             <div className="space-y-6">
               <p className="text-xs font-semibold tracking-[2px] text-[#B6FF00]">
-                FUEL YOUR FITNESS JOURNEY
+                {content?.cafeExperience?.eyebrow || 'FUEL YOUR FITNESS JOURNEY'}
               </p>
 
               <h2 className="text-4xl font-bold leading-tight text-white sm:text-5xl">
-                Feel good,
+                {content?.cafeExperience?.headingLine1 || 'Feel good,'}
                 <br />
-                from within.
+                {content?.cafeExperience?.headingLine2 || 'from within.'}
               </h2>
 
               <p className="text-base leading-6 text-[#A0A0A0]">
-                Fitness and nourishment belong together. The
-                FitPod cafe brings fresh juices, smoothies and
-                natural drinks into the same considered experience.
+                {content?.cafeExperience?.paragraphOne || 'Fitness and nourishment belong together. The FitPod cafe brings fresh juices, smoothies and natural drinks into the same considered experience.'}
               </p>
 
               <p className="text-base leading-6 text-[#D8D8D8]">
-                Simple ingredients. A slower moment. Better
-                energy for whatever comes next.
+                {content?.cafeExperience?.paragraphTwo || 'Simple ingredients. A slower moment. Better energy for whatever comes next.'}
               </p>
 
               <button
@@ -401,7 +395,7 @@ function CafePage() {
                 }
                 className="rounded-[10px] border border-[#303030] px-5 py-3.5 text-xs font-semibold text-white transition hover:border-[#B6FF00] hover:text-[#B6FF00]"
               >
-                Explore Our Drinks ↓
+                {content?.cafeExperience?.ctaLabel || 'Explore Our Drinks ↓'}
               </button>
             </div>
           </div>
@@ -411,13 +405,13 @@ function CafePage() {
         <section className="bg-[#263018] px-6 py-20 sm:px-10 lg:px-16">
           <div className="mx-auto max-w-[1312px] space-y-7">
             <p className="text-xs font-semibold tracking-[2px] text-[#B6FF00]">
-              MOVE. REFUEL. REPEAT.
+              {content?.closingCta?.eyebrow || 'MOVE. REFUEL. REPEAT.'}
             </p>
 
             <h2 className="text-5xl font-bold leading-tight text-white sm:text-6xl">
-              YOUR NEXT
+              {content?.closingCta?.headingLine1 || 'YOUR NEXT'}
               <br />
-              FEEL-GOOD MOMENT.
+              {content?.closingCta?.headingLine2 || 'FEEL-GOOD MOMENT.'}
             </h2>
 
             <button
@@ -429,7 +423,7 @@ function CafePage() {
               }
               className="inline-flex min-h-12 items-center gap-2 rounded-[10px] bg-[#B6FF00] px-5 py-3.5 text-xs font-semibold text-black transition hover:-translate-y-1 hover:bg-[#A5E600]"
             >
-              Explore Our Menu
+              {content?.closingCta?.buttonLabel || 'Explore Our Menu'}
               <ArrowUpRight size={16} />
             </button>
           </div>

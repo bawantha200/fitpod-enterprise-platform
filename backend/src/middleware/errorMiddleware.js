@@ -4,7 +4,7 @@ const errorMiddleware = (err, req, res, next) => {
 
   res.json({
     success: false,
-    message: err.message || "Internal Server Error",
+    message: isPayloadTooLarge ? "Request body is too large." : (err.message || "Internal Server Error"),
   });
 };
 

@@ -28,5 +28,7 @@
         <data android:scheme="exp+customer-mobile"/>
       </intent-filter>
     </activity>
+    <!-- The PayHere SDK ships a non-translucent fix theme for its WebView checkout Activity. -->
+    <activity android:name="lk.payhere.androidsdk.PHMainActivity" android:theme="@style/phtransparent.windowTitle.fix" android:windowSoftInputMode="adjustResize" tools:replace="android:theme" />
   </application>
 </manifest>

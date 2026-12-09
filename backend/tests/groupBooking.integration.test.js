@@ -34,7 +34,7 @@ const createRepository = (pool, bookingRepository) => ({
 const createPod = async (pool, pods, suffix = 'group') => {
   const name = `${TEST_NAME_PREFIX}${randomUUID()}_${suffix}`;
   const result = await pool.query(
-    "INSERT INTO pods (name, status) VALUES ($1, 'AVAILABLE') RETURNING id, name",
+    "INSERT INTO pods (name, status, capacity) VALUES ($1, 'AVAILABLE', 3) RETURNING id, name",
     [name]
   );
   pods.push(result.rows[0]);
@@ -44,13 +44,18 @@ const createPod = async (pool, pods, suffix = 'group') => {
 const getContext = async (pool, bookingRepository) => {
   const customers = await pool.query(`
     SELECT cp.id AS customer_id, cp.user_id
-      FROM customer_profiles cp
-      JOIN users u ON u.id = cp.user_id
-     WHERE u.user_type = 'CUSTOMER'
-     ORDER BY cp.id
-     LIMIT 3
+      FROM public.customer_profiles cp JOIN public.users u ON u.id = cp.user_id
+     WHERE u.user_type = 'CUSTOMER' AND u.deleted_at IS NULL
+     ORDER BY cp.id LIMIT 3
   `);
-  assert.ok(customers.rows.length >= 2, 'The isolated test branch needs at least two registered customer profiles.');
+  assert.equal(customers.rows.length, 3, 'The isolated test branch needs three customer profiles.');
+  const [organizer, ...invitees] = customers.rows;
+  // Exercise both friendship directions without writing to the branch's public friendship table.
+  await pool.query(
+    `INSERT INTO customer_friend_requests (sender_customer_id, receiver_customer_id, status)
+     VALUES ($1, $2, 'ACCEPTED'), ($3, $1, 'ACCEPTED')`,
+    [organizer.user_id, ...invitees.map((person) => person.user_id)]
+  );
 
   const durationResult = await pool.query(`
     SELECT id, duration_minutes
@@ -66,8 +71,8 @@ const getContext = async (pool, bookingRepository) => {
 
   const repository = createRepository(pool, bookingRepository);
   return {
-    organizer: customers.rows[0],
-    invitees: customers.rows.slice(1),
+    organizer,
+    invitees,
     durationId: durationResult.rows[0].id,
     date: dateResult.rows[0].date,
     repository,
@@ -118,14 +123,44 @@ const readBookingAndParticipants = async (pool, bookingId) => {
 const withFixture = async (run) => {
   // This guard validates TEST_DATABASE_URL, its separation from DATABASE_URL,
   // the connected database identity, Neon branch ID, and required schema.
-  const { pool, identity } = await connectTestDatabase();
+  const { pool: guardedPool } = await connectTestDatabase();
+  const schema = `group_booking_test_${randomUUID().replaceAll('-', '')}`;
+  const pool = {
+    async connect() {
+      const client = await guardedPool.connect();
+      try { await client.query(`SET search_path TO ${schema}, public`); }
+      catch (error) { client.release(error); throw error; }
+      return client;
+    },
+    async query(...args) {
+      const client = await this.connect();
+      try { return await client.query(...args); }
+      finally { client.release(); }
+    },
+  };
   const pods = [];
   let db;
   let originalQuery;
   let originalConnect;
-  let originalGroupExpiry;
-  let restoreGroupExpiry = false;
   try {
+    await guardedPool.query(`
+      CREATE SCHEMA ${schema};
+      CREATE TABLE ${schema}.pods (LIKE public.pods INCLUDING ALL);
+      CREATE TABLE ${schema}.bookings (LIKE public.bookings INCLUDING ALL);
+      CREATE TABLE ${schema}.booking_participants (LIKE public.booking_participants INCLUDING ALL);
+      CREATE TABLE ${schema}.booking_price_breakdowns (LIKE public.booking_price_breakdowns INCLUDING ALL);
+      ALTER TABLE ${schema}.bookings
+        ADD FOREIGN KEY (pod_id) REFERENCES ${schema}.pods(id),
+        ADD FOREIGN KEY (customer_id) REFERENCES public.customer_profiles(id);
+      ALTER TABLE ${schema}.booking_participants
+        ADD FOREIGN KEY (booking_id) REFERENCES ${schema}.bookings(id),
+        ADD FOREIGN KEY (customer_id) REFERENCES public.customer_profiles(id);
+      ALTER TABLE ${schema}.booking_price_breakdowns
+        ADD FOREIGN KEY (booking_id) REFERENCES ${schema}.bookings(id);
+      CREATE TABLE ${schema}.customer_friend_requests AS
+        SELECT sender_customer_id, receiver_customer_id, status, deleted_at
+          FROM public.customer_friend_requests WITH NO DATA;
+    `);
     // Import the existing implementation after the test-only DB guard. Its
     // non-injected lifecycle methods use the shared pool object; route that
     // object to the guarded test pool for the duration of this fixture.
@@ -139,56 +174,29 @@ const withFixture = async (run) => {
     const bookingService = require('../src/services/bookingService');
     const groupBookingService = require('../src/services/groupBookingService');
     const context = await getContext(pool, bookingRepository);
-    const setGroupExpiry = async (minutes) => {
-      if (!restoreGroupExpiry) {
-        const setting = await pool.query('SELECT group_booking_expiry_minutes FROM booking_settings WHERE id = 1');
-        originalGroupExpiry = setting.rows[0].group_booking_expiry_minutes;
-        restoreGroupExpiry = true;
-      }
-      await pool.query('UPDATE booking_settings SET group_booking_expiry_minutes = $1 WHERE id = 1', [minutes]);
-    };
-    return await run({ pool, identity, pods, context, bookingRepository, bookingService, groupBookingService, setGroupExpiry });
+    return await run({ pool, pods, context, bookingRepository, bookingService, groupBookingService });
   } finally {
     try {
-      const podIds = pods.map((pod) => pod.id);
-      if (podIds.length) {
-        const bookings = await pool.query('SELECT id FROM bookings WHERE pod_id = ANY($1::uuid[])', [podIds]);
-        const bookingIds = bookings.rows.map((row) => row.id);
-        if (bookingIds.length) {
-          await pool.query('DELETE FROM booking_participants WHERE booking_id = ANY($1::uuid[])', [bookingIds]);
-          await pool.query('DELETE FROM booking_price_breakdowns WHERE booking_id = ANY($1::uuid[])', [bookingIds]);
-          await pool.query('DELETE FROM bookings WHERE id = ANY($1::uuid[]) AND pod_id = ANY($2::uuid[])', [bookingIds, podIds]);
-        }
-        const deletedPods = await pool.query(
-          'DELETE FROM pods WHERE id = ANY($1::uuid[]) AND name = ANY($2::text[]) AND name LIKE $3',
-          [podIds, pods.map((pod) => pod.name), `${TEST_NAME_PREFIX}%`]
-        );
-        assert.equal(deletedPods.rowCount, pods.length, 'Fixture cleanup must remove every created pod.');
-        assert.deepEqual(await countBookingData(pool, podIds), { bookings: 0, participants: 0, price_breakdowns: 0 });
-      }
-      if (restoreGroupExpiry) {
-        await pool.query('UPDATE booking_settings SET group_booking_expiry_minutes = $1 WHERE id = 1', [originalGroupExpiry]);
-      }
+      await guardedPool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
     } finally {
       if (db) {
         db.query = originalQuery;
         db.connect = originalConnect;
       }
-      await pool.end();
+      await guardedPool.end();
     }
   }
 };
 
 test('PostgreSQL Group Booking Stage 1 lifecycle', async (t) => {
-  await t.test('creation persists organizer/invitees, exact shares, and configured expiry', async () => {
-    await withFixture(async ({ pool, pods, context, bookingService, groupBookingService, setGroupExpiry }) => {
-      await setGroupExpiry(17);
+  await t.test('creation persists organizer/invitees, exact shares, and one five-minute expiry', async () => {
+    await withFixture(async ({ pool, pods, context, bookingService, groupBookingService }) => {
       const pod = await createPod(pool, pods);
       const { result } = await createGroup(context, pod, bookingService, groupBookingService, 2);
       const saved = await readBookingAndParticipants(pool, result.booking.id);
 
       assert.equal(saved.booking.booking_type, 'SHARED');
-      assert.equal(saved.booking.status, 'ACTIVE');
+      assert.equal(saved.booking.status, 'PENDING');
       assert.equal(saved.booking.payment_status, 'PENDING');
       assert.equal(saved.participants.length, 3);
       assert.equal(saved.participants.find((participant) => participant.customer_id === context.organizer.customer_id).status, 'ACCEPTED');
@@ -203,8 +211,8 @@ test('PostgreSQL Group Booking Stage 1 lifecycle', async (t) => {
         SELECT extract(epoch FROM (hold_expires_at - created_at)) AS expiry_seconds
           FROM bookings WHERE id = $1
       `, [result.booking.id]);
-      assert.ok(Math.abs(Number(expiry.rows[0].expiry_seconds) - 17 * 60) < 2,
-        'The group hold must use the configured PostgreSQL expiry setting.');
+      assert.ok(Math.abs(Number(expiry.rows[0].expiry_seconds) - 300) < 2,
+        'The group hold must use the shared five-minute deadline.');
     });
   });
 
@@ -358,10 +366,11 @@ test('PostgreSQL Group Booking Stage 1 lifecycle', async (t) => {
     });
   });
 
-  await t.test('SOLO booking retains its existing active five-minute unpaid hold behavior', async () => {
-    await withFixture(async ({ pool, pods, context, bookingService }) => {
+  await t.test('SOLO booking begins pending and booking details include created_at', async () => {
+    await withFixture(async ({ pool, pods, context, bookingService, bookingRepository }) => {
       const pod = await createPod(pool, pods, 'solo-regression');
       const slot = await getFutureSlot(context, pod.id, bookingService);
+      const { rows: [{ beforeCreation }] } = await pool.query('SELECT clock_timestamp() AS "beforeCreation"');
       const result = await bookingService.createBooking({
         userId: context.organizer.user_id,
         bookingType: 'SOLO',
@@ -370,16 +379,19 @@ test('PostgreSQL Group Booking Stage 1 lifecycle', async (t) => {
         durationId: context.durationId,
       }, { repository: context.repository });
       const saved = await readBookingAndParticipants(pool, result.booking.id);
-      const settings = await pool.query('SELECT hold_duration_minutes FROM booking_settings WHERE id = 1');
       const hold = await pool.query(`
-        SELECT extract(epoch FROM (hold_expires_at - created_at)) AS expiry_seconds
+        SELECT hold_expires_at BETWEEN $2::timestamptz + interval '5 minutes'
+          AND clock_timestamp() + interval '5 minutes' AS valid_deadline
           FROM bookings WHERE id = $1
-      `, [result.booking.id]);
+      `, [result.booking.id, beforeCreation]);
       assert.equal(saved.booking.booking_type, 'SOLO');
-      assert.equal(saved.booking.status, 'ACTIVE');
+      assert.equal(saved.booking.status, 'PENDING');
       assert.equal(saved.booking.payment_status, 'PENDING');
       assert.equal(saved.participants.length, 0);
-      assert.ok(Math.abs(Number(hold.rows[0].expiry_seconds) - Number(settings.rows[0].hold_duration_minutes) * 60) < 2);
+      // The hold starts at insertion using the wall clock. created_at defaults to the transaction start.
+      assert.equal(hold.rows[0].valid_deadline, true, 'The solo hold must expire five minutes after creation.');
+      const details = await bookingRepository.findBookingById(result.booking.id, context.organizer.customer_id);
+      assert.ok(details.created_at, 'Booking details must return the record creation timestamp.');
     });
   });
 });

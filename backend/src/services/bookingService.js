@@ -1,4 +1,5 @@
 const bookingRepository = require('../repositories/bookingRepository');
+const { getPaidCancellationPreview } = require('./paidBookingCancellationService');
 
 // Create an error with an HTTP status code
 const createServiceError = (message, statusCode = 400) => {
@@ -252,7 +253,7 @@ const localDateTimeToUtc = (date, minuteOfDay, timezone) => {
   return candidate;
 };
 
-const isBlockingBooking = (booking, now) => {
+const isBlockingBooking = (booking, now, changeoverMinutes = 0) => {
   const status = String(booking.status || '').toUpperCase();
   const paymentStatus = String(booking.payment_status || '').toUpperCase();
 
@@ -260,15 +261,14 @@ const isBlockingBooking = (booking, now) => {
     return false;
   }
 
-  if (
-    ['CONFIRMED', 'BOOKED', 'COMPLETED'].includes(status) ||
-    ['PAID', 'SUCCESS', 'CONFIRMED'].includes(paymentStatus)
-  ) {
-    return true;
+  if (status === 'CONFIRMED' || status === 'COMPLETED') {
+    const endTime = new Date(booking.end_time).getTime();
+    return paymentStatus === 'COMPLETED' && Number.isFinite(endTime)
+      && endTime + Number(changeoverMinutes) * 60000 > now.getTime();
   }
 
-  if (status !== 'ACTIVE') return false;
-  if (!booking.hold_expires_at) return true;
+  if (status !== 'PENDING') return false;
+  if (!booking.hold_expires_at) return false;
 
   const expiresAt = new Date(booking.hold_expires_at);
   return !Number.isNaN(expiresAt.getTime()) && expiresAt > now;
@@ -434,7 +434,7 @@ const calculateAvailableSlots = ({
     end: timeToMinutes(window.end_time),
   }));
   const blockingBookings = bookings
-    .filter((booking) => isBlockingBooking(booking, now))
+    .filter((booking) => isBlockingBooking(booking, now, changeover))
     .map((booking) => ({
       start: new Date(booking.start_time),
       end: new Date(new Date(booking.end_time).getTime() + changeover * 60000),
@@ -627,7 +627,7 @@ const createBooking = async ({
 };
 
 // Get booking details
-const getBookingById = async (bookingId, userId, { repository = bookingRepository } = {}) => {
+const getBookingById = async (bookingId, userId, { repository = bookingRepository, paidCancellationRuntime } = {}) => {
   if (!bookingId) {
     throw createServiceError(
       'Booking ID is required.',
@@ -649,7 +649,10 @@ const getBookingById = async (bookingId, userId, { repository = bookingRepositor
     );
   }
 
-  return booking;
+  const paidCancellation = booking.is_organizer && booking.status === 'CONFIRMED' && booking.payment_status === 'COMPLETED'
+    ? await getPaidCancellationPreview(bookingId, customerId, paidCancellationRuntime)
+    : null;
+  return { ...booking, paid_cancellation: paidCancellation };
 };
 
 const payWithWallet = async (bookingId, userId) => {
@@ -661,8 +664,16 @@ const payWithWallet = async (bookingId, userId) => {
     if (error.message === 'Insufficient wallet balance.') throw createServiceError(error.message, 409);
     if (error.message === 'Booking hold has expired or is already paid.') throw createServiceError(error.message, 409);
     if (error.message === 'Booking not found.') throw createServiceError(error.message, 404);
+    if (error.message === 'A PayHere payment is still being verified.') throw createServiceError(error.message, 409);
     throw error;
   }
+};
+
+const cancelBooking = async (bookingId, userId) => {
+  if (!bookingId || !userId) throw createServiceError('Booking and user are required.', 400);
+  const result = await bookingRepository.cancelBookingHold({ bookingId, userId });
+  if (result.error) throw createServiceError(result.error, result.statusCode);
+  return result;
 };
 
 const getMyBookings = (userId) => bookingRepository.findBookingsByUserId(userId);
@@ -672,6 +683,8 @@ const releaseExpiredBookingHolds = async () => {
   return await bookingRepository.expireBookingHolds();
 };
 
+const completeEndedBookings = async () => bookingRepository.completeEndedBookings();
+
 module.exports = {
   calculateBookingPricing,
   getBookingDurations,
@@ -680,6 +693,8 @@ module.exports = {
   createBookingPriceValidator,
   getBookingById,
   payWithWallet,
+  cancelBooking,
   getMyBookings,
   releaseExpiredBookingHolds,
+  completeEndedBookings,
 };
