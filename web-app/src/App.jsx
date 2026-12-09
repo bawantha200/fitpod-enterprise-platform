@@ -14,6 +14,7 @@ import ComingSoonPage from './admin/views/pages/ComingSoonPage';
 import PodManagementPage from './admin/views/pages/PodManagementPage';
 import BookingManagementPage from './admin/views/pages/BookingManagementPage';
 import WalletPage from './customer/views/pages/WalletPage';
+import { getCafeInventoryRoutes } from './cafe-inventory';
 import UserManagementPage from './admin/views/pages/UserManagementPage';
 import PromotionManagementPage from './admin/views/pages/PromotionManagementPage';
 import AuditLogsPage from './admin/views/pages/AuditLogsPage';
@@ -49,7 +50,10 @@ function App() {
 
           </Route>
         <Route path="/wallet" element={<WalletPage />} />
+
+        {getCafeInventoryRoutes()}
       </Routes>
+    
     </BrowserRouter>
   );
 }
