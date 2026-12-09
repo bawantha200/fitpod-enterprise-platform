@@ -47,6 +47,29 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       ledger: (await db.query('SELECT * FROM wallet_transactions WHERE reference_id = $1 ORDER BY id', [id])).rows,
       wallets: (await db.query('SELECT * FROM wallets ORDER BY id')).rows,
     });
+    const assertRefundAccounting = async (id, before, fundedPayments) => {
+      const after = await accounting(id);
+      assert.deepEqual(after.payments, before.payments);
+      const credits = after.ledger.filter((entry) => entry.transaction_type === 'CREDIT'
+        && entry.description === 'Booking cancellation refund');
+      assert.equal(credits.length, fundedPayments.length);
+      for (const payment of fundedPayments) {
+        const wallet = before.wallets.find((entry) => entry.customer_id === payment.customer_id);
+        const credit = credits.find((entry) => entry.wallet_id === wallet?.id);
+        assert.ok(wallet, `Wallet not found for payment ${payment.id}`);
+        assert.ok(credit, `Refund credit not found for payment ${payment.id}`);
+        assert.equal(Number(credit.amount), Number(payment.amount));
+        assert.equal(credit.reference_id, id);
+        const creditedWallet = after.wallets.find((entry) => entry.id === wallet.id);
+        assert.equal(Math.round((Number(creditedWallet.balance) - Number(wallet.balance)) * 100),
+          Math.round(Number(payment.amount) * 100));
+        const account = [owner, participant].find((entry) => entry.id === payment.customer_id);
+        const receipt = await details(id, account);
+        assert.equal(Number(receipt.paid_refund.amount), Number(payment.amount));
+        assert.equal(receipt.paid_refund.destination, 'FITPOD_WALLET');
+      }
+      return after;
+    };
     const state = async (id) => (await db.query(`SELECT b.status, b.payment_status, b.cancelled_at,
       b.cancellation_reason, bp.status AS pass FROM bookings b LEFT JOIN booking_passcodes bp ON bp.booking_id = b.id
       WHERE b.id = $1`, [id])).rows[0];
@@ -61,10 +84,15 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       const booking = await createSolo();
       const { id } = booking;
       const before = await accounting(id);
+      assert.equal(before.ledger.filter((entry) => entry.transaction_type === 'DEDUCTION').length, 1);
       const eligible = await details(id);
       assert.equal(eligible.paid_cancellation.expected_refund.amount, before.payments[0].amount);
-      assert.equal(eligible.paid_cancellation.deadline, new Date(Date.parse(eligible.created_at) + 3600000).toISOString());
+      const { rows: [confirmation] } = await db.query(
+        'SELECT created_at FROM booking_passcodes WHERE booking_id = $1', [id]
+      );
+      assert.equal(eligible.paid_cancellation.deadline, new Date(Date.parse(confirmation.created_at) + 3600000).toISOString());
       assert.ok(Date.parse(eligible.paid_cancellation.server_now) < Date.parse(eligible.paid_cancellation.deadline));
+      assert.equal(eligible.paid_cancellation.refund_processing, 'WALLET_CREDIT_ON_CONFIRM');
       assert.match(eligible.access_passcode, /^\d{6}$/);
       await cancel(id, null, 401);
       await cancel(id, participant, 404);
@@ -73,8 +101,10 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
 
       const result = await cancel(id);
       assert.equal(result.already_cancelled, false);
-      assert.equal(result.refund_processing, 'NOT_INTEGRATED');
+      assert.equal(result.refund_processing, 'CREDITED');
+      assert.equal(result.refund.destination, 'FITPOD_WALLET');
       assert.deepEqual(await cancel(id), { ...result, already_cancelled: true });
+      const after = await assertRefundAccounting(id, before, before.payments);
       assert.equal((await state(id)).pass, 'REVOKED');
       assert.equal((await state(id)).cancelled_at.toISOString(), result.cancelled_at);
       assert.match((await state(id)).cancellation_reason, /Paid booking cancelled by customer/);
@@ -85,6 +115,8 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       assert.equal(cancelled.access_passcode, null);
       assert.equal(cancelled.access_passcode_status, 'REVOKED');
       assert.equal(cancelled.paid_cancellation, null);
+      assert.equal(cancelled.paid_refund.id, result.refund.id);
+      assert.deepEqual(await accounting(id), after);
       assert.ok((await availability()).slots.some((slot) => Date.parse(slot.startTime) === Date.parse(booking.start_time)));
     });
 
@@ -112,7 +144,7 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       assert.equal((await details(id, participant)).paid_cancellation, null);
       await cancel(id, participant, 404);
       await cancel(id);
-      assert.deepEqual(await accounting(id), before);
+      await assertRefundAccounting(id, before, before.payments);
       assert.deepEqual((await db.query('SELECT * FROM booking_participants WHERE booking_id = $1 ORDER BY id', [id])).rows, members);
       for (const account of [owner, participant]) {
         const { bookings } = await request(account, '/bookings/my');
@@ -124,17 +156,20 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       }
     });
 
-    await t.test('enforces the session start deadline and the earlier creation deadline', async () => {
+    await t.test('keeps the full confirmation hour when the session starts sooner', async () => {
       const { id } = await createSolo();
-      await db.query("UPDATE bookings SET start_time = clock_timestamp() + interval '5 minutes' WHERE id = $1", [id]);
+      const { rows: [confirmation] } = await db.query(
+        'SELECT created_at FROM booking_passcodes WHERE booking_id = $1', [id]
+      );
+      await db.query(`UPDATE bookings SET start_time = clock_timestamp() + interval '5 minutes',
+        created_at = clock_timestamp() - interval '61 minutes' WHERE id = $1`, [id]);
       const eligible = await details(id);
-      assert.equal(eligible.paid_cancellation.deadline, eligible.start_time);
-      await db.query("UPDATE bookings SET start_time = clock_timestamp() - interval '1 second' WHERE id = $1", [id]);
+      assert.equal(eligible.paid_cancellation.deadline,
+        new Date(Date.parse(confirmation.created_at) + 3600000).toISOString());
+      assert.ok(Date.parse(eligible.paid_cancellation.deadline) > Date.parse(eligible.start_time));
+      await db.query("UPDATE booking_passcodes SET created_at = clock_timestamp() - interval '61 minutes' WHERE booking_id = $1", [id]);
       await cancel(id, owner, 409);
       assert.equal((await details(id)).paid_cancellation, null);
-      await db.query(`UPDATE bookings SET start_time = clock_timestamp() + interval '3 minutes',
-        created_at = clock_timestamp() - interval '61 minutes' WHERE id = $1`, [id]);
-      await cancel(id, owner, 409);
       assert.equal((await state(id)).pass, 'ACTIVE');
     });
 
@@ -143,8 +178,10 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       await db.query(`CREATE FUNCTION ${schema}.clock_timestamp() RETURNS timestamptz
         LANGUAGE sql AS 'SELECT current_setting(''fitpod_test.clock'')::timestamptz'`);
       const { rows: [row] } = await db.query(
-        "UPDATE bookings SET created_at = start_time - interval '60 minutes' WHERE id = $1 RETURNING start_time::text AS deadline", [id]
+        "UPDATE bookings SET start_time = clock_timestamp() + interval '5 minutes' WHERE id = $1 RETURNING start_time::text AS deadline", [id]
       );
+      await db.query("UPDATE booking_passcodes SET created_at = $2::timestamptz - interval '60 minutes' WHERE booking_id = $1",
+        [id, row.deadline]);
       const runtime = {
         mode: 'ISOLATED_DEVELOPMENT',
         executor: {
@@ -187,8 +224,19 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       assert.equal((await callback(late.orderId, late.amount, -1)).outcome, 'failed');
       const original = await checkout(id);
       assert.equal((await callback(original.orderId, original.amount, 2)).outcome, 'paid');
+      const { rows: [soonSession] } = await db.query(
+        "UPDATE bookings SET start_time = clock_timestamp() + interval '5 minutes' WHERE id = $1 RETURNING start_time", [id]
+      );
+      const { rows: [cardConfirmation] } = await db.query(
+        'SELECT created_at FROM booking_passcodes WHERE booking_id = $1', [id]
+      );
+      const paidByCard = await accounting(id);
+      assert.equal(paidByCard.ledger.filter((entry) => entry.transaction_type === 'DEDUCTION').length, 0);
       assert.equal((await callback(late.orderId, late.amount, 2)).outcome, 'late_payment_reconciliation_required');
-      assert.equal((await details(id)).paid_cancellation.expected_refund.amount, Number(original.amount).toFixed(2));
+      const cardPreview = (await details(id)).paid_cancellation;
+      assert.equal(cardPreview.expected_refund.amount, Number(original.amount).toFixed(2));
+      assert.equal(cardPreview.deadline, new Date(Date.parse(cardConfirmation.created_at) + 3600000).toISOString());
+      assert.ok(Date.parse(cardPreview.deadline) > Date.parse(soonSession.start_time));
       const result = await db.query(`UPDATE payments p SET paid_at = b.updated_at FROM bookings b
         WHERE b.id = p.booking_id AND p.merchant_order_id = $1 RETURNING p.id`, [late.orderId]);
       assert.equal(result.rowCount, 1);
@@ -197,7 +245,9 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       await db.query("UPDATE payments SET paid_at = clock_timestamp() WHERE merchant_order_id = $1", [late.orderId]);
       const before = await accounting(id);
       await cancel(id);
-      assert.deepEqual(await accounting(id), before);
+      const originalPayment = before.payments.find((p) => p.merchant_order_id === original.orderId);
+      const after = await assertRefundAccounting(id, before, [originalPayment]);
+      assert.equal(after.ledger.filter((entry) => entry.transaction_type === 'CREDIT').length, 1);
       assert.equal((await details(id)).payment_date, before.payments.find((p) => p.merchant_order_id === original.orderId).paid_at.toISOString());
     });
 
@@ -214,7 +264,8 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       const cancelled = await details(id);
       assert.equal(cancelled.payment_method, 'WALLET');
       assert.equal(cancelled.payment_date, original.paid_at.toISOString());
-      assert.deepEqual(await accounting(id), before);
+      const after = await assertRefundAccounting(id, before, [original]);
+      assert.equal(after.ledger.filter((entry) => entry.transaction_type === 'CREDIT').length, 1);
     });
 
     await t.test('a revocation failure rolls back the cancellation and leaves the Access Pass active', async () => {

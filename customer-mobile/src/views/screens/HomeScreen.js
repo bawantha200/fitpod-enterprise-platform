@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import Text from '../components/AppText';
 
@@ -56,9 +55,22 @@ const HomeScreen = ({ navigation }) => {
   const { connectionStatus, cafeItems, updates } = useHomeViewModel();
   const booking = useBookingViewModel();
   const {
-    selectedPod, selectedDate, podsLoading, podsError,
-    selectedSlot, selectedDuration, bookingType, selectBookingType, totalPrice, totalCurrency,
-    endTime, cleaningEndTime, handleDateChange, formatDate, formatTime, refreshAvailability,
+    selectedPod,
+    selectedDate,
+    podsLoading,
+    podsError,
+    selectedSlot,
+    selectedDuration,
+    bookingType,
+    selectBookingType,
+    totalPrice,
+    totalCurrency,
+    endTime,
+    cleaningEndTime,
+    handleDateChange,
+    formatDate,
+    formatTime,
+    refreshAvailability,
   } = booking;
   const { activeHold, activeHoldSeconds, canContinue, creatingHold, continueToPayment, pickerProps } =
     useBookingFlow(navigation, booking, !bookingLoading);
@@ -194,11 +206,11 @@ const HomeScreen = ({ navigation }) => {
   };
 
   const bookingDurationMinutes = nextBooking
-  ? Math.round(
-      (new Date(nextBooking.end_time) - new Date(nextBooking.start_time)) /
-        60000
-    )
-  : 0;
+    ? Math.round(
+        (new Date(nextBooking.end_time) - new Date(nextBooking.start_time)) /
+          60000
+      )
+    : 0;
 
   const bookingDuration = formatDuration(bookingDurationMinutes);
 
@@ -270,16 +282,16 @@ const HomeScreen = ({ navigation }) => {
 
           <View className="flex-row items-center">
             <Text className="text-[28px] font-extrabold tracking-tight text-[#B6FF00]">
-                .
-              </Text>
-              <Text className="text-[28px] font-extrabold tracking-tight text-white">
-                FitPod
-              </Text>
+              .
+            </Text>
+            <Text className="text-[28px] font-extrabold tracking-tight text-white">
+              FitPod
+            </Text>
           </View>
 
           <View className="flex-row items-center gap-3">
 
-            {/* Notifications */}
+            {/* Wallet */}
             <TouchableOpacity
               className="w-10 h-10 rounded-full bg-[#171717] items-center justify-center border border-[#303030]"
               accessibilityLabel="Wallet"
@@ -288,7 +300,7 @@ const HomeScreen = ({ navigation }) => {
               <Wallet size={21} color={WHITE} strokeWidth={1.8} />
             </TouchableOpacity>
 
-            {/* Profile */}
+            {/* Notifications */}
             <TouchableOpacity
               className="w-10 h-10 rounded-full bg-[#171717] items-center justify-center border border-[#303030]"
               accessibilityLabel="Notifications"

@@ -14,6 +14,8 @@ import ComingSoonPage from './admin/views/pages/ComingSoonPage';
 import PodManagementPage from './admin/views/pages/PodManagementPage';
 import BookingManagementPage from './admin/views/pages/BookingManagementPage';
 import WalletPage from './customer/views/pages/WalletPage';
+import LoginPage from './customer/views/pages/LoginPage';
+import CustomerLayout from './customer/views/components/CustomerLayout';
 import { getCafeInventoryRoutes } from './cafe-inventory';
 import UserManagementPage from './admin/views/pages/UserManagementPage';
 import PromotionManagementPage from './admin/views/pages/PromotionManagementPage';
@@ -26,6 +28,7 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route element={<CustomerLayout />}>
         <Route element={<CustomerWebsiteContentBoundary />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/about" element={<AboutUsPage />} />
@@ -34,6 +37,11 @@ function App() {
           <Route path="/contact" element={<ContactUsPage />} />
           <Route path="/faq" element={<FAQPage />} />
           <Route path="/cafe" element={<CafePage />} />
+          <Route path="/wallet" element={<WalletPage />} />
+        </Route>
+        <Route path="/login" element={<LoginPage />} />
+
+        {/* Admin section: every page inside shows the sidebar and top bar */}
         </Route>
 
       

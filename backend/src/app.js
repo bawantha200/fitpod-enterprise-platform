@@ -4,6 +4,7 @@ const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit"); 
 const pool = require("./config/db");
+const { createCorsOptions } = require('./config/corsOptions');
 
 const { createAuthRouter } = require("./routes/authRoutes");
 const { createDirectSocialComposition } = require("./services/directSocialComposition");
@@ -24,11 +25,7 @@ const app = express();
 
 app.use(helmet()); 
 
-const corsOptions = {
-  origin: "http://localhost:8081",
-  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"],
-};
+const corsOptions = createCorsOptions();
 
 app.use(cors(corsOptions));
 app.options(/.*/, cors(corsOptions));

@@ -3,6 +3,7 @@ require("dotenv").config();
 const app = require("./app");
 const pool = require("./config/db");
 const { prepareGroupBookingRuntime } = require("./config/groupBookingRuntime");
+const { preparePaidBookingCancellationRuntime } = require("./config/paidBookingCancellationRuntime");
 const bookingService = require("./services/bookingService");
 const { recoverGroupDeadlines } = require("./repositories/groupWalletWorkflowRepository");
 const { dispatchTwoRound } = require("./repositories/twoRoundGroupRepository");
@@ -37,6 +38,10 @@ async function startServer(port = PORT, host) {
   const groupBooking = await prepareGroupBookingRuntime(pool);
   app.locals.groupBooking = groupBooking;
   if (!groupBooking.schema.ready) console.log(`Group Booking remains disabled. Missing schema: ${groupBooking.schema.missing.join(', ')}`);
+  const paidBookingCancellation = await preparePaidBookingCancellationRuntime(pool);
+  app.locals.paidBookingCancellation = paidBookingCancellation;
+  if (paidBookingCancellation.enabled) console.log("Paid booking cancellation enabled with FitPod Wallet refunds.");
+  else console.log(`Paid booking cancellation remains disabled: ${paidBookingCancellation.reason}.`);
 
   const server = app.listen(port, host);
   await new Promise((resolve, reject) => {

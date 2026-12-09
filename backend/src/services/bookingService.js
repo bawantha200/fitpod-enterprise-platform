@@ -1,5 +1,5 @@
 const bookingRepository = require('../repositories/bookingRepository');
-const { getPaidCancellationPreview } = require('./paidBookingCancellationService');
+const { getPaidCancellationPreview, getPaidBookingRefund } = require('./paidBookingCancellationService');
 
 // Create an error with an HTTP status code
 const createServiceError = (message, statusCode = 400) => {
@@ -652,7 +652,10 @@ const getBookingById = async (bookingId, userId, { repository = bookingRepositor
   const paidCancellation = booking.is_organizer && booking.status === 'CONFIRMED' && booking.payment_status === 'COMPLETED'
     ? await getPaidCancellationPreview(bookingId, customerId, paidCancellationRuntime)
     : null;
-  return { ...booking, paid_cancellation: paidCancellation };
+  const paidRefund = booking.status === 'CANCELLED' && booking.payment_status === 'COMPLETED'
+    ? await getPaidBookingRefund(bookingId, customerId, paidCancellationRuntime)
+    : null;
+  return { ...booking, paid_cancellation: paidCancellation, paid_refund: paidRefund };
 };
 
 const payWithWallet = async (bookingId, userId) => {

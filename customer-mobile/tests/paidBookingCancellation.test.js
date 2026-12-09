@@ -7,7 +7,7 @@ const serverNow = '2026-12-06T08:00:00.000Z';
 const preview = {
   deadline: '2026-12-06T08:01:02.000Z', server_now: serverNow,
   expected_refund: { amount: '72.63', currency: 'LKR', destination: 'FITPOD_WALLET' },
-  refund_processing: 'NOT_INTEGRATED',
+  refund_processing: 'WALLET_CREDIT_ON_CONFIRM',
 };
 const button = (tree, label) => find(tree, (node) => node.type === 'TouchableOpacity' && words(node).trim() === label);
 const componentFile = 'views/components/PaidBookingCancellation.js';
@@ -62,7 +62,7 @@ function renderCancellation(t, overrides = {}) {
   };
 }
 
-test('counts down from the server deadline across focus changes and disables an open modal at expiry', (t) => {
+test('shows the wallet refund destination and counts down across focus changes', (t) => {
   const ui = renderCancellation(t);
   let tree = ui.render();
   assert.match(words(tree), /Cancellation available for00:01:02/);
@@ -70,9 +70,9 @@ test('counts down from the server deadline across focus changes and disables an 
   tree = ui.render();
   assert.match(words(tree), /Cancel Booking\?.*Group Booking.*Sunday 6 December.*1:31 PM.*Booking total · LKR 100.01/);
   assert.match(words(tree), /Expected refund · LKR 72.63.*Refund destination · FitPod Wallet/);
-  assert.match(words(tree), /each payer will receive their own original contribution/);
-  assert.match(words(tree), /Wallet refund processing is not yet integrated/);
-  assert.doesNotMatch(words(tree), /Refund Successful|Refunded to Wallet/);
+  assert.match(words(tree), /Each member who paid receives their own original contribution/);
+  assert.match(words(tree), /Your original paid amount is credited to your FitPod Wallet/);
+  assert.match(words(tree), /receipt appears in this booking and Wallet transaction history/);
   assert.ok(button(tree, 'Keep Booking'));
   ui.props.focused = false;
   tree = ui.render();
@@ -120,7 +120,7 @@ test('the action needs a server preview and can never submit after the absolute 
   assert.equal(button(ui.render(), 'Confirm Cancellation').props.disabled, true);
 });
 
-test('Booking Details refreshes after POST, displays Paid and revoked access, and never shows a completed refund', async () => {
+test('Booking Details refreshes after POST and displays the credited refund receipt', async () => {
   const id = 'booking-with-paid-cancellation';
   let status = 'CONFIRMED';
   let detailRequests = 0;
@@ -135,6 +135,10 @@ test('Booking Details refreshes after POST, displays Paid and revoked access, an
         total_amount: '72.63', access_passcode: cancelled ? null : '123456',
         access_passcode_status: cancelled ? 'REVOKED' : 'ACTIVE',
         paid_cancellation: cancelled ? null : preview,
+        paid_refund: cancelled ? {
+          id: 'refund-receipt-1', amount: '72.63', currency: 'LKR',
+          destination: 'FITPOD_WALLET', credited_at: serverNow,
+        } : null,
         cancelled_at: cancelled ? serverNow : null,
       } } };
     },
@@ -142,7 +146,9 @@ test('Booking Details refreshes after POST, displays Paid and revoked access, an
       assert.equal(path, `/bookings/${id}/cancel-paid`);
       status = 'CANCELLED';
       return { data: { data: {
-        booking_id: id, status, payment_status: 'COMPLETED', cancelled_at: serverNow, refund_processing: 'NOT_INTEGRATED',
+        booking_id: id, status, payment_status: 'COMPLETED', cancelled_at: serverNow,
+        refund_processing: 'CREDITED',
+        refund: { id: 'refund-receipt-1', amount: '72.63', currency: 'LKR', destination: 'FITPOD_WALLET', credited_at: serverNow },
       } } };
     },
   };
@@ -154,7 +160,8 @@ test('Booking Details refreshes after POST, displays Paid and revoked access, an
   assert.equal(detailRequests, 2);
   const cancelled = screen.render();
   assert.match(words(cancelled), /Booking statusCANCELLED.*Cancelled at.*Payment statusPaid/);
-  assert.doesNotMatch(words(cancelled), /Cancel Booking|Refund Successful|Refunded to Wallet/);
+  assert.match(words(cancelled), /Refund completed.*Credited to FitPod Wallet.*Refund amountLKR 72.63.*Refund destinationFitPod Wallet.*Refund referencerefund-receipt-1/);
+  assert.doesNotMatch(words(cancelled), /Cancel Booking/);
   assert.equal(find(cancelled, (node) => node.type?.name === 'AccessPassCard').props.canRevealPasscode, false);
 });
 

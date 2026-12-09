@@ -88,10 +88,11 @@ const MainTabs = () => {
           headerShown: false,
         }}
       >
-        <Tab.Screen
-          name="Home"
-          component={HomeScreen}
-        />
+        <Tab.Screen name="Home" component={HomeScreen} />
+
+
+        {/* Booking screen now belongs to Bottom Navigation */}
+        <Tab.Screen name="Bookings" component={BookingScreen} />
 
         <Tab.Screen
           name="BookingHistory"
