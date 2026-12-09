@@ -33,7 +33,7 @@
           "recordAudioAndroid": false,
           "enableBackgroundPlayback": false
         }
-      ]
+      ],
       "expo-secure-store"
     ],
     "extra": {

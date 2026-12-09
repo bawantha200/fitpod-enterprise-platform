@@ -4,14 +4,19 @@ const crypto = require('crypto');
 const md5Upper = (text) =>
   crypto.createHash('md5').update(String(text)).digest('hex').toUpperCase();
 
-const getConfig = () => ({
-  merchantId: process.env.PAYHERE_MERCHANT_ID,
-  merchantSecret: process.env.PAYHERE_MERCHANT_SECRET,
-  // PayHere issues a separate merchant secret for each approved web domain/app.
-  webMerchantSecret: process.env.PAYHERE_WEB_MERCHANT_SECRET,
-  sandbox: String(process.env.PAYHERE_SANDBOX).toLowerCase() !== 'false',
-  notifyUrl: `${process.env.PUBLIC_BASE_URL}/api/wallet/payhere/notify`,
-});
+const getConfig = () => {
+  const publicBaseUrl = String(process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const notifyUrl = String(process.env.PAYHERE_NOTIFY_URL
+    || (publicBaseUrl ? `${publicBaseUrl}/api/wallet/payhere/notify` : '')).trim().replace(/\/+$/, '');
+  return {
+    merchantId: process.env.PAYHERE_MERCHANT_ID,
+    merchantSecret: process.env.PAYHERE_MERCHANT_SECRET,
+    // PayHere issues a separate merchant secret for each approved web domain/app.
+    webMerchantSecret: process.env.PAYHERE_WEB_MERCHANT_SECRET,
+    sandbox: String(process.env.PAYHERE_SANDBOX).toLowerCase() !== 'false',
+    notifyUrl,
+  };
+};
 
 // Order ids look like: WT-261114-A3F9C1
 const generateOrderId = (prefix = 'WT') => {

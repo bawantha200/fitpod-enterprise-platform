@@ -48,7 +48,7 @@ const createTwoRoundSandbox = async (password, { attach = false } = {}) => {
         WHERE nspname ~ '^group_rounds_test_[a-f0-9]{32}$' AND ($1::text IS NULL OR nspname = $1)`, [name]);
       if (rows.length !== 1 || !schemaPattern.test(rows[0].nspname)) throw new Error('Attach requires exactly one existing Two-Round sandbox schema.');
       schema = rows[0].nspname;
-      const required = [...fixtureTables, ...groupTables];
+      const required = [...fixtureTables, ...groupTables, 'booking_payment_refunds'];
       const { rowCount } = await pool.query(`SELECT table_name FROM information_schema.tables
         WHERE table_schema = $1 AND table_type = 'BASE TABLE' AND table_name = ANY($2)`, [schema, required]);
       if (rowCount !== required.length) throw new Error('The existing sandbox schema is incomplete.');
@@ -70,7 +70,7 @@ const createTwoRoundSandbox = async (password, { attach = false } = {}) => {
       CREATE TABLE ${schema}.customer_friend_requests AS
         SELECT sender_customer_id, receiver_customer_id, status, deleted_at FROM public.customer_friend_requests WITH NO DATA;
     `);
-    for (const file of ['20261206_group_wallet_workflows.sql', '20261207_two_round_group_bookings.sql', '20261208_automatic_group_round_two.sql', '20261209_group_booking_shared_deadline.sql']) {
+    for (const file of ['20261206_group_wallet_workflows.sql', '20261207_two_round_group_bookings.sql', '20261208_automatic_group_round_two.sql', '20261209_group_booking_shared_deadline.sql', '20261210_paid_booking_refunds.sql', '20261211_allow_wallet_refund_credits.sql']) {
       await executor.query(readFileSync(path.join(__dirname, '../migrations', file), 'utf8'));
     }
     process.env.JWT_SECRET = randomUUID() + randomUUID();

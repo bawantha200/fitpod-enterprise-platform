@@ -3,7 +3,7 @@ import apiClient from '../api/apiClient';
 const authService = {
   login: async (email, password) => {
     const response = await apiClient.post('/auth/login', {
-      email,
+      email: email.trim().toLowerCase(),
       password,
     });
 
@@ -13,6 +13,11 @@ const authService = {
   logout: () => {
     localStorage.removeItem('fitpod_token');
     localStorage.removeItem('fitpod_user');
+  },
+
+  saveSession: (token, user) => {
+    localStorage.setItem('fitpod_token', token);
+    localStorage.setItem('fitpod_user', JSON.stringify(user));
   },
 
   getCurrentUser: () => {

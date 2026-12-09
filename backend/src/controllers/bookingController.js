@@ -120,6 +120,7 @@ const cancelPaid = async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+};
 const createPayherePayment = async (req, res, next) => {
   try {
     const userId = req.user.id;

@@ -1,13 +1,44 @@
 const { getCustomerProfileId } = require('../repositories/bookingRepository');
+const {
+  creditCancelledBookingPayments,
+  getBookingCancellationRefunds,
+  getPaidBookingRefund: findPaidBookingRefund,
+} = require('../repositories/paidBookingRefundRepository');
 const { toCents, toDecimal } = require('../utils/groupBookingMoney');
 
 const DEVELOPMENT = 'ISOLATED_DEVELOPMENT';
-const CANCELLATION_REASON = 'Paid booking cancelled by customer in isolated development mode.';
-const DEADLINE = `CASE WHEN b.created_at IS NOT NULL AND b.start_time IS NOT NULL
-  THEN LEAST(b.created_at + INTERVAL '60 minutes', b.start_time) END`;
+const CANCELLATION_REASON = 'Paid booking cancelled by customer; FitPod Wallet refund issued.';
+const CONFIRMED_AT = `(SELECT bp.created_at FROM booking_passcodes bp WHERE bp.booking_id = b.id)`;
+const DEADLINE = `CASE WHEN ${CONFIRMED_AT} IS NOT NULL
+  THEN ${CONFIRMED_AT} + INTERVAL '60 minutes' END`;
 const requestError = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 const fundingConflict = () => requestError(409, 'Original booking payments could not be verified.');
+async function rollback(client) {
+  if (client.readyForQuery === false) {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => finish(new Error('Database connection did not become idle after the failed query.')), 2000);
+      const finish = (error) => {
+        clearTimeout(timer);
+        client.removeListener('drain', onDrain);
+        client.removeListener('error', onError);
+        if (error) reject(error);
+        else resolve();
+      };
+      const onDrain = () => finish();
+      const onError = (error) => finish(error);
+      client.once('drain', onDrain);
+      client.once('error', onError);
+    });
+  }
+  await client.query('ROLLBACK');
+}
+const publicRefundReceipt = (evidence) => Object.fromEntries(
+  Object.entries(evidence).filter(([key]) => key !== 'customer_id' && key !== 'customerId')
+);
 const isDevelopmentEnabled = (runtime) => runtime?.mode === DEVELOPMENT && process.env.NODE_ENV !== 'production';
+const isEnabled = (runtime) => isDevelopmentEnabled(runtime)
+  || (runtime?.mode === 'WALLET_REFUND' && runtime.enabled === true
+    && runtime.schemaReady === true && Boolean(runtime.executor));
 
 const selectBooking = `SELECT b.id, b.customer_id, b.booking_type, b.status, b.payment_status,
   b.total_amount, b.cancelled_at, b.cancellation_reason,
@@ -80,7 +111,7 @@ async function loadFunding(client, booking) {
 }
 
 async function getPaidCancellationPreview(bookingId, customerId, runtime) {
-  if (!isDevelopmentEnabled(runtime)) return null;
+  if (!isEnabled(runtime)) return null;
   const client = await runtime.executor.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -96,7 +127,7 @@ async function getPaidCancellationPreview(bookingId, customerId, runtime) {
       deadline: booking.deadline,
       server_now: clock.server_now,
       expected_refund: { amount: viewerPayment.amount, currency: viewerPayment.currency, destination: 'FITPOD_WALLET' },
-      refund_processing: 'NOT_INTEGRATED',
+      refund_processing: 'WALLET_CREDIT_ON_CONFIRM',
     };
   } catch (error) {
     if (error.statusCode === 409) return null;
@@ -108,8 +139,14 @@ async function getPaidCancellationPreview(bookingId, customerId, runtime) {
   }
 }
 
+async function getPaidBookingRefund(bookingId, customerId, runtime) {
+  if (!isEnabled(runtime) || !bookingId || !customerId) return null;
+  const evidence = await findPaidBookingRefund(runtime.executor, bookingId, customerId);
+  return evidence ? publicRefundReceipt(evidence) : null;
+}
+
 async function cancelPaidBooking(bookingId, userId, runtime) {
-  if (!isDevelopmentEnabled(runtime)) throw requestError(503, 'Paid booking cancellation is currently unavailable.');
+  if (!isEnabled(runtime)) throw requestError(503, 'Paid booking cancellation is currently unavailable.');
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(bookingId)) throw requestError(400, 'Invalid booking ID.');
   const client = await runtime.executor.connect();
   let rollbackError;
@@ -133,11 +170,12 @@ async function cancelPaidBooking(bookingId, userId, runtime) {
     let cancelledAt = booking.cancelled_at;
     const alreadyCancelled = booking.status === 'CANCELLED' && booking.payment_status === 'COMPLETED'
       && booking.cancellation_reason === CANCELLATION_REASON && Boolean(cancelledAt);
+    let refunds;
     if (!alreadyCancelled) {
       if (!isPaidConfirmed(booking)) throw requestError(409, 'Only a confirmed, paid booking can be cancelled.');
       if (!booking.before_deadline) throw requestError(409, 'The booking cancellation deadline has passed.');
       await client.query('SELECT booking_id FROM booking_passcodes WHERE booking_id = $1 FOR UPDATE', [bookingId]);
-      await loadFunding(client, booking);
+      const funding = await loadFunding(client, booking);
       const { rows: [cancelled] } = await client.query(`
         WITH decision AS MATERIALIZED (SELECT clock_timestamp() AS cancelled_at)
         UPDATE bookings b SET status = 'CANCELLED', cancelled_at = decision.cancelled_at,
@@ -148,10 +186,14 @@ async function cancelPaidBooking(bookingId, userId, runtime) {
       if (!cancelled) throw requestError(409, 'The booking cancellation deadline has passed.');
       cancelledAt = cancelled.cancelled_at;
       await client.query("UPDATE booking_passcodes SET status = 'REVOKED' WHERE booking_id = $1 AND status <> 'REVOKED'", [bookingId]);
-
-      // Wallet handoff before COMMIT: pass { client, bookingId, funding }, using
-      // the exact batch returned by loadFunding above. Only the isolated mode runs today.
+      refunds = await creditCancelledBookingPayments({ client, bookingId, funding });
+    } else {
+      refunds = await getBookingCancellationRefunds(client, bookingId, booking);
     }
+    const refund = refunds.find((entry) => entry.customer_id === customerId || entry.customerId === customerId)
+      || await findPaidBookingRefund(client, bookingId, customerId);
+    if (!refund) throw fundingConflict();
+    const receipt = publicRefundReceipt(refund);
     await client.query('COMMIT');
     return {
       booking_id: bookingId,
@@ -159,10 +201,11 @@ async function cancelPaidBooking(bookingId, userId, runtime) {
       payment_status: 'COMPLETED',
       cancelled_at: cancelledAt,
       already_cancelled: alreadyCancelled,
-      refund_processing: 'NOT_INTEGRATED',
+      refund_processing: 'CREDITED',
+      refund: receipt,
     };
   } catch (error) {
-    try { await client.query('ROLLBACK'); } catch (failure) { rollbackError = failure; }
+    try { await rollback(client); } catch (failure) { rollbackError = failure; }
     if (['55P03', '40P01'].includes(error.code)) {
       throw requestError(409, 'The booking is being updated. Please try again.');
     }
@@ -172,4 +215,4 @@ async function cancelPaidBooking(bookingId, userId, runtime) {
   }
 }
 
-module.exports = { getPaidCancellationPreview, cancelPaidBooking, identifyFunding };
+module.exports = { getPaidCancellationPreview, getPaidBookingRefund, cancelPaidBooking, identifyFunding };

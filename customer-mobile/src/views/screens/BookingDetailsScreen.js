@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CalendarDays, Clock3 } from 'lucide-react-native';
+import { CalendarDays, Clock3, Wallet } from 'lucide-react-native';
 import Text from '../components/AppText';
 import AccessPassCard from '../components/AccessPassCard';
 import BookingHeader from '../components/BookingHeader';
@@ -151,7 +151,10 @@ const BookingDetailsScreen = ({ navigation, route }) => {
   const cancelPaidBooking = useCallback(async () => {
     const response = await apiClient.post(`/bookings/${encodeURIComponent(bookingId)}/cancel-paid`);
     const cancelled = response.data?.data;
-    if (cancelled?.status !== 'CANCELLED' || cancelled.booking_id !== bookingId) {
+    if (cancelled?.status !== 'CANCELLED' || cancelled.booking_id !== bookingId
+      || cancelled.refund_processing !== 'CREDITED'
+      || cancelled.refund?.destination !== 'FITPOD_WALLET'
+      || !cancelled.refund?.id || !cancelled.refund?.amount) {
       throw new Error('Invalid cancellation response.');
     }
     refreshVersion.current += 1;
@@ -164,6 +167,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
       access_passcode: null,
       access_passcode_status: 'REVOKED',
       paid_cancellation: null,
+      paid_refund: cancelled.refund,
     } : current);
     await loadBooking();
   }, [bookingId, loadBooking]);
@@ -288,6 +292,25 @@ const BookingDetailsScreen = ({ navigation, route }) => {
               {booking.payment_date ? <DetailRow label="Payment date" value={formatDateTime(booking.payment_date)} /> : null}
               {booking.transaction_id ? <DetailRow label="Reference ID" value={booking.transaction_id} selectable /> : null}
             </Section>
+            {booking.paid_refund && (
+              <Section title="Refund completed" icon={Wallet}>
+                <DetailRow label="Refund status" value="Credited to FitPod Wallet" valueColor={GREEN} />
+                <DetailRow label="Refund amount" value={`${booking.paid_refund.currency} ${Number(booking.paid_refund.amount).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} valueColor={GREEN} />
+                <DetailRow label="Refund destination" value="FitPod Wallet" />
+                <DetailRow label="Credited at" value={formatDateTime(booking.paid_refund.credited_at)} />
+                <DetailRow label="Refund reference" value={booking.paid_refund.id} selectable />
+                <Text className="mt-3 text-xs leading-5 text-[#A0A0A0]">
+                  Steps completed: booking cancelled, access pass revoked, and refund added to the original payer's Wallet. Check Wallet transaction history for this credit.
+                </Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={() => navigation.navigate('Wallet')}
+                  className="mt-3 min-h-11 items-center justify-center rounded-xl border border-[#B6FF00] px-3"
+                >
+                  <Text className="text-sm font-semibold text-[#B6FF00]">Open Wallet</Text>
+                </TouchableOpacity>
+              </Section>
+            )}
             {booking.is_organizer && booking.status === 'CONFIRMED' && booking.payment_status === 'COMPLETED' && (
               <PaidBookingCancellation key={booking.id} preview={booking.paid_cancellation} requestStartedAt={requestStartedAt}
                 refreshing={loading} focused={focused} bookingType={bookingType} bookingDate={formatDate(booking.start_time)}

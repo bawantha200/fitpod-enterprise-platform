@@ -26,6 +26,7 @@ const useHomeViewModel = () => {
   useEffect(() => {
     const checkBackend = async () => {
       try {
+        const response = await apiClient.get(HEALTH_URL);
         const response = await apiClient.get('/health');
         setConnectionStatus(
           response.data.success ? 'Connected to Backend' : 'Backend connection failed'

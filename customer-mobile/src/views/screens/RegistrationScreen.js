@@ -13,8 +13,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Eye, EyeOff } from 'lucide-react-native';
-import { API_BASE_URL } from '../../config/api';
 import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
+import apiClient from '../../services/api/apiClient';
 import { isAuthSessionRevisionCurrent, reserveAuthSessionRevision } from '../../services/authSessionService';
 
 const RegistrationScreen = () => {
@@ -71,6 +71,33 @@ const RegistrationScreen = () => {
     setIsLoading(true);
 
     try {
+      const response = await apiClient.post('/auth/register', {
+        name: fullName.trim(),
+        email: normalizedEmail,
+        password,
+        userType: 'CUSTOMER',
+        phone: phone.trim() || null,
+      });
+      const data = response.data;
+      if (!data.success) {
+        Alert.alert('Registration Failed', data.message || 'Something went wrong.');
+        return;
+      }
+      await establishSession(data.data.token, data.data.user, true);
+      Alert.alert('Success', 'Account created successfully!', [{ text: 'OK' }]);
+    } catch (error) {
+      console.error('Registration Error:', error.response?.data || error.message);
+      if (error.response) {
+        Alert.alert('Registration Failed', error.response.data?.message || 'Something went wrong.');
+      } else {
+        Alert.alert('Network Error', 'Could not connect to the server. Please try again.');
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  /*
       const apiRoot = API_BASE_URL.replace(/\/+$/, '').replace(/\/api$/i, '');
       const registerUrl = `${apiRoot}/api/auth/register`;
 
@@ -133,6 +160,7 @@ const RegistrationScreen = () => {
     }
   };
 
+  */
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#000000' }}>
       <StatusBar barStyle="light-content" backgroundColor="#000000" />

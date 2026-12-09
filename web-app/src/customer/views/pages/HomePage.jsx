@@ -9,10 +9,6 @@ import {
   CalendarDays,
   Target,
   Clock,
-  MessageCircle,
-  Send,
-  Wallet,
-  X,
 } from 'lucide-react';
 
 import Header from '../components/Header';
@@ -394,96 +390,6 @@ const HomePage = () => {
       {/* SHARED FOOTER */}
 
       <Footer />
-
-      {/* FLOATING ACTIONS: WALLET + CHATBOT */}
-
-      <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end sm:bottom-7 sm:right-7">
-
-        {isChatOpen && (
-          <div className="mb-4 flex h-[420px] w-[min(340px,calc(100vw-32px))] flex-col overflow-hidden rounded-2xl border border-[#303030] bg-[#171717] shadow-2xl">
-
-            <div className="flex items-center justify-between bg-[#171717] p-5">
-              <div>
-                <strong className="block text-sm">
-                  FitPod Assistant
-                </strong>
-
-                <span className="mt-1 flex items-center gap-2 text-[11px] text-[#A0A0A0]">
-                  <span className="h-2 w-2 rounded-full bg-[#B6FF00]" />
-                  Online
-                </span>
-              </div>
-
-              <button
-                onClick={toggleChat}
-                aria-label="Close chat"
-                className="text-white hover:text-[#B6FF00]"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="flex-1 p-5">
-              <div className="max-w-[85%] rounded-br-xl rounded-tl-xl rounded-tr-xl bg-[#252525] p-3 text-[13px] leading-7 text-[#F2F2F2]">
-                Hey there! 👋 Welcome to FitPod.
-                <br />
-                How can I help you today?
-              </div>
-
-              <span className="mt-3 block text-[10px] text-[#A0A0A0]">
-                AI assistant integration coming soon.
-              </span>
-            </div>
-
-            <form
-              className="flex gap-2 border-t border-[#303030] p-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                sendMessage();
-              }}
-            >
-              <input
-                type="text"
-                placeholder="Type your message..."
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-                className="min-w-0 flex-1 rounded-lg border border-[#303030] bg-[#242424] px-3 py-3 text-xs text-white outline-none placeholder:text-[#777777] focus:border-[#B6FF00]"
-              />
-
-              <button
-                type="submit"
-                aria-label="Send message"
-                className="grid w-10 shrink-0 place-items-center rounded-lg bg-[#B6FF00] text-black transition-colors hover:bg-[#A5E600]"
-              >
-                <Send size={18} />
-              </button>
-            </form>
-          </div>
-        )}
-
-        <div className="flex items-center gap-3">
-          {isLoggedIn && (
-            <Link
-              to="/wallet"
-              aria-label="Open my wallet"
-              className="group relative grid h-[52px] w-[52px] place-items-center rounded-full border border-[#B6FF00]/70 bg-[#171717] text-[#B6FF00] shadow-[0_0_18px_rgba(182,255,0,0.12)] transition-all duration-200 hover:scale-105 hover:bg-[#B6FF00] hover:text-black"
-            >
-              <Wallet size={22} strokeWidth={1.9} />
-              <span className="pointer-events-none absolute right-full mr-3 whitespace-nowrap rounded-lg border border-[#303030] bg-[#171717] px-3 py-1.5 text-[11px] font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100">
-                Wallet
-              </span>
-            </Link>
-          )}
-
-          <button
-            onClick={toggleChat}
-            aria-label="Open FitPod assistant"
-            className="grid h-[60px] w-[60px] place-items-center rounded-full bg-[#B6FF00] text-black shadow-[0_0_24px_1px_rgba(182,255,0,0.2)] transition-transform duration-200 hover:scale-105"
-          >
-            {isChatOpen ? <X size={25} /> : <MessageCircle size={25} />}
-          </button>
-        </div>
-      </div>
 
     </main>
   );

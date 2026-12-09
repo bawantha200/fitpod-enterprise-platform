@@ -17,6 +17,15 @@ const amountLabel = (amount, currency = 'LKR') => `${currency} ${Number(amount).
   minimumFractionDigits: 2, maximumFractionDigits: 2,
 })}`;
 
+const RefundStep = ({ number, children }) => (
+  <View className="mt-3 flex-row items-start">
+    <View className="mr-3 h-6 w-6 items-center justify-center rounded-full bg-[#B6FF00]">
+      <Text className="text-xs font-bold text-black">{number}</Text>
+    </View>
+    <Text className="flex-1 text-xs leading-5 text-[#E0E0E0]">{children}</Text>
+  </View>
+);
+
 export default function PaidBookingCancellation({
   preview, requestStartedAt, refreshing, focused, bookingType, bookingDate, sessionTime, totalAmount,
   onCancel, onRefresh,
@@ -89,7 +98,7 @@ export default function PaidBookingCancellation({
             {formatCancellationCountdown(remainingMs)}
           </Text>
           <Text className="mb-4 text-xs leading-5 text-[#A0A0A0]">
-            You can cancel within 60 minutes of making your booking, up to the start of your session.
+            You can cancel within 60 minutes after your booking is confirmed.
           </Text>
           <TouchableOpacity accessibilityRole="button" className="min-h-11 items-center justify-center rounded-xl border border-red-400 px-3"
             onPress={() => { if (canCancelNow()) setConfirmation(preview.expected_refund); }}>
@@ -107,14 +116,17 @@ export default function PaidBookingCancellation({
               <Text className="mt-3 text-sm text-white">Booking total · {amountLabel(totalAmount)}</Text>
               <Text className="mt-2 text-sm font-semibold text-[#B6FF00]">Expected refund · {amountLabel(confirmation.amount, confirmation.currency)}</Text>
               <Text className="mt-1 text-sm text-white">Refund destination · FitPod Wallet</Text>
+              <View className="mt-4 rounded-xl border border-[#303030] bg-[#202020] p-3">
+                <Text className="text-sm font-semibold text-white">What happens next</Text>
+                <RefundStep number="1">Confirm cancellation to cancel this booking.</RefundStep>
+                <RefundStep number="2">The access pass is revoked immediately.</RefundStep>
+                <RefundStep number="3">Your original paid amount is credited to your FitPod Wallet. The receipt appears in this booking and Wallet transaction history.</RefundStep>
+              </View>
               {bookingType === 'Group' && (
-                <Text className="mt-3 text-xs leading-5 text-[#A0A0A0]">
-                  Cancelling ends the entire Group booking. Once refund processing is available, each payer will receive their own original contribution.
+                <Text className="mt-2 text-xs leading-5 text-[#A0A0A0]">
+                  This cancels the full Group booking. Each member who paid receives their own original contribution in their FitPod Wallet. This screen shows your refund amount.
                 </Text>
               )}
-              <Text className="mt-3 text-xs leading-5 text-[#FBBF24]">
-                Isolated development mode. Wallet refund processing is not yet integrated. This cancellation will issue no refund.
-              </Text>
               {!eligible && !refreshing && !error && (
                 <Text className="mt-2 text-xs text-red-300">Cancellation is no longer available.</Text>
               )}
