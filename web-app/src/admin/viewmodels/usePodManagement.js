@@ -1,71 +1,76 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { listPods } from '../models/podModel';
 
-import { useState } from 'react';
-import { mockPods } from '../models/podModel';
+const getErrorMessage = (error) => error.response?.data?.message || error.message || 'Unable to load pods.';
+const filterPods = (pods, query, status) => pods.filter((pod) => {
+  if (status !== 'all' && pod.status !== status) return false;
+  const normalized = query.trim().toLowerCase();
+  return !normalized || [pod.name, pod.location, pod.id].some((value) => String(value || '').toLowerCase().includes(normalized));
+});
 
 function usePodManagement() {
+  const [pods, setPods] = useState([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
 
-  // Store pod details
-  const [pods, setPods] = useState(mockPods);
+  const refreshPods = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    setSuccess('');
+    try {
+      const data = await listPods();
+      setPods(data);
+      const visiblePods = filterPods(data, search, statusFilter);
+      setSelectedId((current) => visiblePods.some((pod) => pod.id === current) ? current : visiblePods[0]?.id || '');
+      setSuccess(data.length ? `${data.length} pod${data.length === 1 ? '' : 's'} loaded.` : 'Pod list loaded.');
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+      setPods([]);
+      setSelectedId('');
+    } finally {
+      setLoading(false);
+    }
+  }, [search, statusFilter]);
 
-  // Store form data
-  const [formData, setFormData] = useState({
-    ...mockPods[0],
-  });
+  useEffect(() => {
+    let active = true;
+    listPods().then((data) => {
+      if (!active) return;
+      setPods(data);
+      setSelectedId(data[0]?.id || '');
+      setSuccess(data.length ? `${data.length} pod${data.length === 1 ? '' : 's'} loaded.` : 'Pod list loaded.');
+    }).catch((requestError) => {
+      if (!active) return;
+      setError(getErrorMessage(requestError));
+      setPods([]);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
 
-  // Handle input changes
-  const handleChange = (e) => {
-    const { name, value } = e.target;
+  const filteredPods = useMemo(() => filterPods(pods, search, statusFilter), [pods, search, statusFilter]);
+  const selectedPod = pods.find((pod) => pod.id === selectedId) || null;
 
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
+  const updateSearch = (value) => {
+    setSearch(value);
+    const matches = filterPods(pods, value, statusFilter);
+    if (!matches.some((pod) => pod.id === selectedId)) setSelectedId(matches[0]?.id || '');
   };
-
-  // Save all pod details
-  const savePodDetails = () => {
-
-    setPods((prevPods) =>
-      prevPods.map((pod) =>
-        pod.id === formData.id
-          ? {
-              ...pod,
-              ...formData,
-              capacity: Number(formData.capacity),
-              hourlyRate: Number(formData.hourlyRate),
-            }
-          : pod
-      )
-    );
-
-    alert('Pod details updated successfully!');
-  };
-
-  // Update pricing
-  const updatePricing = () => {
-
-    setPods((prevPods) =>
-      prevPods.map((pod) =>
-        pod.id === formData.id
-          ? {
-              ...pod,
-              hourlyRate: Number(formData.hourlyRate),
-            }
-          : pod
-      )
-    );
-
-    alert('Pricing updated successfully!');
+  const updateStatusFilter = (value) => {
+    setStatusFilter(value);
+    const matches = filterPods(pods, search, value);
+    if (!matches.some((pod) => pod.id === selectedId)) setSelectedId(matches[0]?.id || '');
   };
 
   return {
-    pods,
-    setPods,
-    formData,
-    setFormData,
-    handleChange,
-    savePodDetails,
-    updatePricing,
+    pods, filteredPods, selectedId, selectedPod, search, statusFilter,
+    updateSearch, updateStatusFilter, selectPod: setSelectedId,
+    loading, error, success, refreshPods,
   };
 }
 

@@ -1,0 +1,658 @@
+{
+  "home": {
+    "pageId": "home",
+    "sections": {
+      "hero": {
+        "eyebrow": "PRIVATE SMART GYM / SRI LANKA",
+        "headingLine1": "YOUR SPACE.",
+        "headingLine2": "YOUR PACE.",
+        "description": "Experience fitness on your terms. Your private workout space, your equipment, your time.",
+        "primaryCtaLabel": "Book Your Pod",
+        "secondaryCtaLabel": "Explore FitPod",
+        "backgroundImage": "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=2000&q=85",
+        "microcopyPrimary": "01 / YOUR POD. NO STRANGERS.",
+        "microcopySecondary": "60 MINUTES / ENTIRELY YOURS",
+        "scrollPrompt": "SCROLL TO EXPLORE"
+      },
+      "about": {
+        "eyebrow": "A DIFFERENT WAY TO TRAIN",
+        "headingLine1": "Everything you need.",
+        "headingLine2": "Nothing in your way.",
+        "description": "A private workout experience built around what matters: your comfort, your focus and your time."
+      },
+      "features": {
+        "cards": [
+          {
+            "number": "01",
+            "title": "Complete Privacy",
+            "description": "No strangers. No waiting. Just a private workout space reserved entirely for you.",
+            "icon": "ShieldCheck"
+          },
+          {
+            "number": "02",
+            "title": "Smart & Secure Access",
+            "description": "Secure digital entry makes accessing your workout session simple and convenient.",
+            "icon": "Smartphone"
+          },
+          {
+            "number": "03",
+            "title": "Fully Equipped",
+            "description": "Strength, cardio and resistance essentials, ready whenever you are.",
+            "icon": "Dumbbell"
+          },
+          {
+            "number": "04",
+            "title": "Train Your Way",
+            "description": "Enjoy your workout alone or share your session with friends you choose.",
+            "icon": "Users"
+          },
+          {
+            "number": "05",
+            "title": "Flexible Booking",
+            "description": "Choose an available session that fits perfectly into your day.",
+            "icon": "CalendarDays"
+          },
+          {
+            "number": "06",
+            "title": "Stay Focused",
+            "description": "Less noise. More intention. Make every minute of your workout count.",
+            "icon": "Target"
+          }
+        ]
+      },
+      "howItWorks": {
+        "eyebrow": "SIMPLE BY DESIGN",
+        "headingLine1": "Your next workout,",
+        "headingLine2": "in four easy steps.",
+        "steps": [
+          {
+            "number": "01",
+            "title": "Choose Your Session",
+            "description": "Book a session for yourself or invite your friends."
+          },
+          {
+            "number": "02",
+            "title": "Select Your Time",
+            "description": "Choose an available time slot for your workout."
+          },
+          {
+            "number": "03",
+            "title": "Confirm Your Booking",
+            "description": "Review your booking details and complete payment."
+          },
+          {
+            "number": "04",
+            "title": "Access Your Pod",
+            "description": "Use your smart access details and enjoy your session."
+          }
+        ]
+      },
+      "ourPod": {
+        "eyebrow": "MEET YOUR PRIVATE POD",
+        "headingLine1": "Small footprint.",
+        "headingLine2": "Limitless potential.",
+        "detailHeadingLine1": "A complete gym.",
+        "detailHeadingLine2": "All to yourself.",
+        "image": "https://images.unsplash.com/photo-1534258936925-c58bed479fcb?auto=format&fit=crop&w=1200&q=85",
+        "imageAlt": "Private gym pod interior",
+        "items": [
+          {
+            "icon": "Dumbbell",
+            "text": "Strength training equipment"
+          },
+          {
+            "icon": "Target",
+            "text": "Cardio equipment"
+          },
+          {
+            "icon": "Users",
+            "text": "Dumbbells & resistance equipment"
+          },
+          {
+            "icon": "Clock",
+            "text": "Air-conditioned private environment"
+          },
+          {
+            "icon": "ShieldCheck",
+            "text": "Smart access system"
+          }
+        ],
+        "ctaLabel": "Explore Our Pod"
+      },
+      "cafe": {
+        "eyebrow": "FITNESS MEETS NUTRITION",
+        "headingLine1": "Fuel Your",
+        "headingLine2": "Fitness Journey.",
+        "description": "Move with intention. Refuel naturally. Discover fresh juices, smoothies and feel-good nutrition at the FitPod Cafe.",
+        "image": "https://images.unsplash.com/photo-1505252585461-04db1eb84625?auto=format&fit=crop&w=1200&q=85",
+        "imageAlt": "Fresh healthy smoothie and natural nutrition",
+        "ctaLabel": "Explore Our Cafe"
+      },
+      "closingCta": {
+        "eyebrow": "THE NEXT MOVE IS YOURS",
+        "headingLine1": "READY TO MAKE",
+        "headingLine2": "FITNESS PERSONAL?",
+        "buttonLabel": "Book Your First Session"
+      }
+    }
+  },
+  "shared-footer": {
+    "contentId": "shared-footer",
+    "sections": {
+      "brand": {
+        "wordmark": "fitpod",
+        "description": "Your private fitness space. Train your way, at your pace."
+      },
+      "explore": {
+        "heading": "Explore",
+        "links": [
+          {
+            "id": "home",
+            "label": "Home"
+          },
+          {
+            "id": "about",
+            "label": "About Us"
+          },
+          {
+            "id": "services",
+            "label": "Services"
+          },
+          {
+            "id": "ourPod",
+            "label": "Our Pod"
+          }
+        ]
+      },
+      "discover": {
+        "heading": "Discover",
+        "links": [
+          {
+            "id": "cafe",
+            "label": "Cafe"
+          },
+          {
+            "id": "contact",
+            "label": "Contact Us"
+          },
+          {
+            "id": "booking",
+            "label": "Book Your Pod"
+          },
+          {
+            "id": "login",
+            "label": "Login"
+          }
+        ]
+      },
+      "getInTouch": {
+        "heading": "Get in touch",
+        "messageLines": [
+          "Have questions about FitPod?",
+          "We'd love to hear from you."
+        ],
+        "ctaLabel": "Contact Us"
+      },
+      "bottomRow": {
+        "copyrightWording": "FitPod. All rights reserved.",
+        "slogan": "YOUR SPACE. YOUR PACE."
+      }
+    }
+  },
+  "shared-header": {
+    "contentId": "shared-header",
+    "sections": {
+      "brand": {
+        "wordmark": "fitpod",
+        "logoReference": "/images/fitpod-logo.jpg"
+      },
+      "navigation": {
+        "items": [
+          {
+            "id": "home",
+            "label": "Home"
+          },
+          {
+            "id": "bookings",
+            "label": "Bookings"
+          },
+          {
+            "id": "about",
+            "label": "About Us"
+          },
+          {
+            "id": "services",
+            "label": "Services"
+          },
+          {
+            "id": "cafe",
+            "label": "Cafe"
+          },
+          {
+            "id": "contact",
+            "label": "Contact Us"
+          }
+        ]
+      },
+      "bookingCta": {
+        "label": "Book Your Pod"
+      }
+    }
+  },
+  "about": {
+    "contentId": "about",
+    "sections": {
+      "hero": {
+        "eyebrow": "ABOUT FITPOD",
+        "headingLine1": "MORE SPACE",
+        "headingLine2": "FOR YOU.",
+        "description": "Fitness should feel personal. We are creating a more considered way to move in Sri Lanka: a private smart gym pod, reserved for you and the people you choose.",
+        "ctaLabel": "Explore Our Pod",
+        "image": "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=1200&q=85",
+        "imageAlt": "Modern private fitness space"
+      },
+      "concept": {
+        "eyebrow": "NOT ANOTHER CROWDED GYM",
+        "heading": "Privacy isn't an upgrade. It's the whole idea.",
+        "description": "FitPod is a fully equipped workout space you reserve for a fixed session. Train alone or with selected friends, without sharing your pod with strangers. Your time, your people, your privacy.",
+        "secondaryStatement": "Less waiting.\nLess noise.\nMore you.",
+        "supportingDescription": "Book your preferred session, arrive at your scheduled time, and enjoy your own private workout environment. With smart access and a dedicated space, you can focus on what matters most — your fitness journey.",
+        "featureLabels": [
+          "Private Space",
+          "Flexible Sessions"
+        ]
+      },
+      "missionVision": {
+        "eyebrow": "WHAT MOVES US",
+        "heading": "A better experience,\nfrom the inside out.",
+        "cards": [
+          {
+            "id": "mission",
+            "label": "OUR MISSION",
+            "title": "Make fitness personal.",
+            "description": "To make fitness more comfortable, accessible, and personal by providing private, smart, and fully equipped workout spaces that fit different lifestyles."
+          },
+          {
+            "id": "vision",
+            "label": "OUR VISION",
+            "title": "Wellness that fits your life.",
+            "description": "To redefine the fitness experience in Sri Lanka through convenient private workout spaces and a more thoughtful approach to everyday wellness."
+          }
+        ]
+      },
+      "cafePromotion": {
+        "image": "https://images.unsplash.com/photo-1490645935967-10de6ba17061?w=1200&q=85",
+        "imageAlt": "Fresh healthy food and nutrition",
+        "eyebrow": "TRAIN WELL. FEEL WELL.",
+        "heading": "Your workout is just the beginning.",
+        "description": "A great fitness journey goes beyond the workout. Complement your training with fresh juices, smoothies, and nutritious options at our natural nutrition cafe. Because feeling good starts from within.",
+        "ctaLabel": "Explore Our Cafe"
+      },
+      "closingCta": {
+        "eyebrow": "MAKE ROOM FOR YOUR NEXT CHAPTER",
+        "headingLine1": "YOUR SPACE IS",
+        "headingLine2": "WAITING.",
+        "description": "Your fitness journey deserves a space of its own. Make your next move with FitPod.",
+        "buttonLabel": "Book Your Pod"
+      }
+    }
+  },
+  "our-pod": {
+    "contentId": "our-pod",
+    "sections": {
+      "hero": {
+        "eyebrow": "THE FITPOD EXPERIENCE",
+        "headingLine1": "ONE POD.",
+        "headingLine2": "ALL YOURS.",
+        "description": "A complete workout environment with the privacy of your own space. Thoughtfully equipped. Smartly connected.",
+        "image": "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=1800&q=85",
+        "imageAlt": "FitPod private gym environment"
+      },
+      "stepInside": {
+        "eyebrow": "STEP INSIDE",
+        "headingLine1": "Designed for focus.",
+        "headingLine2": "Equipped for movement.",
+        "images": [
+          {
+            "id": "strength",
+            "image": "https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?auto=format&fit=crop&w=1000&q=85",
+            "imageAlt": "Strength training equipment",
+            "caption": "01 / Strength, within reach."
+          },
+          {
+            "id": "environment",
+            "image": "https://images.unsplash.com/photo-1571902943202-507ec2618e8f?auto=format&fit=crop&w=1000&q=85",
+            "imageAlt": "Modern indoor gym environment",
+            "caption": "02 / Your own air-conditioned environment."
+          }
+        ]
+      },
+      "equipmentFeatures": {
+        "eyebrow": "THE ESSENTIALS, ELEVATED",
+        "headingLine1": "A complete gym.",
+        "headingLine2": "Without the crowd.",
+        "cards": [
+          {
+            "id": "build",
+            "label": "01 / BUILD",
+            "title": "Strength training",
+            "description": "A dedicated strength setup lets you move through your workout with intention.",
+            "icon": "Dumbbell"
+          },
+          {
+            "id": "move",
+            "label": "02 / MOVE",
+            "title": "Cardio equipment",
+            "description": "Bring energy to your warm-up or make cardio the focus of your session.",
+            "icon": "Activity"
+          },
+          {
+            "id": "adapt",
+            "label": "03 / ADAPT",
+            "title": "Dumbbells & resistance",
+            "description": "Versatile free weights and resistance equipment for the way you like to train.",
+            "icon": "Zap"
+          }
+        ]
+      },
+      "builtAroundYou": {
+        "image": "https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&w=1200&q=85",
+        "imageAlt": "Personal fitness training",
+        "eyebrow": "BUILT AROUND YOU",
+        "headingLine1": "Solo focus.",
+        "headingLine2": "Shared motivation.",
+        "description": "Book the pod for yourself or select a group session with friends. Your private, air-conditioned environment is supported by smart digital access, with a cleaning and ventilation buffer between every session.",
+        "ctaLabel": "Book Your Pod"
+      },
+      "closingCta": {
+        "eyebrow": "MAKE ROOM FOR YOUR NEXT CHAPTER",
+        "headingLine1": "MAKE THIS",
+        "headingLine2": "SPACE YOURS.",
+        "buttonLabel": "Book Your Pod"
+      }
+    }
+  },
+  "services": {
+    "contentId": "services",
+    "sections": {
+      "hero": {
+        "eyebrow": "FITNESS, WITHOUT THE FRICTION",
+        "headingLine1": "YOUR SESSION.",
+        "headingLine2": "YOUR WAY.",
+        "description": "Private space, thoughtful technology and flexible online booking. Everything works together so you can focus on your workout.",
+        "image": "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=1600&q=85",
+        "imageAlt": "Modern gym workout space"
+      },
+      "podRental": {
+        "eyebrow": "01 / PRIVATE GYM POD RENTAL",
+        "headingLine1": "The whole pod.",
+        "headingLine2": "Not just a place in it.",
+        "descriptionBeforePolicy": "Reserve a fully equipped, air-conditioned gym pod for a private",
+        "descriptionAfterPolicy": "workout. No shared floor with strangers.",
+        "cards": [
+          {
+            "id": "individual",
+            "eyebrow": "INDIVIDUAL",
+            "title": "Time to focus on you.",
+            "description": "Reserve the pod for a personal workout. Strength, cardio or resistance: follow your own routine in your own space."
+          },
+          {
+            "id": "group",
+            "eyebrow": "GROUP",
+            "title": "Your people. Your energy.",
+            "description": "Choose a group booking and train with selected friends. Share the session without sharing your space with strangers."
+          }
+        ]
+      },
+      "connectedExperience": {
+        "eyebrow": "02 / A CONNECTED EXPERIENCE",
+        "headingLine1": "Smart where it matters.",
+        "headingLine2": "Simple where it should be.",
+        "cards": [
+          {
+            "id": "secureEntry",
+            "eyebrow": "SECURE ENTRY",
+            "title": "Smart Access Experience",
+            "description": "Use secure digital access for your reserved session. Your booking and entry information stay connected.",
+            "icon": "ShieldCheck"
+          },
+          {
+            "id": "schedule",
+            "eyebrow": "YOUR SCHEDULE",
+            "title": "Flexible Online Booking",
+            "description": "View available fixed sessions, choose your preferred date and time slot, and review your reservation online.",
+            "icon": "CalendarDays"
+          },
+          {
+            "id": "connected",
+            "eyebrow": "STAY CONNECTED",
+            "title": "Digital Customer Experience",
+            "description": "The FitPod mobile app and online customer platform bring your bookings, session information and support together.",
+            "icon": "Smartphone"
+          }
+        ]
+      },
+      "bookingProcess": {
+        "eyebrow": "FROM BOOKING TO YOUR FIRST REP",
+        "headingLine1": "A little planning.",
+        "headingLine2": "A lot more possibility.",
+        "steps": [
+          {
+            "id": "chooseReserve",
+            "number": "01",
+            "title": "Choose & reserve",
+            "description": "Select individual or group, then choose an available fixed time slot."
+          },
+          {
+            "id": "reviewSession",
+            "number": "02",
+            "title": "Review your session",
+            "description": "Check your date, session duration and booking summary."
+          },
+          {
+            "id": "arriveAccess",
+            "number": "03",
+            "title": "Arrive & access",
+            "description": "Follow your smart-entry instructions and enjoy your private pod."
+          }
+        ]
+      },
+      "closingCta": {
+        "eyebrow": "MAKE ROOM FOR YOUR NEXT CHAPTER",
+        "headingLine1": "YOUR SPACE IS",
+        "headingLine2": "WAITING.",
+        "buttonLabel": "Book Your Pod"
+      }
+    }
+  },
+  "cafe": {
+    "contentId": "cafe",
+    "sections": {
+      "hero": {
+        "eyebrow": "THE FITPOD NATURAL NUTRITION CAFE",
+        "headingLine1": "GOOD ENERGY.",
+        "headingLine2": "NATURALLY.",
+        "description": "Fresh ingredients. Thoughtful choices. A little time to refuel, before or after your workout.",
+        "image": "https://images.unsplash.com/photo-1547592180-85f173990554?w=1800",
+        "imageAlt": "Fresh natural drinks",
+        "overlayEyebrow": "MOVE. REFUEL. REPEAT.",
+        "overlayHeading": "Your feel-good stop."
+      },
+      "menuIntroduction": {
+        "eyebrow": "FRESHLY MADE FOR YOU",
+        "heading": "Explore our menu.",
+        "description": "Discover refreshing drinks made to complement your FitPod experience."
+      },
+      "cafeExperience": {
+        "image": "https://images.unsplash.com/photo-1490645935967-10de6ba17061?w=1200",
+        "imageAlt": "Fresh natural ingredients",
+        "eyebrow": "FUEL YOUR FITNESS JOURNEY",
+        "headingLine1": "Feel good,",
+        "headingLine2": "from within.",
+        "paragraphOne": "Fitness and nourishment belong together. The FitPod cafe brings fresh juices, smoothies and natural drinks into the same considered experience.",
+        "paragraphTwo": "Simple ingredients. A slower moment. Better energy for whatever comes next.",
+        "ctaLabel": "Explore Our Drinks ↓"
+      },
+      "closingCta": {
+        "eyebrow": "MOVE. REFUEL. REPEAT.",
+        "headingLine1": "YOUR NEXT",
+        "headingLine2": "FEEL-GOOD MOMENT.",
+        "buttonLabel": "Explore Our Menu"
+      }
+    }
+  },
+  "faq": {
+    "contentId": "faq",
+    "sections": {
+      "hero": {
+        "eyebrow": "A LITTLE MORE CLARITY",
+        "headingLine1": "GOOD QUESTIONS.",
+        "headingLine2": "STRAIGHT ANSWERS.",
+        "description": "Everything you need to know about your space, your booking and the FitPod experience."
+      },
+      "questions": {
+        "categories": [
+          {
+            "id": "all",
+            "label": "All questions"
+          },
+          {
+            "id": "bookingsAccess",
+            "label": "Bookings & access"
+          },
+          {
+            "id": "cafeSupport",
+            "label": "Cafe & support"
+          }
+        ],
+        "items": [
+          {
+            "id": "whatIsFitPod",
+            "question": "What is FitPod?",
+            "answer": "FitPod is a private smart gym pod rental service with a natural nutrition cafe in Sri Lanka. Reserve a fully equipped workout space for yourself or your selected friends, without sharing with strangers.",
+            "categoryId": "all"
+          },
+          {
+            "id": "privatePodBooking",
+            "question": "How does private pod booking work?",
+            "answer": "Simply log in to your FitPod account, select your preferred date and available one-hour session, and complete your booking. Once your booking is confirmed, you will receive the details needed to access your private workout space.",
+            "categoryId": "bookingsAccess"
+          },
+          {
+            "id": "bringFriends",
+            "question": "Can I bring my friends?",
+            "answer": "Yes! You can invite your selected friends through the group booking feature. Each participant can confirm their invitation, and their individual share is deducted from their own FitPod wallet once everyone accepts.",
+            "categoryId": "bookingsAccess"
+          },
+          {
+            "id": "smartAccess",
+            "question": "How does smart access work?",
+            "answer": "After your booking is successfully confirmed, FitPod provides the access passcode for your reserved session. You can use this passcode to unlock the smart door lock during your booking time.",
+            "categoryId": "bookingsAccess"
+          },
+          {
+            "id": "whatToBring",
+            "question": "What should I bring?",
+            "answer": "Bring comfortable workout clothes, suitable footwear, a towel, and a water bottle. The pod is equipped with workout equipment, so you can focus on your session.",
+            "categoryId": "bookingsAccess"
+          },
+          {
+            "id": "cancelBooking",
+            "question": "How do I cancel a booking?",
+            "answer": "You can manage your bookings through your FitPod account. Cancellation eligibility and any applicable refund depend on the booking cancellation policy. Please check the booking details before confirming a cancellation.",
+            "categoryId": "bookingsAccess"
+          },
+          {
+            "id": "contactSupport",
+            "question": "How can I contact support?",
+            "answer": "You can contact our team through the Contact Us page or use the FitPod Assistant for general questions about bookings, smart access, and the FitPod experience.",
+            "categoryId": "cafeSupport"
+          },
+          {
+            "id": "cafeOffer",
+            "question": "What does the cafe offer?",
+            "answer": "The FitPod natural nutrition cafe complements your workout experience with refreshing drinks and nutrition-focused food options. You can enjoy a refreshing break before or after your workout.",
+            "categoryId": "cafeSupport"
+          }
+        ]
+      },
+      "contactCta": {
+        "eyebrow": "STILL CURIOUS?",
+        "heading": "LET’S TALK.",
+        "description": "Ask the FitPod Assistant or send our team a message. We’re here to help with bookings, smart access, the cafe and general support.",
+        "buttonLabel": "Contact Us"
+      }
+    }
+  },
+  "contact": {
+    "contentId": "contact",
+    "sections": {
+      "hero": {
+        "eyebrow": "LET’S CONNECT",
+        "headingLine1": "WE’RE HERE",
+        "headingLine2": "FOR YOUR NEXT MOVE.",
+        "description": "A question about your booking, the pod or our cafe? Start a conversation with FitPod."
+      },
+      "formContent": {
+        "heading": "Send us a message",
+        "fields": [
+          {
+            "id": "name",
+            "label": "Name",
+            "placeholder": "Your full name"
+          },
+          {
+            "id": "email",
+            "label": "Email",
+            "placeholder": "you@example.com"
+          },
+          {
+            "id": "subject",
+            "label": "Subject",
+            "placeholder": "What can we help with?"
+          },
+          {
+            "id": "message",
+            "label": "Message",
+            "placeholder": "Tell us a little more..."
+          }
+        ],
+        "submitLabel": "Send Message",
+        "privacyNotice": "Your details are used to respond to your enquiry."
+      },
+      "contactDetails": {
+        "heading": "A real conversation.\nA little more clarity.",
+        "introduction": "Contact information will be added before launch.",
+        "phoneLabel": "PHONE",
+        "phoneValue": "[Phone number]",
+        "emailLabel": "EMAIL",
+        "emailValue": "[Email address]",
+        "addressLabel": "VISIT US",
+        "addressLine1": "[Street address]",
+        "addressLine2": "[City], Sri Lanka"
+      },
+      "location": {
+        "eyebrow": "FIND YOUR SPACE",
+        "heading": "See you at FitPod.",
+        "placeholder": "Location map will appear here once the address is confirmed."
+      },
+      "faq": {
+        "items": [
+          {
+            "id": "bookWithFriends",
+            "question": "Can I book with friends?",
+            "answer": "Yes. Select a group session and reserve the pod with your chosen friends."
+          },
+          {
+            "id": "sessionLength",
+            "question": "How long is a session?",
+            "answer": "A normal workout session is 60 minutes, with a 15-minute cleaning and ventilation buffer between sessions."
+          }
+        ]
+      },
+      "faqCta": {
+        "buttonLabel": "Explore All FAQs"
+      }
+    }
+  }
+}

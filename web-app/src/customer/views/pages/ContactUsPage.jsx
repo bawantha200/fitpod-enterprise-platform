@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -12,6 +12,7 @@ import {
 
 import Header from '../components/Header';
 import Footer from '../components/Footer';
+import { useWebsiteContent } from '../../viewmodels/WebsiteContentProvider';
 
 const buttonPrimary =
   'inline-flex min-h-12 items-center justify-center gap-2 rounded-[10px] bg-[#B6FF00] px-5 py-3.5 text-[13px] font-semibold tracking-[0.3px] text-black transition-all duration-200 hover:-translate-y-1 hover:bg-[#A5E600]';
@@ -33,6 +34,9 @@ const faqs = [
 ];
 const BACKGROUND = '#0A0A0A';
 const ContactUsPage = () => {
+  const content = useWebsiteContent('contact')?.sections;
+  const formField = (id) => content?.formContent?.fields?.find((field) => field.id === id);
+  const currentFaqs = content?.faq?.items || faqs;
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -70,18 +74,17 @@ const ContactUsPage = () => {
 
             <div className="flex flex-col items-start gap-6">
               <p className="text-xs font-semibold tracking-[0.2em] text-[#B6FF00]">
-                LET’S CONNECT
+                {content?.hero?.eyebrow || 'LET’S CONNECT'}
               </p>
 
               <h1 className="text-4xl font-bold leading-[1.1] tracking-tight text-white sm:text-5xl lg:text-6xl">
-                WE’RE HERE
+                {content?.hero?.headingLine1 || 'WE’RE HERE'}
                 <br />
-                FOR YOUR NEXT MOVE.
+                {content?.hero?.headingLine2 || 'FOR YOUR NEXT MOVE.'}
               </h1>
 
               <p className="max-w-[640px] text-base leading-6 text-[#A0A0A0]">
-                A question about your booking, the pod or our cafe? Start a
-                conversation with FitPod.
+                {content?.hero?.description || 'A question about your booking, the pod or our cafe? Start a conversation with FitPod.'}
               </p>
             </div>
 
@@ -95,7 +98,7 @@ const ContactUsPage = () => {
             {/* CONTACT FORM */}
             <div className="flex w-full flex-col items-start gap-6">
               <h2 className="text-3xl font-semibold leading-8 text-white">
-                Send us a message
+                {content?.formContent?.heading || 'Send us a message'}
               </h2>
 
               <form
@@ -107,7 +110,7 @@ const ContactUsPage = () => {
                     htmlFor="name"
                     className="text-sm leading-5 text-[#A0A0A0]"
                   >
-                    Name
+                    {formField('name')?.label || 'Name'}
                   </label>
 
                   <input
@@ -116,7 +119,7 @@ const ContactUsPage = () => {
                     type="text"
                     value={formData.name}
                     onChange={handleChange}
-                    placeholder="Your full name"
+                    placeholder={formField('name')?.placeholder || 'Your full name'}
                     required
                     className="w-full bg-transparent text-base leading-6 text-white outline-none placeholder:text-[#777777]"
                   />
@@ -127,7 +130,7 @@ const ContactUsPage = () => {
                     htmlFor="email"
                     className="text-sm leading-5 text-[#A0A0A0]"
                   >
-                    Email
+                    {formField('email')?.label || 'Email'}
                   </label>
 
                   <input
@@ -136,7 +139,7 @@ const ContactUsPage = () => {
                     type="email"
                     value={formData.email}
                     onChange={handleChange}
-                    placeholder="you@example.com"
+                    placeholder={formField('email')?.placeholder || 'you@example.com'}
                     required
                     className="w-full bg-transparent text-base leading-6 text-white outline-none placeholder:text-[#777777]"
                   />
@@ -147,7 +150,7 @@ const ContactUsPage = () => {
                     htmlFor="subject"
                     className="text-sm leading-5 text-[#A0A0A0]"
                   >
-                    Subject
+                    {formField('subject')?.label || 'Subject'}
                   </label>
 
                   <input
@@ -156,7 +159,7 @@ const ContactUsPage = () => {
                     type="text"
                     value={formData.subject}
                     onChange={handleChange}
-                    placeholder="What can we help with?"
+                    placeholder={formField('subject')?.placeholder || 'What can we help with?'}
                     required
                     className="w-full bg-transparent text-base leading-6 text-white outline-none placeholder:text-[#777777]"
                   />
@@ -167,7 +170,7 @@ const ContactUsPage = () => {
                     htmlFor="message"
                     className="text-sm leading-5 text-[#A0A0A0]"
                   >
-                    Message
+                    {formField('message')?.label || 'Message'}
                   </label>
 
                   <textarea
@@ -175,7 +178,7 @@ const ContactUsPage = () => {
                     name="message"
                     value={formData.message}
                     onChange={handleChange}
-                    placeholder="Tell us a little more..."
+                    placeholder={formField('message')?.placeholder || 'Tell us a little more...'}
                     required
                     rows={4}
                     className="w-full resize-y bg-transparent text-base leading-6 text-white outline-none placeholder:text-[#777777]"
@@ -183,53 +186,53 @@ const ContactUsPage = () => {
                 </div>
 
                 <button type="submit" className={buttonPrimary}>
-                  Send Message
+                  {content?.formContent?.submitLabel || 'Send Message'}
                   <ArrowUpRight size={16} />
                 </button>
               </form>
 
               <p className="text-sm leading-5 text-[#A0A0A0]">
-                Your details are used to respond to your enquiry.
+                {content?.formContent?.privacyNotice || 'Your details are used to respond to your enquiry.'}
               </p>
             </div>
 
             {/* CONTACT INFORMATION */}
             <div className="flex w-full flex-col items-start gap-8">
               <h2 className="text-3xl font-semibold leading-9 text-white">
-                A real conversation.
+                {(content?.contactDetails?.heading || 'A real conversation.\nA little more clarity.').split('\n')[0]}
                 <br />
-                A little more clarity.
+                {(content?.contactDetails?.heading || 'A real conversation.\nA little more clarity.').split('\n')[1]}
               </h2>
 
               <p className="text-base leading-6 text-[#A0A0A0]">
-                Contact information will be added before launch.
+                {content?.contactDetails?.introduction || 'Contact information will be added before launch.'}
               </p>
 
               <div className="flex w-full flex-col gap-2">
                 <p className="text-xs font-semibold tracking-[0.2em] text-[#B6FF00]">
-                  PHONE
+                  {content?.contactDetails?.phoneLabel || 'PHONE'}
                 </p>
 
                 <div className="flex items-center gap-3 text-base text-white">
                   <Phone size={17} className="text-[#A0A0A0]" />
-                  [Phone number]
+                  {content?.contactDetails?.phoneValue || '[Phone number]'}
                 </div>
               </div>
 
               <div className="flex w-full flex-col gap-2">
                 <p className="text-xs font-semibold tracking-[0.2em] text-[#B6FF00]">
-                  EMAIL
+                  {content?.contactDetails?.emailLabel || 'EMAIL'}
                 </p>
 
                 <div className="flex items-center gap-3 text-base text-white">
                   <Mail size={17} className="text-[#A0A0A0]" />
-                  [Email address]
+                  {content?.contactDetails?.emailValue || '[Email address]'}
                 </div>
               </div>
 
               <div className="flex w-full flex-col gap-2">
                 <p className="text-xs font-semibold tracking-[0.2em] text-[#B6FF00]">
-                  VISIT US
+                  {content?.contactDetails?.addressLabel || 'VISIT US'}
                 </p>
 
                 <div className="flex items-start gap-3 text-base leading-6 text-white">
@@ -239,9 +242,9 @@ const ContactUsPage = () => {
                   />
 
                   <span>
-                    [Street address]
+                    {content?.contactDetails?.addressLine1 || '[Street address]'}
                     <br />
-                    [City], Sri Lanka
+                    {content?.contactDetails?.addressLine2 || '[City], Sri Lanka'}
                   </span>
                 </div>
               </div>
@@ -276,11 +279,11 @@ const ContactUsPage = () => {
 
             <div className="flex flex-col items-start gap-6">
               <p className="text-xs font-semibold tracking-[0.2em] text-[#B6FF00]">
-                FIND YOUR SPACE
+                {content?.location?.eyebrow || 'FIND YOUR SPACE'}
               </p>
 
               <h2 className="text-4xl font-bold leading-[1.1] tracking-tight text-white sm:text-5xl lg:text-6xl">
-                See you at FitPod.
+                {content?.location?.heading || 'See you at FitPod.'}
               </h2>
             </div>
 
@@ -296,7 +299,7 @@ const ContactUsPage = () => {
               </p>
 
               <p className="max-w-[500px] text-base leading-6 text-[#A0A0A0]">
-                Location map will appear here once the address is confirmed.
+                {content?.location?.placeholder || 'Location map will appear here once the address is confirmed.'}
               </p>
             </div>
 
@@ -318,7 +321,7 @@ const ContactUsPage = () => {
             </div>
 
             <div className="flex w-full flex-col gap-4">
-              {faqs.map((faq, index) => (
+              {currentFaqs.map((faq, index) => (
                 <div
                   key={faq.question}
                   className="w-full border-b border-[#303030] pb-5"
@@ -353,7 +356,7 @@ const ContactUsPage = () => {
             </div>
 
             <Link to="/faq" className={buttonOutline}>
-              Explore All FAQs
+            {content?.faqCta?.buttonLabel || 'Explore All FAQs'}
               <ArrowUpRight size={16} />
             </Link>
 

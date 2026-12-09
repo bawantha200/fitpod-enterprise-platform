@@ -11,6 +11,7 @@ export const adminMenu = [
   { label: 'Payments & Refunds', path: '/admin/payments', roles: ['admin'] },
   { label: 'Wallet Management', path: '/admin/wallets', roles: ['admin'] },
   { label: 'Smart Access Logs', path: '/admin/access-logs', roles: ['admin'] },
+  { label: 'Promotions & Notifications', path: '/admin/promotions', roles: ['admin'] },
   { label: 'Profit & Loss', path: '/admin/profit-loss', roles: ['admin'] },
   { label: 'Analytics & Reports', path: '/admin/reports', roles: ['admin'] },
   { label: 'Website Management', path: '/admin/website', roles: ['admin'] },
