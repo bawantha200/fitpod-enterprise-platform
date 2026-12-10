@@ -104,11 +104,6 @@ const MainTabs = () => {
         />
 
         <Tab.Screen
-          name="Bookings"
-          component={BookingScreen}
-        />
-
-        <Tab.Screen
           name="GroupInvitation"
           component={GroupInvitationScreen}
           options={{

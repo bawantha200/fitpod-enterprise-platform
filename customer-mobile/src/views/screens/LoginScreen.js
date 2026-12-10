@@ -63,17 +63,6 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
     setIsLoading(true);
 
     try {
-      const loginUrl = `${API_BASE_URL}/auth/login`;
-      console.log('LOGIN API:', loginUrl);
-
-      const response = await fetch(loginUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: normalizedEmail,
-          password: password,
-        }),
-      });
       const credentials = { email: normalizedEmail, password };
       const loginPath = '/api/auth/login';
       const apiRoot = API_BASE_URL.replace(/\/+$/, '').replace(/\/api$/i, '');
@@ -85,14 +74,17 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
           body: JSON.stringify(credentials),
         });
 
-      const result = await response.json();
+      const result = typeof response.json === 'function' ? await response.json() : response.data;
       if (!isAuthSessionRevisionCurrent(revision)) return;
       const status = Number.isInteger(response.status) && response.status >= 100 && response.status <= 599
         ? response.status
         : null;
       if (status !== null) console.info('[Auth] Password login HTTP status', status);
 
-      if (!response.ok || !result.success) {
+      const requestSucceeded = typeof response.ok === 'boolean'
+        ? response.ok
+        : status >= 200 && status < 300;
+      if (!requestSucceeded || !result.success) {
         const messages = {
           400: 'Check your email and password and try again.',
           401: 'Invalid email or password.',
@@ -147,6 +139,12 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
       await establishSession(result.token, result.user, true, revision);
     } catch (error) {
       if (!isCurrent()) return;
+      if (typeof __DEV__ !== 'undefined' && __DEV__) {
+        console.warn('[SocialAuth] sign-in flow failed', {
+          provider,
+          errorCode: typeof error?.code === 'string' ? error.code : 'UNKNOWN_ERROR',
+        });
+      }
       showMessage(...directSocialFeedback(provider, error));
     } finally {
       loginInProgress.current = false;
