@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   addPricingRule, bookingPricingApiAvailable, bookingPricingDemoEnabled,
   createDevelopmentPricingRules, editPricingRule, emptyPricingRuleForm,
@@ -16,6 +16,8 @@ export default function useBookingPrices() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyPricingRuleForm);
   const [validationErrors, setValidationErrors] = useState({});
+  const [saveConfirmation, setSaveConfirmation] = useState(null);
+  const saveConfirmationInProgress = useRef(false);
   const [activationTarget, setActivationTarget] = useState(null);
   const [activationError, setActivationError] = useState('');
   const [notice, setNotice] = useState('');
@@ -36,6 +38,8 @@ export default function useBookingPrices() {
     setValidationErrors({});
   };
   const closeForm = () => {
+    setSaveConfirmation(null);
+    saveConfirmationInProgress.current = false;
     setEditingId(null);
     setForm(emptyPricingRuleForm());
     setValidationErrors({});
@@ -51,7 +55,7 @@ export default function useBookingPrices() {
     updateForm('applicable_days', next);
   };
 
-  const saveRule = () => {
+  const requestSaveConfirmation = () => {
     if (!bookingPricingDemoEnabled) return false;
     const editing = rules.find((rule) => rule.id === editingId);
     const errors = validatePricingRule(form, {
@@ -59,12 +63,36 @@ export default function useBookingPrices() {
     });
     setValidationErrors(errors);
     if (Object.keys(errors).length) return false;
+    saveConfirmationInProgress.current = false;
+    setSaveConfirmation(editingId ? 'edit' : 'add');
+    return true;
+  };
+
+  const confirmSave = () => {
+    if (!saveConfirmation || !bookingPricingDemoEnabled || saveConfirmationInProgress.current) return false;
+    saveConfirmationInProgress.current = true;
+    const editing = rules.find((rule) => rule.id === editingId);
+    const errors = validatePricingRule(form, {
+      isDefault: Boolean(editing?.is_default), rules, excludeId: editingId,
+    });
+    if (Object.keys(errors).length) {
+      setValidationErrors(errors);
+      setSaveConfirmation(null);
+      saveConfirmationInProgress.current = false;
+      return false;
+    }
     setRules((current) => editingId
       ? editPricingRule(current, editingId, form)
       : addPricingRule(current, form));
-    setNotice(editingId ? 'Pricing rule updated in browser memory only.' : 'Pricing rule added in browser memory only.');
-    closeForm();
+    setNotice(saveConfirmation === 'edit'
+      ? 'Pricing rule updated in browser memory only.'
+      : 'Pricing rule added in browser memory only.');
+    setSaveConfirmation(null);
     return true;
+  };
+  const cancelSaveConfirmation = () => {
+    saveConfirmationInProgress.current = false;
+    setSaveConfirmation(null);
   };
 
   const requestActivationChange = (rule) => {
@@ -90,7 +118,8 @@ export default function useBookingPrices() {
     rules, filteredRules, statistics, search, statusFilter, typeFilter,
     setSearch, setStatusFilter, setTypeFilter, clearFilters,
     editingId, form, validationErrors, openAddForm, openEditForm, closeForm,
-    updateForm, toggleDay, saveRule, activationTarget, requestActivationChange,
+    updateForm, toggleDay, requestSaveConfirmation, saveConfirmation,
+    confirmSave, cancelSaveConfirmation, activationTarget, requestActivationChange,
     confirmActivationChange, activationError,
     cancelActivationChange: () => { setActivationTarget(null); setActivationError(''); },
     notice, clearNotice: () => setNotice(''), demoMode: bookingPricingDemoEnabled,

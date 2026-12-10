@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addPricingRule, createDevelopmentPricingRules, editPricingRule,
-  filterPricingRules, setPricingRuleActive, summarizePricingRules,
-  validatePrice, validatePricingRule,
+  filterPricingRules, formatPricingCount, setPricingRuleActive, summarizePricingRules,
+  toPricingRuleForm, validatePrice, validatePricingRule,
 } from '../src/admin/models/bookingPricingModel.js';
 
 const validSpecial = (overrides = {}) => ({
@@ -61,6 +61,8 @@ test('searches, filters, and calculates pricing summary statistics', () => {
   assert.equal(filterPricingRules(rules, { status: 'inactive' }).length, 1);
   assert.equal(filterPricingRules(rules, { type: 'default' }).length, 1);
   assert.deepEqual(summarizePricingRules(rules), { defaultPrice: '2000.00', total: 3, active: 2, inactive: 1 });
+  assert.equal(formatPricingCount(0, true), 0);
+  assert.equal(formatPricingCount(0, false), '—');
 });
 
 test('simulates local add, edit, activation, and deactivation only', () => {
@@ -77,4 +79,33 @@ test('simulates local add, edit, activation, and deactivation only', () => {
   assert.equal(deactivated[3].is_active, false);
   const activated = setPricingRuleActive(deactivated, 'local-rule', true);
   assert.equal(activated[3].is_active, true);
+});
+
+test('allows valid inactive rules to reactivate and updates summary counts', () => {
+  const rules = createDevelopmentPricingRules();
+  const inactiveRule = rules.find((rule) => rule.id === 'demo-pricing-weekend-morning');
+  assert.deepEqual(validatePricingRule(toPricingRuleForm(inactiveRule), {
+    rules, excludeId: inactiveRule.id,
+  }), {});
+
+  const activated = setPricingRuleActive(rules, inactiveRule.id, true);
+  assert.equal(activated.find((rule) => rule.id === inactiveRule.id).is_active, true);
+  assert.deepEqual(summarizePricingRules(activated), {
+    defaultPrice: '2000.00', total: 3, active: 3, inactive: 0,
+  });
+});
+
+test('rejects reactivation when an inactive special rule overlaps an active rule', () => {
+  const rules = createDevelopmentPricingRules();
+  const inactiveRule = {
+    ...rules.find((rule) => rule.id === 'demo-pricing-weekend-morning'),
+    applicable_days: [1], start_time: '18:00', end_time: '20:00',
+  };
+  const activationRules = [rules[0], rules[1], inactiveRule];
+  const errors = validatePricingRule(toPricingRuleForm(inactiveRule), {
+    rules: activationRules, excludeId: inactiveRule.id,
+  });
+
+  assert.match(errors.time, /overlaps/);
+  assert.equal(activationRules[2].is_active, false);
 });

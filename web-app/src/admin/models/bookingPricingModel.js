@@ -119,6 +119,8 @@ export const summarizePricingRules = (rules) => ({
   inactive: rules.filter((rule) => !rule.is_active).length,
 });
 
+export const formatPricingCount = (count, dataAvailable) => dataAvailable ? count : '—';
+
 export const addPricingRule = (rules, form, id = `demo-pricing-${Date.now()}`) => {
   const timestamp = new Date().toISOString();
   return [...rules, {
