@@ -1,4 +1,5 @@
 const { METHODS } = require("node:http");
+const { isIP } = require("node:net");
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -22,6 +23,12 @@ const errorMiddleware = require("./middleware/errorMiddleware");
 
 const app = express();
 
+const normalizeProxyIp = ip => ip.replace(/^::ffff:(?=\d+\.)/i, "");
+const trustedHttpsProxies = new Set((process.env.FITPOD_TRUSTED_HTTPS_PROXY_IPS || "")
+  .split(",").map(ip => normalizeProxyIp(ip.trim())).filter(ip => isIP(ip)));
+if (trustedHttpsProxies.size) {
+  app.set("trust proxy", (ip, hop) => hop === 0 && trustedHttpsProxies.has(normalizeProxyIp(ip)));
+}
 
 app.use(helmet()); 
 
@@ -31,6 +38,13 @@ app.use(cors(corsOptions));
 app.options(/.*/, cors(corsOptions));
 
 const directSocialPath = /^\/api\/auth\/(?:google(?:\/nonce|\/link)?|facebook(?:\/link)?)\/?$/i;
+app.post(/^\/api\/auth\/facebook(?:\/link)?\/?$/i, (req, res, next) => {
+  const secure = req.socket.encrypted === true || (req.secure && req.get("X-Forwarded-Proto") === "https");
+  if (process.env.DIRECT_SOCIAL_AUTH_ENABLED !== "true" || secure) return next();
+  return res.set("Cache-Control", "no-store").status(403).json({
+    success: false, message: "Facebook authentication requires HTTPS.", data: { code: "FACEBOOK_HTTPS_REQUIRED" },
+  });
+});
 const directSocialLimiter = rateLimit({
   windowMs: 60_000,
   max: 10,
@@ -72,8 +86,9 @@ app.use((req, res, next) => {
 
   if (/^\/api\/(admin\/)?website-contents(?:\/|$)/.test(req.path)) {
     console.log("CMS request body omitted");
-  } else if (req.method === "POST" && /^\/api\/auth\/(google|facebook)$/.test(req.path)) {
-    console.log("Request Body: [social authentication credentials redacted]");
+  } else if (req.method === "POST" &&
+      (directSocialPath.test(req.path) || /^\/api\/auth\/(?:login|register)\/?$/i.test(req.path))) {
+    console.log("Authentication request body omitted");
   } else {
     console.log('Request Body:', req.body);
   }

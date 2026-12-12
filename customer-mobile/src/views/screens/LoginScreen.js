@@ -63,17 +63,6 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
     setIsLoading(true);
 
     try {
-      const loginUrl = `${API_BASE_URL}/auth/login`;
-      console.log('LOGIN API:', loginUrl);
-
-      const response = await fetch(loginUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: normalizedEmail,
-          password: password,
-        }),
-      });
       const credentials = { email: normalizedEmail, password };
       const loginPath = '/api/auth/login';
       const apiRoot = API_BASE_URL.replace(/\/+$/, '').replace(/\/api$/i, '');
@@ -147,7 +136,15 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
       await establishSession(result.token, result.user, true, revision);
     } catch (error) {
       if (!isCurrent()) return;
-      showMessage(...directSocialFeedback(provider, error));
+      const [title, message] = directSocialFeedback(provider, error);
+      if (provider === 'facebook' && error?.code === 'PROVIDER_PROFILE_INCOMPLETE' && Platform.OS === 'android') {
+        Alert.alert(title, message, [
+          { text: 'Back to Sign In', style: 'cancel' },
+          { text: 'Create FitPod Account', onPress: () => { if (isCurrent()) navigation.navigate('Registration'); } },
+        ]);
+      } else {
+        showMessage(title, message);
+      }
     } finally {
       loginInProgress.current = false;
       if (mounted.current) setActiveProvider(null);
