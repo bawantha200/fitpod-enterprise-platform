@@ -1,5 +1,6 @@
 
-import React from 'react';
+import AdminDialog from '../components/AdminDialog';
+import AdminScrollRegion from '../components/AdminScrollRegion';
 import useUserManagement from '../../viewmodels/useUserManagement';
 import { roleAccess } from '../../models/userManagementModel';
 import StatusPill from '../components/StatusPill';
@@ -52,16 +53,16 @@ export default function UserManagementPage() {
 
         <button
           onClick={() => setShowInviteModal(true)}
-          className="rounded-lg border border-adm-line bg-adm-chip px-4 py-3 text-sm font-semibold hover:bg-adm-line"
+          className="w-full rounded-lg border border-adm-line bg-adm-chip px-4 py-3 text-sm font-semibold hover:bg-adm-line sm:w-auto"
         >
           + Invite staff member
         </button>
       </div>
 
       {/* Search and Filters */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
 
-        <div>
+        <div className="min-w-0 sm:col-span-2 md:col-span-1">
           <label className="mb-2 block text-xs text-adm-muted">
             Search
           </label>
@@ -131,7 +132,7 @@ export default function UserManagementPage() {
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            <AdminScrollRegion label="Customer directory table">
 
               <table className="w-full min-w-[650px] text-left text-xs">
 
@@ -209,7 +210,7 @@ export default function UserManagementPage() {
                 </tbody>
 
               </table>
-            </div>
+            </AdminScrollRegion>
 
             {/* Pagination */}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -425,18 +426,20 @@ export default function UserManagementPage() {
 
       {/* Invite Staff Modal */}
       {showInviteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <AdminDialog labelledBy="invite-staff-title" onDismiss={() => setShowInviteModal(false)}>
 
           <div className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-6">
 
             <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">
+              <h2 id="invite-staff-title" className="text-lg font-semibold">
                 Invite staff member
               </h2>
 
               <button
                 onClick={() => setShowInviteModal(false)}
-                className="text-xl text-adm-muted hover:text-white"
+                type="button"
+                aria-label="Close staff invitation"
+                className="size-11 shrink-0 rounded-lg text-xl text-adm-muted hover:text-white focus-visible:outline-2 focus-visible:outline-adm-lime"
               >
                 ×
               </button>
@@ -455,7 +458,7 @@ export default function UserManagementPage() {
             </button>
 
           </div>
-        </div>
+        </AdminDialog>
       )}
 
     </div>

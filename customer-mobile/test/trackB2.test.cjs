@@ -462,18 +462,38 @@ test("pending sign-in excludes competing actions and a stale result never reache
   assert.equal(mobile.secure.size, 0);
 });
 
-test("password login uses the same session store and handles API URLs ending in /api", async () => {
+function fillPasswordLogin(mobile, isolated) {
+  const form = mobile.render(isolated);
+  find(form, node => node.type === "TextInput" && node.props.keyboardType === "email-address")
+    .props.onChangeText(" TEST@example.test ");
+  find(form, node => node.type === "TextInput" && node.props.secureTextEntry === true)
+    .props.onChangeText("synthetic-password");
+  return mobile.render(isolated);
+}
+
+test("password login sends one request and stores the FitPod session with either transport", async () => {
   for (const isolated of [true, false]) {
     const mobile = createMobileHarness();
-    const form = mobile.render(isolated);
-    find(form, node => node.type === "TextInput" && node.props.keyboardType === "email-address")
-      .props.onChangeText(" TEST@example.test ");
-    find(form, node => node.type === "TextInput" && node.props.secureTextEntry === true)
-      .props.onChangeText("synthetic-password");
-    await button(mobile.render(isolated), "Login").onPress();
+    const form = fillPasswordLogin(mobile, isolated);
+    const submitPassword = find(form, node => node.props.onSubmitEditing).props.onSubmitEditing;
+    await Promise.all([button(form, "Login").onPress(), submitPassword()]);
     assert.deepEqual(mobile.requests, [[isolated ? "/api/auth/login" : "https://fitpod.example.invalid/api/auth/login",
       { email: "test@example.test", password: "synthetic-password" }]]);
     assert.deepEqual([...mobile.secure.values()], [token]);
+  }
+});
+
+test("password login handles non-JSON responses and leaves the session empty", async () => {
+  for (const [status, message] of [
+    [429, "Too many attempts. Please try again later."],
+    [200, "Invalid authentication response from server."],
+  ]) {
+    const mobile = createMobileHarness({ post: () => new Response("<html>Unexpected response</html>", { status }) });
+    const form = fillPasswordLogin(mobile, true);
+    await button(form, "Login").onPress();
+    assert.deepEqual(mobile.alerts, [["Login Failed", message]]);
+    assert.equal(mobile.requests.length, 1);
+    assert.equal(mobile.secure.size, 0);
   }
 });
 

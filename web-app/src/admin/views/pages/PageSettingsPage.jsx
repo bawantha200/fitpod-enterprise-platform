@@ -3,6 +3,7 @@ import {
   CalendarDays, Clock, Dumbbell, FileText, LoaderCircle, ShieldCheck, Smartphone, Target, Users,
 } from 'lucide-react';
 import usePageSettings from '../../viewmodels/usePageSettings';
+import AdminDialog from '../components/AdminDialog';
 import PageSettingsFooterPreview from '../components/PageSettingsFooterPreview';
 import PageSettingsHeaderPreview from '../components/PageSettingsHeaderPreview';
 import PageSettingsCustomerPagePreview from '../components/PageSettingsCustomerPagePreview';
@@ -20,7 +21,7 @@ import {
 const featureIconComponents = { ShieldCheck, Smartphone, Dumbbell, Users, CalendarDays, Target };
 const podIconComponents = { Dumbbell, Target, Users, Clock, ShieldCheck };
 
-const inputClass = 'mt-1 w-full rounded-lg border border-adm-line bg-adm-chip px-3 py-2.5 text-sm text-white outline-none focus:border-adm-lime';
+const inputClass = 'mt-1 min-h-11 w-full min-w-0 rounded-lg border border-adm-line bg-adm-chip px-3 py-2.5 text-sm text-white outline-none focus:border-adm-lime';
 const textFieldClass = 'block min-w-0 text-xs font-medium text-adm-muted';
 
 function ImageReferencePreview({ src, alt }) {
@@ -208,7 +209,7 @@ function PageSettingsPage() {
       </section>
 
       <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[220px_minmax(0,1fr)]">
-        <aside className="space-y-4">
+        <aside className="min-w-0 space-y-4">
           <section className="rounded-xl border border-adm-line bg-adm-card p-3">
             <h2 className="px-2 pb-2 text-[10px] font-bold uppercase tracking-widest text-adm-muted">Pages</h2>
             {targets.filter((target) => target.category === 'page').map((target) => <button key={target.id} onClick={() => selectPage(target.id)} className={`mb-1 flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm ${selectedPageId === target.id ? 'bg-adm-lime font-bold text-black' : 'text-white hover:bg-adm-chip'}`}><span>{target.label}</span>{unsavedChangesByTarget[target.id] && <span className="text-[9px] uppercase">Unsaved</span>}</button>)}
@@ -253,7 +254,9 @@ function PageSettingsPage() {
 
             <section className="min-w-0 rounded-xl border border-adm-line bg-adm-card p-4 sm:p-5">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-widest text-adm-lime">Admin only</p><h2 className="mt-1 text-lg font-semibold">Section preview</h2></div><button onClick={() => setPreviewOpen((open) => !open)} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs">{previewOpen ? 'Hide preview' : 'Show preview'}</button></div>
-              {previewOpen ? renderPreview() : <p className="rounded-lg bg-adm-chip p-4 text-sm text-adm-muted">Preview hidden.</p>}
+              <div className="min-w-0 [overflow-wrap:anywhere]">
+                {previewOpen ? renderPreview() : <p className="rounded-lg bg-adm-chip p-4 text-sm text-adm-muted">Preview hidden.</p>}
+              </div>
               <p className="mt-3 text-[11px] text-adm-muted">Preview only. Buttons and links are visual and do not start bookings, payments, authentication, or wallet operations.</p>
             </section>
           </div>
@@ -287,7 +290,7 @@ function PageSettingsPage() {
         </div>
       </div>
 
-      {confirmation && <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" role="presentation"><div role="dialog" aria-modal="true" aria-labelledby="page-settings-confirm-title" className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-5"><h2 id="page-settings-confirm-title" className="text-lg font-semibold">{confirmation === 'reset' ? 'Reset this section?' : confirmation === 'discard' ? 'Discard unsaved edits?' : confirmation === 'publish' ? 'Publish database draft?' : confirmation === 'database' ? 'Load database draft?' : 'Load saved browser draft?'}</h2><p className="mt-2 text-sm text-adm-muted">{confirmation === 'reset' ? 'This replaces the current section values with the website source defaults. The change remains unsaved until you save a local draft.' : confirmation === 'discard' ? 'This restores the last locally saved draft or the original website content.' : confirmation === 'publish' ? `This publishes the saved database draft for ${selectedTarget.label}. Unsaved editor changes will not be included.` : confirmation === 'database' ? 'This replaces the editor content with the current database draft. The saved browser draft remains stored locally.' : 'This replaces the editor content with the saved browser draft only. It will not be uploaded until you save it to the database.'}</p><div className="mt-5 flex justify-end gap-2"><button onClick={() => setConfirmation('')} className="rounded-lg border border-adm-line px-3 py-2 text-sm">Cancel</button><button onClick={async () => { const action = confirmation; setConfirmation(''); if (action === 'reset') resetSection(); else if (action === 'discard') discardChanges(); else if (action === 'database') loadDatabaseDraftIntoEditor(); else if (action === 'browser') loadBrowserDraftIntoEditor(); else if (action === 'publish') await publishDatabaseDraft(); }} className="rounded-lg bg-adm-lime px-3 py-2 text-sm font-semibold text-black">{confirmation === 'publish' ? 'Publish now' : 'Confirm'}</button></div></div></div>}
+      {confirmation && <AdminDialog labelledBy="page-settings-confirm-title" onDismiss={() => setConfirmation('')}><div className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-5"><h2 id="page-settings-confirm-title" className="text-lg font-semibold">{confirmation === 'reset' ? 'Reset this section?' : confirmation === 'discard' ? 'Discard unsaved edits?' : confirmation === 'publish' ? 'Publish database draft?' : confirmation === 'database' ? 'Load database draft?' : 'Load saved browser draft?'}</h2><p className="mt-2 text-sm text-adm-muted">{confirmation === 'reset' ? 'This replaces the current section values with the website source defaults. The change remains unsaved until you save a local draft.' : confirmation === 'discard' ? 'This restores the last locally saved draft or the original website content.' : confirmation === 'publish' ? `This publishes the saved database draft for ${selectedTarget.label}. Unsaved editor changes will not be included.` : confirmation === 'database' ? 'This replaces the editor content with the current database draft. The saved browser draft remains stored locally.' : 'This replaces the editor content with the saved browser draft only. It will not be uploaded until you save it to the database.'}</p><div className="mt-5 flex flex-wrap justify-end gap-2"><button type="button" data-dialog-focus onClick={() => setConfirmation('')} className="rounded-lg border border-adm-line px-3 py-2 text-sm">Cancel</button><button onClick={async () => { const action = confirmation; setConfirmation(''); if (action === 'reset') resetSection(); else if (action === 'discard') discardChanges(); else if (action === 'database') loadDatabaseDraftIntoEditor(); else if (action === 'browser') loadBrowserDraftIntoEditor(); else if (action === 'publish') await publishDatabaseDraft(); }} className="rounded-lg bg-adm-lime px-3 py-2 text-sm font-semibold text-black">{confirmation === 'publish' ? 'Publish now' : 'Confirm'}</button></div></div></AdminDialog>}
       <span className="sr-only">Editor state content id {content.pageId || content.contentId}</span>
     </div>
   );

@@ -71,63 +71,37 @@ const RegistrationScreen = ({ navigation }) => {
     setIsLoading(true);
 
     try {
-      const apiRoot = API_BASE_URL.replace(/\/+$/, '').replace(/\/api$/i, '');
-      const registerUrl = `${apiRoot}/api/auth/register`;
-
-      const response = await fetch(registerUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: fullName.trim(),
-          email: normalizedEmail,
-          password: password,
-          phone: phone.trim() || null,
-        }),
-      });
-
-      const data = await response.json();
+      const response = await apiClient.post('/auth/register', {
+        name: fullName.trim(),
+        email: normalizedEmail,
+        password,
+        userType: 'CUSTOMER',
+        phone: phone.trim() || null,
+      }, { validateStatus: () => true });
       if (!isAuthSessionRevisionCurrent(revision)) return;
-      const status = Number.isInteger(response.status) && response.status >= 100 && response.status <= 599
-        ? response.status
-        : null;
-      if (status !== null) console.info('[Auth] Registration HTTP status', status);
 
-      if (!response.ok || !data.success) {
-        const validationMessages = [
-          'Name, email and password are required',
-          'Password must be at least 8 characters long',
-        ];
+      const data = response.data;
+      if (response.status < 200 || response.status >= 300 || data?.success !== true) {
         const messages = {
-          400: validationMessages.includes(data.message) ? data.message : 'Check your registration details and try again.',
+          400: 'Check your registration details and try again.',
           409: 'Email address already registered.',
           429: 'Too many attempts. Please try again later.',
         };
-        Alert.alert('Registration Failed', messages[status] || 'FitPod could not create your account. Please try again.');
+        Alert.alert('Registration Failed', messages[response.status] || 'FitPod could not create your account. Please try again.');
         return;
       }
-
       if (!data.data?.token || !data.data?.user) {
-        Alert.alert(
-          'Registration Failed',
-          'Authentication details were not received.'
-        );
+        Alert.alert('Registration Failed', 'Authentication details were not received.');
         return;
       }
 
-      // Login screen එකේ keys වලටම save කරනවා
       await establishSession(data.data.token, data.data.user, true, revision);
       if (!isAuthSessionRevisionCurrent(revision)) return;
-
-      Alert.alert('Success', 'Account created successfully!', [
-        { text: 'OK' },
-      ]);
+      Alert.alert('Success', 'Account created successfully!', [{ text: 'OK' }]);
     } catch {
       if (!isAuthSessionRevisionCurrent(revision)) return;
       console.warn('[Auth] Request failed.', { operation: 'registration' });
-      Alert.alert(
-        'Network Error',
-        'Could not connect to the server. Please try again.'
-      );
+      Alert.alert('Network Error', 'Could not connect to the server. Please try again.');
     } finally {
       setIsLoading(false);
     }

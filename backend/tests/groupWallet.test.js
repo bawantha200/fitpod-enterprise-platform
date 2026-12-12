@@ -149,16 +149,21 @@ test('wallet balance and ledger history retain customer scoping and running bala
     }
     if (sql.includes('SELECT id FROM customer_profiles')) return { rows: [{ id: 'wallet-owner' }] };
     assert.match(sql, /WHERE w.customer_id = \$1/);
-    assert.deepEqual(params, ['wallet-owner', 2]);
+    assert.match(sql, /WHERE p.customer_id = \$1/);
+    assert.match(sql, /p.merchant_order_id, 0::numeric/);
+    assert.deepEqual(params, ['wallet-owner', 3]);
     return { rows: [
-      { id: 'debit', amount: '25.00', transaction_type: 'DEDUCTION', current_balance: '75.00' },
-      { id: 'credit', amount: '100.00', transaction_type: 'TOPUP', current_balance: '75.00' },
+      { id: 'card-1', amount: '80.00', transaction_type: 'CARD_BOOKING', balance_after: '75.00' },
+      { id: 'debit', amount: '25.00', transaction_type: 'DEDUCTION', balance_after: '75.00' },
+      { id: 'credit', amount: '100.00', transaction_type: 'TOPUP', balance_after: '100.00' },
     ] };
   });
   assert.equal(await getBalance('wallet-owner-user'), 75);
-  const history = await getTransactions('wallet-owner-user', 2);
+  const history = await getTransactions('wallet-owner-user', 3);
   assert.deepEqual(history.map(({ type, amount, balanceAfter }) => ({ type, amount, balanceAfter })), [
-    { type: 'debit', amount: 25, balanceAfter: 75 }, { type: 'credit', amount: 100, balanceAfter: 100 },
+    { type: 'debit', amount: 80, balanceAfter: 75 },
+    { type: 'debit', amount: 25, balanceAfter: 75 },
+    { type: 'credit', amount: 100, balanceAfter: 100 },
   ]);
 });
 

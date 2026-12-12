@@ -1,44 +1,184 @@
-export const mockBookings = [
-  { id: 'FP-1042', customer: 'Nimal Perera', date: '2026-11-02', start: '18:30', end: '20:00', type: 'group', participants: 4, total: 3600, payment: 'paid', status: 'confirmed' },
-  { id: 'FP-1041', customer: 'Kavindi Silva', date: '2026-11-02', start: '16:00', end: '18:00', type: 'individual', participants: 1, total: 4800, payment: 'paid', status: 'confirmed' },
-  { id: 'FP-1040', customer: 'Sahan Dias', date: '2026-11-02', start: '09:00', end: '11:00', type: 'group', participants: 2, total: 4800, payment: 'paid', status: 'confirmed' },
-  { id: 'FP-1039', customer: 'Dinuka Jay', date: '2026-11-01', start: '18:00', end: '19:00', type: 'individual', participants: 1, total: 2400, payment: 'paid', status: 'confirmed' },
-  { id: 'FP-1038', customer: 'Nimal Perera', date: '2026-10-30', start: '17:00', end: '18:30', type: 'individual', participants: 1, total: 3600, payment: 'paid', status: 'completed' },
-  { id: 'FP-1031', customer: 'Nimal Perera', date: '2026-10-28', start: '08:00', end: '09:00', type: 'individual', participants: 1, total: 2400, payment: 'refund_requested', status: 'cancelled' },
-];
+import { MINUTE, addDays, dateKey, localTimestamp, timestamp } from './bookingDates.js';
 
-export const statusOptions = [
-  { value: 'all', label: 'All statuses' },
-  { value: 'confirmed', label: 'Confirmed' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'cancelled', label: 'Cancelled' },
-];
-
-export const typeOptions = [
-  { value: 'all', label: 'Individual + Group' },
-  { value: 'individual', label: 'Individual' },
-  { value: 'group', label: 'Group' },
-];
-
-export const paymentOptions = [
-  { value: 'all', label: 'All payments' },
-  { value: 'paid', label: 'Paid' },
-  { value: 'pending', label: 'Pending' },
-  { value: 'refund_requested', label: 'Refund requested' },
-];
-
-// How each payment value is shown in the table
-export const paymentDisplay = {
-  paid: { label: 'Paid', tone: 'green' },
-  pending: { label: 'Pending', tone: 'amber' },
-  refund_requested: { label: 'Refund requested', tone: 'amber' },
+export const bookingStatuses = {
+  PENDING: { label: 'Pending', tone: 'amber' },
+  CONFIRMED: { label: 'Confirmed', tone: 'lime' },
+  COMPLETED: { label: 'Completed', tone: 'green' },
+  CANCELLED: { label: 'Cancelled', tone: 'red' },
+  EXPIRED: { label: 'Expired', tone: 'red' },
 };
 
-export const groupMembers = {
-  'FP-1042': [
-    { name: 'Nimal Perera', status: 'Accepted', paid: 900 },
-    { name: 'Kavindi Silva', status: 'Accepted', paid: 900 },
-    { name: 'Sahan Dias', status: 'Accepted', paid: 900 },
-    { name: 'Dinuka Jay', status: 'Accepted', paid: 900 },
-  ],
+export const paymentStatuses = {
+  PENDING: { label: 'Pending', tone: 'amber' },
+  COMPLETED: { label: 'Paid', tone: 'lime' },
+  PARTIAL: { label: 'Partial', tone: 'yellow' },
+  FAILED: { label: 'Failed', tone: 'red' },
 };
+
+export const bookingTypes = { SOLO: 'Individual', SHARED: 'Group' };
+export const paymentMethods = { WALLET: 'FitPod Wallet', PAYHERE: 'PayHere', MIXED: 'Wallet and PayHere' };
+export const participantRoles = { ORGANIZER: 'Organizer', MEMBER: 'Member' };
+export const invitationStatuses = {
+  ACCEPTED: { label: 'Accepted', tone: 'green' },
+  PENDING: { label: 'Invited', tone: 'amber' },
+  DECLINED: { label: 'Declined', tone: 'red' },
+  EXPIRED: { label: 'Expired', tone: 'grey' },
+};
+export const accessPassStatuses = {
+  ACTIVE: { label: 'Active', tone: 'lime' },
+  SCHEDULED: { label: 'Scheduled', tone: 'lime' },
+  EXPIRED: { label: 'Expired', tone: 'grey' },
+  REVOKED: { label: 'Revoked', tone: 'red' },
+  NOT_ISSUED: { label: 'Not issued', tone: 'grey' },
+};
+
+export function lookup(mapping, value, fallback = 'Unavailable') {
+  return typeof value === 'string' && Object.hasOwn(mapping, value) ? mapping[value] : fallback;
+}
+
+export function statusDisplay(mapping, value) {
+  return lookup(mapping, value, { label: value ? 'Unknown' : 'Unavailable', tone: 'grey' });
+}
+
+export const schedulingSettings = {
+  openingTime: '04:00',
+  closingTime: '23:30',
+  durations: [60, 90, 120, 150, 180],
+  cleaningMinutes: 15,
+  holdMinutes: 5,
+};
+
+const moneyFormatter = new Intl.NumberFormat('en-LK', {
+  style: 'currency', currency: 'LKR', currencyDisplay: 'code',
+});
+
+export const formatMoney = (amount) => Number.isFinite(amount) ? moneyFormatter.format(amount) : 'Unavailable';
+
+export function participantCollections(participants) {
+  const amounts = (participants ?? []).map(({ paidAmount }) => paidAmount).filter(Number.isFinite);
+  return {
+    total: amounts.length ? amounts.reduce((sum, amount) => sum + Math.round(amount * 100), 0) / 100 : null,
+    incomplete: amounts.length < (participants?.length ?? 0),
+  };
+}
+
+export function bookingSummary(bookings, now) {
+  const summary = { total: bookings.length, upcoming: 0, completed: 0, pending: 0, cancelled: 0, expired: 0 };
+  for (const booking of bookings) {
+    switch (booking.status) {
+      case 'CONFIRMED':
+        if (booking.paymentStatus === 'COMPLETED' && timestamp(booking.sessionStart) > timestamp(now)) {
+          summary.upcoming++;
+        }
+        break;
+      case 'COMPLETED': summary.completed++; break;
+      case 'PENDING': summary.pending++; break;
+      case 'CANCELLED': summary.cancelled++; break;
+      case 'EXPIRED': summary.expired++; break;
+    }
+  }
+  return summary;
+}
+
+const customers = [
+  { name: 'Nimal Perera', email: 'nimal.perera@example.com' },
+  { name: 'Kavindi Silva', email: 'kavindi.silva@example.com' },
+  { name: 'Sahan Dias', email: 'sahan.dias@example.com' },
+  { name: 'Dinuka Jayasinghe', email: 'dinuka.j@example.com' },
+  { name: 'Amara Fernando', email: 'amara.fernando@example.com' },
+  { name: 'Tharushi Senanayake', email: 'tharushi.s@example.com' },
+];
+
+const iso = (time) => new Date(time).toISOString();
+
+export function createMockSchedule(now) {
+  const today = dateKey(now);
+  const bookings = [];
+
+  function addBooking({ id, day, startTime, duration, group = false, scenario = 'scheduled' }) {
+    const sessionStart = localTimestamp(addDays(today, day), startTime);
+    const sessionEnd = sessionStart + duration * MINUTE;
+    const customerIndex = id % customers.length;
+    const customer = customers[customerIndex];
+    const totalAmount = duration * 40;
+    const held = scenario === 'hold';
+    const expired = scenario === 'expired';
+    const cancelled = scenario === 'cancelled';
+    const partial = scenario === 'partial';
+    const paid = scenario === 'scheduled' || cancelled;
+    const holdStart = now - MINUTE;
+    const holdEnd = holdStart + schedulingSettings.holdMinutes * MINUTE;
+    const createdAt = held ? holdStart : partial ? holdStart - 20_000
+      : localTimestamp(addDays(today, Math.min(day - 2, -1)), '08:34:26') + (id % 60) * MINUTE;
+    const status = held || partial ? 'PENDING' : expired ? 'EXPIRED' : cancelled ? 'CANCELLED'
+      : sessionEnd <= now ? 'COMPLETED' : 'CONFIRMED';
+    const paymentStatus = paid ? 'COMPLETED' : partial ? 'PARTIAL' : expired ? 'FAILED' : 'PENDING';
+    const reference = `FP-M${id}`;
+    const participants = group ? [0, 1, 2].map((index) => {
+      const participant = customers[(customerIndex + index) % customers.length];
+      const participantPaid = paid || (partial && index === 0);
+      return {
+        id: `${reference}-P${index + 1}`,
+        name: participant.name,
+        role: index === 0 ? 'ORGANIZER' : 'MEMBER',
+        invitationStatus: held && index === 2 ? 'PENDING' : 'ACCEPTED',
+        paymentStatus: participantPaid ? 'COMPLETED' : 'PENDING',
+        paidAmount: participantPaid ? totalAmount / 3 : 0,
+      };
+    }) : null;
+
+    bookings.push({
+      id: reference,
+      customerName: customer.name,
+      customerEmail: customer.email,
+      bookingType: group ? 'SHARED' : 'SOLO',
+      createdAt: iso(createdAt),
+      sessionStart: iso(sessionStart),
+      sessionEnd: iso(sessionEnd),
+      participantCount: group ? 3 : 1,
+      participants,
+      totalAmount,
+      status,
+      paymentStatus,
+      paymentMethod: paid || partial || expired ? (id % 2 ? 'WALLET' : 'PAYHERE') : null,
+      paidAt: paid ? iso(createdAt + 32_000) : null,
+      holdExpiresAt: held ? iso(holdEnd)
+        : partial || expired ? iso(createdAt + schedulingSettings.holdMinutes * MINUTE) : null,
+      cancelledAt: cancelled ? iso(createdAt + 65 * MINUTE) : null,
+      cancellationReason: cancelled ? 'Customer could no longer attend.' : null,
+      accessPass: paid ? {
+        status: cancelled ? 'REVOKED' : sessionEnd <= now ? 'EXPIRED' : sessionStart > now ? 'SCHEDULED' : 'ACTIVE',
+        validFrom: iso(sessionStart),
+        validUntil: iso(sessionEnd),
+      } : { status: 'NOT_ISSUED' },
+    });
+  }
+
+  for (let day = -14; day <= 14; day++) {
+    const id = 1040 + day;
+    addBooking({ id, day, startTime: '08:00', duration: 90, group: id % 3 === 0 });
+    if (day % 2 === 0) addBooking({ id: id + 40, day, startTime: '17:30', duration: 120, group: true });
+  }
+
+  addBooking({ id: 1101, day: 0, startTime: '14:00', duration: 60, scenario: 'cancelled' });
+  addBooking({ id: 1102, day: 0, startTime: '15:00', duration: 60, scenario: 'expired' });
+  const holdDay = now + schedulingSettings.holdMinutes * MINUTE < localTimestamp(today, '20:00') ? 0 : 1;
+  addBooking({ id: 1103, day: holdDay, startTime: '20:00', duration: 60, group: true, scenario: 'hold' });
+  addBooking({ id: 1104, day: holdDay, startTime: '21:30', duration: 90, group: true, scenario: 'partial' });
+
+  return {
+    bookings,
+    maintenance: [{
+      id: 'mock-maintenance',
+      start: iso(localTimestamp(today, '12:00')),
+      end: iso(localTimestamp(today, '13:00')),
+      label: 'Pod equipment inspection',
+    }],
+    settings: schedulingSettings,
+  };
+}
+
+// This data source is the boundary for a future admin API adapter.
+export async function loadMockBookingSchedule({ now }) {
+  return createMockSchedule(now);
+}

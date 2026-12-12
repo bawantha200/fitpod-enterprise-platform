@@ -690,6 +690,11 @@ const completeEndedBookings = async () => bookingRepository.completeEndedBooking
 
 module.exports = {
   calculateBookingPricing,
+  getAvailabilitySnapshotResult,
+  getEffectiveOperatingHours,
+  isBlockingBooking,
+  localDateTimeToUtc,
+  timeToMinutes,
   getBookingDurations,
   getBookingAvailability,
   createBooking,
