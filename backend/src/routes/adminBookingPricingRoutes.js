@@ -1,0 +1,39 @@
+const express = require('express');
+const controller = require('../controllers/adminBookingPricingController');
+const {
+  rejectUnknownFields,
+  validatePricingRequest,
+  validatePricingRuleId,
+  validateCreatePricingRule,
+  validateUpdatePricingRule,
+  validatePricingActivation,
+} = require('../validators/adminBookingPricingValidators');
+
+const failClosedAdminPricing = (req, res) => res.status(503).json({
+  success: false,
+  message: 'Admin booking pricing routes are unavailable until verified Admin authorization is injected.',
+  code: 'ADMIN_AUTH_UNAVAILABLE',
+});
+
+// The caller must inject middleware that has already verified Admin identity.
+// This router is intentionally not mounted in app.js until that integration exists.
+const createAdminBookingPricingRouter = ({ verifiedAdminMiddleware, handlers = controller } = {}) => {
+  const router = express.Router();
+  router.use(typeof verifiedAdminMiddleware === 'function' ? verifiedAdminMiddleware : failClosedAdminPricing);
+  router.get('/', handlers.list);
+  router.get('/:id', validatePricingRuleId, validatePricingRequest, handlers.get);
+  router.post('/', rejectUnknownFields(['rule_name', 'start_time', 'end_time', 'price_per_hour', 'applicable_days']),
+    validateCreatePricingRule, validatePricingRequest, handlers.create);
+  router.patch('/:id/activation', validatePricingRuleId, validatePricingRequest,
+    rejectUnknownFields(['is_active', 'expected_updated_at']), validatePricingActivation, validatePricingRequest, handlers.activation);
+  router.patch('/:id', validatePricingRuleId, validatePricingRequest,
+    rejectUnknownFields(['rule_name', 'start_time', 'end_time', 'price_per_hour', 'applicable_days', 'expected_updated_at']),
+    validateUpdatePricingRule, validatePricingRequest, handlers.update);
+  return router;
+};
+
+module.exports = {
+  createAdminBookingPricingRouter,
+  failClosedAdminPricing,
+  router: createAdminBookingPricingRouter(),
+};

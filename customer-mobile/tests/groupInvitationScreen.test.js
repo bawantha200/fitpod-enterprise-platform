@@ -304,6 +304,7 @@ test('authenticated tabs open Profile and keep the correct active tab on invitat
     assert.equal(find(root, (node) => node.props?.name === name), undefined);
   }
   const routes = tabs.props.children.filter(Boolean).map(({ props }) => ({ key: props.name, name: props.name }));
+  assert.equal(new Set(routes.map(({ name }) => name)).size, routes.length);
   for (const [active, label] of [['GroupInvitation', 'Create booking'], ['BookingHistory', 'Bookings'], ['Profile', 'Profile']]) {
     const bar = tabs.props.tabBar({ state: { routes, index: routes.findIndex(({ name }) => name === active) }, navigation: {} });
     const rendered = bar.type(bar.props);

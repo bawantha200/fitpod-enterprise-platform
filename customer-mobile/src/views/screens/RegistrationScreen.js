@@ -13,8 +13,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Eye, EyeOff } from 'lucide-react-native';
+import { API_BASE_URL } from '../../config/api';
 import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
-import apiClient from '../../services/api/apiClient';
 import { isAuthSessionRevisionCurrent, reserveAuthSessionRevision } from '../../services/authSessionService';
 
 const RegistrationScreen = ({ navigation }) => {
