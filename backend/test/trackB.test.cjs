@@ -10,6 +10,8 @@ const jwt = require("jsonwebtoken");
 const app = require("../src/app");
 const { createAuthRouter } = require("../src/routes/authRoutes");
 const customerAuth = require("../src/middleware/customerAuth");
+const { developmentListener, tunnelAuthOnly } = require("../scripts/start-android-dev.cjs");
+const { readTestDatabase } = require("../scripts/android-dev-test-database.cjs");
 const { createDirectSocialIdentityVerifier } = require("../src/services/directSocialIdentityVerifier");
 const {
   createDirectSocialLogin, createInMemorySocialReplayGuard, createIsolatedDirectSocial,
@@ -89,8 +91,8 @@ async function request(target, work) {
   const { port } = server.address();
   isolation.allowPort(port);
   try {
-    await work((path, body, headers = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
-      method: "POST",
+    await work((path, body, headers = {}, method = "POST") => fetch(`http://127.0.0.1:${port}${path}`, {
+      method,
       headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
       body: typeof body === "string" ? body : JSON.stringify(body),
     }));
@@ -99,6 +101,66 @@ async function request(target, work) {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 }
+
+test("private test ingress requires TLS and permits only the configured host and auth paths", async () => {
+  const hostname = "auth-test.fitpod.example";
+  const headers = { "X-Fixture-Host": `${hostname}:5001`, "X-Fixture-TLS": "true" };
+  const downstream = express().use((req, res) => res.status(204).end());
+  const fixture = express().use((req, _res, next) => {
+    req.headers.host = req.get("X-Fixture-Host") || req.headers.host;
+    req.socket.encrypted = req.get("X-Fixture-TLS") === "true";
+    next();
+  }).use(tunnelAuthOnly(downstream, hostname));
+  await request(fixture, async send => {
+    const cleartext = await send("/api/auth/facebook", undefined, {
+      ...headers, "X-Fixture-TLS": "false", "X-Forwarded-Proto": "https",
+    });
+    assert.equal(cleartext.status, 403);
+    assert.equal(cleartext.headers.get("cache-control"), "no-store");
+    for (const path of ["/api/auth/facebook", "/api/auth/facebook/link", "/api/auth/google",
+      "/api/auth/google/nonce", "/api/auth/google/link", "/api/auth/login", "/api/auth/logout"]) {
+      assert.equal((await send(path, undefined, headers)).status, 204, path);
+    }
+    for (const path of ["/", "/api/auth/me"]) {
+      assert.equal((await send(path, undefined, headers, "GET")).status, 204, path);
+    }
+    for (const path of ["/api/auth/register", "/api/bookings", "/api/wallet/payhere/notify",
+      "/api/admin", "/api/auth/facebook/link/anything"]) {
+      assert.equal((await send(path, undefined, headers)).status, 403, path);
+    }
+    assert.equal((await send("/api/health", undefined, headers, "GET")).status, 403);
+    assert.equal((await send("/api/auth/facebook", undefined, headers, "GET")).status, 403);
+    assert.equal((await send("/api/auth/facebook", undefined, { ...headers, "X-Fixture-Host": "other.example:5001" })).status, 403);
+  });
+});
+
+test("Android HTTPS test database never falls back to, aliases, or redirects to the primary target", () => {
+  const primary = "postgresql://fixture:fixture@ep-primary-pooler.us-east-1.aws.neon.tech/fitpod";
+  const testUrl = "postgresql://fixture:fixture@ep-test.us-east-1.aws.neon.tech/fitpod?sslmode=require";
+  const config = { DATABASE_URL: primary, TEST_DATABASE_URL: testUrl,
+    DATABASE_NEON_BRANCH_ID: "br-primary", TEST_DATABASE_NEON_BRANCH_ID: "br-test" };
+  assert.throws(() => readTestDatabase({ DATABASE_URL: primary }), /TEST_DATABASE_URL is required/);
+  assert.throws(() => readTestDatabase({ ...config, TEST_DATABASE_URL: primary.replace("-pooler", "") }), /isolated Neon/);
+  assert.throws(() => readTestDatabase({ ...config, TEST_DATABASE_URL: testUrl + "&options=endpoint%3Dep-primary" }), /isolated Neon/);
+  assert.throws(() => readTestDatabase({ ...config, TEST_DATABASE_NEON_BRANCH_ID: "br-primary" }), /distinct Neon/);
+  const target = readTestDatabase(config);
+  assert.equal(new URL(target.options.connectionString).hostname, "ep-test.us-east-1.aws.neon.tech");
+  assert.equal(target.endpoint, "ep-test");
+  assert.deepEqual(target.options.ssl, { rejectUnauthorized: true });
+  assert.equal(target.expectedBranch, "br-test");
+  assert.equal(config.DATABASE_URL, primary);
+});
+
+test("the private tunnel bind leaves the normal Android loopback listener available", () => {
+  const env = {
+    FITPOD_ANDROID_DEV_TUNNEL_BIND_HOST: "192.168.243.34",
+    FITPOD_ANDROID_DEV_TUNNEL_TLS_CERT_FILE: "synthetic-certificate.pem",
+  };
+  assert.deepEqual(developmentListener(false, env), { host: "127.0.0.1", tls: null });
+  assert.throws(() => developmentListener(true, env), /certificate and key together/);
+  delete env.FITPOD_ANDROID_DEV_TUNNEL_TLS_CERT_FILE;
+  assert.throws(() => developmentListener(true, env), /LAN access requires TLS/);
+});
 
 function repositoryFixture({ mapped = null, owners = [], canProvision = true } = {}) {
   const events = [];
@@ -162,11 +224,15 @@ test("the retired Google session exchange route returns 404", async () => {
   });
 });
 
-test("normal application keeps both providers and nonce disabled by default", async () => {
+test("normal application keeps both providers disabled by default and omits authentication credentials from logs", async t => {
+  const logs = t.mock.method(console, "log", () => {});
   await request(app, async post => {
     try {
-      for (const path of ["google", "google/nonce", "facebook", "google/link", "facebook/link"]) {
-        const response = await post(`/api/auth/${path}`);
+      for (const path of ["google", "google/nonce", "facebook", "google/link", "FACEBOOK/link/"]) {
+        const body = path === "FACEBOOK/link/" ? {
+          accessToken: "synthetic-private-facebook-token", password: "synthetic-private-password",
+        } : undefined;
+        const response = await post(`/api/auth/${path}`, body);
         assert.equal(response.status, 503);
         assert.equal(response.headers.get("cache-control"), "no-store");
         assert.equal((await response.json()).data.code, "DIRECT_SOCIAL_AUTH_DISABLED");
@@ -188,6 +254,33 @@ test("normal application keeps both providers and nonce disabled by default", as
       delete process.env.DIRECT_SOCIAL_AUTH_ENABLED;
     }
   });
+  const output = JSON.stringify(logs.mock.calls.map(call => call.arguments));
+  assert.match(output, /Authentication request body omitted/);
+  assert.doesNotMatch(output, /synthetic-private-/);
+});
+
+test("Facebook routes require TLS or HTTPS from an explicitly trusted reverse proxy", async () => {
+  const previousTrust = app.get("trust proxy");
+  process.env.DIRECT_SOCIAL_AUTH_ENABLED = "true";
+  app.set("trust proxy", false);
+  try {
+    await request(app, async post => {
+      for (const path of ["/api/auth/facebook", "/api/auth/FACEBOOK/link/"]) {
+        const response = await post(path, { accessToken: "synthetic-facebook" }, { "X-Forwarded-Proto": "https" });
+        assert.equal(response.status, 403);
+        assert.equal((await response.json()).data.code, "FACEBOOK_HTTPS_REQUIRED");
+      }
+      app.set("trust proxy", ip => ip === "127.0.0.1");
+      const forwarded = { "Content-Type": "text/plain", "X-Forwarded-For": "198.51.100.17" };
+      const ambiguous = await post("/api/auth/facebook", "synthetic", { ...forwarded, "X-Forwarded-Proto": "https, http" });
+      assert.equal(ambiguous.status, 403);
+      const secure = await post("/api/auth/facebook", "synthetic", { ...forwarded, "X-Forwarded-Proto": "https" });
+      assert.equal(secure.status, 415);
+    });
+  } finally {
+    app.set("trust proxy", previousTrust);
+    delete process.env.DIRECT_SOCIAL_AUTH_ENABLED;
+  }
 });
 
 test("shared replay adapter sends only digests and claims the challenge and credential in one statement", async () => {

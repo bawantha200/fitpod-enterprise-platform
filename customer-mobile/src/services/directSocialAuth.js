@@ -19,11 +19,12 @@ const messages = {
   CUSTOMER_PROVISIONING_UNAVAILABLE: ['Registration Unavailable', 'New social accounts cannot be created yet.'],
   UNSUPPORTED_PROVIDER_TOKEN: ['Sign-In Unavailable', 'This sign-in method is unavailable on this device.'],
   PERMISSION_DENIED: ['Permission Required', 'Allow access to your public profile to sign in.'],
+  FACEBOOK_HTTPS_REQUIRED: ['Secure Connection Required', 'Connect to the FitPod API over HTTPS to continue with Facebook.'],
   NETWORK_ERROR: ['Connection Error', 'Check your connection and try again.'],
   RATE_LIMITED: ['Too Many Attempts', 'Wait a minute and try again.'],
 };
 
-class DirectSocialError extends Error {
+export class DirectSocialError extends Error {
   constructor(code) {
     super('Direct social sign-in could not be completed.');
     this.code = code;
@@ -31,9 +32,12 @@ class DirectSocialError extends Error {
 }
 
 export function directSocialFeedback(provider, error) {
+  if (provider === 'facebook' && error?.code === 'ACCOUNT_LINKING_REQUIRED') {
+    return ['Existing FitPod Account', 'Sign in to your existing FitPod account, then link Facebook from Profile.'];
+  }
   if (error?.code === 'PROVIDER_PROFILE_INCOMPLETE') {
     return provider === 'facebook'
-      ? ['Facebook Registration Unavailable', 'Use your existing FitPod sign-in method. New Facebook accounts cannot be created yet.']
+      ? ['Set Up FitPod First', 'Create a FitPod account or sign in to your existing one, then link Facebook from Profile.']
       : ['Registration Unavailable', 'A verified Google email and profile name are required.'];
   }
   return typeof error?.code === 'string' && Object.hasOwn(messages, error.code) ? messages[error.code]
@@ -137,9 +141,11 @@ export function createIsolatedMobileAuth({ post, google, facebook, ensureProvide
   };
 }
 
-// The isolated caller supplies transport and public app identifiers. A native debug build
+// The caller supplies transport and public app identifiers. The native debug build
 // also has to opt in before it can initialize either provider.
-export function createNativeAndroidSocialAuth({ post, platform, bridge, googleClientId, facebookAppId, facebookClientToken, linking }) {
+export function createNativeAndroidSocialAuth({
+  post, platform, bridge, googleClientId, linking, ensureFacebookTransport,
+}) {
   const resultCodes = {
     disabled: 'DIRECT_SOCIAL_AUTH_DISABLED',
     notConfigured: 'PROVIDER_NOT_CONFIGURED',
@@ -159,6 +165,7 @@ export function createNativeAndroidSocialAuth({ post, platform, bridge, googleCl
     post,
     linking,
     ensureProvider(provider) {
+      if (provider === 'facebook') ensureFacebookTransport?.();
       const method = provider === 'google' ? 'signInGoogle' : 'signInFacebook';
       if (platform !== 'android' || typeof bridge?.[method] !== 'function') {
         throw new DirectSocialError('UNSUPPORTED_PROVIDER_TOKEN');
@@ -169,17 +176,16 @@ export function createNativeAndroidSocialAuth({ post, platform, bridge, googleCl
         if (error instanceof DirectSocialError) throw error;
         throw new DirectSocialError('SDK_FAILED');
       }
-      const configured = provider === 'google'
-        ? typeof googleClientId === 'string' && /^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(googleClientId)
-        : typeof facebookAppId === 'string' && /^[1-9][0-9]*$/.test(facebookAppId) &&
-          typeof facebookClientToken === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(facebookClientToken);
-      if (!configured) throw new DirectSocialError('PROVIDER_NOT_CONFIGURED');
+      if (provider === 'google' &&
+          (typeof googleClientId !== 'string' || !/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(googleClientId))) {
+        throw new DirectSocialError('PROVIDER_NOT_CONFIGURED');
+      }
     },
     async google(nonce) {
       return unwrap(await bridge.signInGoogle(nonce, googleClientId), 'idToken');
     },
     async facebook() {
-      return unwrap(await bridge.signInFacebook(facebookAppId, facebookClientToken), 'accessToken');
+      return unwrap(await bridge.signInFacebook(), 'accessToken');
     },
   });
 }
