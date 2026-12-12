@@ -21,6 +21,7 @@ import UserManagementPage from './admin/views/pages/UserManagementPage';
 import PromotionManagementPage from './admin/views/pages/PromotionManagementPage';
 import AuditLogsPage from './admin/views/pages/AuditLogsPage';
 import PageSettingsPage from './admin/views/pages/PageSettingsPage';
+import BookingPricesPage from './admin/views/pages/BookingPricesPage';
 import { CustomerWebsiteContentBoundary } from './customer/viewmodels/WebsiteContentProvider';
 
 
@@ -49,6 +50,7 @@ function App() {
           <Route index element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="pods" element={<PodManagementPage />} />
+          <Route path="pricing" element={<BookingPricesPage />} />
           <Route path="bookings" element={<BookingManagementPage />} />
           <Route path="users" element={<UserManagementPage />} />
           <Route path="promotions" element={<PromotionManagementPage />} />
