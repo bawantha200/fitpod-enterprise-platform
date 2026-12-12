@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 
 import useAuditLogs from '../../viewmodels/useAuditLogs';
+import AdminScrollRegion from '../components/AdminScrollRegion';
 
 function ResultBadge({ result }) {
   const styles = {
@@ -84,7 +85,7 @@ export default function AuditLogsPage() {
   const lastItem = Math.min(currentPage * 8, filteredLogs.length);
 
   return (
-    <div className="min-h-screen space-y-5 bg-black p-4 text-white sm:p-6">
+    <div className="min-h-screen min-w-0 space-y-5 bg-black text-white xl:p-6">
 
       {/* Page Heading */}
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
@@ -124,7 +125,7 @@ export default function AuditLogsPage() {
               value={search}
               onChange={(e) => updateSearch(e.target.value)}
               placeholder="Search logs"
-              className="w-full bg-transparent text-sm text-white outline-none placeholder:text-adm-muted"
+              className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-adm-muted"
             />
           </div>
         </div>
@@ -139,7 +140,7 @@ export default function AuditLogsPage() {
               type="date"
               value={selectedDate}
               onChange={(e) => updateDate(e.target.value)}
-              className="w-full bg-transparent text-sm text-white outline-none [color-scheme:dark]"
+              className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none [color-scheme:dark]"
             />
           </div>
         </div>
@@ -179,7 +180,7 @@ export default function AuditLogsPage() {
         </div>
 
         {/* Category Tabs */}
-        <div className="mb-4 flex w-full gap-1 overflow-x-auto rounded-lg bg-adm-side p-1">
+        <AdminScrollRegion label="Audit event categories" className="mb-4 flex w-full gap-1 rounded-lg bg-adm-side p-1">
           {auditCategories.map((item) => (
             <button
               key={item}
@@ -193,10 +194,10 @@ export default function AuditLogsPage() {
               {item}
             </button>
           ))}
-        </div>
+        </AdminScrollRegion>
 
         {/* Table */}
-        <div className="overflow-x-auto">
+        <AdminScrollRegion label="Audit events table">
           <table className="w-full min-w-[950px] border-collapse text-left">
 
             <thead>
@@ -266,7 +267,7 @@ export default function AuditLogsPage() {
               </p>
             </div>
           )}
-        </div>
+        </AdminScrollRegion>
 
         {/* Pagination */}
         <div className="mt-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
@@ -274,7 +275,7 @@ export default function AuditLogsPage() {
             Showing {firstItem}–{lastItem} of {filteredLogs.length} events
           </p>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => changePage(currentPage - 1)}
               disabled={currentPage === 1}

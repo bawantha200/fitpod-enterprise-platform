@@ -1,6 +1,8 @@
 
 import React from 'react';
 import usePromotionManagement from '../../viewmodels/usePromotionManagement';
+import AdminDialog from '../components/AdminDialog';
+import AdminScrollRegion from '../components/AdminScrollRegion';
 
 function StatusBadge({ status }) {
   const styles = {
@@ -135,7 +137,7 @@ export default function PromotionManagementPage() {
 
         <button
           onClick={handleCreatePromotion}
-          className="rounded-lg bg-adm-lime px-4 py-3 text-sm font-semibold text-black hover:brightness-110"
+          className="w-full rounded-lg bg-adm-lime px-4 py-3 text-sm font-semibold text-black hover:brightness-110 sm:w-auto"
         >
           + Create promotion
         </button>
@@ -162,7 +164,7 @@ export default function PromotionManagementPage() {
                 />
 
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h3 className="text-sm font-semibold">
+                  <h3 className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">
                     {promotion.title}
                   </h3>
 
@@ -191,7 +193,7 @@ export default function PromotionManagementPage() {
               Offers & seasonal campaigns
             </h2>
 
-            <div className="overflow-x-auto">
+            <AdminScrollRegion label="Offers and campaigns table">
               <table className="w-full min-w-[650px] text-left text-xs">
 
                 <thead>
@@ -243,7 +245,7 @@ export default function PromotionManagementPage() {
                 </tbody>
 
               </table>
-            </div>
+            </AdminScrollRegion>
           </div>
 
           {/* Notification History */}
@@ -259,7 +261,7 @@ export default function PromotionManagementPage() {
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            <AdminScrollRegion label="Notification history table">
               <table className="w-full min-w-[600px] text-left text-xs">
 
                 <thead>
@@ -308,7 +310,7 @@ export default function PromotionManagementPage() {
                 </tbody>
 
               </table>
-            </div>
+            </AdminScrollRegion>
           </div>
 
           {/* Saved Drafts */}
@@ -466,21 +468,22 @@ export default function PromotionManagementPage() {
 
       {/* Create / Edit Promotion Modal */}
       {showPromotionForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <AdminDialog labelledBy="promotion-editor-title" onDismiss={() => setShowPromotionForm(false)}>
 
           <form
             onSubmit={handlePromotionSubmit}
             className="w-full max-w-md space-y-4 rounded-xl border border-adm-line bg-adm-card p-6"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">
+              <h2 id="promotion-editor-title" className="text-lg font-semibold">
                 {editingPromotion ? 'Edit promotion' : 'Create promotion'}
               </h2>
 
               <button
                 type="button"
+                aria-label="Close promotion editor"
                 onClick={() => setShowPromotionForm(false)}
-                className="text-xl text-adm-muted hover:text-white"
+                className="size-11 shrink-0 rounded-lg text-xl text-adm-muted hover:text-white focus-visible:outline-2 focus-visible:outline-adm-lime"
               >
                 ×
               </button>
@@ -552,32 +555,34 @@ export default function PromotionManagementPage() {
               {editingPromotion ? 'Save changes' : 'Create promotion'}
             </button>
           </form>
-        </div>
+        </AdminDialog>
       )}
 
       {/* Announcement Preview Modal */}
       {showPreview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <AdminDialog labelledBy="announcement-preview-title" onDismiss={() => setShowPreview(false)}>
 
           <div className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-6">
 
             <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">
+              <h2 id="announcement-preview-title" className="text-lg font-semibold">
                 Announcement preview
               </h2>
 
               <button
+                type="button"
+                aria-label="Close announcement preview"
                 onClick={() => setShowPreview(false)}
-                className="text-xl text-adm-muted hover:text-white"
+                className="size-11 shrink-0 rounded-lg text-xl text-adm-muted hover:text-white focus-visible:outline-2 focus-visible:outline-adm-lime"
               >
                 ×
               </button>
             </div>
 
             <div className="space-y-3 rounded-lg border border-adm-line bg-adm-chip p-4">
-              <h3 className="font-semibold">{form.title}</h3>
+              <h3 className="font-semibold [overflow-wrap:anywhere]">{form.title}</h3>
 
-              <p className="whitespace-pre-wrap text-sm leading-6 text-adm-muted">
+              <p className="whitespace-pre-wrap text-sm leading-6 text-adm-muted [overflow-wrap:anywhere]">
                 {form.message}
               </p>
 
@@ -603,7 +608,7 @@ export default function PromotionManagementPage() {
             </button>
 
           </div>
-        </div>
+        </AdminDialog>
       )}
 
     </div>

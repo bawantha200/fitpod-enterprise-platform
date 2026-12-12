@@ -46,7 +46,7 @@ function BookingCta({ label, mobile = false }) {
 function DesktopPreview({ sections }) {
   const { brand, navigation, bookingCta } = sections;
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-[#080908] text-white">
+    <div role="region" aria-label="Scrollable desktop header preview" tabIndex={0} className="max-w-full overflow-x-auto rounded-xl border border-white/10 bg-[#080908] text-white focus-visible:outline-2 focus-visible:outline-adm-lime">
       <div className="flex min-h-[82px] min-w-[860px] items-center justify-between gap-5 px-5">
         <Brand brand={brand} />
         <nav aria-label="Desktop preview navigation" className="flex min-w-0 items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.035] p-1">

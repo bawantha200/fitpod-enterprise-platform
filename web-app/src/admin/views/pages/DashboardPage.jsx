@@ -3,6 +3,7 @@ import { Download } from 'lucide-react';
 
 import useDashboard from '../../viewmodels/useDashboard';
 import StatCard from '../components/StatCard';
+import AdminScrollRegion from '../components/AdminScrollRegion';
 
 // Reusable bar chart
 function MiniBarChart({ data, labelKey, highlightLast = false }) {
@@ -30,7 +31,7 @@ function MiniBarChart({ data, labelKey, highlightLast = false }) {
         {data.map((item, index) => (
           <span
             key={index}
-            className="flex-1 truncate text-center text-[10px] text-adm-muted"
+            className="min-w-0 flex-1 text-center text-[10px] text-adm-muted [overflow-wrap:anywhere]"
           >
             {item[labelKey]}
           </span>
@@ -106,7 +107,7 @@ function TrendChart({ data }) {
 
       </svg>
 
-      <div className="mt-2 flex justify-between text-[10px] text-adm-muted">
+      <div className="mt-2 flex flex-wrap justify-between gap-x-2 text-[10px] text-adm-muted">
         {data.map((item) => (
           <span key={item.date}>{item.date}</span>
         ))}
@@ -131,7 +132,7 @@ function RecentActivity({ activities }) {
         </span>
       </div>
 
-      <div className="overflow-x-auto">
+      <AdminScrollRegion label="Recent activity table">
 
         <table className="w-full min-w-[750px] text-left">
 
@@ -189,7 +190,7 @@ function RecentActivity({ activities }) {
 
         </table>
 
-      </div>
+      </AdminScrollRegion>
 
       <div className="mt-4 flex flex-wrap justify-between gap-2 text-[10px] text-adm-muted">
         <p>
@@ -239,7 +240,7 @@ function DashboardPage() {
         <button
           type="button"
           onClick={() => window.print()}
-          className="flex items-center gap-2 rounded-lg border border-adm-line bg-adm-chip px-4 py-3 text-sm font-semibold hover:border-[#B6FF00]"
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-adm-line bg-adm-chip px-4 py-3 text-sm font-semibold hover:border-[#B6FF00] sm:w-auto"
         >
           <Download size={16} />
           Export summary
@@ -252,13 +253,13 @@ function DashboardPage() {
 
       <div className="space-y-3">
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           {summaryRowOne.map((card) => (
             <StatCard key={card.label} {...card} />
           ))}
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {summaryRowTwo.map((card) => (
             <StatCard key={card.label} {...card} />
           ))}

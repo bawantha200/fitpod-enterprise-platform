@@ -3,6 +3,8 @@ const tones = {
   amber: 'bg-adm-amber-bg text-adm-orange',
   red: 'bg-adm-red-bg text-adm-red',
   grey: 'bg-adm-chip text-adm-muted',
+  lime: 'bg-adm-lime/10 text-adm-lime',
+  yellow: 'bg-yellow-400/10 text-yellow-300',
 };
 
 function StatusPill({ tone = 'green', children }) {
