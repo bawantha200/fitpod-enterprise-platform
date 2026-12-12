@@ -56,7 +56,7 @@ test('Home renders while pods load and shows the selected pod once after loading
 test('Registration Log In link uses the navigator passed to the screen', () => {
   const { default: RegistrationScreen } = load('views/screens/RegistrationScreen.js', {
     ...common,
-    '../../config/api': {},
+    '../../services/api/apiClient': {},
     '../../services/authSessionService': {},
     '../../viewmodels/AuthSessionProvider': { useAuthSession: () => ({}) },
   });
