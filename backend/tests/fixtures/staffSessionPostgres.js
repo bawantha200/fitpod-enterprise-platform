@@ -51,9 +51,13 @@ async function startFixtureDatabase(t) {
   assert.equal(await fs.realpath(actual.directory), await fs.realpath(directory));
   assert.equal(actual.address, '127.0.0.1');
   assert.equal(actual.db, 'postgres');
+  await createStaffSessionFixtureSchema(pool);
+  return pool;
+}
 
+async function createStaffSessionFixtureSchema(executor) {
   // Fixture DDL exercises the deployed constraints without executing the approved migration.
-  await pool.query(`
+  await executor.query(`
     CREATE TABLE public.users (
       id uuid PRIMARY KEY, user_type text, account_status text, deleted_at timestamptz,
       name text, email text, password_hash text
@@ -93,7 +97,6 @@ async function startFixtureDatabase(t) {
     );
     CREATE UNIQUE INDEX ON public.staff_refresh_tokens(session_id) WHERE consumed_at IS NULL;
   `);
-  return pool;
 }
 
-module.exports = { pgBin, startFixtureDatabase };
+module.exports = { pgBin, startFixtureDatabase, createStaffSessionFixtureSchema };

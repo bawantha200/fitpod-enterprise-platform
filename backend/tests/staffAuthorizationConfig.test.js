@@ -164,9 +164,10 @@ test('app composes staff auth with the existing pool, fails closed, and preserve
       const me = await fetch(base + '/auth/me', { headers: { Authorization: `Bearer ${customerToken}` } });
       assert.equal(me.status, 200);
       assert.equal((await me.json()).data.id, customer.id);
-      for (const suffix of ['', '/summary', `/${adminId}`, '/calendar', '/export/preview', '/export.csv']) {
+      for (const suffix of ['?podId=invalid', '/summary?podId=invalid', '/invalid-id', '/calendar', '/export/preview', '/export.csv']) {
         const response = await fetch(base + '/admin/bookings' + suffix, { headers: { Authorization: `Bearer ${staffToken}` } });
-        assert.equal(response.status, 404);
+        assert.equal(response.status, app === configured ? 400 : 503);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
         await response.text();
       }
     } finally {

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const fs = require('node:fs/promises');
 const net = require('node:net');
@@ -9,6 +9,9 @@ const path = require('node:path');
 const test = require('node:test');
 const { promisify } = require('node:util');
 const { Client } = require('pg');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const { createStaffSessionFixtureSchema } = require('./fixtures/staffSessionPostgres');
 const { createAdminBookingRepository } = require('../src/repositories/adminBookingRepository');
 const { createAdminBookingService } = require('../src/services/adminBookingService');
 const { getAvailabilityData } = require('../src/repositories/bookingRepository');
@@ -138,6 +141,79 @@ const payment = (number) => uid('d0', number);
 const wallet = (number) => uid('e0', number);
 const defaultCreated = '2026-12-11T18:29:59.999999Z';
 const future = '2099-12-12T03:00:00Z';
+
+async function startReportingApp(t, client) {
+  await createStaffSessionFixtureSchema(client);
+  const password = 'reporting fixture password';
+  const hash = await bcrypt.hash(password, 4);
+  const admin = { id: randomUUID(), email: 'reporting-admin@example.invalid' };
+  const cafe = { id: randomUUID(), email: 'reporting-cafe@example.invalid' };
+  await client.query("INSERT INTO public.roles VALUES (1, 'ADMIN'), (2, 'CAFE_STAFF')");
+  for (const [role, account] of [[1, admin], [2, cafe]]) {
+    await client.query("INSERT INTO public.users VALUES ($1, 'STAFF', 'ACTIVE', NULL, 'Reporting Fixture', $2, $3)",
+      [account.id, account.email, hash]);
+    await client.query('INSERT INTO public.staff_profiles VALUES ($1, $2, $3)', [account.id, role, `REPORT-${role}`]);
+  }
+
+  const origin = 'https://admin.example.invalid';
+  const settings = {
+    STAFF_JWT_SIGNING_KEY: randomBytes(32).toString('base64url'),
+    JWT_SECRET: randomBytes(32).toString('hex'),
+    ADMIN_PERSISTENT_SESSIONS_ENABLED: 'true',
+    ADMIN_PERSISTENT_SESSION_PROTOCOL: 'browser-v1',
+    ADMIN_SESSION_ORIGIN: origin,
+    FITPOD_TRUSTED_HTTPS_PROXY_IPS: '127.0.0.1',
+  };
+  const previous = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+  const appPath = require.resolve('../src/app');
+  const databasePath = require.resolve('../src/config/db');
+  const cachedApp = require.cache[appPath];
+  const cachedDatabase = require.cache[databasePath];
+  const reporting = { queries: 0, fail: false };
+  const query = async (statement, values) => {
+    const sql = typeof statement === 'string' ? statement : statement.text;
+    if (/\b(?:FROM|JOIN)\s+bookings\b/i.test(sql)) {
+      reporting.queries++;
+      if (reporting.fail) throw new Error('private reporting fixture diagnostic');
+    }
+    return client.query(statement, values);
+  };
+  Object.assign(process.env, settings);
+  require.cache[databasePath] = { exports: { query, connect: async () => ({ query, release() {} }) } };
+  delete require.cache[appPath];
+  let server;
+  t.after(async () => {
+    if (server) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    for (const [filename, cached] of [[appPath, cachedApp], [databasePath, cachedDatabase]]) {
+      if (cached) require.cache[filename] = cached;
+      else delete require.cache[filename];
+    }
+  });
+  server = require(appPath).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const sharedHeaders = { Origin: origin, 'X-Forwarded-Proto': 'https', 'X-FitPod-Staff-Request': 'browser-v1' };
+  async function login(portal, email) {
+    const result = await fetch(`${base}/${portal}/auth/login`, {
+      method: 'POST', headers: {
+        'Content-Type': 'application/json', ...(portal === 'admin' && sharedHeaders),
+      },
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(result.status, 200);
+    return { ...(await result.json()).data, cookie: result.headers.get('set-cookie')?.split(';')[0] };
+  }
+  const adminSession = await login('admin', admin.email);
+  const cafeSession = await login('cafe', cafe.email);
+  return {
+    base, reporting, adminSession, cafeSession, sharedHeaders,
+    customerToken: jwt.sign({ userId: randomUUID() }, settings.JWT_SECRET, { expiresIn: 60 }),
+  };
+}
 const paidAt = '2026-12-10T12:00:00.123456Z';
 const loggedLater = '2026-12-10T12:01:00.123456Z';
 
@@ -698,6 +774,115 @@ test('Admin reporting executes on PostgreSQL using an isolated temporary cluster
     assert.ok(data.records.some(({ podName }) => podName === 'Other pod'));
     assert.ok(data.records.some(({ id, paymentMethod, participantCount }) =>
       id === bookingId(10) && paymentMethod === null && participantCount === null));
+  });
+
+  await t.test('the normal app exposes all six reports only to an authenticated Admin browser session', async t => {
+    const { base, reporting, adminSession, cafeSession, sharedHeaders, customerToken } = await startReportingApp(t, client);
+    const bearer = token => ({ Authorization: 'Bearer ' + token });
+    const adminHeaders = bearer(adminSession.accessToken);
+    const range = 'dateType=createdAt&from=2026-12-12&to=2026-12-12';
+    const suffixes = ['', '/summary', `/${bookingId(1)}`, `/calendar?podId=${pod(1)}&date=2099-12-12`,
+      `/export/preview?${range}`, `/export.csv?${range}`];
+    const report = (suffix, headers = {}, method = 'GET') => fetch(`${base}/admin/bookings${suffix}`, { headers, method });
+    assert.ok(adminSession.sessionRef && adminSession.cookie);
+    const activity = async () => (await client.query(
+      'SELECT last_activity_at, idle_expires_at FROM public.staff_sessions WHERE id = $1', [adminSession.sessionRef],
+    )).rows[0];
+    const beforeReports = await activity();
+    assert.ok(beforeReports);
+
+    for (const headers of [{}, { Cookie: adminSession.cookie }, bearer(customerToken), bearer(cafeSession.accessToken)]) {
+      for (const suffix of suffixes) {
+        const response = await report(suffix, headers);
+        assert.equal(response.status, 401, suffix);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        const body = await response.json();
+        assert.equal(body.success, false);
+        assert.ok(['STAFF_AUTH_INVALID', 'STAFF_AUTH_REQUIRED'].includes(body.data.code));
+      }
+    }
+    assert.equal(reporting.queries, 0);
+
+    const successfulJson = async suffix => {
+      const response = await report(suffix, adminHeaders);
+      assert.equal(response.status, 200, suffix);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const envelope = await response.json();
+      assert.deepEqual(Object.keys(envelope).sort(), ['data', 'message', 'success']);
+      assert.equal(envelope.success, true);
+      assert.equal(typeof envelope.message, 'string');
+      return envelope.data;
+    };
+    const compareSnapshot = (actual, expected) => {
+      const { asOf, ...data } = actual;
+      const { asOf: expectedAsOf, ...expectedData } = expected;
+      assert.ok(Number.isFinite(Date.parse(asOf)));
+      assert.ok(Number.isFinite(Date.parse(expectedAsOf)));
+      assert.deepEqual(data, expectedData);
+    };
+    const list = await successfulJson(suffixes[0]);
+    assert.deepEqual(list, await service.listReservations({}));
+    compareSnapshot(await successfulJson(suffixes[1]), await service.getSummary({}));
+    const details = await successfulJson(suffixes[2]);
+    compareSnapshot(details, await service.getDetails(bookingId(1)));
+    assert.doesNotMatch(JSON.stringify(details), /fixture-private|gateway-\d|passcode_ciphertext/i);
+    const calendar = await successfulJson(suffixes[3]);
+    assert.equal(calendar.date, '2099-12-12');
+    assert.equal(calendar.pod.id, pod(1));
+    assert.equal(calendar.timezone, 'Asia/Colombo');
+    assert.ok(Array.isArray(calendar.days) && calendar.days.length === 1);
+    const exportRange = { dateType: 'createdAt', from: '2026-12-12', to: '2026-12-12' };
+    compareSnapshot(await successfulJson(suffixes[4]), await service.previewExport(exportRange));
+    const csvResponse = await report(suffixes[5], adminHeaders);
+    const exported = await service.downloadExport(exportRange);
+    assert.equal(csvResponse.status, 200);
+    assert.match(csvResponse.headers.get('content-type'), /^text\/csv; charset=utf-8/i);
+    assert.equal(csvResponse.headers.get('content-disposition'), `attachment; filename="${exported.filename}"`);
+    assert.equal(csvResponse.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(Buffer.from(await csvResponse.arrayBuffer()), Buffer.from(exported.csv));
+    assert.deepEqual(await activity(), beforeReports);
+
+    for (const suffix of ['?pageSize=11', '/summary?podId=invalid', '/invalid-id', '/calendar', '/export/preview', '/export.csv']) {
+      const response = await report(suffix, adminHeaders);
+      assert.equal(response.status, 400, suffix);
+      const body = await response.json();
+      assert.equal(body.message, 'Validation failed');
+      assert.ok(body.errors.length);
+    }
+    const beforeWriteAttempts = reporting.queries;
+    for (const method of ['POST', 'PATCH', 'DELETE']) {
+      const response = await report(`/${bookingId(1)}`, adminHeaders, method);
+      assert.equal(response.status, 404, method);
+      await response.text();
+    }
+    assert.equal(reporting.queries, beforeWriteAttempts);
+    const missingBooking = await report(`/${randomUUID()}`, adminHeaders);
+    assert.equal(missingBooking.status, 404);
+    assert.deepEqual(await missingBooking.json(), {
+      success: false, message: 'Booking not found.', errors: null,
+    });
+    const missingPod = await report(`/calendar?podId=${randomUUID()}&date=2099-12-12`, adminHeaders);
+    assert.equal(missingPod.status, 404);
+    assert.equal((await missingPod.json()).message, 'Pod not found.');
+    const empty = await report('/export.csv?dateType=createdAt&from=2031-01-01&to=2031-01-01', adminHeaders);
+    assert.equal(empty.status, 422);
+    assert.match((await empty.json()).message, /no bookings/i);
+    reporting.fail = true;
+    const failure = await report('/summary', adminHeaders);
+    assert.equal(failure.status, 500);
+    assert.equal(failure.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await failure.json(), { success: false, message: 'Unable to retrieve the booking summary.' });
+    reporting.fail = false;
+
+    const logout = await fetch(`${base}/admin/auth/logout`, {
+      method: 'POST', headers: { ...sharedHeaders, ...adminHeaders, 'X-FitPod-Session-Ref': adminSession.sessionRef },
+    });
+    assert.equal(logout.status, 204);
+    const beforeRevokedRequest = reporting.queries;
+    const denied = await report('/summary', adminHeaders);
+    assert.equal(denied.status, 401);
+    assert.equal((await denied.json()).data.code, 'STAFF_AUTH_INVALID');
+    assert.equal(reporting.queries, beforeRevokedRequest);
   });
 
   await t.test('a disposable PostgreSQL export allows 10,000 rows and rejects an overflow after preview', async () => {

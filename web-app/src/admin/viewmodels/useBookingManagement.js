@@ -1,108 +1,65 @@
 import { useEffect, useMemo, useState } from 'react';
 import { addDays, dateKey, isDateKey } from '../models/bookingDates.js';
-import { buildCalendar } from '../models/bookingCalendar.js';
-import { bookingSummary, loadMockBookingSchedule, schedulingSettings } from '../models/bookingModel.js';
-import {
-  bookingDateRange, defaultFilters, defaultSort,
-  filterBookings, paginateBookings, sortBookings,
-} from '../models/bookingQueries.js';
+import { calendarDays, createAdminBookingApi, reservationQuery } from '../models/adminBookingApi.js';
+import { defaultFilters, defaultSort } from '../models/bookingQueries.js';
+import { useAdminSession } from './adminSessionContext.js';
 import useBookingExport from './useBookingExport.js';
+import useBookingResource from './useBookingResource.js';
 
-const emptySchedule = { bookings: [], maintenance: [], settings: schedulingSettings };
-
-function useBookingManagement(loadSchedule = loadMockBookingSchedule) {
-  const [resource, setResource] = useState({ status: 'loading', data: emptySchedule });
-  const [attempt, setAttempt] = useState(0);
-  const [now, setNow] = useState(Date.now);
+export default function useBookingManagement() {
+  const { session } = useAdminSession();
+  const api = useMemo(() => createAdminBookingApi(session.request), [session]);
+  const [today, setToday] = useState(() => dateKey(Date.now()));
   const [filters, setFilters] = useState(defaultFilters);
   const [sort, setSort] = useState(defaultSort);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [selectedId, setSelectedId] = useState(null);
-  const [calendarDate, setCalendarDate] = useState(() => dateKey(Date.now()));
+  const [selectedId, selectBooking] = useState(null);
+  const [calendarDate, setCalendarDate] = useState(today);
   const [calendarView, setCalendarView] = useState('day');
+  const [selectedPodId, setPodId] = useState(null);
 
   useEffect(() => {
-    const controller = new AbortController();
-    async function load() {
-      try {
-        const data = await loadSchedule({ now: Date.now(), signal: controller.signal });
-        if (!controller.signal.aborted) setResource({ status: 'ready', data });
-      } catch {
-        if (!controller.signal.aborted) setResource({ status: 'error', data: emptySchedule });
-      }
-    }
-    load();
-    return () => controller.abort();
-  }, [attempt, loadSchedule]);
-
-  useEffect(() => {
-    const updateClock = () => setNow(Date.now());
-    const timer = window.setInterval(updateClock, 15_000);
-    window.addEventListener('focus', updateClock);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('focus', updateClock);
-    };
+    const update = () => setToday(dateKey(Date.now()));
+    const timer = window.setInterval(update, 15_000);
+    window.addEventListener('focus', update);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', update); };
   }, []);
 
-  const { data, status: loadStatus } = resource;
-  const { bookings } = data;
-  const bookingExport = useBookingExport(bookings);
-  const dateRange = useMemo(() => bookingDateRange(filters, now), [filters, now]);
-  const filteredBookings = useMemo(
-    () => sortBookings(filterBookings(bookings, filters, dateRange), sort),
-    [bookings, dateRange, filters, sort],
-  );
-  const pagination = paginateBookings(filteredBookings, page, pageSize);
-  const summary = useMemo(() => bookingSummary(bookings, now), [bookings, now]);
-  const selectedBooking = selectedId === null ? null : bookings.find(({ id }) => id === selectedId) ?? null;
-  const calendar = useMemo(
-    () => loadStatus === 'ready' ? buildCalendar(calendarDate, calendarView, data, now) : [],
-    [calendarDate, calendarView, data, loadStatus, now],
-  );
+  const query = reservationQuery(filters, sort, page, pageSize, Date.parse(today + 'T00:00:00Z'));
+  const summary = useBookingResource(api.summary, {});
+  const reservations = useBookingResource(api.reservations, query.params ?? null, 250);
+  const details = useBookingResource(api.details, selectedId ? { id: selectedId } : null);
+  const pods = useBookingResource(api.pods, {});
+  const podId = pods.data?.find(pod => pod.id === selectedPodId)?.id ?? pods.data?.[0]?.id;
+  const calendar = useBookingResource(api.calendar, podId ? { podId, date: calendarDate, view: calendarView } : null);
+  const bookingExport = useBookingExport(api);
+
+  const { items = [], filteredTotal = 0, page: pageNumber = page } = reservations.data ?? {};
+  const offset = (pageNumber - 1) * pageSize;
+  const pagination = {
+    records: items, pageNumber, totalPages: Math.max(1, Math.ceil(filteredTotal / pageSize)),
+    first: items.length ? offset + 1 : 0, last: items.length ? offset + items.length : 0,
+  };
 
   function updateFilter(name, value) {
-    setFilters((previous) => ({ ...previous, [name]: value }));
-    setPage(1);
-  }
-
-  function resetFilters() {
-    setFilters(defaultFilters);
+    setFilters(previous => ({ ...previous, [name]: value }));
     setPage(1);
   }
 
   function updateSort(field) {
-    setSort((previous) => ({
-      field,
-      direction: previous.field === field && previous.direction === 'desc' ? 'asc' : 'desc',
-    }));
+    setSort(previous => ({ field, direction: previous.field === field && previous.direction === 'desc' ? 'asc' : 'desc' }));
     setPage(1);
-  }
-
-  function changePageSize(value) {
-    setPageSize(value);
-    setPage(1);
-  }
-
-  function navigateCalendar(direction) {
-    const step = calendarView === 'week' ? 7 : 1;
-    setCalendarDate((previous) => addDays(previous, direction * step));
-  }
-
-  function retry() {
-    setResource({ status: 'loading', data: emptySchedule });
-    setAttempt((previous) => previous + 1);
   }
 
   return {
-    loadStatus, retry, summary, filters, dateError: dateRange.error, updateFilter, resetFilters,
-    sort, updateSort, filteredCount: filteredBookings.length, pagination, pageSize, setPage, changePageSize,
-    selectedBooking, selectBooking: setSelectedId, bookingExport,
-    calendar, calendarDate, calendarView, setCalendarView, navigateCalendar, settings: data.settings,
-    selectCalendarDate: (date) => { if (isDateKey(date)) setCalendarDate(date); },
+    summary, reservations, details, pods, podId, setPodId, calendar, calendarDays: calendarDays(calendar.data),
+    filters, dateError: query.error, updateFilter, resetFilters: () => { setFilters(defaultFilters); setPage(1); },
+    sort, updateSort, filteredCount: filteredTotal, pagination, pageSize, setPage,
+    changePageSize: value => { setPageSize(value); setPage(1); },
+    selectedId, selectBooking, bookingExport, calendarDate, calendarView, setCalendarView,
+    navigateCalendar: direction => setCalendarDate(previous => addDays(previous, direction * (calendarView === 'week' ? 7 : 1))),
+    selectCalendarDate: date => { if (isDateKey(date)) setCalendarDate(date); },
     goToToday: () => setCalendarDate(dateKey(Date.now())),
   };
 }
-
-export default useBookingManagement;

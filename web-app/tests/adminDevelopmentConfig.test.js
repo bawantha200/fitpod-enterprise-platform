@@ -3,7 +3,7 @@ import process from 'node:process';
 import test from 'node:test';
 import { resolveConfig } from 'vite';
 
-test('standard Vite startup proxies only Admin authentication when opted in', async t => {
+test('standard Vite startup proxies the Admin API and the read-only pod catalog when opted in', async t => {
   const prior = process.env.FITPOD_LOCAL_ADMIN;
   t.after(() => {
     if (prior === undefined) delete process.env.FITPOD_LOCAL_ADMIN;
@@ -23,12 +23,15 @@ test('standard Vite startup proxies only Admin authentication when opted in', as
   assert.equal(admin.server.strictPort, true);
   assert.equal(admin.define['import.meta.env.VITE_ADMIN_AUTH_API_URL'], '"/api"');
   assert.equal(admin.define['import.meta.env.VITE_API_URL'], undefined);
-  const [[pattern, forward]] = Object.entries(admin.server.proxy);
-  assert.deepEqual(forward, { target: 'http://127.0.0.1:5000', changeOrigin: false });
-  const route = new RegExp(pattern);
-  assert.ok(route.test('/api/admin/auth/session?probe=1'));
-  for (const path of ['/api/auth/login', '/api/cafe/auth/login', '/api/admin/bookings', '/api/admin/auth-other', '/api/health']) {
-    assert.equal(route.test(path), false, path);
+  const routes = Object.entries(admin.server.proxy).map(([pattern, forward]) => {
+    assert.deepEqual(forward, { target: 'http://127.0.0.1:5000', changeOrigin: false });
+    return new RegExp(pattern);
+  });
+  for (const path of ['/api/admin/auth/session?probe=1', '/api/admin/bookings', '/api/admin/bookings/export.csv?from=2099-01-01', '/api/pods']) {
+    assert.ok(routes.some(route => route.test(path)), path);
+  }
+  for (const path of ['/api/auth/login', '/api/cafe/auth/login', '/api/admin/auth-other', '/api/admin/bookings-other', '/api/pods/one', '/api/health']) {
+    assert.equal(routes.some(route => route.test(path)), false, path);
   }
 
   const build = await resolveConfig(optIn, 'build');

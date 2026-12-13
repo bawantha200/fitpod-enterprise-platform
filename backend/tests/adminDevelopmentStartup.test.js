@@ -86,7 +86,7 @@ test('default and Admin development share the normal server lifecycle', { skip: 
       const port = server.address().port;
       const root = `http://127.0.0.1:${port}/api`;
       assert.equal((await (await fetch(root + '/health')).json()).data.database_name, 'postgres');
-      assert.equal((await fetch(root + '/admin/bookings')).status, 404);
+      assert.equal((await fetch(root + '/admin/bookings')).status, 401);
 
       const headers = { 'Content-Type': 'application/json' };
       if (adminEnabled) Object.assign(headers, {

@@ -183,11 +183,10 @@ test('unknown URLs and session operations keep private values out of 404s and lo
   const response = await request('/private-path@example.invalid?q=private-query&token=' + token, token);
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { success: false, message: 'Route not found' });
-  for (const suffix of ['', '/summary', `/${admin.id}`, '/calendar', '/export/preview', '/export.csv']) {
-    const unavailable = await request('/api/admin/bookings' + suffix, token);
-    assert.equal(unavailable.status, 404);
-    await unavailable.text();
-  }
+  const report = await request('/api/admin/bookings/summary?podId=private-query', token);
+  assert.equal(report.status, 400);
+  assert.equal(report.headers.get('cache-control'), 'no-store');
+  await report.text();
   await expectResult(await request('/api/admin/auth/logout', token, { method: 'POST' }), 200);
   const output = JSON.stringify(captured.flatMap(mock => mock.mock.calls.map(call => call.arguments)));
   assert.match(output, /HTTP request/);

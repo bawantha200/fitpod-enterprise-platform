@@ -119,8 +119,14 @@ test('export dialog renders its preview, custom inputs, and disabled states thro
   const vite = await createServer({ appType: 'custom', server: { middlewareMode: true, hmr: false } });
   try {
     const { default: Dialog } = await vite.ssrLoadModule('/src/admin/views/components/BookingExportDialog.jsx');
+    const previewFor = (selection) => {
+      const { records, ...report } = reportFor(selection);
+      return { ...report, preview: report.error ? { status: 'idle' } : {
+        status: 'ready', data: { matchingCount: records.length, exportable: Boolean(records.length), maxRows: 10_000 },
+      } };
+    };
     const render = (props) => renderToStaticMarkup(createElement(Dialog, {
-      selection: defaultExportSelection, report: reportFor(), ...props,
+      selection: defaultExportSelection, report: previewFor(), ...props,
     }));
     const regular = render();
     for (const [, label] of bookingDateTypes) assert.ok(regular.includes(label));
@@ -129,12 +135,15 @@ test('export dialog renders its preview, custom inputs, and disabled states thro
     const confirmationAttributes = (markup) => markup.match(/<button([^>]*)>(?:(?!<\/button>).)*(?:Confirm &amp; Export|Exporting…)/s)?.[1];
     assert.ok(confirmationAttributes(regular));
     assert.doesNotMatch(confirmationAttributes(regular), / disabled=/);
-    const empty = render({ report: reportFor({ dateRange: 'custom', startDate: '2026-12-01', endDate: '2026-12-02' }) });
+    const empty = render({ report: previewFor({ dateRange: 'custom', startDate: '2026-12-01', endDate: '2026-12-02' }) });
     assert.match(empty, /No bookings match this date range/);
     const custom = { ...defaultExportSelection, dateRange: 'custom', startDate: '2026-12-13', endDate: '2026-12-12' };
-    const invalid = render({ selection: custom, report: reportFor(custom) });
+    const invalid = render({ selection: custom, report: previewFor(custom) });
     assert.match(invalid, /From Date.*To Date.*aria-invalid="true".*End date must be on or after/s);
-    for (const blocked of [invalid, empty, render({ exporting: true })]) {
+    const capped = render({ report: { ...previewFor(), preview: { status: 'ready', data: { matchingCount: 10_001, exportable: false, maxRows: 10_000 } } } });
+    assert.match(capped, /10,000 booking limit/);
+    assert.match(render({ report: { ...previewFor(), preview: { status: 'error' } } }), /Retry export preview/);
+    for (const blocked of [invalid, empty, capped, render({ exporting: true })]) {
       assert.match(confirmationAttributes(blocked), / disabled=/);
     }
   } finally {

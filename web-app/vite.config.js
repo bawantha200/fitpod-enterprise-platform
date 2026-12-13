@@ -15,6 +15,8 @@ export default defineConfig(({ command, isPreview, mode }) => {
       strictPort: true,
       proxy: {
         '^/api/admin/auth(?:[/?]|$)': { target: 'http://127.0.0.1:5000', changeOrigin: false },
+        '^/api/admin/bookings(?:[/?]|$)': { target: 'http://127.0.0.1:5000', changeOrigin: false },
+        '^/api/pods/?(?:\\?|$)': { target: 'http://127.0.0.1:5000', changeOrigin: false },
       },
     },
     define: {

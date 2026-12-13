@@ -4,7 +4,7 @@
 
 **AUTH-05E.5 functional verification passed by operator report.** The historical evidence gap is acknowledged. AUTH-05E.4C still lacks direct Chrome evidence for the post-fix authorization overlaps. Functional acceptance does not close that qualification item or approve production deployment.
 
-The reviewed path includes Admin protocol configuration, cookie parsing, routes, JWT verification and the authorization guard, PostgreSQL session and refresh operations, the approved migration, and the frontend transport, session model, origin lock, storage, provider, route boundary, login, warning and activity components. The normal environment remains disabled by default and the six Admin Booking endpoints remain unmounted.
+The reviewed path includes Admin protocol configuration, cookie parsing, routes, JWT verification and the authorization guard, PostgreSQL session and refresh operations, the approved migration, and the frontend transport, session model, origin lock, storage, provider, route boundary, login, warning and activity components. Persistent sessions are disabled by default. The six Admin Booking endpoints were unmounted during this qualification. Phase 04B later mounted them behind the Admin guard. The outstanding qualification findings still apply.
 
 ## Findings and release gates
 

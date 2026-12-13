@@ -8,7 +8,7 @@
 - `view` is `day` (default) or `week`. Week starts Monday and ends Sunday, including across month and year boundaries. `startDate` and `endDate` are inclusive local dates.
 - The entire selected range and the local midnight immediately after its last day must fit within the supported years. `0100-01-01` is valid in Day view, while its week starts in `0099` and returns `400`. The last valid Day request is `9999-12-30` and the last complete Week runs from `9999-12-20` through `9999-12-26`. `9999-12-31` in Day view and the week beginning `9999-12-27` return `400` because the required following midnight falls outside the supported years.
 - The lower bound prevents the shared customer time converter from treating years `0000`–`0099` as `1900`–`1999`. The following-midnight check keeps the query and `24:00` schedule boundaries within the supported local range. UTC timestamps can begin on the previous UTC date when that instant is inside the requested Colombo day.
-- The route uses the shared Admin authorization dependency and `Cache-Control: no-store`. The router remains unmounted in the normal Express app. Register `/calendar` before `/:bookingId`.
+- Phase 04B mounts this route before `/:bookingId` in the main Express app. It requires an Admin access bearer through the shared guard and sets `Cache-Control: no-store`.
 - Invalid input returns `400`, and an unknown or soft-deleted pod returns `404`. Missing or non-Colombo booking settings produce `503`. Unexpected availability or database errors use a generic `500` response. A router composed without an Admin guard fails closed with `503`.
 
 ## Response contract

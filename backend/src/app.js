@@ -11,6 +11,8 @@ const { createAdminPersistentSessions, adminSessionCors } = require('./config/ad
 
 const { createAuthRouter } = require("./routes/authRoutes");
 const { createStaffAuthRouter } = require("./routes/staffAuthRoutes");
+const { createAdminBookingRouter } = require('./routes/adminBookingRoutes');
+const requireAdminAuth = require('./middleware/requireAdminAuth');
 const { createDirectSocialComposition } = require("./services/directSocialComposition");
 const walletRoutes = require("./routes/walletRoutes");
 const bookingRoutes = require("./routes/bookingRoutes");
@@ -150,6 +152,7 @@ app.get("/api/health", async (req, res, next) => {
 });
 
 // API Routes
+app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth }));
 app.use("/api/wallet", walletRoutes);
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/friends", friendRoutes);

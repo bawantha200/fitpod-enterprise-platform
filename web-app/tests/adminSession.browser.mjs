@@ -8,11 +8,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'vite';
+import { checkBookingBrowser, mountBookingBrowserFixture } from './fixtures/adminBookingBrowser.mjs';
 
 const binary = process.env.FITPOD_CHROME_BINARY;
 if (!binary) throw new Error('Set FITPOD_CHROME_BINARY to a locally installed Chromium browser.');
 const shared = process.env.FITPOD_ADMIN_BROWSER_MODE === 'browser-v1';
 const persistent = shared || process.env.FITPOD_ADMIN_BROWSER_MODE === 'postgres';
+const verifyReporting = shared && process.env.FITPOD_VERIFY_BOOKING_UI === '1';
 const user = { id: '0ed01532-b67a-4800-abd4-7931893d4c77', userType: 'STAFF', role: 'ADMIN',
   name: 'Fixture Operator', email: 'operator@example.invalid', employeeCode: 'FIXTURE' };
 const token = 'browser.fixture.signature';
@@ -32,6 +34,7 @@ let browser;
 let socket;
 let browserControl;
 let pg;
+let reportingFixture;
 const fixtureCleanup = [];
 
 async function waitFor(check, message) {
@@ -129,6 +132,7 @@ try {
     });
     const next = (req, res, forward) => forward();
     app.use('/api', createStaffAuthRouter(next, next, cutover));
+    if (verifyReporting) reportingFixture = mountBookingBrowserFixture(app, fromBackend);
     postgresMiddleware = (req, res, next) => req.url.startsWith('/api/') ? app(req, res, next) : next();
   }
   browser = spawn(binary, ['--headless=new', '--disable-gpu', '--disable-background-networking', '--no-first-run',
@@ -263,6 +267,7 @@ try {
     holdIdentity = null;
     await waitForText('Booking Management');
     await assertWidths();
+    if (reportingFixture) await checkBookingBrowser({ evaluate, clickText, waitForText, assertWidths, waitFor }, reportingFixture);
     const ref = await evaluate(history);
     assert.match(ref, /^[0-9a-f-]{36}$/);
     const cookies = (await send('Network.getCookies', { urls: [origin] })).cookies;
@@ -428,7 +433,7 @@ try {
     await assertWidths();
     assert.equal(await evaluate(booking), false);
     assert.equal(count('refresh'), rotationsBeforeBlockedReload);
-    assert.ok(!calls.some(({ path }) => path.startsWith('/api/admin/bookings')));
+    assert.ok(calls.filter(({ path }) => path.startsWith('/api/admin/bookings')).every(call => call.bearer && !call.cookie));
     assert.ok(!JSON.stringify(diagnostics).includes(password));
     console.log('Shared Chrome + disposable PostgreSQL verification passed at ' + widths.join(', ') + 'px.');
   } else if (persistent) {
@@ -601,7 +606,7 @@ try {
     await reload();
     await waitForText('Sign In to Admin Portal');
     assert.equal(await evaluate('document.body.innerText.includes("Booking Management")'), false);
-    assert.ok(!calls.some(({ path }) => path.startsWith('/api/admin/bookings')));
+    assert.ok(calls.filter(({ path }) => path.startsWith('/api/admin/bookings')).every(call => call.bearer && !call.cookie));
     assert.ok(!JSON.stringify(diagnostics).includes(password));
     console.log('Chrome + disposable PostgreSQL verification passed at ' + widths.join(', ') + 'px for login, Booking and session warning.');
   } else {
@@ -667,10 +672,12 @@ try {
 
   const output = JSON.stringify(diagnostics);
   for (const privateValue of [token, password, 'customer-storage-fixture']) assert.ok(!output.includes(privateValue));
-  assert.ok(!calls.some(({ path }) => path.startsWith('/api/admin/bookings')));
+  assert.ok(calls.filter(({ path }) => path.startsWith('/api/admin/bookings')).every(call => call.authorization === 'Bearer ' + token));
   console.log('Mocked Chrome verification passed at ' + widths.join(', ') + 'px for login and protected Booking views.');
   }
 } finally {
+  reportingFixture?.releaseSummary();
+  reportingFixture?.releaseLate();
   holdIdentity?.resolve();
   holdRefresh?.resolve();
   browserControl?.close();

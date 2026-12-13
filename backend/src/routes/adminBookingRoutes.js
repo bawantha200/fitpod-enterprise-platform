@@ -6,7 +6,7 @@ const {
   summaryQueryValidators, reservationsQueryValidators, bookingDetailsValidators, calendarQueryValidators, exportQueryValidators,
 } = require('../validators/adminBookingValidators');
 
-// Mount at /api/admin/bookings only after User Accounts supplies and approves requireAdminAuth.
+// The main app supplies the shared staff Admin guard at /api/admin/bookings.
 function createAdminBookingRouter({ requireAdminAuth, controller } = {}) {
   const router = Router();
   router.use((req, res, next) => {

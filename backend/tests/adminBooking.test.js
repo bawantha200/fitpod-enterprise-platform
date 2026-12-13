@@ -153,16 +153,18 @@ test('database errors use a generic response without query text or credentials',
   assert.deepEqual(await res.json(), { success: false, message: 'Unable to retrieve reservations.' });
 });
 
-test('the normal application has no mounted or public admin reporting endpoints', async (t) => {
+test('the normal application requires an Admin bearer on reporting routes and exposes no public alias', async (t) => {
   const base = await startApp(t, require('../src/app'));
-  for (const path of [basePath, basePath + '/summary', basePath + '/' + podId, '/api/bookings/summary', '/api/bookings/reservations']) {
-    const res = await fetch(base + path);
-    assert.ok([401, 404].includes(res.status), path);
-    assert.equal((await res.json()).success, false);
+  for (const suffix of ['', '/summary', '/' + podId, '/calendar', '/export/preview', '/export.csv']) {
+    const response = await fetch(base + basePath + suffix, { headers: adminHeaders });
+    assert.equal(response.status, 401, suffix);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal((await response.json()).data.code, 'STAFF_AUTH_REQUIRED');
   }
-  for (const path of [basePath, basePath + '/summary', basePath + '/' + podId]) {
-    const res = await fetch(base + path, { headers: adminHeaders });
-    assert.equal(res.status, 404);
+  for (const path of ['/api/bookings/summary', '/api/bookings/reservations']) {
+    const response = await fetch(base + path);
+    assert.ok([401, 404].includes(response.status), path);
+    assert.equal((await response.json()).success, false);
   }
 });
 

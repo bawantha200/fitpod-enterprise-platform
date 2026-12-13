@@ -2,7 +2,7 @@
 
 ## Scope and requests
 
-Both routes use the injected `requireAdminAuth` guard in `createAdminBookingRouter({ requireAdminAuth })` and set `Cache-Control: no-store`. They are registered before `/:bookingId`. The router remains unmounted in the normal Express app. A test or future approved composition without a callable guard fails closed with `503`.
+Phase 04B mounts both routes in the main Express app. They require an Admin access bearer through the injected `requireAdminAuth` guard and set `Cache-Control: no-store`. They are registered before `/:bookingId`. A composition without a callable guard fails closed with `503`. The CSV filename remains in `Content-Disposition`. Same-origin browser clients can read the header directly.
 
 ```http
 GET /api/admin/bookings/export/preview?dateType=createdAt&from=2026-12-01&to=2026-12-12
