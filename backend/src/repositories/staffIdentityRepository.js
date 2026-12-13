@@ -1,14 +1,27 @@
 const { isUuid } = require('../services/sessionVerification');
 
-const FIND_ELIGIBLE_STAFF = `
-  SELECT u.id, u.user_type, r.name AS role
+const STAFF_JOINS = `
   FROM public.users AS u
   JOIN public.staff_profiles AS sp ON sp.user_id = u.id
-  JOIN public.roles AS r ON r.id = sp.role_id
-  WHERE u.id = $1::uuid
+  JOIN public.roles AS r ON r.id = sp.role_id`;
+
+const STAFF_ELIGIBILITY = `
     AND u.user_type = 'STAFF'
     AND u.account_status = 'ACTIVE'
     AND u.deleted_at IS NULL`;
+
+const FIND_ELIGIBLE_STAFF = `
+  SELECT u.id, u.user_type, r.name AS role${STAFF_JOINS}
+  WHERE u.id = $1::uuid${STAFF_ELIGIBILITY}`;
+
+const FIND_STAFF_CREDENTIALS = `
+  SELECT u.id, u.password_hash${STAFF_JOINS}
+  WHERE lower(btrim(u.email)) = $1 AND r.name = $2${STAFF_ELIGIBILITY}
+  LIMIT 2`;
+
+const FIND_PORTAL_IDENTITY = `
+  SELECT u.id, u.name, u.email, u.user_type, r.name AS role, sp.employee_code${STAFF_JOINS}
+  WHERE u.id = $1::uuid AND r.name = $2${STAFF_ELIGIBILITY}`;
 
 const CHECK_REVOCATION = `
   SELECT EXISTS (
@@ -31,9 +44,21 @@ function resultRows(result) {
   return result.rows;
 }
 
+function assertTokenHash(tokenHash) {
+  if (typeof tokenHash !== 'string' || tokenHash.length !== 64 || /[^a-f0-9]/.test(tokenHash)) {
+    throw new Error('Invalid staff token digest');
+  }
+}
+
 // query(sql, values) is supplied by the caller and returns a pg-style result.
 function createStaffIdentityRepository(query) {
   return {
+    async findStaffCredentials(email, role) {
+      const rows = resultRows(await query(FIND_STAFF_CREDENTIALS, [email, role]));
+      if (rows.length > 1) throw new Error('Ambiguous staff credentials');
+      return rows[0] ?? null;
+    },
+
     async findEligibleStaff(userId) {
       if (!isUuid(userId)) throw new Error('Invalid staff user ID');
       const rows = resultRows(await query(FIND_ELIGIBLE_STAFF, [userId]));
@@ -43,15 +68,38 @@ function createStaffIdentityRepository(query) {
       return rows[0];
     },
 
-    async isRevoked(tokenHash) {
-      if (typeof tokenHash !== 'string' || tokenHash.length !== 64 || /[^0-9a-f]/.test(tokenHash)) {
-        throw new Error('Invalid staff token digest');
+    async findPortalIdentity(userId, role) {
+      if (!isUuid(userId) || !['ADMIN', 'CAFE_STAFF'].includes(role)) throw new Error('Invalid staff principal');
+      const rows = resultRows(await query(FIND_PORTAL_IDENTITY, [userId, role]));
+      if (rows.length === 0) return null;
+      if (rows.length !== 1) throw new Error('Ambiguous staff identity');
+      const identity = rows[0];
+      assertStaffIdentity(identity, userId);
+      if (identity.role !== role) return null;
+      if (typeof identity.name !== 'string' || typeof identity.email !== 'string'
+        || (identity.employee_code !== null && typeof identity.employee_code !== 'string')) {
+        throw new Error('Invalid staff identity fields');
       }
+      return { id: identity.id, name: identity.name, email: identity.email, userType: identity.user_type,
+        role: identity.role, employeeCode: identity.employee_code };
+    },
+
+    async isRevoked(tokenHash) {
+      assertTokenHash(tokenHash);
       const rows = resultRows(await query(CHECK_REVOCATION, [tokenHash]));
       if (rows.length !== 1 || typeof rows[0]?.revoked !== 'boolean') {
         throw new Error('Invalid staff revocation query result');
       }
       return rows[0].revoked;
+    },
+
+    async revoke({ tokenHash, expiresAt }) {
+      assertTokenHash(tokenHash);
+      if (!Number.isSafeInteger(expiresAt) || expiresAt <= 0) throw new Error('Invalid staff token expiry');
+      const result = await query(`INSERT INTO public.revoked_auth_sessions (token_hash, expires_at)
+        VALUES ($1, to_timestamp($2)) ON CONFLICT (token_hash) DO UPDATE
+        SET expires_at = GREATEST(revoked_auth_sessions.expires_at, EXCLUDED.expires_at)`, [tokenHash, expiresAt]);
+      if (result?.rowCount !== 1) throw new Error('Staff revocation was not recorded');
     },
   };
 }
