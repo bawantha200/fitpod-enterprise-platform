@@ -14,6 +14,7 @@ import MenuItemDetailsPanel from '../components/MenuItemDetailsPanel';
 import MenuItemFormDialog from '../components/MenuItemFormDialog';
 import RemoveMenuItemDialog from '../components/RemoveMenuItemDialog';
 import FilterChip from '../../../common/views/components/FilterChip';
+import MenuItemImage from '../../../common/views/components/MenuItemImage';
 import { cafeTheme } from '../../../common/constants/cafeTheme';
 import { formatCurrency } from '../../../common/utils/formatters';
 
@@ -136,16 +137,21 @@ export default function AdminMenuPage() {
                     return (
                       <tr key={item.id} className="border-b border-[#303030] last:border-0">
                         <th scope="row" className={`${cellClass} text-left`}>
-                          <button
-                            type="button"
-                            onClick={() => vm.openDetails(item)}
-                            className="font-semibold underline-offset-4 hover:text-[#b6ff00] hover:underline focus-visible:outline-2 focus-visible:outline-[#b6ff00]"
-                          >
-                            {item.name}
-                          </button>
-                          {item.description && (
-                            <p className="mt-0.5 max-w-[18rem] truncate text-xs font-normal text-[#a0a0a0]">{item.description}</p>
-                          )}
+                          <div className="flex items-center gap-3">
+                            <MenuItemImage item={item} className="h-11 w-11 rounded-lg" />
+                            <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => vm.openDetails(item)}
+                                className="font-semibold underline-offset-4 hover:text-[#b6ff00] hover:underline focus-visible:outline-2 focus-visible:outline-[#b6ff00]"
+                              >
+                                {item.name}
+                              </button>
+                              {item.description && (
+                                <p className="mt-0.5 max-w-[18rem] truncate text-xs font-normal text-[#a0a0a0]">{item.description}</p>
+                              )}
+                            </div>
+                          </div>
                         </th>
                         <td className={`${cellClass} text-[#a0a0a0]`}>{vm.categoryNames[item.categoryId]}</td>
                         <td className={`${cellClass} text-[#a0a0a0]`}>{item.sizeMl} ml</td>

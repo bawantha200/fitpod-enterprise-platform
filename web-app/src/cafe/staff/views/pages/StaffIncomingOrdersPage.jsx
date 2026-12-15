@@ -79,7 +79,7 @@ export default function StaffIncomingOrdersPage() {
         ) : vm.visibleOrders.length === 0 ? (
           <p className={cafeTheme.muted}>No orders here right now.</p>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+          <div className="grid gap-3">
             {vm.visibleOrders.map((order) => (
               <OrderCard
                 key={order.id}

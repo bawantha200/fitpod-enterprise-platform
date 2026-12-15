@@ -16,7 +16,7 @@ export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance
   const forwardStep = FORWARD_STEPS[order.status];
 
   return (
-    <article className={`${cafeTheme.card} flex flex-col gap-4 p-5`} aria-label={`Order ${order.orderNumber}`}>
+    <article className={`${cafeTheme.card} flex flex-col gap-3 p-4`} aria-label={`Order ${order.orderNumber}`}>
       <header className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">Order #{order.orderNumber}</h2>
