@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -10,20 +10,26 @@ import {
   Mail,
   Menu,
   X,
-  Wallet,
 } from 'lucide-react';
+import { useWebsiteContent } from '../../viewmodels/WebsiteContentProvider';
 
 const navLinks = [
-  { label: 'Home', href: '/', icon: Home, end: true },
-  { label: 'Bookings', href: '/our-pod', icon: CalendarDays },
-  { label: 'Wallet', href: '/wallet', icon: Wallet },
-  { label: 'About Us', href: '/about', icon: Info },
-  { label: 'Services', href: '/services', icon: Dumbbell },
-  { label: 'Cafe', href: '/cafe', icon: Coffee },
-  { label: 'Contact Us', href: '/contact', icon: Mail },
+  { id: 'home', label: 'Home', href: '/', icon: Home, end: true },
+  { id: 'bookings', label: 'Bookings', href: '/our-pod', icon: CalendarDays },
+  // { label: 'Wallet', href: '/wallet', icon: Wallet },
+  { id: 'about', label: 'About Us', href: '/about', icon: Info },
+  { id: 'services', label: 'Services', href: '/services', icon: Dumbbell },
+  { id: 'cafe', label: 'Cafe', href: '/cafe', icon: Coffee },
+  { id: 'contact', label: 'Contact Us', href: '/contact', icon: Mail },
 ];
 
 const Header = () => {
+  const publishedContent = useWebsiteContent('shared-header')?.sections;
+  const navigationLabels = Object.fromEntries(
+    (publishedContent?.navigation?.items || []).map(({ id, label }) => [id, label])
+  );
+  const brand = publishedContent?.brand;
+  const bookingLabel = publishedContent?.bookingCta?.label || 'Book Your Pod';
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const closeMobileMenu = () => setIsMobileMenuOpen(false);
 
@@ -44,12 +50,12 @@ const Header = () => {
           className="inline-flex shrink-0 items-center gap-2.5"
         >
           <img
-            src="/images/fitpod-logo.jpg"
+            src={brand?.logoReference || '/images/fitpod-logo.jpg'}
             alt=""
             className="h-10 w-10 rounded-full border border-[#B6FF00]/70 object-cover shadow-[0_0_18px_rgba(182,255,0,0.12)]"
           />
           <span className="text-[25px] font-extrabold tracking-[-1.4px] text-white sm:text-[27px]">
-            fitpod<span className="ml-0.5 text-[#B6FF00]">.</span>
+            {brand?.wordmark || 'fitpod'}<span className="ml-0.5 text-[#B6FF00]">.</span>
           </span>
         </Link>
 
@@ -57,14 +63,14 @@ const Header = () => {
           aria-label="Main navigation"
           className="hidden items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.035] p-1 xl:flex"
         >
-          {navLinks.map(({ label, href, end }) => (
+          {navLinks.map(({ label, href, end, id }) => (
             <NavLink
               key={label}
               to={href}
               end={end}
               className={linkClasses}
             >
-              {label}
+              {navigationLabels[id] || label}
             </NavLink>
           ))}
         </nav>
@@ -74,7 +80,7 @@ const Header = () => {
             to="/our-pod"
             className="inline-flex items-center gap-2 rounded-full bg-[#B6FF00] px-5 py-3 text-[12px] font-extrabold text-black shadow-[0_6px_22px_rgba(182,255,0,0.12)] transition hover:bg-white"
           >
-            Book Your Pod <ArrowUpRight size={15} strokeWidth={2.5} />
+            {bookingLabel} <ArrowUpRight size={15} strokeWidth={2.5} />
           </Link>
         </div>
 
@@ -94,25 +100,26 @@ const Header = () => {
         <nav
           id="mobile-navigation"
           aria-label="Mobile navigation"
-          className="absolute inset-x-0 top-full border-b border-white/10 bg-[#0A0B09]/[0.98] px-5 pb-5 pt-3 shadow-2xl backdrop-blur-xl sm:px-8 xl:hidden"
+          className="absolute inset-x-0 top-full max-h-[calc(100vh-82px)] overflow-y-auto border-b border-white/10 bg-[#0A0B09]/[0.98] px-5 pb-5 pt-3 shadow-2xl backdrop-blur-xl sm:px-8 xl:hidden"
         >
-          <div className="mx-auto grid max-w-[720px] grid-cols-2 gap-2">
-            {navLinks.map(({ label, href, icon: Icon, end }) => (
+          {/* One link under another (single column) */}
+          <div className="mx-auto flex max-w-[720px] flex-col gap-2">
+            {navLinks.map(({ label, href, icon: Icon, end, id }) => (
               <NavLink
                 key={label}
                 to={href}
                 end={end}
                 onClick={closeMobileMenu}
                 className={({ isActive }) =>
-                  `flex min-h-12 items-center gap-3 rounded-xl border px-3.5 py-3 text-sm font-semibold transition-colors ${
+                  `flex min-h-12 w-full items-center gap-3 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors ${
                     isActive
                       ? 'border-[#B6FF00]/25 bg-[#B6FF00]/10 text-[#B6FF00]'
                       : 'border-white/[0.06] bg-white/[0.025] text-white/80 hover:border-white/15 hover:text-white'
                   }`
                 }
               >
-                <Icon size={17} strokeWidth={1.9} />
-                {label}
+                <Icon size={18} strokeWidth={1.9} />
+                {navigationLabels[id] || label}
               </NavLink>
             ))}
           </div>
@@ -121,9 +128,9 @@ const Header = () => {
             <Link
               to="/our-pod"
               onClick={closeMobileMenu}
-              className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#B6FF00] px-4 py-3 text-sm font-extrabold text-black transition hover:bg-white"
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#B6FF00] px-4 py-3 text-sm font-extrabold text-black transition hover:bg-white"
             >
-              Book Your Pod <ArrowUpRight size={17} />
+              {bookingLabel} <ArrowUpRight size={17} />
             </Link>
           </div>
         </nav>

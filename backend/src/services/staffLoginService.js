@@ -1,0 +1,43 @@
+const { randomUUID } = require('node:crypto');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const { isUuid, ISSUER, PURPOSE, MAX_TOKEN_LIFETIME } = require('./sessionVerification');
+
+// Public timing fixture. It is never associated with an account or accepted as a credential.
+const DUMMY_HASH = '$2b$10$STsWcB9fxGMPy5TbZ9xg8OYPUI4MI7daYIHWY3NHnapPDZ/yUALoy';
+const BCRYPT_HASH = /^\$2[aby]\$(?:0[4-9]|[12]\d|3[01])\$[./A-Za-z0-9]{53}$/;
+const MAX_CONCURRENT_LOGINS = 4;
+
+function createStaffLoginService() {
+  let inProgress = 0;
+  return async ({ email, password }, { audience, role }, config, issueAdminSession) => {
+    const { signingKey, identityRepository } = config ?? {};
+    if (!Buffer.isBuffer(signingKey) || signingKey.length < 32 || inProgress >= MAX_CONCURRENT_LOGINS) {
+      throw new Error('Staff login unavailable');
+    }
+
+    inProgress++;
+    try {
+      const identity = await identityRepository.findStaffCredentials(email, role);
+      const usableHash = typeof identity?.password_hash === 'string' && BCRYPT_HASH.test(identity.password_hash);
+      const matched = await bcrypt.compare(password, usableHash ? identity.password_hash : DUMMY_HASH);
+      if (!usableHash || !matched) return null;
+      if (!isUuid(identity.id)) throw new Error('Invalid staff identity');
+
+      const id = identity.id.toLowerCase();
+      if (issueAdminSession) return await issueAdminSession({ userId: id, matchedPasswordHash: identity.password_hash });
+      const currentIdentity = await identityRepository.findEligibleStaff(id);
+      if (currentIdentity?.role !== role) return null;
+      const user = { id, userType: 'STAFF', role };
+      const iat = Math.floor(Date.now() / 1000);
+      const accessToken = jwt.sign({ userId: id, userType: user.userType, role, purpose: PURPOSE, iat }, signingKey, {
+        algorithm: 'HS256', issuer: ISSUER, audience, subject: id, jwtid: randomUUID(), expiresIn: MAX_TOKEN_LIFETIME,
+      });
+      return { accessToken, tokenType: 'Bearer', expiresIn: MAX_TOKEN_LIFETIME, user };
+    } finally {
+      inProgress--;
+    }
+  };
+}
+
+module.exports = { createStaffLoginService };

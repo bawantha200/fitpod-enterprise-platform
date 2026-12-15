@@ -7,9 +7,16 @@ const validateUUID = (fieldName = "id") => {
     .withMessage(`${fieldName} must be a valid UUID`);
 };
 
-const validateEmail = (fieldName = "email") => {
-  return body(fieldName)
-    .trim()
+const validateEmail = (fieldName = "email", { strict = false } = {}) => {
+  const chain = body(fieldName);
+  if (strict) {
+    chain.isString().withMessage("Email must be a string").bail();
+  }
+  chain.trim();
+  if (strict) {
+    chain.isLength({ max: 254 }).withMessage("Email is too long").bail();
+  }
+  return chain
     .isEmail()
     .withMessage("Please enter a valid email address")
     .normalizeEmail();

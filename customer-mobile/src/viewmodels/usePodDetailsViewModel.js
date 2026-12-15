@@ -1,69 +1,42 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import useBookingViewModel from './useBookingViewModel';
 
-// Pod data
-// Add more pods to this array when new pods become available.
-const PODS = [
-  {
-    id: 'POD-001',
-    name: 'FitPod Private Fitness Pod',
-    description: 'Your private space for a better workout experience.',
-    capacity: 4,
-    equipment: ['Treadmill', 'Dumbbells', 'Bench', 'Mat'],
-    status: 'AVAILABLE',
-    hourlyRate: null,
-  },
+const usePodDetailsViewModel = (initialPodId = null) => {
+  const {
+    pods,
+    selectedPodId,
+    podsLoading,
+    podsError,
+  } = useBookingViewModel();
+  const [previewPodId, setPreviewPodId] = useState(initialPodId || selectedPodId);
 
-  // Future pods can be added here.
-  // {
-  //   id: 'POD-002',
-  //   name: 'FitPod Private Fitness Pod 02',
-  //   description: 'Private fitness space.',
-  //   capacity: 4,
-  //   equipment: ['Treadmill', 'Dumbbells', 'Bench', 'Mat'],
-  //   status: 'AVAILABLE',
-  //   hourlyRate: null,
-  // },
-];
+  useEffect(() => {
+    setPreviewPodId((current) => initialPodId || current || selectedPodId);
+  }, [initialPodId, selectedPodId]);
 
-const usePodDetailsViewModel = () => {
-  const [pods] = useState(PODS);
-
-  const [selectedPodId, setSelectedPodId] = useState(
-    PODS.find((pod) => pod.status === 'AVAILABLE')?.id || null
-  );
-
-  const selectedPod = pods.find(
-    (pod) => pod.id === selectedPodId
-  ) || null;
-
+  const selectedPod = pods.find((pod) => pod.id === previewPodId) || null;
   const selectPod = (podId) => {
     const pod = pods.find((item) => item.id === podId);
-
-    if (pod && pod.status === 'AVAILABLE') {
-      setSelectedPodId(podId);
+    if (pod && pod.status !== 'MAINTENANCE' && pod.isAvailable !== false) {
+      setPreviewPodId(podId);
     }
   };
-
-  const availablePodCount = pods.filter(
-    (pod) => pod.status === 'AVAILABLE'
-  ).length;
-
   const formatPrice = (price) => {
-    if (price === null || price === undefined) {
+    if (price === null || price === undefined || price === '') {
       return 'To be confirmed';
     }
 
     return `Rs. ${Number(price).toLocaleString('en-LK')} / hour`;
   };
 
-  const canContinue = selectedPod !== null;
-
   return {
     pods,
     selectedPod,
-    selectedPodId,
-    availablePodCount,
-    canContinue,
+    selectedPodId: previewPodId,
+    availablePodCount: pods.length,
+    canContinue: selectedPod !== null,
+    loading: podsLoading,
+    error: podsError,
     selectPod,
     formatPrice,
   };

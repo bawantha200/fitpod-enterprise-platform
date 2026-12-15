@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Minus, ArrowUpRight } from 'lucide-react';
 
 import Header from '../components/Header';
 import Footer from '../components/Footer';
+import { useWebsiteContent } from '../../viewmodels/WebsiteContentProvider';
 
 const categories = [
   'All questions',
@@ -63,13 +64,24 @@ const faqData = [
 ];
 
 function FAQPage() {
-  const [activeCategory, setActiveCategory] = useState('All questions');
+  const content = useWebsiteContent('faq')?.sections;
+  const currentCategories = content?.questions?.categories?.map(({ label }) => label) || categories;
+  const categoryLabels = Object.fromEntries(
+    (content?.questions?.categories || []).map(({ id, label }) => [id, label])
+  );
+  const currentFaqs = content?.questions?.items?.map((item) => ({
+    question: item.question,
+    answer: item.answer,
+    category: categoryLabels[item.categoryId] || currentCategories[0],
+  })) || faqData;
+  const [activeCategory, setActiveCategory] = useState('');
   const [openIndex, setOpenIndex] = useState(0);
+  const selectedCategory = currentCategories.includes(activeCategory) ? activeCategory : currentCategories[0];
 
   const filteredFAQs =
-    activeCategory === 'All questions'
-      ? faqData
-      : faqData.filter(
+    selectedCategory === currentCategories[0]
+      ? currentFaqs
+      : currentFaqs.filter(
           (faq) => faq.category === activeCategory
         );
 
@@ -93,18 +105,17 @@ function FAQPage() {
           <div className="mx-auto flex max-w-[1312px] flex-col items-start gap-8">
 
             <p className="text-xs font-semibold leading-4 tracking-[2px] text-[#B6FF00]">
-              A LITTLE MORE CLARITY
+              {content?.hero?.eyebrow || 'A LITTLE MORE CLARITY'}
             </p>
 
             <h1 className="text-4xl font-bold leading-tight tracking-[-1.5px] text-white sm:text-5xl lg:text-6xl lg:leading-[1.1]">
-              GOOD QUESTIONS.
+              {content?.hero?.headingLine1 || 'GOOD QUESTIONS.'}
               <br />
-              STRAIGHT ANSWERS.
+              {content?.hero?.headingLine2 || 'STRAIGHT ANSWERS.'}
             </h1>
 
             <p className="max-w-[650px] text-base leading-6 text-[#A0A0A0]">
-              Everything you need to know about your space, your
-              booking and the FitPod experience.
+              {content?.hero?.description || 'Everything you need to know about your space, your booking and the FitPod experience.'}
             </p>
 
           </div>
@@ -116,13 +127,13 @@ function FAQPage() {
 
             {/* CATEGORY FILTERS */}
             <div className="flex flex-wrap items-center gap-6 border-b border-[#303030] pb-4">
-              {categories.map((category) => (
+              {currentCategories.map((category) => (
                 <button
                   key={category}
                   type="button"
                   onClick={() => handleCategoryChange(category)}
                   className={`text-xs font-semibold leading-5 tracking-tight transition-colors duration-200 ${
-                    activeCategory === category
+                    selectedCategory === category
                       ? 'text-[#B6FF00]'
                       : 'text-[#A0A0A0] hover:text-white'
                   }`}
@@ -185,24 +196,22 @@ function FAQPage() {
           <div className="mx-auto flex max-w-[1312px] flex-col items-start gap-8">
 
             <p className="text-xs font-semibold leading-4 tracking-[2px] text-[#B6FF00]">
-              STILL CURIOUS?
+              {content?.contactCta?.eyebrow || 'STILL CURIOUS?'}
             </p>
 
             <h2 className="text-5xl font-bold leading-tight tracking-[-1px] text-white sm:text-6xl">
-              LET’S TALK.
+              {content?.contactCta?.heading || 'LET’S TALK.'}
             </h2>
 
             <p className="max-w-[650px] text-base leading-6 text-[#A0A0A0]">
-              Ask the FitPod Assistant or send our team a message.
-              We’re here to help with bookings, smart access, the
-              cafe and general support.
+              {content?.contactCta?.description || 'Ask the FitPod Assistant or send our team a message. We’re here to help with bookings, smart access, the cafe and general support.'}
             </p>
 
             <Link
               to="/contact"
               className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[10px] bg-[#B6FF00] px-5 py-3.5 text-xs font-semibold tracking-tight text-black transition-all duration-200 hover:-translate-y-1 hover:bg-[#A5E600]"
             >
-              Contact Us
+              {content?.contactCta?.buttonLabel || 'Contact Us'}
               <ArrowUpRight size={16} />
             </Link>
 

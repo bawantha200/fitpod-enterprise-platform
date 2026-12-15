@@ -1,9 +1,96 @@
 // backend/src/repositories/walletRepository.js  (PostgreSQL)
 const pool = require('../config/db');
+const { toCents, toDecimal } = require('../utils/groupBookingMoney');
 
-// TODO: real login ekak awama meka ain karanna.
-// Fixed UUID eka, 'demo-user' string eka UUID column ekata yanna baha.
-const DEMO_USER_ID = '00000000-0000-0000-0000-000000000001';
+// Transaction ownership stays with the booking operation.
+const recordBookingDebit = async (client, { walletId, customerId, bookingId, amount, orderId }) => {
+  const debit = await client.query(
+    `UPDATE wallets SET balance = balance - $2, updated_at = NOW()
+      WHERE id = $1 AND $2::numeric > 0 AND balance >= $2 RETURNING balance`, [walletId, amount]
+  );
+  if (!debit.rows.length) throw new Error('Wallet debit failed.');
+  const payment = await client.query(
+    `INSERT INTO payments
+       (customer_id, booking_id, payment_type, amount, payment_gateway, merchant_order_id, status, paid_at)
+     VALUES ($1, $2, 'BOOKING', $3, 'WALLET', $4, 'SUCCESS', NOW()) RETURNING id`,
+    [customerId, bookingId, amount, orderId]
+  );
+  const paymentId = payment.rows[0]?.id;
+  if (!paymentId) throw new Error('Booking payment was not recorded.');
+  const ledger = await client.query(
+    `INSERT INTO wallet_transactions
+       (wallet_id, payment_id, amount, transaction_type, reference_id, description)
+     VALUES ($1, $2, $3, 'DEDUCTION', $4, $5)`,
+    [walletId, paymentId, amount, bookingId, `Pod booking ${bookingId}`]
+  );
+  if (ledger.rowCount !== 1) throw new Error('Booking wallet deduction was not recorded.');
+  return { paymentId, walletBalance: Number(debit.rows[0].balance) };
+};
+
+const getBookingWalletEligibility = async (customerIds, thresholdCents, executor = pool) => {
+  const result = await executor.query(
+    `SELECT customer_id FROM wallets WHERE customer_id = ANY($1::uuid[]) AND balance >= $2`,
+    [customerIds, toDecimal(thresholdCents)]
+  );
+  return new Set(result.rows.map((row) => row.customer_id));
+};
+
+const getExactBookingWalletEligibility = async (shares, executor = pool) => {
+  const result = await executor.query(
+    `SELECT w.customer_id FROM wallets w JOIN unnest($1::uuid[], $2::numeric[]) AS share(id, amount)
+        ON share.id = w.customer_id AND w.balance >= share.amount`,
+    [shares.map(({ customerId }) => customerId), shares.map(({ amountCents }) => toDecimal(amountCents))]
+  );
+  return new Set(result.rows.map(({ customer_id }) => customer_id));
+};
+
+const settlementError = (message, code) => Object.assign(new Error(message), { code, statusCode: 409 });
+
+const debitGroupBookingWallets = async (client, { bookingId, charges }) => {
+  const ids = charges.map((charge) => charge.customerId);
+  if (charges.length < 2 || new Set(ids).size !== ids.length || charges.some(({ amountCents, authorizedCents }) =>
+    !Number.isSafeInteger(amountCents) || amountCents <= 0 || !Number.isSafeInteger(authorizedCents) || amountCents > authorizedCents)) {
+    throw settlementError('Invalid or insufficient group payment authorization.', 'GROUP_AUTHORIZATION');
+  }
+  const booking = await client.query('SELECT id FROM bookings WHERE id = $1 FOR UPDATE', [bookingId]);
+  if (!booking.rows.length) throw settlementError('Group booking was not found.', 'GROUP_PAYMENT_CONFLICT');
+  const locked = await client.query(
+    `SELECT id, customer_id, balance FROM wallets WHERE customer_id = ANY($1::uuid[])
+      ORDER BY customer_id FOR UPDATE`, [ids]
+  );
+  const wallets = new Map(locked.rows.map((row) => [row.customer_id, row]));
+  const orderId = (id) => `GB-${bookingId}-${id}`;
+  const previous = await client.query(
+    `SELECT p.id, p.customer_id, p.amount, p.merchant_order_id, p.status, p.payment_gateway,
+            (SELECT CASE WHEN count(*) = 1 THEN count(*) FILTER (
+                       WHERE wt.amount = p.amount AND wt.reference_id = p.booking_id AND w.customer_id = p.customer_id
+                     ) ELSE 0 END
+               FROM wallet_transactions wt JOIN wallets w ON w.id = wt.wallet_id
+              WHERE wt.payment_id = p.id AND wt.transaction_type = 'DEDUCTION') AS ledger_count
+       FROM payments p WHERE p.booking_id = $1 AND p.payment_type = 'BOOKING'`, [bookingId]
+  );
+  if (previous.rows.length) {
+    const byCustomer = new Map(previous.rows.map((row) => [row.customer_id, row]));
+    const isReplay = previous.rows.length === charges.length && charges.every(({ customerId, amountCents }) => {
+      const payment = byCustomer.get(customerId);
+      return payment?.merchant_order_id === orderId(customerId) && payment.status === 'SUCCESS'
+        && payment.payment_gateway === 'WALLET' && toCents(payment.amount) === amountCents && Number(payment.ledger_count) === 1;
+    });
+    if (!isReplay) throw settlementError('Conflicting group payment records.', 'GROUP_PAYMENT_CONFLICT');
+    return charges.map(({ customerId }) => ({ customerId, paymentId: byCustomer.get(customerId).id }));
+  }
+  if (charges.some(({ customerId, amountCents }) => !wallets.has(customerId) || toCents(wallets.get(customerId).balance) < amountCents)) {
+    throw settlementError('A required wallet has insufficient funds.', 'GROUP_INSUFFICIENT_FUNDS');
+  }
+  const payments = [];
+  for (const { customerId, amountCents } of charges) {
+    const { paymentId } = await recordBookingDebit(client, {
+      walletId: wallets.get(customerId).id, customerId, bookingId, amount: toDecimal(amountCents), orderId: orderId(customerId),
+    });
+    payments.push({ customerId, paymentId });
+  }
+  return payments;
+};
 
 // Controller eken enne 'paid' / 'failed' / 'cancelled' wage lowercase ewa.
 // DB CHECK constraint ekata allow wenne PENDING / SUCCESS / FAILED witharai.
@@ -36,37 +123,8 @@ const toTopup = (row) =>
     createdAt: row.created_at,
   };
 
-// Demo user, customer profile, wallet eka thiyenawa kiyala ensure karanawa.
-// Already thiyenawa nam kisima deyak wenne naha.
-const ensureDemoCustomer = async (client) => {
-  await client.query(
-    `INSERT INTO users (id, name, email, password_hash, user_type)
-     VALUES ($1, 'Demo Customer', 'demo@fitpod.lk', 'demo-hash', 'CUSTOMER')
-     ON CONFLICT (id) DO NOTHING`,
-    [DEMO_USER_ID]
-  );
-
-  await client.query(
-    `INSERT INTO customer_profiles (user_id)
-     VALUES ($1)
-     ON CONFLICT (user_id) DO NOTHING`,
-    [DEMO_USER_ID]
-  );
-
-  await client.query(
-    `INSERT INTO wallets (customer_id, balance)
-     SELECT id, 0 FROM customer_profiles WHERE user_id = $1
-     ON CONFLICT (customer_id) DO NOTHING`,
-    [DEMO_USER_ID]
-  );
-};
-
 // userId = users.id. customer_profiles.id eka hoyaganna.
 const getCustomerId = async (client, userId) => {
-  if (userId === DEMO_USER_ID) {
-    await ensureDemoCustomer(client);
-  }
-
   const r = await client.query(
     'SELECT id FROM customer_profiles WHERE user_id = $1',
     [userId]
@@ -103,10 +161,6 @@ const findTopupByOrderId = async (orderId) => {
 };
 
 const getBalance = async (userId) => {
-  if (userId === DEMO_USER_ID) {
-    await ensureDemoCustomer(pool);
-  }
-
   const result = await pool.query(
     `SELECT w.balance
        FROM wallets w
@@ -123,44 +177,49 @@ const getTransactions = async (userId, limit = 20) => {
   if (!customerId) return [];
 
   const result = await pool.query(
-    `SELECT wt.id,
-            wt.amount,
-            wt.transaction_type,
-            wt.reference_id,
-            wt.description,
-            wt.created_at,
-            p.status AS payment_status,
-            p.merchant_order_id,
-            w.balance AS current_balance
-       FROM wallet_transactions wt
-       JOIN wallets w ON w.id = wt.wallet_id
-       LEFT JOIN payments p ON p.id = wt.payment_id
-      WHERE w.customer_id = $1
-      ORDER BY wt.created_at DESC
-      LIMIT $2`,
+    `WITH entries AS (
+       SELECT wt.id::text AS id, wt.amount, wt.transaction_type,
+              wt.reference_id::text AS reference_id, wt.description, wt.created_at,
+              COALESCE(p.status, 'SUCCESS') AS payment_status, p.booking_id,
+              p.merchant_order_id, CASE WHEN UPPER(wt.transaction_type) IN ('TOPUP','CREDIT')
+                THEN wt.amount ELSE -wt.amount END AS wallet_delta
+         FROM wallet_transactions wt
+         JOIN wallets w ON w.id = wt.wallet_id
+         LEFT JOIN payments p ON p.id = wt.payment_id
+        WHERE w.customer_id = $1
+       UNION ALL
+       SELECT ('card-' || p.id::text), p.amount, 'CARD_BOOKING', p.booking_id::text,
+              'Pod booking ' || p.booking_id::text, COALESCE(p.paid_at, p.created_at),
+              p.status, p.booking_id, p.merchant_order_id, 0::numeric
+         FROM payments p
+        WHERE p.customer_id = $1 AND p.payment_type = 'BOOKING'
+          AND p.payment_gateway = 'PAYHERE'
+     ), balances AS (
+       SELECT e.*, COALESCE(w.balance, 0) - COALESCE(
+         SUM(e.wallet_delta) OVER (ORDER BY e.created_at DESC, e.id DESC
+           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0
+       ) AS balance_after
+       FROM entries e LEFT JOIN wallets w ON w.customer_id = $1
+     )
+     SELECT * FROM balances ORDER BY created_at DESC, id DESC LIMIT $2`,
     [customerId, limit]
   );
 
-  let balanceAfter = Number(result.rows[0]?.current_balance || 0);
-
   return result.rows.map((row) => {
     const amount = Number(row.amount);
-    const isCredit = ['TOPUP', 'CREDIT'].includes(
-      String(row.transaction_type).toUpperCase()
-    );
-    const transaction = {
+    const isCredit = ['TOPUP', 'CREDIT'].includes(String(row.transaction_type).toUpperCase());
+    const isCardBooking = row.transaction_type === 'CARD_BOOKING';
+    return {
       id: String(row.id),
       type: isCredit ? 'credit' : 'debit',
-      title: row.description || (isCredit ? 'Wallet top-up' : 'Wallet payment'),
+      title: isCardBooking ? 'Card payment · Pod booking' : row.description || (isCredit ? 'Wallet top-up' : 'Wallet payment'),
       amount,
       status: String(row.payment_status || 'SUCCESS').toLowerCase(),
       referenceId: row.merchant_order_id || row.reference_id,
+      bookingId: row.booking_id,
       createdAt: row.created_at,
-      balanceAfter,
+      balanceAfter: Number(row.balance_after || 0),
     };
-
-    balanceAfter += isCredit ? -amount : amount;
-    return transaction;
   });
 };
 
@@ -233,7 +292,10 @@ const markTopupStatus = async ({ orderId, status }) => {
 };
 
 module.exports = {
-  DEMO_USER_ID,
+  recordBookingDebit,
+  debitGroupBookingWallets,
+  getBookingWalletEligibility,
+  getExactBookingWalletEligibility,
   createTopup,
   findTopupByOrderId,
   getBalance,

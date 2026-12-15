@@ -1,5 +1,7 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { USER_KEY } from '../config/api';
 import apiClient from '../services/api/apiClient';
 
 const PRESET_AMOUNTS = [500, 1000, 2000, 5000, 10000];
@@ -47,32 +49,44 @@ const INITIAL_TRANSACTIONS = [
 */
 
 const useWalletViewModel = (navigation) => {
-  const [userName] = useState('Nethmi');
-  const [balance, setBalance] = useState(0);
+  const [userName, setUserName] = useState('');
+  const [balance, setBalance] = useState(null);
   const [updatedAt, setUpdatedAt] = useState('');
   const [transactions, setTransactions] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
+  useEffect(() => {
+    AsyncStorage.getItem(USER_KEY)
+      .then((rawUser) => {
+        if (rawUser) setUserName(JSON.parse(rawUser).name || '');
+      })
+      .catch((error) => console.warn('Could not load logged-in user:', error));
+  }, []);
+
   const loadWallet = useCallback(async () => {
     setLoadError('');
+    setIsLoading(true);
     try {
-      const [walletResponse, transactionResponse] = await Promise.all([
+      const [walletResult, transactionResult] = await Promise.allSettled([
         apiClient.get('/wallet'),
         apiClient.get('/wallet/transactions?limit=20'),
       ]);
-      const wallet = walletResponse.data?.data;
-      const rows = transactionResponse.data?.data?.transactions || [];
-
-      setBalance(Number(wallet?.balance || 0));
+      if (walletResult.status === 'rejected') throw walletResult.reason;
+      const value = walletResult.value.data?.data?.balance;
+      if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Could not verify the wallet balance.');
+      setBalance(value);
       setUpdatedAt(new Date().toLocaleString('en-LK', {
         dateStyle: 'medium',
         timeStyle: 'short',
       }));
-      setTransactions(rows.map((item) => ({
+      const rows = transactionResult.status === 'fulfilled' ? transactionResult.value.data?.data?.transactions : null;
+      if (!Array.isArray(rows)) setLoadError('Could not load wallet transactions. Try again.');
+      setTransactions((Array.isArray(rows) ? rows : []).map((item) => ({
         id: item.referenceId || item.id,
         type: item.type,
         title: item.title,
+        bookingId: item.bookingId || null,
         date: new Date(item.createdAt).toLocaleString('en-LK', {
           dateStyle: 'medium',
           timeStyle: 'short',
@@ -82,6 +96,9 @@ const useWalletViewModel = (navigation) => {
         balanceAfter: Number(item.balanceAfter || 0),
       })));
     } catch (error) {
+      setBalance(null);
+      setUpdatedAt('');
+      setTransactions([]);
       setLoadError(error.response?.data?.message || error.message || 'Could not load wallet.');
     } finally {
       setIsLoading(false);

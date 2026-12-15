@@ -1,15 +1,33 @@
-const express = require("express");
-const router = express.Router();
 
+const express = require("express");
 
 const validateRequest = require("../middleware/validateRequest");
 const { loginValidator } = require("../validators/commonValidators");
-const authController = require("../services/authController");
 
-router.post("/register", authController.register);
+const authController = require("../controllers/authController");
+const customerAuth = require("../middleware/customerAuth");
+const { createDirectSocialHandler, createGoogleNonceHandler } = require("../controllers/directSocialController");
 
-router.post("/login", loginValidator, validateRequest, authController.login);
+function createAuthRouter(directSocial = {}) {
+  const router = express.Router();
+  router.post("/register", authController.register);
 
-router.get("/me", authController.getMe);
+  router.post("/login", loginValidator, validateRequest, authController.login);
 
-module.exports = router;
+  router.post("/google/nonce", createGoogleNonceHandler(directSocial));
+  router.post("/google", createDirectSocialHandler("GOOGLE", directSocial));
+  router.post("/facebook", createDirectSocialHandler("FACEBOOK", directSocial));
+  for (const provider of ["google", "facebook"]) {
+    const link = createDirectSocialHandler(provider.toUpperCase(), directSocial, true);
+    router.post(`/${provider}/link`, (req, res, next) => {
+      if (!directSocial.isEnabled?.()) return link(req, res);
+      return customerAuth(req, res, next);
+    }, link);
+  }
+  router.post("/logout", authController.logout);
+  router.get("/me", authController.getMe);
+  return router;
+}
+
+module.exports = createAuthRouter();
+module.exports.createAuthRouter = createAuthRouter;

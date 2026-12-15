@@ -5,56 +5,54 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  SafeAreaView,
   StatusBar,
   KeyboardAvoidingView,
-  Platform, 
+  Platform,
   Alert,
   ActivityIndicator,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
-// .env eke EXPO_PUBLIC_API_URL eka use karanawa, nathnam fallback eka
-const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL ||
-  (Platform.OS === 'web' ? 'http://localhost:5000' : 'http://10.0.2.2:5000');
-
-console.log('API_BASE_URL:', API_BASE_URL);
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Eye, EyeOff } from 'lucide-react-native';
+import { API_BASE_URL } from '../../config/api';
+import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
+import { isAuthSessionRevisionCurrent, reserveAuthSessionRevision } from '../../services/authSessionService';
 
 const RegistrationScreen = ({ navigation }) => {
+  const { establishSession } = useAuthSession();
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  
-  const [userType, setUserType] = useState('CUSTOMER'); 
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
-  
   const [isLoading, setIsLoading] = useState(false);
 
-  
   const phoneRef = useRef(null);
   const emailRef = useRef(null);
   const passwordRef = useRef(null);
   const confirmPasswordRef = useRef(null);
 
   const handleRegister = async () => {
-    if (!fullName.trim() || !email.trim() || !password || !confirmPassword) {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!fullName.trim() || !normalizedEmail || !password || !confirmPassword) {
       Alert.alert('Required Fields', 'Please fill in all required fields.');
       return;
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       Alert.alert('Invalid Email', 'Please enter a valid email address.');
       return;
     }
 
     if (password.length < 8) {
-      Alert.alert('Weak Password', 'Password must contain at least 8 characters.');
+      Alert.alert(
+        'Weak Password',
+        'Password must contain at least 8 characters.'
+      );
       return;
     }
 
@@ -68,41 +66,41 @@ const RegistrationScreen = ({ navigation }) => {
       return;
     }
 
+    if (isLoading) return;
+    const revision = reserveAuthSessionRevision();
     setIsLoading(true);
+
     try {
-      console.log('Registering via:', `${API_BASE_URL}/api/auth/register`);
+      const response = await apiClient.post('/auth/register', {
+        name: fullName.trim(),
+        email: normalizedEmail,
+        password,
+        userType: 'CUSTOMER',
+        phone: phone.trim() || null,
+      }, { validateStatus: () => true });
+      if (!isAuthSessionRevisionCurrent(revision)) return;
 
-      const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          name: fullName.trim(),
-          email: email.trim().toLowerCase(),
-          password: password,
-          userType: 'CUSTOMER',
-          phone: phone.trim() || null,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        Alert.alert('Registration Failed', data.message || 'Something went wrong.');
+      const data = response.data;
+      if (response.status < 200 || response.status >= 300 || data?.success !== true) {
+        const messages = {
+          400: 'Check your registration details and try again.',
+          409: 'Email address already registered.',
+          429: 'Too many attempts. Please try again later.',
+        };
+        Alert.alert('Registration Failed', messages[response.status] || 'FitPod could not create your account. Please try again.');
+        return;
+      }
+      if (!data.data?.token || !data.data?.user) {
+        Alert.alert('Registration Failed', 'Authentication details were not received.');
         return;
       }
 
-      // Success
-      await AsyncStorage.setItem('authToken', data.data.token);
-      await AsyncStorage.setItem('user', JSON.stringify(data.data.user));
-
-      Alert.alert('Success', 'Account created successfully!', [
-        { text: 'OK', onPress: () => navigation.replace('MainTabs') } 
-      ]);
-
-    } catch (error) {
-      console.error(error);
+      await establishSession(data.data.token, data.data.user, true, revision);
+      if (!isAuthSessionRevisionCurrent(revision)) return;
+      Alert.alert('Success', 'Account created successfully!', [{ text: 'OK' }]);
+    } catch {
+      if (!isAuthSessionRevisionCurrent(revision)) return;
+      console.warn('[Auth] Request failed.', { operation: 'registration' });
       Alert.alert('Network Error', 'Could not connect to the server. Please try again.');
     } finally {
       setIsLoading(false);
@@ -110,7 +108,7 @@ const RegistrationScreen = ({ navigation }) => {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-black">
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#000000' }}>
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
 
       <KeyboardAvoidingView
@@ -119,28 +117,42 @@ const RegistrationScreen = ({ navigation }) => {
       >
         <ScrollView
           className="flex-1"
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingBottom: 25 }}
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingHorizontal: 24,
+            paddingBottom: 25,
+          }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-
           {/* Branding */}
           <View className="items-center mt-8 mb-10">
             <View className="flex-row items-center">
-              <Text className="text-white text-4xl font-extrabold tracking-tight">FitPod</Text>
-              <View className="w-2.5 h-2.5 rounded-full bg-[#C6F135] ml-1 mt-5" />
+              <Text className="text-white text-4xl font-extrabold tracking-tight">
+                <Text className="text-[#C6F135]">.</Text>
+                FitPod
+              </Text>
             </View>
-            <Text className="text-[#999999] text-[10px] tracking-[3px] mt-2">YOUR SPACE. YOUR PACE.</Text>
+            <Text className="text-[#999999] text-[10px] tracking-[3px] mt-2">
+              YOUR SPACE. YOUR PACE.
+            </Text>
           </View>
 
+          {/* Heading */}
           <View className="mb-7">
-            <Text className="text-white text-3xl font-bold mb-2">Create Your Account</Text>
-            <Text className="text-[#999999] text-sm">Join FitPod and start your fitness journey.</Text>
+            <Text className="text-white text-3xl font-bold mb-2">
+              Create Your Account
+            </Text>
+            <Text className="text-[#999999] text-sm">
+              Join FitPod and start your fitness journey.
+            </Text>
           </View>
 
           {/* Full Name */}
           <View className="mb-5">
-            <Text className="text-white text-sm font-semibold mb-2">Full Name</Text>
+            <Text className="text-white text-sm font-semibold mb-2">
+              Full Name
+            </Text>
             <View className="h-14 flex-row items-center bg-[#191919] border border-[#333333] rounded-xl px-4">
               <TextInput
                 className="flex-1 text-white text-sm h-full"
@@ -158,7 +170,9 @@ const RegistrationScreen = ({ navigation }) => {
 
           {/* Phone */}
           <View className="mb-5">
-            <Text className="text-white text-sm font-semibold mb-2">Phone Number (Optional)</Text>
+            <Text className="text-white text-sm font-semibold mb-2">
+              Phone Number (Optional)
+            </Text>
             <View className="h-14 flex-row items-center bg-[#191919] border border-[#333333] rounded-xl px-4">
               <TextInput
                 ref={phoneRef}
@@ -177,7 +191,9 @@ const RegistrationScreen = ({ navigation }) => {
 
           {/* Email */}
           <View className="mb-5">
-            <Text className="text-white text-sm font-semibold mb-2">Email Address</Text>
+            <Text className="text-white text-sm font-semibold mb-2">
+              Email Address
+            </Text>
             <View className="h-14 flex-row items-center bg-[#191919] border border-[#333333] rounded-xl px-4">
               <TextInput
                 ref={emailRef}
@@ -188,6 +204,7 @@ const RegistrationScreen = ({ navigation }) => {
                 onChangeText={setEmail}
                 keyboardType="email-address"
                 autoCapitalize="none"
+                autoCorrect={false}
                 returnKeyType="next"
                 blurOnSubmit={false}
                 onSubmitEditing={() => passwordRef.current?.focus()}
@@ -197,7 +214,9 @@ const RegistrationScreen = ({ navigation }) => {
 
           {/* Password */}
           <View className="mb-5">
-            <Text className="text-white text-sm font-semibold mb-2">Password</Text>
+            <Text className="text-white text-sm font-semibold mb-2">
+              Password
+            </Text>
             <View className="h-14 flex-row items-center bg-[#191919] border border-[#333333] rounded-xl px-4">
               <TextInput
                 ref={passwordRef}
@@ -207,19 +226,31 @@ const RegistrationScreen = ({ navigation }) => {
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
                 returnKeyType="next"
                 blurOnSubmit={false}
                 onSubmitEditing={() => confirmPasswordRef.current?.focus()}
               />
-              <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
-                <Text className="text-[#C6F135] text-xs font-semibold">{showPassword ? 'Hide' : 'Show'}</Text>
+              <TouchableOpacity
+                onPress={() => setShowPassword(!showPassword)}
+                activeOpacity={0.7}
+                className="pl-3"
+              >
+                {showPassword ? (
+                  <EyeOff size={22} color="#C6F135" />
+                ) : (
+                  <Eye size={22} color="#C6F135" />
+                )}
               </TouchableOpacity>
             </View>
           </View>
 
           {/* Confirm Password */}
           <View className="mb-5">
-            <Text className="text-white text-sm font-semibold mb-2">Confirm Password</Text>
+            <Text className="text-white text-sm font-semibold mb-2">
+              Confirm Password
+            </Text>
             <View className="h-14 flex-row items-center bg-[#191919] border border-[#333333] rounded-xl px-4">
               <TextInput
                 ref={confirmPasswordRef}
@@ -229,11 +260,21 @@ const RegistrationScreen = ({ navigation }) => {
                 value={confirmPassword}
                 onChangeText={setConfirmPassword}
                 secureTextEntry={!showConfirmPassword}
-                returnKeyType="done" 
-                onSubmitEditing={() => {}} 
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="done"
+                onSubmitEditing={handleRegister}
               />
-              <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)}>
-                <Text className="text-[#C6F135] text-xs font-semibold">{showConfirmPassword ? 'Hide' : 'Show'}</Text>
+              <TouchableOpacity
+                onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                activeOpacity={0.7}
+                className="pl-3"
+              >
+                {showConfirmPassword ? (
+                  <EyeOff size={22} color="#C6F135" />
+                ) : (
+                  <Eye size={22} color="#C6F135" />
+                )}
               </TouchableOpacity>
             </View>
           </View>
@@ -246,19 +287,34 @@ const RegistrationScreen = ({ navigation }) => {
           >
             <View
               className={`w-5 h-5 rounded border items-center justify-center mr-3 mt-0.5 ${
-                acceptedTerms ? 'bg-[#C6F135] border-[#C6F135]' : 'border-[#666666] bg-transparent'
+                acceptedTerms
+                  ? 'bg-[#C6F135] border-[#C6F135]'
+                  : 'border-[#666666] bg-transparent'
               }`}
             >
-              {acceptedTerms && <Text className="text-black text-xs font-bold">✓</Text>}
+              {acceptedTerms && (
+                <Text className="text-black text-xs font-bold">✓</Text>
+              )}
             </View>
+
             <Text className="text-[#999999] text-xs flex-1 leading-5">
-              I agree to the <Text className="text-[#C6F135] font-semibold">Terms & Conditions</Text> and <Text className="text-[#C6F135] font-semibold">Privacy Policy</Text>.
+              I agree to the{' '}
+              <Text className="text-[#C6F135] font-semibold">
+                Terms & Conditions
+              </Text>{' '}
+              and{' '}
+              <Text className="text-[#C6F135] font-semibold">
+                Privacy Policy
+              </Text>
+              .
             </Text>
           </TouchableOpacity>
 
           {/* Submit Button */}
           <TouchableOpacity
-            className={`h-14 rounded-xl flex-row items-center justify-center mb-7 ${isLoading ? 'bg-[#9bbf2a]' : 'bg-[#C6F135]'}`}
+            className={`h-14 rounded-xl flex-row items-center justify-center mb-7 ${
+              isLoading ? 'bg-[#9bbf2a]' : 'bg-[#C6F135]'
+            }`}
             activeOpacity={0.8}
             onPress={handleRegister}
             disabled={isLoading}
@@ -267,20 +323,23 @@ const RegistrationScreen = ({ navigation }) => {
               <ActivityIndicator color="#000000" />
             ) : (
               <>
-                <Text className="text-black font-bold text-base">Create Account</Text>
+                <Text className="text-black font-bold text-base">
+                  Create Account
+                </Text>
                 <Text className="text-black text-xl ml-2">→</Text>
               </>
             )}
           </TouchableOpacity>
 
-          {/* Login Nav */}
+          {/* Login Navigation */}
           <View className="flex-row justify-center items-center mb-8">
-            <Text className="text-[#999999] text-sm">Already have an account? </Text>
+            <Text className="text-[#999999] text-sm">
+              Already have an account?{' '}
+            </Text>
             <TouchableOpacity onPress={() => navigation.navigate('Login')}>
               <Text className="text-[#C6F135] text-sm font-bold">Log In</Text>
             </TouchableOpacity>
           </View>
-
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

@@ -1,0 +1,82 @@
+import { useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { Plus } from 'lucide-react';
+import useInventory from '../../viewmodels/useInventory';
+import { WASTAGE_REASONS } from '../../config/moduleConfig';
+import { dayOffset, fmtDateFull, fmtLKR, fmtNum, sum } from '../../models/inventoryHelpers';
+import { Badge, Button, Card, Field, Modal, PageHeader, StatCard, Table, inputCls } from '../components/ui';
+import { HBarList } from '../components/charts';
+
+function WastageForm({ presetId, onClose }) {
+  const { activeMaterials, actions } = useInventory();
+  const [f, setF] = useState({ materialId: presetId ?? '', qty: '', reason: WASTAGE_REASONS[0], note: '' });
+  const [tried, setTried] = useState(false);
+  const m = activeMaterials.find((x) => x.id === f.materialId);
+  const q = Number(f.qty);
+  const errs = {
+    materialId: !m ? 'Choose a material' : m.stock <= 0 ? 'This material has no stock to discard' : '',
+    qty: !(q > 0) ? 'Enter a quantity' : m && q > m.stock ? `Only ${fmtNum(m.stock)} ${m.unit} in stock` : '',
+  };
+  const save = () => { setTried(true); if (errs.materialId || errs.qty) return; actions.recordWastage(f); onClose(); };
+  return (
+    <Modal size="sm" title="Record wastage" subtitle="Discarded stock is removed from inventory." onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save}>Record wastage</Button></>}>
+      <div className="space-y-4">
+        <Field label="Material" error={tried ? errs.materialId : ''}>
+          <select className={inputCls} value={f.materialId} onChange={(e) => setF({ ...f, materialId: e.target.value })}>
+            <option value="">Choose material</option>{activeMaterials.map((x) => <option key={x.id} value={x.id}>{x.name} ({fmtNum(x.stock)} {x.unit})</option>)}
+          </select>
+        </Field>
+        <Field label={`Quantity wasted${m ? ` (${m.unit})` : ''}`} error={tried ? errs.qty : ''}>
+          <input type="number" min="0" step="any" className={inputCls} value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} />
+        </Field>
+        <Field label="Reason"><select className={inputCls} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })}>{WASTAGE_REASONS.map((r) => <option key={r}>{r}</option>)}</select></Field>
+        <Field label="Note" hint="Optional"><input className={inputCls} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+        {m && q > 0 && !errs.qty && <p className="text-xs text-adm-muted">Estimated loss <b className="text-adm-red">{fmtLKR(q * m.unitCost, 2)}</b> · stock after: {fmtNum(m.stock - q)} {m.unit}</p>}
+      </div>
+    </Modal>
+  );
+}
+
+export default function WastagePage() {
+  const loc = useLocation();
+  const { wastage, materials } = useInventory();
+  const [form, setForm] = useState(() => (loc.state?.open ? { id: loc.state.materialId } : null));
+  const [reason, setReason] = useState('All');
+  const nameOf = (id) => materials.find((m) => m.id === id);
+
+  const month = wastage.filter((w) => w.date >= dayOffset(-29));
+  const byReason = {}; const byMat = {};
+  month.forEach((w) => { byReason[w.reason] = (byReason[w.reason] || 0) + w.cost; byMat[nameOf(w.materialId)?.name] = (byMat[nameOf(w.materialId)?.name] || 0) + w.cost; });
+  const toList = (o) => Object.entries(o).map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+  const reasons = toList(byReason); const mats = toList(byMat);
+  const rows = wastage.filter((w) => reason === 'All' || w.reason === reason);
+
+  return (
+    <div>
+      <PageHeader eyebrow="Inventory" title="Wastage" subtitle="Track discarded ingredients so you can see what waste costs." actions={<Button variant="primary" icon={Plus} onClick={() => setForm({})}>Record wastage</Button>} />
+      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Waste cost · 30 days" value={fmtLKR(sum(month, (w) => w.cost))} note={`${month.length} entries`} tone="muted" />
+        <StatCard label="Most common reason" value={reasons[0]?.label ?? '—'} note={reasons[0] ? fmtLKR(reasons[0].value) : ''} tone="muted" />
+        <StatCard label="Costliest material" value={mats[0]?.label ?? '—'} note={mats[0] ? fmtLKR(mats[0].value) : ''} tone="muted" />
+        <StatCard label="Today" value={fmtLKR(sum(wastage.filter((w) => w.date === dayOffset(0)), (w) => w.cost))} note="Wastage cost today" tone="muted" />
+      </div>
+      <div className="grid gap-4 xl:grid-cols-3">
+        <Card className="xl:col-span-2" flush title="Wastage history" action={<select aria-label="Reason" className={`${inputCls} w-auto py-1.5`} value={reason} onChange={(e) => setReason(e.target.value)}><option>All</option>{WASTAGE_REASONS.map((r) => <option key={r}>{r}</option>)}</select>}>
+          <Table
+            rows={rows} empty="No wastage recorded."
+            columns={[
+              { key: 'd', header: 'Date', render: (w) => fmtDateFull(w.date) },
+              { key: 'm', header: 'Material', render: (w) => <div><p className="font-semibold">{nameOf(w.materialId)?.name}</p>{w.note && <p className="text-[11px] text-adm-muted">{w.note}</p>}</div> },
+              { key: 'q', header: 'Quantity', align: 'right', render: (w) => `${fmtNum(w.qty)} ${nameOf(w.materialId)?.unit}` },
+              { key: 'r', header: 'Reason', render: (w) => <Badge tone={w.reason === 'Expired' ? 'red' : 'amber'}>{w.reason}</Badge> },
+              { key: 'c', header: 'Cost', align: 'right', render: (w) => fmtLKR(w.cost) },
+            ]}
+          />
+        </Card>
+        <Card title="Cost by reason" subtitle="Last 30 days"><HBarList items={reasons} format={fmtLKR} empty="No wastage in this period" /></Card>
+      </div>
+      {form && <WastageForm presetId={form.id} onClose={() => setForm(null)} />}
+    </div>
+  );
+}

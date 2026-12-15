@@ -1,175 +1,501 @@
-import { useState, useMemo } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import apiClient from '../services/api/apiClient';
+import { getBookingTimeSelection, indexBookingTimes, isPermittedDuration } from './bookingTimeOptions';
 
-const HOURLY_RATE = 2000;
-const OPEN_HOUR = 4;
-const SLOT_INTERVAL = 75;
-const CLEANING_MINUTES = 15;
+const BOOKING_TIME_ZONE = 'Asia/Colombo';
+const BookingStateContext = createContext(null);
+const EMPTY_OPTIONS = [];
 
-const useBookingViewModel = (initialBooking = {}) => {
-  const [selectedDate, setSelectedDate] = useState(
-    initialBooking.selectedDate
-      ? new Date(initialBooking.selectedDate)
-      : new Date()
-  );
+const logLoadError = (resource, requestPath, error, response) => {
+  if (typeof __DEV__ !== 'undefined' && !__DEV__) return;
 
-  const [selectedTime, setSelectedTime] = useState(
-    initialBooking.selectedTime
-      ? new Date(initialBooking.selectedTime)
-      : new Date()
-  );
+  const baseUrl = error.config?.baseURL || apiClient.defaults.baseURL || '';
+  const configuredPath = error.config?.url || requestPath;
+  const requestUrl = `${baseUrl.replace(/\/+$/, '')}/${configuredPath.replace(/^\/+/, '')}`;
+  console.error(`Failed to load ${resource}.`, {
+    requestUrl,
+    status: error.response?.status ?? response?.status ?? null,
+    backendError: error.response?.data ?? response?.data ?? null,
+    message: error.message,
+  });
+};
 
-  const [duration, setDuration] = useState(
-    initialBooking.duration || 2
-  );
+const formatDateInColombo = (date) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: BOOKING_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+};
 
-  const [bookingType, setBookingType] = useState(
-    initialBooking.bookingType || 'Individual'
-  );
+// The calendar deals in civil dates. Keep that date key separate from the Date
+// object used by the existing calendar UI so device timezone offsets cannot
+// change the date sent to the backend.
+const formatCalendarDate = (date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
+const dateFromKey = (dateKey) => {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return new Date(year, month - 1, day);
+};
+
+const useBookingState = () => {
+  const initialDateKey = formatDateInColombo(new Date());
+  const initialDate = dateFromKey(initialDateKey);
+  const [selectedDate, setSelectedDate] = useState(initialDate);
+  const [selectedDateKey, setSelectedDateKey] = useState(initialDateKey);
+  const [selectedTime, setSelectedTime] = useState(null);
+  const [selectedDurationId, setSelectedDurationId] = useState(null);
+  const [selectedPodId, setSelectedPodId] = useState(null);
+  const [bookingType, setBookingType] = useState('Individual');
   const [currentMonth, setCurrentMonth] = useState(
-    new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
+    new Date(initialDate.getFullYear(), initialDate.getMonth(), 1)
+  );
+  const [durations, setDurations] = useState([]);
+  const [durationsLoading, setDurationsLoading] = useState(true);
+  const [durationsError, setDurationsError] = useState(null);
+  const [pods, setPods] = useState([]);
+  const [podsLoading, setPodsLoading] = useState(true);
+  const [podsError, setPodsError] = useState(null);
+  const [availability, setAvailability] = useState(null);
+  const [clockTick, setClockTick] = useState(0);
+  const [availabilityRefreshKey, setAvailabilityRefreshKey] = useState(0);
+  const stateRef = useRef({});
+  const durationsRef = useRef([]);
+  const pendingLegacyDurationMinutesRef = useRef(null);
+  const availabilityLoadingRef = useRef(false);
+  const availabilityRefreshPendingRef = useRef(false);
+  const availabilityKey = `${selectedDateKey}:${selectedPodId}:${availabilityRefreshKey}`;
+  const canLoadAvailability = Boolean(selectedPodId && durations.length
+    && !podsLoading && !durationsLoading && !podsError && !durationsError);
+  const currentAvailability = canLoadAvailability && availability?.key === availabilityKey ? availability : null;
+  const availabilityLoading = canLoadAvailability && !currentAvailability;
+  const availabilityError = currentAvailability?.error || null;
+
+  const selectedDuration = useMemo(
+    () => durations.find((item) => item.id === selectedDurationId) || null,
+    [durations, selectedDurationId]
+  );
+  const selectedPod = useMemo(
+    () => pods.find((item) => item.id === selectedPodId) || null,
+    [pods, selectedPodId]
   );
 
-  const totalPrice = duration * HOURLY_RATE;
+  useEffect(() => {
+    durationsRef.current = durations;
+  }, [durations]);
 
-  const formatDate = (date) =>
-    date.toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
+  useEffect(() => {
+    stateRef.current = {
+      selectedDateKey,
+      selectedTime,
+      selectedDurationId,
+      selectedPodId,
+      bookingType,
+    };
+  }, [selectedDateKey, selectedTime, selectedDurationId, selectedPodId, bookingType]);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadDurations = async () => {
+      let response;
+      try {
+        setDurationsLoading(true);
+        setDurationsError(null);
+        response = await apiClient.get('/bookings/durations');
+        if (!response.data?.success) throw new Error('Duration request was unsuccessful.');
+        if (!Array.isArray(response.data?.data)) {
+          throw new Error('Duration response data must be an array.');
+        }
+        if (!active) return;
+
+        const result = response.data.data.filter(isPermittedDuration);
+        durationsRef.current = result;
+        setDurations(result);
+        const pendingDuration = result.find(
+          (item) => Number(item.durationMinutes) === pendingLegacyDurationMinutesRef.current
+        );
+        pendingLegacyDurationMinutesRef.current = null;
+        setSelectedDurationId((current) => result.find((item) => item.id === current)?.id
+          || pendingDuration?.id
+          || result.find((item) => item.durationMinutes === 120)?.id
+          || result[0]?.id
+          || null);
+      } catch (error) {
+        logLoadError('booking durations', '/bookings/durations', error, response);
+        if (active) {
+          durationsRef.current = [];
+          setDurations([]);
+          setSelectedDurationId(null);
+          setDurationsError('Unable to load booking durations. Please try again.');
+        }
+      } finally {
+        if (active) setDurationsLoading(false);
+      }
+    };
+
+    loadDurations();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadPods = async () => {
+      let response;
+      try {
+        setPodsLoading(true);
+        setPodsError(null);
+        response = await apiClient.get('/pods');
+        if (!response.data?.success) throw new Error('Pod request was unsuccessful.');
+        if (!Array.isArray(response.data?.data)) {
+          throw new Error('Pod response data must be an array.');
+        }
+        if (!active) return;
+
+        const eligiblePods = response.data.data
+          .filter((pod) => pod.status !== 'MAINTENANCE' && pod.isAvailable !== false);
+        setPods(eligiblePods);
+        setSelectedPodId((current) => eligiblePods.find((pod) => pod.id === current)?.id
+          || eligiblePods[0]?.id
+          || null);
+      } catch (error) {
+        logLoadError('pods', '/pods', error, response);
+        if (active) {
+          setPods([]);
+          setSelectedPodId(null);
+          setPodsError('Unable to load pods. Please try again.');
+        }
+      } finally {
+        if (active) setPodsLoading(false);
+      }
+    };
+
+    loadPods();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!canLoadAvailability) {
+      availabilityLoadingRef.current = false;
+      availabilityRefreshPendingRef.current = false;
+      return undefined;
+    }
+
+    let active = true;
+    const controller = new AbortController();
+
+    const loadAvailability = async () => {
+      availabilityLoadingRef.current = true;
+      availabilityRefreshPendingRef.current = false;
+      try {
+        const responses = await Promise.all(durations.map((duration) => apiClient.get('/bookings/availability', {
+          params: { date: selectedDateKey, podId: selectedPodId, durationId: duration.id },
+          signal: controller.signal,
+        })));
+        if (!active) return;
+        if (responses.some((response) => !response.data?.success)) throw new Error('Availability request was unsuccessful.');
+
+        const nextAvailability = Object.fromEntries(responses.map((response, index) => [
+          durations[index].id,
+          response.data.data,
+        ]));
+        const serverTime = Date.parse(responses[0]?.headers?.date);
+        setAvailability({
+          key: availabilityKey,
+          byDuration: nextAvailability,
+          byStart: indexBookingTimes(durations, nextAvailability),
+          clockOffset: Number.isFinite(serverTime) ? serverTime - Date.now() : 0,
+        });
+      } catch (error) {
+        if (active && error.name !== 'CanceledError' && error.name !== 'AbortError') {
+          setAvailability({ key: availabilityKey, error: 'Unable to load availability. Please try again.' });
+        }
+      } finally {
+        if (active) {
+          availabilityLoadingRef.current = false;
+        }
+      }
+    };
+
+    loadAvailability();
+    return () => {
+      active = false;
+      controller.abort();
+      availabilityLoadingRef.current = false;
+    };
+  }, [availabilityKey, canLoadAvailability, selectedDateKey, selectedPodId, durations]);
+
+  const clockOffset = currentAvailability?.clockOffset || 0;
+  const byStart = currentAvailability?.byStart;
+  const startOptions = useMemo(() => {
+    const now = Date.now() + clockOffset;
+    return byStart ? [...byStart.keys()].filter((start) => start > now).map((start) => new Date(start)) : [];
+  }, [byStart, clockOffset, clockTick]);
+  const nextStart = startOptions[0]?.getTime();
+  useEffect(() => {
+    if (nextStart === undefined) return undefined;
+    const timeout = Math.min(2147483647, Math.max(1, nextStart - (Date.now() + clockOffset)));
+    const timer = setTimeout(() => setClockTick((tick) => tick + 1), timeout);
+    return () => clearTimeout(timer);
+  }, [nextStart, clockOffset, clockTick]);
+
+  const selectedStart = selectedTime?.getTime();
+  const endOptions = selectedStart > Date.now() + clockOffset ? byStart?.get(selectedStart) || EMPTY_OPTIONS : EMPTY_OPTIONS;
+  const selectedSlot = endOptions.find((option) => option.duration.id === selectedDurationId)?.slot || null;
+  const isSelectedSlotCurrent = () => Boolean(selectedSlot && selectedStart > Date.now() + clockOffset
+    && !availabilityRefreshPendingRef.current && !availabilityLoadingRef.current);
+  const slots = currentAvailability?.byDuration?.[selectedDurationId]?.slots || [];
+  const changeoverDurationMinutes = Number(currentAvailability?.byDuration?.[selectedDurationId]?.changeoverDurationMinutes || 0);
+
+  const endTime = selectedSlot ? new Date(selectedSlot.endTime) : null;
+  const cleaningEndTime = useMemo(() => {
+    if (!endTime) return null;
+    return new Date(endTime.getTime() + changeoverDurationMinutes * 60000);
+  }, [endTime, changeoverDurationMinutes]);
+  const duration = selectedDuration ? selectedDuration.durationMinutes / 60 : null;
+  const totalPrice = selectedSlot?.price ?? null;
+
+  const refreshAvailability = useCallback(() => {
+    if (availabilityLoadingRef.current) return;
+    if (availabilityRefreshPendingRef.current) return;
+
+    const current = stateRef.current;
+    if (!current.selectedPodId || !current.selectedDurationId) return;
+    availabilityRefreshPendingRef.current = true;
+    setAvailabilityRefreshKey((value) => value + 1);
+  }, []);
+
+  const syncBookingParams = useCallback((params = {}) => {
+    const current = stateRef.current;
+    const incomingDate = params.selectedDateKey
+      || (params.selectedDate ? formatDateInColombo(new Date(params.selectedDate)) : null);
+
+    if (incomingDate && incomingDate !== current.selectedDateKey) {
+      setSelectedDateKey(incomingDate);
+      setSelectedDate(dateFromKey(incomingDate));
+      setCurrentMonth((month) => {
+        const nextDate = dateFromKey(incomingDate);
+        return new Date(nextDate.getFullYear(), nextDate.getMonth(), 1);
+      });
+      setSelectedTime(null);
+      setAvailability(null);
+    }
+
+    if (params.durationId && params.durationId !== current.selectedDurationId) {
+      setSelectedDurationId(params.durationId);
+      setSelectedTime(null);
+    } else if (!params.durationId && (params.durationMinutes || params.duration)) {
+      const minutes = Number(params.durationMinutes)
+        || Number(params.duration) * 60;
+      const durationMatch = durationsRef.current.find(
+        (item) => Number(item.durationMinutes) === minutes
+      );
+      if (!durationMatch) pendingLegacyDurationMinutesRef.current = minutes;
+      if (durationMatch && durationMatch.id !== current.selectedDurationId) {
+        setSelectedDurationId(durationMatch.id);
+        setSelectedTime(null);
+      }
+    }
+
+    const incomingPodId = params.selectedPodId || params.selectedPod?.id;
+    if (incomingPodId && incomingPodId !== current.selectedPodId) {
+      setSelectedPodId(incomingPodId);
+      setSelectedTime(null);
+      setAvailability(null);
+    }
+
+    if (params.selectedTime) {
+      const incomingTime = new Date(params.selectedTime);
+      if (!Number.isNaN(incomingTime.getTime())
+        && incomingTime.getTime() !== current.selectedTime?.getTime()) {
+        setSelectedTime(incomingTime);
+      }
+    }
+
+    if (params.bookingType && params.bookingType !== current.bookingType) {
+      setBookingType(params.bookingType);
+    }
+  }, []);
+
+  const formatDate = (date, options) => {
+    if (!date) return '';
+    return date.toLocaleDateString('en-GB', options || {
+      day: '2-digit', month: 'short', year: 'numeric',
     });
+  };
 
-  const formatTime = (date) =>
-    date.toLocaleTimeString('en-US', {
+  const formatTime = (date) => {
+    if (!date) return '--:--';
+    return new Date(date).toLocaleTimeString('en-US', {
       hour: '2-digit',
       minute: '2-digit',
       hour12: true,
+      timeZone: BOOKING_TIME_ZONE,
     });
+  };
 
-  // Calculate booking and cleaning end times
-  const endTime = useMemo(() => {
-    const end = new Date(selectedTime);
+  const getPaymentNavigationParams = () => ({
+    selectedPod,
+    selectedPodId,
+    selectedDate: formatDate(selectedDate, {
+      day: '2-digit', month: '2-digit', year: 'numeric',
+    }),
+    selectedDateKey,
+    selectedTime: selectedTime ? formatTime(selectedTime) : null,
+    startTime: selectedSlot?.startTime || null,
+    endTime: selectedSlot?.endTime || null,
+    sessionEndTime: cleaningEndTime?.toISOString() || null,
+    duration,
+    durationId: selectedDuration?.id || null,
+    durationMinutes: selectedDuration?.durationMinutes || null,
+    durationLabel: selectedDuration?.displayLabel || null,
+    bookingType,
+    totalPrice,
+    currency: selectedSlot?.currency || null,
+    selectedSlot,
+  });
 
-    end.setMinutes(
-      end.getMinutes() +
-      duration * 60 +
-      (duration - 1) * CLEANING_MINUTES
-    );
-
-    return end;
-  }, [selectedTime, duration]);
-
-  const cleaningEndTime = useMemo(() => {
-    const end = new Date(endTime);
-    end.setMinutes(end.getMinutes() + CLEANING_MINUTES);
-    return end;
-  }, [endTime]);
-
-  // Generate fixed booking slots
-  const timeSlots = useMemo(() => {
-    const slots = [];
-    const midnight = new Date(selectedDate);
-    midnight.setHours(24, 0, 0, 0);
-
-    const now = new Date();
-    const isToday =
-      selectedDate.toDateString() === now.toDateString();
-
-    const slot = new Date(selectedDate);
-    slot.setHours(OPEN_HOUR, 0, 0, 0);
-
-    while (slot < midnight) {
-      const candidate = new Date(slot);
-
-      const totalMinutes = duration * SLOT_INTERVAL;
-
-      const availableUntil = new Date(candidate);
-      availableUntil.setMinutes(
-        availableUntil.getMinutes() + totalMinutes
-      );
-
-      const isFuture = !isToday || candidate > now;
-
-      if (availableUntil <= midnight && isFuture) {
-        slots.push(candidate);
-      }
-
-      slot.setMinutes(slot.getMinutes() + SLOT_INTERVAL);
-    }
-
-    return slots;
-  }, [selectedDate, duration]);
-
-  const selectedSlotIsValid = useMemo(
-    () =>
-      timeSlots.some(
-        (time) =>
-          time.getHours() === selectedTime.getHours() &&
-          time.getMinutes() === selectedTime.getMinutes()
-      ),
-    [timeSlots, selectedTime]
-  );
-
-  // Calendar functions
   const changeMonth = (direction) => {
-    setCurrentMonth((previous) => {
-      const next = new Date(previous);
-      next.setMonth(next.getMonth() + direction);
-      return next;
-    });
+    setCurrentMonth((previous) => new Date(
+      previous.getFullYear(), previous.getMonth() + direction, 1
+    ));
   };
 
   const selectDate = (date) => {
-    setSelectedDate(date);
-
-    const firstSlot = new Date(date);
-    firstSlot.setHours(OPEN_HOUR, 0, 0, 0);
-
-    setSelectedTime(firstSlot);
-    setCurrentMonth(
-      new Date(date.getFullYear(), date.getMonth(), 1)
-    );
+    const dateKey = formatCalendarDate(date);
+    if (dateKey === selectedDateKey) return;
+    setSelectedDate(dateFromKey(dateKey));
+    setSelectedDateKey(dateKey);
+    setSelectedTime(null);
+    setAvailability(null);
+    setCurrentMonth(new Date(date.getFullYear(), date.getMonth(), 1));
   };
 
-  const selectTime = (time) => {
-    setSelectedTime(new Date(time));
+  const selectTime = useCallback((value) => {
+    const startTime = new Date(value?.startTime || value);
+    const start = startTime.getTime();
+    const ends = byStart?.get(start);
+    if (!ends?.length || start <= Date.now() + clockOffset || availabilityRefreshPendingRef.current) return;
+    setSelectedTime((current) => current?.getTime() === start ? current : startTime);
+    setSelectedDurationId((current) => ends.some((option) => option.duration.id === current)
+      ? current : ends[0].duration.id);
+  }, [byStart, clockOffset]);
+
+  const reconcileBookingTime = useCallback(() => {
+    if (!byStart || availabilityRefreshPendingRef.current || availabilityLoadingRef.current) return;
+    const choice = getBookingTimeSelection(byStart, Date.now() + clockOffset, selectedStart, selectedDurationId);
+    if (!choice) {
+      if (selectedStart !== undefined) setSelectedTime(null);
+      return;
+    }
+    if (choice.start !== selectedStart) setSelectedTime(new Date(choice.start));
+    if (choice.end.duration.id !== selectedDurationId) setSelectedDurationId(choice.end.duration.id);
+  }, [byStart, clockOffset, clockTick, selectedStart, selectedDurationId]);
+
+  const clearSelectedTime = useCallback(() => setSelectedTime(null), []);
+  const selectDuration = (durationId) => {
+    if (!durationsRef.current.some((option) => option.id === durationId)) return;
+    setSelectedDurationId(durationId);
+    setSelectedTime(null);
   };
-
-  const selectDuration = (hours) => {
-    setDuration(hours);
-
-    const firstSlot = new Date(selectedDate);
-    firstSlot.setHours(OPEN_HOUR, 0, 0, 0);
-
-    setSelectedTime(firstSlot);
+  const selectEndTime = (durationId) => {
+    if (!availabilityRefreshPendingRef.current && selectedStart > Date.now() + clockOffset
+      && endOptions.some((option) => option.duration.id === durationId)) {
+      setSelectedDurationId(durationId);
+    }
   };
-
-  const selectBookingType = (type) => {
-    setBookingType(type);
+  const selectPod = (podId) => {
+    if (podId === selectedPodId) return;
+    setSelectedPodId(podId);
+    setSelectedTime(null);
+    setAvailability(null);
   };
+  const selectBookingType = (type) => setBookingType(type);
 
   return {
     selectedDate,
+    selectedDateKey,
     selectedTime,
+    selectedSlot,
+    selectedPod,
+    selectedPodId,
+    pods,
+    selectedDuration,
+    selectedDurationId,
+    durations,
+    durationsLoading,
+    durationsError,
+    podsLoading,
+    podsError,
+    availabilityLoading,
+    availabilityError,
+    slots,
+    startOptions,
+    has60MinuteStart: startOptions.some((start) => byStart.get(start.getTime()).some(
+      (option) => Number(option.duration.durationMinutes) === 60
+    )),
+    endOptions,
+    timeSlots: slots,
     duration,
     bookingType,
     currentMonth,
-
     totalPrice,
+    totalCurrency: selectedSlot?.currency || 'LKR',
     endTime,
     cleaningEndTime,
-    timeSlots,
-    selectedSlotIsValid,
-
+    changeoverDurationMinutes,
+    selectedSlotIsValid: !!selectedSlot,
+    isSelectedSlotCurrent,
+    reconcileBookingTime,
     formatDate,
     formatTime,
-
+    getPaymentNavigationParams,
     changeMonth,
     selectDate,
     selectTime,
+    clearSelectedTime,
     selectDuration,
+    selectEndTime,
+    selectPod,
     selectBookingType,
+    handleDateChange: selectDate,
+    handleDurationChange: selectDuration,
+    handleTimeSelect: selectTime,
+    setBookingType,
+    syncBookingParams,
+    refreshAvailability,
   };
+};
+
+export const BookingStateProvider = ({ children }) => (
+  <BookingStateContext.Provider value={useBookingState()}>
+    {children}
+  </BookingStateContext.Provider>
+);
+
+const useBookingViewModel = () => {
+  const state = useContext(BookingStateContext);
+  if (!state) {
+    throw new Error('useBookingViewModel must be used inside BookingStateProvider.');
+  }
+  return state;
 };
 
 export default useBookingViewModel;

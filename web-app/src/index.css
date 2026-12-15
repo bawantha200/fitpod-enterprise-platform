@@ -1,5 +1,25 @@
+
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
 @import "tailwindcss";
+
+@theme {
+  --color-adm-side: #101010;
+  --color-adm-card: #171717;
+  --color-adm-chip: #202020;
+  --color-adm-panel: #242424;
+  --color-adm-line: #303030;
+  --color-adm-muted: #a0a0a0;
+
+  --color-adm-lime: #b6ff00;
+  --color-adm-green: #52d98b;
+  --color-adm-green-bg: #193323;
+  --color-adm-orange: #ffaf55;
+  --color-adm-amber-bg: #392b19;
+  --color-adm-red: #ff6464;
+  --color-adm-red-bg: #3a2020;
+  --color-adm-bar: #526d24;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -17,6 +37,8 @@ body {
   margin: 0;
   padding: 0;
   font-family: 'Inter', sans-serif;
+  background: #101010;
+  color: #ffffff;
 }
 
 #root {

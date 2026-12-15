@@ -2,14 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import apiClient from '../../shared/services/api/apiClient';
 
 const PRESET_AMOUNTS = [500, 1000, 2000, 5000, 10000];
+const MIN_TOPUP = 1;
 const MAX_TOPUP = 1000000;
 const POLL_INTERVAL_MS = 1500;
 const POLL_MAX_TRIES = 20;
 
 const getData = (response) => response.data?.data;
 
-const getErrorMessage = (error) =>
-  error.response?.data?.message || error.message || 'Something went wrong.';
+const getErrorMessage = (error) => {
+  if (error.response?.status === 401) return 'Your session has expired. Please sign in again.';
+  if (!error.response && (error.code === 'ERR_NETWORK' || error.message === 'Network Error')) {
+    return 'Cannot connect to FitPod right now. Check your connection and try again.';
+  }
+  if (error.response?.status === 400) return error.response.data?.message || 'Check the amount and try again.';
+  if (error.response?.status >= 500) return 'FitPod could not complete this request. Please try again shortly.';
+  return error.response?.data?.message || 'Something went wrong. Please try again.';
+};
 
 const clearPaymentQuery = () => {
   const url = new URL(window.location.href);
@@ -26,14 +34,17 @@ const useWalletViewModel = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(null);
+  const [receipt, setReceipt] = useState(null);
+  const [isReviewing, setIsReviewing] = useState(false);
   const handledPaymentRef = useRef(false);
 
   const loadWallet = useCallback(async () => {
+    setIsLoading(true);
     setError('');
     try {
       const [walletResponse, transactionsResponse] = await Promise.all([
         apiClient.get('/wallet'),
-        apiClient.get('/wallet/transactions?limit=20'),
+        apiClient.get('/wallet/transactions?limit=100'),
       ]);
 
       const wallet = getData(walletResponse);
@@ -48,7 +59,8 @@ const useWalletViewModel = () => {
   }, []);
 
   useEffect(() => {
-    loadWallet();
+    const timer = window.setTimeout(loadWallet, 0);
+    return () => window.clearTimeout(timer);
   }, [loadWallet]);
 
   useEffect(() => {
@@ -62,12 +74,14 @@ const useWalletViewModel = () => {
     handledPaymentRef.current = true;
 
     if (paymentResult === 'cancel') {
-      setNotice({
-        type: 'info',
-        text: 'Checkout was cancelled. Your wallet has not been charged.',
-      });
       clearPaymentQuery();
-      loadWallet();
+      window.setTimeout(() => {
+        setNotice({
+          type: 'info',
+          text: 'Checkout was cancelled. Your wallet has not been charged.',
+        });
+        loadWallet();
+      }, 0);
       return undefined;
     }
 
@@ -91,6 +105,7 @@ const useWalletViewModel = () => {
 
           if (topup?.status === 'paid') {
             await loadWallet();
+            setReceipt({ orderId: topup.orderId, amount: Number(topup.amount), newBalance: Number(topup.newBalance) });
             setNotice({
               type: 'success',
               text: `Rs. ${Number(topup.amount).toLocaleString('en-LK', {
@@ -106,6 +121,7 @@ const useWalletViewModel = () => {
               type: 'error',
               text: 'PayHere did not complete this payment. You have not been charged.',
             });
+            await loadWallet();
             clearPaymentQuery();
             return;
           }
@@ -146,14 +162,15 @@ const useWalletViewModel = () => {
 
   const startPayHereCheckout = useCallback(async () => {
     const amount = Number(amountText);
-    if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_TOPUP) {
-      setError(`Enter an amount from Rs. 1 to Rs. ${MAX_TOPUP.toLocaleString('en-LK')}.`);
+    if (!Number.isFinite(amount) || amount < MIN_TOPUP || amount > MAX_TOPUP) {
+      setError(`Enter an amount from Rs. ${MIN_TOPUP.toLocaleString('en-LK')} to Rs. ${MAX_TOPUP.toLocaleString('en-LK')}.`);
       return;
     }
 
     setError('');
     setNotice(null);
     setIsSubmitting(true);
+    setIsReviewing(false);
 
     try {
       const response = await apiClient.post('/wallet/topups', {
@@ -211,7 +228,19 @@ const useWalletViewModel = () => {
     } catch (checkoutError) {
       setError(getErrorMessage(checkoutError));
       setIsSubmitting(false);
+      setIsReviewing(false);
     }
+  }, [amountText]);
+
+  const openPaymentReview = useCallback(() => {
+    const amount = Number(amountText);
+    if (!Number.isFinite(amount) || amount < MIN_TOPUP || amount > MAX_TOPUP) {
+      setError(`Enter an amount from Rs. ${MIN_TOPUP.toLocaleString('en-LK')} to Rs. ${MAX_TOPUP.toLocaleString('en-LK')}.`);
+      return;
+    }
+    setError('');
+    setReceipt(null);
+    setIsReviewing(true);
   }, [amountText]);
 
   const formatPrice = useCallback(
@@ -232,11 +261,15 @@ const useWalletViewModel = () => {
     isSubmitting,
     error,
     notice,
+    receipt,
+    isReviewing,
+    setIsReviewing,
     formatPrice,
     loadWallet,
     selectPreset,
     handleAmountChange,
     startPayHereCheckout,
+    openPaymentReview,
   };
 };
 
