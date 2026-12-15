@@ -16,6 +16,7 @@ const requireAdminAuth = require('./middleware/requireAdminAuth');
 const { createDirectSocialComposition } = require("./services/directSocialComposition");
 const walletRoutes = require("./routes/walletRoutes");
 const bookingRoutes = require("./routes/bookingRoutes");
+const cafeRoutes = require("./routes/cafeRoutes");
 const friendRoutes = require("./routes/friendRoutes");
 const groupBookingRoutes = require("./routes/groupBookingRoutes");
 const podRoutes = require("./routes/podRoutes");
@@ -155,6 +156,7 @@ app.get("/api/health", async (req, res, next) => {
 app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth }));
 app.use("/api/wallet", walletRoutes);
 app.use("/api/bookings", bookingRoutes);
+app.use("/api/cafe", cafeRoutes);
 app.use("/api/friends", friendRoutes);
 
 app.use("/api/group-bookings", groupBookingRoutes);

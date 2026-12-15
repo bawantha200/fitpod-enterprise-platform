@@ -37,6 +37,15 @@ import UnavailableTabScreen from '../views/screens/UnavailableTabScreen';
 import { useAuthSession } from '../viewmodels/AuthSessionProvider';
 import { BookingStateProvider } from '../viewmodels/useBookingViewModel';
 
+// Cafe screens (Module 04)
+import CafeScreen from '../views/screens/CafeScreen';
+import CafeItemDetailsScreen from '../views/screens/CafeItemDetailsScreen';
+import CafeCartScreen from '../views/screens/CafeCartScreen';
+import CafeOrderTrackingScreen from '../views/screens/CafeOrderTrackingScreen';
+import CafeReviewPaymentScreen from '../views/screens/CafeReviewPaymentScreen';
+import CafeOrderSuccessScreen from '../views/screens/CafeOrderSuccessScreen';
+import CafeOrdersScreen from '../views/screens/CafeOrdersScreen';
+
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 const BookingHistoryStack = createNativeStackNavigator();
@@ -115,7 +124,7 @@ const MainTabs = () => {
 
         <Tab.Screen
           name="Cafe"
-          component={UnavailableTabScreen}
+          component={CafeScreen}
         />
 
         <Tab.Screen
@@ -229,6 +238,29 @@ const AppNavigator = () => {
             name="AccessPass"
             component={AccessPassScreen}
           />
+          
+          
+          {/* Cafe screens that open on top of the tabs (no bottom nav bar) */}
+          <Stack.Screen 
+              name="CafeItemDetails" 
+              component={CafeItemDetailsScreen} />
+          <Stack.Screen 
+              name="CafeCart" 
+              component={CafeCartScreen} />
+          <Stack.Screen 
+              name="CafeOrderTracking" 
+              component={CafeOrderTrackingScreen} />
+          <Stack.Screen 
+              name="CafeReviewPayment" 
+              component={CafeReviewPaymentScreen} />
+          <Stack.Screen
+              name="CafeOrderSuccess"
+              component={CafeOrderSuccessScreen}
+              options={{ gestureEnabled: false }}
+          />    
+          <Stack.Screen 
+              name="CafeOrders" 
+              component={CafeOrdersScreen} />
 
           {/* Wallet and Booking History */}
           <Stack.Screen
