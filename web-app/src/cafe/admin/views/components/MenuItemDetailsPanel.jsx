@@ -28,8 +28,8 @@ export default function MenuItemDetailsPanel({ item, categoryName, onEdit, onRem
   const rows = [
     ['Category', categoryName],
     ['Price', formatCurrency(item.price)],
-    ['Size', `${item.sizeMl} ml`],
     ['Status', item.isAvailable ? 'Available' : 'Unavailable'],
+    ...(item.imageUrl ? [['Image URL', item.imageUrl]] : []),
   ];
 
   return (

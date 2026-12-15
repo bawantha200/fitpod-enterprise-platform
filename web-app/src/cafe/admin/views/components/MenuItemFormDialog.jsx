@@ -10,13 +10,13 @@ import { MENU_ITEM_LIMITS } from '../../../common/models/cafeMenuItem';
 
 /** Starting values: the item's current values when editing, blanks when adding. */
 function initialValues(item) {
-  if (!item) return { name: '', categoryId: '', price: '', sizeMl: '', description: '', isAvailable: true };
+  if (!item) return { name: '', categoryId: '', price: '', description: '', imageUrl: '', isAvailable: true };
   return {
     name: item.name,
     categoryId: item.categoryId,
     price: String(item.price),
-    sizeMl: String(item.sizeMl),
     description: item.description,
+    imageUrl: item.imageUrl ?? '',
     isAvailable: item.isAvailable,
   };
 }
@@ -128,20 +128,6 @@ export default function MenuItemFormDialog({ mode, item, categories, errors, sav
               />
               <FieldError id="item-price-error" message={errors.price} />
             </div>
-            <div>
-              <label htmlFor="item-sizeMl" className="block text-sm font-medium">Size (ml)</label>
-              <input
-                id="item-sizeMl"
-                type="text"
-                inputMode="numeric"
-                value={values.sizeMl}
-                onChange={(event) => setField('sizeMl', event.target.value)}
-                className={`${cafeTheme.input} mt-1`}
-                placeholder="350"
-                {...fieldProps('sizeMl')}
-              />
-              <FieldError id="item-sizeMl-error" message={errors.sizeMl} />
-            </div>
           </div>
 
           <div>
@@ -156,6 +142,20 @@ export default function MenuItemFormDialog({ mode, item, categories, errors, sav
               {...fieldProps('description')}
             />
             <FieldError id="item-description-error" message={errors.description} />
+          </div>
+
+          <div>
+            <label htmlFor="item-imageUrl" className="block text-sm font-medium">Image URL (optional)</label>
+            <input
+              id="item-imageUrl"
+              type="url"
+              value={values.imageUrl}
+              onChange={(event) => setField('imageUrl', event.target.value)}
+              className={`${cafeTheme.input} mt-1`}
+              placeholder="https://example.com/menu-item.webp"
+              {...fieldProps('imageUrl')}
+            />
+            <FieldError id="item-imageUrl-error" message={errors.imageUrl} />
           </div>
 
           <label className="flex items-center gap-2 text-sm">

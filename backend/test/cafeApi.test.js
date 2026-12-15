@@ -6,6 +6,9 @@ const pool = require("../src/config/db");
 const cafeRepository = require("../src/repositories/cafeRepository");
 const cafeService = require("../src/services/cafeService");
 const cafeRoutes = require("../src/routes/cafeRoutes");
+const { NOW, KEY, compact, identity } = require("./staffQualificationSupport.cjs");
+
+const adminToken = compact();
 
 let server;
 let baseUrl;
@@ -25,6 +28,12 @@ before(async () => {
     throw new Error(`Unexpected test query: ${query}`);
   };
   const app = express();
+  app.locals.staffAuthorization = {
+    signingKey: KEY,
+    now: () => NOW,
+    revocationRepository: { isRevoked: async () => false },
+    identityRepository: { findEligibleStaff: async (userId) => identity(userId) },
+  };
   app.use(express.json());
   app.use("/api/cafe", cafeRoutes);
   app.use((error, _req, res, _next) => res.status(error.statusCode || 500).json({ success: false, message: error.message }));
@@ -58,12 +67,12 @@ test("public category listing returns active category data", async () => {
   assert.equal(body.data[0].isActive, true);
 });
 
-test("Admin-only routes fail closed before any data query until auth integration", async () => {
+test("all Admin routes reject unauthenticated requests before validation or data queries", async () => {
   const protectedRequests = [
     ["GET", "/api/cafe/admin/categories"],
     ["GET", "/api/cafe/admin/items"],
     ["GET", "/api/cafe/admin/items/123e4567-e89b-42d3-a456-426614174000"],
-    ["POST", "/api/cafe/admin/categories", { name: "Drinks" }],
+    ["POST", "/api/cafe/admin/categories", {}],
     ["PATCH", "/api/cafe/admin/categories/123e4567-e89b-42d3-a456-426614174000", { isActive: false }],
     ["PATCH", "/api/cafe/admin/categories/123e4567-e89b-42d3-a456-426614174000/active", { isActive: false }],
     ["POST", "/api/cafe/admin/items", { name: "Tea", categoryId: "123e4567-e89b-42d3-a456-426614174000", sellingPrice: 10 }],
@@ -80,30 +89,66 @@ test("Admin-only routes fail closed before any data query until auth integration
       body: requestBody ? JSON.stringify(requestBody) : undefined,
     });
     const body = await response.json();
-    assert.equal(response.status, 503, `${method} ${path}`);
-    assert.equal(body.code, "CAFE_AUTH_INTEGRATION_PENDING");
+    assert.equal(response.status, 401, `${method} ${path}`);
+    assert.equal(body.success, false);
+    assert.equal(body.data.code, "STAFF_AUTH_REQUIRED");
+    assert.equal(response.headers.get("www-authenticate"), "Bearer");
   }
-  assert.equal(queryCount, beforeRequests, "protected requests must not query café data while auth is pending");
+  assert.equal(queryCount, beforeRequests, "unauthenticated Admin requests must not query Café data");
 });
 
-test("invalid category and menu item payloads are rejected before the auth integration point", async () => {
+test("a valid Admin identity reaches the existing category and menu item handlers", async (t) => {
+  const originals = {
+    listCategories: cafeRepository.listCategories,
+    listItems: cafeRepository.listItems,
+  };
+  t.after(() => Object.assign(cafeRepository, originals));
+  let categoriesCalled = false;
+  let itemsCalled = false;
+  cafeRepository.listCategories = async () => {
+    categoriesCalled = true;
+    return [{ id: "cat-admin", name: "Bowls", description: null, is_active: true, sort_order: 2 }];
+  };
+  cafeRepository.listItems = async () => {
+    itemsCalled = true;
+    return [{ id: "item-admin", category_id: "cat-admin", category_name: "Bowls", name: "Oat bowl",
+      description: null, selling_price: "500.00", image_url: null, is_available: true }];
+  };
+
+  const headers = { Authorization: `Bearer ${adminToken}` };
+  const categoriesResponse = await fetch(`${baseUrl}/api/cafe/admin/categories`, { headers });
+  const categoriesBody = await categoriesResponse.json();
+  assert.equal(categoriesResponse.status, 200);
+  assert.equal(categoriesBody.success, true);
+  assert.equal(categoriesBody.data[0].id, "cat-admin");
+  assert.equal(categoriesCalled, true);
+
+  const itemsResponse = await fetch(`${baseUrl}/api/cafe/admin/items`, { headers });
+  const itemsBody = await itemsResponse.json();
+  assert.equal(itemsResponse.status, 200);
+  assert.equal(itemsBody.success, true);
+  assert.equal(itemsBody.data[0].id, "item-admin");
+  assert.equal(itemsCalled, true);
+});
+
+test("authenticated Admin requests still pass through the existing validators", async () => {
   const emptyCategory = await fetch(`${baseUrl}/api/cafe/admin/categories`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}),
+    method: "POST", headers: { "content-type": "application/json", Authorization: `Bearer ${adminToken}` }, body: JSON.stringify({}),
   });
   assert.equal(emptyCategory.status, 400);
 
   const badCategory = await fetch(`${baseUrl}/api/cafe/admin/categories`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "   " }),
+    method: "POST", headers: { "content-type": "application/json", Authorization: `Bearer ${adminToken}` }, body: JSON.stringify({ name: "   " }),
   });
   assert.equal(badCategory.status, 400);
 
   const emptyItem = await fetch(`${baseUrl}/api/cafe/admin/items`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}),
+    method: "POST", headers: { "content-type": "application/json", Authorization: `Bearer ${adminToken}` }, body: JSON.stringify({}),
   });
   assert.equal(emptyItem.status, 400);
 
   const badImage = await fetch(`${baseUrl}/api/cafe/admin/items`, {
-    method: "POST", headers: { "content-type": "application/json" },
+    method: "POST", headers: { "content-type": "application/json", Authorization: `Bearer ${adminToken}` },
     body: JSON.stringify({ name: "Tea", categoryId: "123e4567-e89b-42d3-a456-426614174000", sellingPrice: 10, imageUrl: "http://insecure.example.test/tea.jpg" }),
   });
   assert.equal(badImage.status, 400);

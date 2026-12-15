@@ -17,11 +17,6 @@ import CafeLayout from './common/views/components/CafeLayout';
 import RoleRoute from './common/views/components/RoleRoute';
 import { CAFE_ROLES, CAFE_HOME_PATH } from './common/constants/cafeRoles';
 
-import AdminMenuPage from './admin/views/pages/AdminMenuPage';
-import AdminCategoriesPage from './admin/views/pages/AdminCategoriesPage';
-import AdminOrdersPage from './admin/views/pages/AdminOrdersPage';
-import AdminReportsPage from './admin/views/pages/AdminReportsPage';
-
 import StaffIncomingOrdersPage from './staff/views/pages/StaffIncomingOrdersPage';
 import StaffWalkInOrderPage from './staff/views/pages/StaffWalkInOrderPage';
 import StaffOrderHistoryPage from './staff/views/pages/StaffOrderHistoryPage';
@@ -38,14 +33,6 @@ export default function CafeRoutes() {
       <Routes>
         <Route element={<CafeLayout />}>
           <Route index element={<RoleHomeRedirect />} />
-
-          {/* Administrator pages */}
-          <Route path="admin" element={<RoleRoute allowedRole={CAFE_ROLES.ADMIN} />}>
-            <Route path="menu" element={<AdminMenuPage />} />
-            <Route path="categories" element={<AdminCategoriesPage />} />
-            <Route path="orders" element={<AdminOrdersPage />} />
-            <Route path="reports" element={<AdminReportsPage />} />
-          </Route>
 
           {/* Cafe Staff pages */}
           <Route path="staff" element={<RoleRoute allowedRole={CAFE_ROLES.STAFF} />}>

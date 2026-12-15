@@ -522,7 +522,12 @@ test('persistent transport confines cookies and selector headers to the approved
     return { status, data: { success: true, data: data[path] } };
   };
   const transport = createPortalTransport('admin', { origin, persistentAdmin: true, adapter });
-  const api = createAdminAuthApi(transport, { persistent: true });
+  const cafeRequests = [];
+  const cafeTransport = createPortalTransport('cafe', { origin, adapter: async config => {
+    cafeRequests.push(config);
+    return { status: 200, data: { success: true, data: [] } };
+  } });
+  const api = createAdminAuthApi(transport, { persistent: true, cafeTransport });
   const signal = new AbortController().signal;
   await api.login(credentials, signal, selector);
   await api.status(selector, signal);
@@ -530,12 +535,17 @@ test('persistent transport confines cookies and selector headers to the approved
   await api.identity(accessToken, signal);
   await api.activity('continue', accessToken, selector, signal);
   await api.request({ path: '/bookings/export.csv', responseType: 'blob', signal }, accessToken);
+  await api.request({ namespace: 'cafe', path: '/admin/items', signal }, accessToken);
   await api.logout(undefined, signal, selector);
   await api.logout(accessToken, signal, selector);
   assert.deepEqual(requests.map(r => r.withCredentials), [true, true, true, false, false, false, true, false]);
   assert.deepEqual(requests.map(r => r.headers.has('X-FitPod-Tab')), [true, true, true, false, true, false, true, true]);
   assert.ok(requests.every(r => r.fetchOptions.redirect === 'error' && r.signal === signal));
   assert.equal(requests[5].responseType, 'blob');
+  assert.equal(cafeRequests[0].url, `${origin}/api/cafe/admin/items`);
+  assert.equal(cafeRequests[0].headers.get('Authorization'), `Bearer ${accessToken}`);
+  assert.equal(cafeRequests[0].withCredentials, false);
+  assert.equal(cafeRequests[0].headers.has('X-FitPod-Tab'), false);
   assert.throws(() => api.request({ path: '/auth/refresh' }, accessToken), { kind: 'configuration' });
   const crossOrigin = createPortalTransport('admin', { origin, persistentAdmin: true, configuredUrl: 'https://other.example.test', adapter });
   await assert.rejects(crossOrigin({ path: '/auth/me' }, accessToken), { kind: 'configuration' });
