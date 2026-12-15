@@ -9,6 +9,7 @@ import ContactUsPage from './customer/views/pages/ContactUsPage';
 import FAQPage from './customer/views/pages/FAQPage';
 import CafePage from './customer/views/pages/CafePage';
 import CafeRoutes from './cafe/CafeRoutes';
+import CafeCustomerRoutes from './cafe/customer/CafeCustomerRoutes';
 
 function App() {
   return (
@@ -22,6 +23,7 @@ function App() {
         <Route path="/faq" element={<FAQPage />} />
         <Route path="/cafe" element={<CafePage />} />
         <Route path="/cafe-portal/*" element={<CafeRoutes />} />
+        <Route path="/cafe-order/*" element={<CafeCustomerRoutes />} />
       </Routes>
     </BrowserRouter>
   );
