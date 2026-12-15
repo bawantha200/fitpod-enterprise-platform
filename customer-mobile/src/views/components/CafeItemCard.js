@@ -27,7 +27,7 @@ const CafeItemCard = ({ item, quantityInCart, onOpen, onChangeQuantity }) => (
           {item.name}
         </Text>
         <Text className="text-[#A0A0A0] text-[11px] mt-1" numberOfLines={1}>
-          {item.description} · {item.sizeMl} ml
+          {item.description}{item.sizeMl ? ` · ${item.sizeMl} ml` : ''}
         </Text>
         <Text className="text-sm font-bold mt-2" style={{ color: COLORS.GREEN }}>
           {formatPrice(item.price)}

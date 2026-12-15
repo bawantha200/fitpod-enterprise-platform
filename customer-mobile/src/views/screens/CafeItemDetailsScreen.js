@@ -45,7 +45,7 @@ const ItemDetails = ({ item, categoryName, navigation }) => {
           <Text className="text-lg font-bold" style={{ color: COLORS.GREEN }}>
             {formatPrice(item.price)}
           </Text>
-          <Text className="text-[#A0A0A0] text-xs">{item.sizeMl} ml</Text>
+          {item.sizeMl ? <Text className="text-[#A0A0A0] text-xs">{item.sizeMl} ml</Text> : null}
         </View>
 
         <Text className="text-[#A0A0A0] text-sm leading-6 mt-4">{item.description || 'No description.'}</Text>
