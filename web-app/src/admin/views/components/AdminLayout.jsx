@@ -7,10 +7,10 @@ import {
 } from 'lucide-react';
 import { adminMenu } from '../../models/adminMenu';
 import { BOOKING_TIME_ZONE } from '../../models/bookingDates';
+import { useAdminSession } from '../../viewmodels/adminSessionContext';
 import AdminDialog from './AdminDialog';
 import './adminLayout.css';
 
-const currentUser = { name: 'Amaya Fernando', initials: 'AF', role: 'admin', roleLabel: 'Administrator' };
 const menuIcons = {
   Dashboard: LayoutDashboard,
   'Booking Management': CalendarDays,
@@ -27,10 +27,10 @@ const menuIcons = {
   'Audit Logs': ScrollText,
   'System Settings': Settings,
 };
-const visibleMenu = adminMenu.filter(({ roles }) => roles.includes(currentUser.role));
+const visibleMenu = adminMenu.filter(({ roles }) => roles.includes('admin'));
 const iconButton = 'grid size-11 shrink-0 place-items-center rounded-lg text-adm-muted hover:bg-adm-chip hover:text-white focus-visible:outline-2 focus-visible:outline-adm-lime';
 
-function Sidebar({ onClose }) {
+function Sidebar({ user, onLogout, onClose }) {
   const drawer = Boolean(onClose);
   return (
     <>
@@ -47,8 +47,8 @@ function Sidebar({ onClose }) {
       </div>
       <div className="mb-6 px-1">
         <p id={drawer ? 'admin-drawer-title' : undefined} className="text-[10px] font-semibold uppercase tracking-wide text-adm-muted">Operations workspace</p>
-        <p className="mt-1 text-[10px] text-adm-muted">Colombo · Demo workspace</p>
-        {drawer && <p className="mt-3 text-xs text-adm-muted">{currentUser.name} · {currentUser.roleLabel}</p>}
+        <p className="mt-1 text-[10px] text-adm-muted">Colombo</p>
+        {drawer && <p className="mt-3 wrap-anywhere text-xs text-adm-muted">{user.name} · {user.role}</p>}
       </div>
       <nav aria-label="Admin navigation" className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain">
         {visibleMenu.map(({ label, path }) => {
@@ -72,7 +72,7 @@ function Sidebar({ onClose }) {
       </nav>
       <div className="mt-4 border-t border-adm-line pt-4">
         <p className="mb-3 px-1 text-[10px] text-adm-muted">One pod. Your space.</p>
-        <button type="button" className={'flex w-full items-center gap-2 rounded-md px-2 py-2 text-xs text-adm-muted hover:text-white ' + (drawer ? 'min-h-11' : '')}>
+        <button type="button" onClick={onLogout} className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-2 text-xs text-adm-muted hover:text-white focus-visible:outline-2 focus-visible:outline-adm-lime">
           <LogOut aria-hidden="true" size={15} /> Logout
         </button>
       </div>
@@ -81,6 +81,7 @@ function Sidebar({ onClose }) {
 }
 
 function AdminLayout() {
+  const { session, snapshot: { user } } = useAdminSession();
   const { pathname } = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const currentPage = adminMenu.find(({ path }) => pathname === path || pathname.startsWith(path + '/'));
@@ -103,15 +104,17 @@ function AdminLayout() {
   }, [drawerOpen]);
 
   const closeDrawer = () => setDrawerOpen(false);
+  const initials = Array.from(user.name.trim().split(/\s+/).slice(0, 2)
+    .map(part => Array.from(part)[0]).join('').toLocaleUpperCase()).slice(0, 2).join('');
   return (
     <div className="admin-shell flex min-h-screen bg-black text-white">
       <aside className="sticky top-0 hidden h-screen w-56 shrink-0 flex-col border-r border-adm-line bg-adm-side px-4 py-5 xl:flex">
-        <Sidebar />
+        <Sidebar user={user} onLogout={session.logout} />
       </aside>
       {drawerOpen && (
         <AdminDialog id="admin-drawer" labelledBy="admin-drawer-title" onDismiss={closeDrawer} className="inset-y-0 right-auto left-0 m-0 h-dvh max-h-none w-[min(20rem,calc(100%-2rem))]">
           <div className="flex h-full flex-col border-r border-adm-line bg-adm-side p-4">
-            <Sidebar onClose={closeDrawer} />
+            <Sidebar user={user} onLogout={session.logout} onClose={closeDrawer} />
           </div>
         </AdminDialog>
       )}
@@ -136,15 +139,14 @@ function AdminLayout() {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1 sm:gap-3 md:gap-4">
-            <span className="rounded-md bg-adm-chip px-1.5 py-1 text-[10px] font-semibold text-adm-muted sm:px-2">● DEMO</span>
             <button type="button" aria-label="Notifications" className={iconButton + ' xl:size-auto'}>
               <Bell aria-hidden="true" size={17} />
             </button>
-            <div className="flex items-center gap-2" title={currentUser.name + ' · ' + currentUser.roleLabel}>
-              <span className="grid size-8 place-items-center rounded-full bg-adm-chip text-[10px] font-semibold">{currentUser.initials}</span>
-              <div className="hidden sm:block">
-                <p className="text-[11px] font-semibold">{currentUser.name}</p>
-                <p className="text-[10px] text-adm-muted">{currentUser.roleLabel}</p>
+            <div className="flex items-center gap-2" title={user.name + ' · ' + user.role}>
+              <span className="grid size-8 place-items-center rounded-full bg-adm-chip text-[10px] font-semibold">{initials}</span>
+              <div className="hidden max-w-44 sm:block">
+                <p className="truncate text-[11px] font-semibold">{user.name}</p>
+                <p className="text-[10px] text-adm-muted">{user.role}</p>
               </div>
             </div>
           </div>

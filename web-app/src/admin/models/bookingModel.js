@@ -52,7 +52,8 @@ const moneyFormatter = new Intl.NumberFormat('en-LK', {
   style: 'currency', currency: 'LKR', currencyDisplay: 'code',
 });
 
-export const formatMoney = (amount) => Number.isFinite(amount) ? moneyFormatter.format(amount) : 'Unavailable';
+export const formatMoney = (amount) => Number.isFinite(amount) || (typeof amount === 'string' && /^-?\d+(?:\.\d+)?$/.test(amount))
+  ? moneyFormatter.format(amount) : 'Unavailable';
 
 export function participantCollections(participants) {
   const amounts = (participants ?? []).map(({ paidAmount }) => paidAmount).filter(Number.isFinite);

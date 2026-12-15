@@ -218,7 +218,7 @@ test('repository SQL binds dates and row limit and uses count-only preview and e
   assert.doesNotMatch(download.text, /SELECT \*|u\.email|password|passcode_hash|passcode_ciphertext/);
 });
 
-test('each export endpoint fails closed, checks the injected guard, and is absent from the normal app', async (t) => {
+test('each export endpoint fails closed and the normal app requires an Admin bearer', async (t) => {
   const repository = {
     getExportPreview: () => assert.fail('Unauthorized preview reached the repository.'),
     getExportRecords: () => assert.fail('Unauthorized download reached the repository.'),
@@ -233,7 +233,9 @@ test('each export endpoint fails closed, checks the injected guard, and is absen
     const denied = await fetch(guarded + url(path));
     assert.equal(denied.status, 403);
     assert.equal(denied.headers.get('cache-control'), 'no-store');
-    assert.equal((await fetch(normal + url(path), { headers })).status, 404);
+    const deniedByMainApp = await fetch(normal + url(path), { headers });
+    assert.equal(deniedByMainApp.status, 401);
+    assert.equal(deniedByMainApp.headers.get('cache-control'), 'no-store');
     // The customer router may match export.csv as a booking ID, but it has no public export.
     const customer = await fetch(normal + url(path).replace('/api/admin/', '/api/'), { headers });
     assert.ok([401, 404].includes(customer.status));

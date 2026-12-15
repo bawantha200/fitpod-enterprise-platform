@@ -5,6 +5,7 @@ import {
 } from '../../models/bookingModel.js';
 import { pageSizes } from '../../models/bookingQueries.js';
 import StatusPill from './StatusPill';
+import BookingNotice from './BookingNotice';
 
 const columns = [
   ['Booking ID / Customer'],
@@ -70,6 +71,7 @@ function ReservationRow({ booking, selected, onSelect }) {
           type="button"
           aria-label={'View Details for ' + booking.id}
           aria-controls="booking-details"
+          aria-haspopup="dialog"
           aria-pressed={selected}
           onClick={() => onSelect(booking.id)}
           className="min-h-11 whitespace-nowrap rounded px-1 font-semibold text-adm-lime hover:underline focus-visible:outline-2 focus-visible:outline-adm-lime sm:min-h-9"
@@ -82,7 +84,7 @@ function ReservationRow({ booking, selected, onSelect }) {
 }
 
 function BookingReservations({
-  pagination, filteredCount, total, pageSize, sort, selectedId,
+  pagination, resource, filteredCount, total, pageSize, sort, selectedId,
   dateError, onPage, onPageSize, onSort, onSelect, onReset,
 }) {
   const { records, pageNumber, totalPages, first, last } = pagination;
@@ -90,7 +92,7 @@ function BookingReservations({
     <section aria-labelledby="reservations-title" className="min-w-0 rounded-xl border border-adm-line bg-adm-card">
       <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5">
         <h3 id="reservations-title" className="font-semibold">Reservations</h3>
-        <p role="status" className="text-xs text-adm-muted">{filteredCount} matching · {total} total</p>
+        {resource.status === 'ready' && <p role="status" className="text-xs text-adm-muted">{filteredCount} matching{total == null ? '' : ` · ${total} total`}</p>}
       </header>
       {records.length ? (
         <div role="region" aria-label="Scrollable reservations table" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-adm-lime">
@@ -105,11 +107,11 @@ function BookingReservations({
             </tbody>
           </table>
         </div>
-      ) : (
+      ) : ['error', 'loading'].includes(resource.status) ? <BookingNotice resource={resource} label="reservations" /> : (
         <div className="border-t border-adm-line p-6 text-center text-sm text-adm-muted">
           {dateError ? 'Complete the custom date range to see matching reservations.'
-            : total ? 'No reservations match your filters.' : 'No reservations are available.'}
-          {total > 0 && (
+            : filteredCount > 0 ? 'This page no longer contains reservations.' : 'No reservations match your filters.'}
+          {!dateError && (
             <button type="button" onClick={onReset} className="mx-auto mt-2 block rounded font-semibold text-adm-lime hover:underline focus-visible:outline-2 focus-visible:outline-offset-4">
               Clear All Filters
             </button>
@@ -125,7 +127,7 @@ function BookingReservations({
             </select>
           </label>
           <div className="flex flex-wrap items-center gap-2">
-            <span role="status" className="text-adm-muted">{first}–{last} of {filteredCount} · Page {pageNumber} of {totalPages}</span>
+            <span role="status" className="text-adm-muted">{first ? `${first}–${last} of ${filteredCount} · ` : ''}Page {pageNumber} of {totalPages}</span>
             <button type="button" className={buttonClass} aria-label="Previous page" disabled={pageNumber <= 1} onClick={() => onPage(pageNumber - 1)}>
               <ArrowLeft aria-hidden="true" size={14} />
             </button>

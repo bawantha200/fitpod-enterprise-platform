@@ -315,5 +315,7 @@ test('calendar dispatches before booking ID validation and uses guard, query val
   }
   assert.equal((await fetch(base + path + '?podId=' + POD_ID + '&date=2030-05-14', { headers })).status, 404);
   const normal = await listen(t, require('../src/app'));
-  assert.equal((await fetch(normal + url, { headers })).status, 404);
+  const deniedByMainApp = await fetch(normal + url, { headers });
+  assert.equal(deniedByMainApp.status, 401);
+  assert.equal(deniedByMainApp.headers.get('cache-control'), 'no-store');
 });

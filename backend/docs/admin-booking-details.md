@@ -2,7 +2,7 @@
 
 ## Endpoint
 
-`GET /api/admin/bookings/:bookingId` accepts a UUID and requires the Admin authorization middleware supplied through `createAdminBookingRouter({ requireAdminAuth })`. The app leaves this router unmounted. In a composition where the router is mounted, the guard runs before validation. Responses use `Cache-Control: no-store`.
+`GET /api/admin/bookings/:bookingId` accepts a UUID. Since Phase 04B, the main app supplies its existing `requireAdminAuth` middleware through `createAdminBookingRouter({ requireAdminAuth })`. The guard requires an Admin access bearer and runs before validation. Responses use `Cache-Control: no-store`.
 
 | Status | Response |
 | --- | --- |
@@ -12,7 +12,7 @@
 | 500 | Generic booking details error. Internal SQL and connection information stay private. |
 | 503 | Router composed without a callable Admin guard. The actual guard owns its authentication and authorization denial responses. |
 
-Register future named routes `/calendar`, `/export/preview`, and `/export.csv` before `/:bookingId`, as Phase 03B already does for `/summary`. Keep the router unmounted until the production Admin guard is reviewed and approved.
+The router registers `/summary`, `/calendar`, `/export/preview`, and `/export.csv` before `/:bookingId` so the UUID route cannot intercept them.
 
 ## Response fields
 

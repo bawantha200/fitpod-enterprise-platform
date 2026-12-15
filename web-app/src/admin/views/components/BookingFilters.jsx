@@ -17,7 +17,7 @@ const selectFields = [
   ['status', 'Booking status', options(bookingStatuses, 'All statuses')],
   ['bookingType', 'Booking type', options(bookingTypes, 'All types')],
   ['paymentStatus', 'Payment status', options(paymentStatuses, 'All payment statuses')],
-  ['paymentMethod', 'Payment method', options(paymentMethods, 'All methods')],
+  ['paymentMethod', 'Payment method', [['all', 'All methods'], ['WALLET', paymentMethods.WALLET], ['PAYHERE', paymentMethods.PAYHERE]]],
 ];
 
 function BookingFilters({ filters, dateError, onFilterChange, onReset }) {
@@ -44,6 +44,7 @@ function BookingFilters({ filters, dateError, onFilterChange, onReset }) {
             <input
               type="search"
               placeholder="Search reservations"
+              maxLength={200}
               value={filters.search}
               onChange={(event) => onFilterChange('search', event.target.value)}
               className={fieldClass + ' pl-9'}

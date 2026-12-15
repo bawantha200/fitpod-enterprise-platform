@@ -58,7 +58,8 @@ function readStaffJwtClock(now = () => Math.floor(Date.now() / 1000)) {
   return value;
 }
 
-async function verifyStaffSession(token, { audience, role, signingKey, revocationRepository, now, deadline }) {
+async function verifyStaffSession(token, { audience, role, signingKey, revocationRepository, now, deadline,
+  requireSessionId, rejectSessionId }) {
   // The composition supplies a dedicated random key as bytes. No env or key lookup.
   if (!Buffer.isBuffer(signingKey) || signingKey.length < 32) {
     throw new Error('Invalid staff verifier configuration');
@@ -80,11 +81,18 @@ async function verifyStaffSession(token, { audience, role, signingKey, revocatio
     throw error;
   }
   if (!validClaims(claims, audience, role, clockTimestamp)) return null;
+  if (requireSessionId && !isUuid(claims.sid)) return null;
+  if (rejectSessionId && Object.hasOwn(claims, 'sid')) return null;
 
   const tokenHash = createHash('sha256').update(token).digest('hex');
   const revoked = await deadline.run('revocationMs', context => revocationRepository.isRevoked(tokenHash, context));
   if (typeof revoked !== 'boolean') throw new Error('Invalid staff revocation result');
-  return revoked ? null : { userId: claims.userId.toLowerCase(), role: claims.role, exp: claims.exp };
+  if (revoked) return null;
+  const session = { userId: claims.userId.toLowerCase(), role: claims.role, exp: claims.exp, tokenHash };
+  if (requireSessionId) session.id = claims.sid.toLowerCase();
+  return session;
 }
 
-module.exports = { isUuid, staffBearerToken, verifyStaffSession, readStaffJwtClock };
+module.exports = {
+  isUuid, staffBearerToken, verifyStaffSession, readStaffJwtClock, ISSUER, PURPOSE, MAX_TOKEN_LIFETIME,
+};

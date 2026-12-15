@@ -2,7 +2,7 @@
 
 const centeredDialog = 'inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] overflow-y-auto overscroll-contain rounded-xl sm:max-w-md';
 
-function AdminDialog({ children, className = centeredDialog, id, labelledBy, describedBy, onDismiss }) {
+function AdminDialog({ children, className = centeredDialog, id, labelledBy, describedBy, onDismiss, dismissible = true }) {
   const dialogRef = useRef(null);
   const backdropPress = useRef(false);
 
@@ -28,13 +28,17 @@ function AdminDialog({ children, className = centeredDialog, id, labelledBy, des
       ref={dialogRef}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
+      closedby={dismissible ? undefined : 'none'}
+      onKeyDown={(event) => {
+        if (!dismissible && event.key === 'Escape') event.preventDefault();
+      }}
       onCancel={(event) => {
         event.preventDefault();
-        onDismiss();
+        if (dismissible) onDismiss();
       }}
       onPointerDown={(event) => { backdropPress.current = event.target === event.currentTarget; }}
       onClick={(event) => {
-        if (backdropPress.current && event.target === event.currentTarget) onDismiss();
+        if (dismissible && backdropPress.current && event.target === event.currentTarget) onDismiss();
         backdropPress.current = false;
       }}
       className={'fixed max-w-none overflow-x-hidden border-0 bg-transparent p-0 text-white backdrop:bg-black/70 ' + className}

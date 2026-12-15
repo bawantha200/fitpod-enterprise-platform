@@ -1,5 +1,25 @@
 require("dotenv").config();
 
+const localAdmin = require.main === module && process.argv.includes('--local-development')
+  && process.env.FITPOD_LOCAL_ADMIN === 'true';
+
+if (localAdmin) {
+  try {
+    if (process.env.PORT && process.env.PORT !== '5000') {
+      throw new Error('Local Admin development requires backend port 5000.');
+    }
+    if (process.env.NODE_ENV !== 'production' && process.env.STAFF_JWT_SIGNING_KEY === undefined) {
+      const { readLocalAdminSigningKey } = require('./config/localAdminSigningKey');
+      process.env.STAFF_JWT_SIGNING_KEY = readLocalAdminSigningKey();
+    }
+    const { configureLocalAdminDevelopment } = require('./config/localAdminDevelopment');
+    configureLocalAdminDevelopment();
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+}
+
 const app = require("./app");
 const pool = require("./config/db");
 const { prepareGroupBookingRuntime } = require("./config/groupBookingRuntime");
@@ -65,7 +85,9 @@ async function startServer(port = PORT, host) {
 }
 
 if (require.main === module) {
-  startServer().catch(async (error) => {
+  startServer().then(() => {
+    if (localAdmin) console.log('Admin browser-v1 is enabled for http://localhost:5173.');
+  }).catch(async (error) => {
     console.error('Backend startup failed.', error.code || error.message);
     await pool.end();
     process.exitCode = 1;
