@@ -14,10 +14,10 @@ import { ActivityIndicator, FlatList, StatusBar, TextInput, TouchableOpacity, Vi
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Receipt, Search, Wallet, X } from 'lucide-react-native';
 
-import Text from '../components/CafeText';
+import Text from '../components/AppText';
 import CafeItemCard from '../components/CafeItemCard';
-import CartSummaryCard from '../components/CartSummaryCard';
-import CategoryTabs from '../components/CategoryTabs';
+import CartSummaryCard from '../components/CafeCartSummaryCard';
+import CategoryTabs from '../components/CafeCategoryTabs';
 import useCafeCart from '../../viewmodels/useCafeCart';
 import useCafeMenuViewModel from '../../viewmodels/useCafeMenuViewModel';
 import { COLORS } from '../../constants/cafeTheme';

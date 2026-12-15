@@ -1,13 +1,13 @@
 /**
  * PaymentMethodModal.js  (View component)
  * A sheet that slides up with the three ways to pay: FitPod Wallet,
- * PayHere card, or cash at the counter. The wallet is switched off
+ * or PayHere card. The wallet is switched off
  * when its balance is too low for the order.
  */
 import React from 'react';
 import { Modal, TouchableOpacity, View } from 'react-native';
 import { X } from 'lucide-react-native';
-import Text from './CafeText';
+import Text from './AppText';
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../models/cafeOrder';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
 
@@ -24,7 +24,6 @@ const PaymentMethodModal = ({ visible, selected, walletBalance, walletIsEnough, 
             : `Balance ${formatPrice(walletBalance)} is too low for this order`,
     },
     { method: PAYMENT_METHODS.ONLINE, disabled: false, detail: 'Pay now by card with PayHere' },
-    { method: PAYMENT_METHODS.CASH, disabled: false, detail: 'Pay when you collect your order' },
   ];
 
   return (

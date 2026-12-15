@@ -8,7 +8,7 @@
 import React from 'react';
 import { View } from 'react-native';
 import { Check, Coffee, ShoppingBag } from 'lucide-react-native';
-import Text from './CafeText';
+import Text from './AppText';
 import { COLORS } from '../../constants/cafeTheme';
 
 const STEP_ICONS = { received: Check, preparing: Coffee, ready: ShoppingBag };

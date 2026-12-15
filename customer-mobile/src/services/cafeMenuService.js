@@ -3,14 +3,14 @@
  * ------------------------------------------------------------------
  * The ONLY place the cafe screens get the menu from.
  *
- * RIGHT NOW it returns fake data (mockMenu.js) after a short delay that
+ * RIGHT NOW it returns fake data (cafeMockMenu.js) after a short delay that
  * imitates a network call. LATER, when the backend is ready, getMenu()
  * becomes one call with apiClient (for example apiClient.get('/cafe/menu'))
  * returning the same { categories, items } object, and no screen changes.
  * ------------------------------------------------------------------
  */
 import { FAKE_NETWORK_DELAY_MS } from '../constants/cafeConfig';
-import { createMockMenu } from '../models/mockMenu';
+import { createMockMenu } from '../models/cafeMockMenu';
 
 const menu = createMockMenu();
 

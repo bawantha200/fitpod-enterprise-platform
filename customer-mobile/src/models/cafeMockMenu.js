@@ -1,11 +1,11 @@
 /**
- * mockMenu.js  (Model layer)
+ * cafeMockMenu.js  (Model layer)
  * ------------------------------------------------------------------
  * TEMPORARY fake cafe menu so the screens can be built before the
  * backend exists. It follows the Figma design (Smoothies, Bowls,
  * Coffee; "Protein smoothie" Rs. 650, "Energy bowl" Rs. 900). The
  * Admin can change the real menu later. `emoji` stands in for a photo
- * (see constants/menuImages.js).
+ * (see constants/cafeMenuImages.js).
  *
  * Menu item shape:
  *   { id, name, categoryId, price (Rs.), sizeMl, description, isAvailable, emoji, imageUrl }

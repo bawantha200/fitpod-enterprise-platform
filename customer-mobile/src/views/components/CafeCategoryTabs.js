@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { ScrollView, TouchableOpacity, View } from 'react-native';
-import Text from './CafeText';
+import Text from './AppText';
 
 const CategoryTabs = ({ tabs, selectedId, onSelect }) => (
   <View className="rounded-2xl bg-[#171717] border border-[#303030] p-1">

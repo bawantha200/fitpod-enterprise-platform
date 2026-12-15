@@ -15,12 +15,12 @@ import { ScrollView, StatusBar, TextInput, TouchableOpacity, View } from 'react-
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowRight, Check, ChevronRight } from 'lucide-react-native';
 
-import Text from '../components/CafeText';
-import ItemImage from '../components/ItemImage';
-import PaymentMethodModal from '../components/PaymentMethodModal';
-import PickupPickerModal from '../components/PickupPickerModal';
-import QuantityStepper from '../components/QuantityStepper';
-import ScreenHeader from '../components/ScreenHeader';
+import Text from '../components/AppText';
+import ItemImage from '../components/CafeItemImage';
+import PaymentMethodModal from '../components/CafePaymentMethodModal';
+import PickupPickerModal from '../components/CafePickupPickerModal';
+import QuantityStepper from '../components/CafeQuantityStepper';
+import ScreenHeader from '../components/CafeScreenHeader';
 import useCafeCheckoutViewModel from '../../viewmodels/useCafeCheckoutViewModel';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
 import { MAX_QUANTITY_PER_ITEM } from '../../models/cafeCart';

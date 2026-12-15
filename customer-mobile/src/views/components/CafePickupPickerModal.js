@@ -6,7 +6,7 @@
 import React from 'react';
 import { Modal, ScrollView, TouchableOpacity, View } from 'react-native';
 import { X } from 'lucide-react-native';
-import Text from './CafeText';
+import Text from './AppText';
 import { COLORS } from '../../constants/cafeTheme';
 
 const PickupPickerModal = ({ visible, slots, selectedIso, onSelect, onClose }) => {

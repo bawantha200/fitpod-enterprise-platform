@@ -12,8 +12,8 @@ import React from 'react';
 import { ActivityIndicator, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import Text from '../components/CafeText';
-import ScreenHeader from '../components/ScreenHeader';
+import Text from '../components/AppText';
+import ScreenHeader from '../components/CafeScreenHeader';
 import useCafeOrdersViewModel from '../../viewmodels/useCafeOrdersViewModel';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
 import { ORDER_STATUS_PILLS } from '../../models/cafeOrder';

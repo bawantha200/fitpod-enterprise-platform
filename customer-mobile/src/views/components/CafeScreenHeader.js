@@ -6,7 +6,7 @@
 import React from 'react';
 import { TouchableOpacity, View } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
-import Text from './CafeText';
+import Text from './AppText';
 import { COLORS } from '../../constants/cafeTheme';
 
 const ScreenHeader = ({ title, onBack }) => (

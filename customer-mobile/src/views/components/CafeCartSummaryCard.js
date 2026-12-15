@@ -7,7 +7,7 @@
 import React from 'react';
 import { TouchableOpacity, View } from 'react-native';
 import { ShoppingBag } from 'lucide-react-native';
-import Text from './CafeText';
+import Text from './AppText';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
 
 const CartSummaryCard = ({ itemCount, total, onPress }) => (

@@ -8,7 +8,7 @@
  * (for example protein-smoothie.png, exported from Figma at 2x or 3x)
  * and list it below with the item's id, like this:
  *
- *   m1: require('../../../assets/cafe/protein-smoothie.png'),
+ *   m1: require('../../assets/cafe/protein-smoothie.png'),
  *
  * (Only add a line after the file really exists, otherwise the app
  * will not start.)

@@ -34,15 +34,15 @@ export const ORDER_STATUS = {
 /** Statuses of orders the cafe is still working on. */
 export const ACTIVE_STATUSES = [ORDER_STATUS.PENDING, ORDER_STATUS.ACCEPTED, ORDER_STATUS.PREPARING, ORDER_STATUS.READY];
 
-export const PAYMENT_METHODS = { WALLET: 'wallet', ONLINE: 'online', CASH: 'cash' };
+/** A customer pays with their FitPod wallet or by card (PayHere). There is no cash option. */
+export const PAYMENT_METHODS = { WALLET: 'wallet', ONLINE: 'online' };
 
 export const PAYMENT_METHOD_LABELS = {
   [PAYMENT_METHODS.WALLET]: 'FitPod Wallet',
   [PAYMENT_METHODS.ONLINE]: 'PayHere Card Payment',
-  [PAYMENT_METHODS.CASH]: 'Cash at the counter',
 };
 
-export const PAYMENT_STATUS = { PAID: 'paid', PAY_AT_COUNTER: 'pay_at_counter', REFUNDED: 'refunded' };
+export const PAYMENT_STATUS = { PAID: 'paid', REFUNDED: 'refunded' };
 
 export const MAX_NOTE_LENGTH = 200;
 
@@ -113,7 +113,6 @@ export function getPaymentBadge(order, formatPrice) {
   const amount = formatPrice(order.total);
   if (order.paymentStatus === PAYMENT_STATUS.PAID) return `PAID · ${amount}`;
   if (order.paymentStatus === PAYMENT_STATUS.REFUNDED) return `REFUNDED · ${amount}`;
-  if (order.paymentStatus === PAYMENT_STATUS.PAY_AT_COUNTER) return `PAY AT COUNTER · ${amount}`;
   return null;
 }
 
@@ -121,7 +120,7 @@ export function getPaymentBadge(order, formatPrice) {
 export function getTotalLabel(order) {
   if (order.paymentStatus === PAYMENT_STATUS.PAID) return 'Total paid';
   if (order.paymentStatus === PAYMENT_STATUS.REFUNDED) return 'Refunded';
-  return 'Total to pay at the counter';
+  return 'Total';
 }
 
 /** The two lines of the pickup card: { title, detail }. */

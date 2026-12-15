@@ -1,7 +1,7 @@
 /**
  * CafeOrderSuccessScreen.js  (View)
  * ------------------------------------------------------------------
- * Shown after an order was paid for (or confirmed for cash): a tick, a
+ * Shown after an order was paid for: a tick, a
  * receipt, and two buttons - track the order, or go back to the menu.
  * It receives the new order from the review screen (route.params.order).
  * Styled like the wallet "Wallet topped up" screen. The Android back
@@ -14,10 +14,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Check } from 'lucide-react-native';
 
-import Text from '../components/CafeText';
+import Text from '../components/AppText';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
 import { DEV_PAYMENT_SIMULATION } from '../../constants/cafeConfig';
-import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, PAYMENT_STATUS } from '../../models/cafeOrder';
+import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../models/cafeOrder';
 import { formatPickup } from '../../models/cafeTime';
 
 const ReceiptRow = ({ label, value, valueColor = COLORS.WHITE }) => (
@@ -66,8 +66,6 @@ const CafeOrderSuccessScreen = ({ navigation, route }) => {
     );
   }
 
-  const isPaid = order.paymentStatus === PAYMENT_STATUS.PAID;
-
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.BACKGROUND }} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar barStyle="light-content" backgroundColor={COLORS.BACKGROUND} />
@@ -85,15 +83,15 @@ const CafeOrderSuccessScreen = ({ navigation, route }) => {
         </View>
 
         <Text className="text-center text-[28px] font-extrabold text-white" accessibilityRole="header">
-          {isPaid ? 'Payment successful!' : 'Order placed!'}
+          Payment successful!
         </Text>
         <Text className="mt-3 text-center text-sm text-[#A0A0A0]">
-          {isPaid ? 'Your order is with the FitPod Cafe now.' : `Pay ${formatPrice(order.total)} at the counter when you collect it.`}
+          Your order is with the FitPod Cafe now.
         </Text>
 
         {/* Receipt */}
         <View className="mt-9 w-full rounded-[24px] border border-[#292929] bg-[#111111] p-6">
-          <Text className="text-center text-xs font-extrabold tracking-[2px] text-[#A0A0A0]">{isPaid ? 'AMOUNT PAID' : 'TO PAY AT THE COUNTER'}</Text>
+          <Text className="text-center text-xs font-extrabold tracking-[2px] text-[#A0A0A0]">AMOUNT PAID</Text>
           <Text className="mt-4 text-center text-[36px] font-extrabold" style={{ color: COLORS.GREEN }}>
             {formatPrice(order.total)}
           </Text>
@@ -102,7 +100,7 @@ const CafeOrderSuccessScreen = ({ navigation, route }) => {
 
           <ReceiptRow label="Order" value={order.orderNumber} />
           <ReceiptRow label="Payment" value={PAYMENT_METHOD_LABELS[order.paymentMethod]} />
-          <ReceiptRow label="Status" value={isPaid ? 'Successful' : 'Pay at the counter'} valueColor={COLORS.GREEN} />
+          <ReceiptRow label="Status" value="Successful" valueColor={COLORS.GREEN} />
           <ReceiptRow label="Pickup" value={formatPickup(order.pickupAt)} />
         </View>
       </ScrollView>

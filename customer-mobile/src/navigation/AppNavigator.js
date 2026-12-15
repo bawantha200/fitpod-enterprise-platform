@@ -22,13 +22,13 @@ import PaymentSuccessScreen from '../views/screens/PaymentSuccessScreen';
 import AccessPassScreen from '../views/screens/AccessPassScreen';
 
 // Cafe screens (Module 04)
-import CafeScreen from '../cafe/views/screens/CafeScreen';
-import CafeItemDetailsScreen from '../cafe/views/screens/CafeItemDetailsScreen';
-import CafeCartScreen from '../cafe/views/screens/CafeCartScreen';
-import CafeOrderTrackingScreen from '../cafe/views/screens/CafeOrderTrackingScreen';
-import CafeReviewPaymentScreen from '../cafe/views/screens/CafeReviewPaymentScreen';
-import CafeOrderSuccessScreen from '../cafe/views/screens/CafeOrderSuccessScreen';
-import CafeOrdersScreen from '../cafe/views/screens/CafeOrdersScreen';
+import CafeScreen from '../views/screens/CafeScreen';
+import CafeItemDetailsScreen from '../views/screens/CafeItemDetailsScreen';
+import CafeCartScreen from '../views/screens/CafeCartScreen';
+import CafeOrderTrackingScreen from '../views/screens/CafeOrderTrackingScreen';
+import CafeReviewPaymentScreen from '../views/screens/CafeReviewPaymentScreen';
+import CafeOrderSuccessScreen from '../views/screens/CafeOrderSuccessScreen';
+import CafeOrdersScreen from '../views/screens/CafeOrdersScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();

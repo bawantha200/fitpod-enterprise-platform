@@ -32,7 +32,7 @@ import {
   PAYMENT_STATUS,
   canCustomerCancel,
 } from '../models/cafeOrder';
-import { isWithinCafeHours } from '../models/pickupSlots';
+import { isWithinCafeHours } from '../models/cafePickupSlots';
 import cafeBookingService from './cafeBookingService';
 import { findMenuItemById } from './cafeMenuService';
 import cafePaymentService from './cafePaymentService';
@@ -85,7 +85,7 @@ const cafeOrderService = {
    * Places an order.
    *   lines         - [{ menuItemId, quantity }] (prices are ignored on purpose)
    *   pickupAt      - ISO date of the pickup time
-   *   paymentMethod - 'wallet' | 'online' | 'cash'
+   *   paymentMethod - 'wallet' | 'online' (card)
    *   note          - optional message for the kitchen
    *   bookingId     - optional pod booking this order is linked to
    */
@@ -148,7 +148,7 @@ const cafeOrderService = {
       pickupAt: pickup.toISOString(),
       bookingId,
       paymentMethod,
-      paymentStatus: paymentMethod === PAYMENT_METHODS.CASH ? PAYMENT_STATUS.PAY_AT_COUNTER : PAYMENT_STATUS.PAID,
+      paymentStatus: PAYMENT_STATUS.PAID, // the payment above worked, otherwise we would not be here
       createdAt: placedAt,
       statusHistory: [{ status: ORDER_STATUS.PENDING, at: placedAt, note: 'Order placed from the mobile app' }],
     };

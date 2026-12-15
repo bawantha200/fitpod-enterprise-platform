@@ -8,7 +8,7 @@
 import React from 'react';
 import { TouchableOpacity, View } from 'react-native';
 import { Minus, Plus } from 'lucide-react-native';
-import Text from './CafeText';
+import Text from './AppText';
 import { COLORS } from '../../constants/cafeTheme';
 
 const QuantityStepper = ({ value, min = 1, max, label, wide = false, onDecrease, onIncrease }) => {

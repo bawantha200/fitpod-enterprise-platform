@@ -5,7 +5,6 @@
  * What the button does depends on how the customer chose to pay:
  *   - FitPod Wallet        -> pays from the wallet balance
  *   - PayHere card         -> pays online (a clearly marked demo for now)
- *   - Cash at the counter  -> places the order, nothing is paid now
  * The order is created only when the payment worked. Styled like the
  * wallet "Review payment" screen. All logic is in
  * useCafeReviewPaymentViewModel - this file only draws.
@@ -15,10 +14,10 @@
 import React from 'react';
 import { ActivityIndicator, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Check, Lock } from 'lucide-react-native';
+import { Lock } from 'lucide-react-native';
 
-import Text from '../components/CafeText';
-import ScreenHeader from '../components/ScreenHeader';
+import Text from '../components/AppText';
+import ScreenHeader from '../components/CafeScreenHeader';
 import useCafeReviewPaymentViewModel from '../../viewmodels/useCafeReviewPaymentViewModel';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
 import { DEV_PAYMENT_SIMULATION } from '../../constants/cafeConfig';
@@ -50,24 +49,17 @@ const CafeReviewPaymentScreen = ({ navigation, route }) => {
     if (order) navigation.replace('CafeOrderSuccess', { order });
   };
 
-  const isCash = vm.paymentMethod === PAYMENT_METHODS.CASH;
   const isWallet = vm.paymentMethod === PAYMENT_METHODS.WALLET;
   const isOnline = vm.paymentMethod === PAYMENT_METHODS.ONLINE;
   const walletTooLow = isWallet && vm.walletBalance !== null && !vm.walletIsEnough;
 
-  const buttonLabel = isWallet
-    ? `Pay ${formatPrice(vm.total)} from wallet`
-    : isOnline
-      ? `Pay ${formatPrice(vm.total)} with PayHere`
-      : 'Confirm order';
+  const buttonLabel = isWallet ? `Pay ${formatPrice(vm.total)} from wallet` : `Pay ${formatPrice(vm.total)} with PayHere`;
 
   const caption = isWallet
     ? 'Paid from your FitPod wallet.'
-    : isOnline
-      ? DEV_PAYMENT_SIMULATION
+    : DEV_PAYMENT_SIMULATION
         ? 'Demo checkout · No money will be charged.'
-        : 'Secure checkout · Processed by PayHere'
-      : 'No payment now. You pay at the counter when you collect your order.';
+        : 'Secure checkout · Processed by PayHere';
 
   // Opened without the details it needs (should not happen): explain and go back.
   if (!route?.params || vm.lines.length === 0) {
@@ -85,12 +77,12 @@ const CafeReviewPaymentScreen = ({ navigation, route }) => {
       <ScreenHeader title="Review & pay" onBack={navigation.goBack} />
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
-        <Text className="text-sm text-[#A0A0A0] mt-1 mb-6">One last look before you {isCash ? 'confirm' : 'pay'}.</Text>
+        <Text className="text-sm text-[#A0A0A0] mt-1 mb-6">One last look before you pay.</Text>
 
         {/* Amount */}
         <View className="rounded-[24px] bg-[#B6FF00] p-6">
           <Text className="text-xs font-extrabold tracking-[2px]" style={{ color: 'rgba(0,0,0,0.6)' }}>
-            {isCash ? 'TO PAY AT THE COUNTER' : 'PAYING FOR YOUR CAFE ORDER'}
+            PAYING FOR YOUR CAFE ORDER
           </Text>
           <Text className="text-[38px] font-extrabold text-black mt-4">{formatPrice(vm.total)}</Text>
           <Text className="text-xs font-medium mt-2" style={{ color: 'rgba(0,0,0,0.6)' }}>
@@ -127,7 +119,7 @@ const CafeReviewPaymentScreen = ({ navigation, route }) => {
           <View className="my-4 h-px bg-[#292929]" />
 
           <View className="flex-row items-center justify-between">
-            <Text className="text-sm font-bold text-white">{isCash ? 'Total to pay at the counter' : 'Total to pay'}</Text>
+            <Text className="text-sm font-bold text-white">Total to pay</Text>
             <Text className="text-base font-extrabold" style={{ color: COLORS.GREEN }}>
               {formatPrice(vm.total)}
             </Text>
@@ -204,7 +196,7 @@ const CafeReviewPaymentScreen = ({ navigation, route }) => {
           ) : (
             <>
               <Text className="mr-2 text-base font-extrabold text-black">{buttonLabel}</Text>
-              {isCash ? <Check size={18} color={COLORS.BACKGROUND} strokeWidth={2.4} /> : <Lock size={18} color={COLORS.BACKGROUND} strokeWidth={2} />}
+              <Lock size={18} color={COLORS.BACKGROUND} strokeWidth={2} />
             </>
           )}
         </TouchableOpacity>

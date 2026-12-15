@@ -7,9 +7,9 @@
  */
 import React from 'react';
 import { TouchableOpacity, View } from 'react-native';
-import Text from './CafeText';
-import ItemImage from './ItemImage';
-import QuantityStepper from './QuantityStepper';
+import Text from './AppText';
+import ItemImage from './CafeItemImage';
+import QuantityStepper from './CafeQuantityStepper';
 import { MAX_QUANTITY_PER_ITEM } from '../../models/cafeCart';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
 

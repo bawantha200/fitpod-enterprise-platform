@@ -11,10 +11,10 @@ import React from 'react';
 import { ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import Text from '../components/CafeText';
-import ItemImage from '../components/ItemImage';
-import QuantityStepper from '../components/QuantityStepper';
-import ScreenHeader from '../components/ScreenHeader';
+import Text from '../components/AppText';
+import ItemImage from '../components/CafeItemImage';
+import QuantityStepper from '../components/CafeQuantityStepper';
+import ScreenHeader from '../components/CafeScreenHeader';
 import useCafeItemDetailsViewModel from '../../viewmodels/useCafeItemDetailsViewModel';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
 

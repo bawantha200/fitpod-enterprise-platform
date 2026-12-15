@@ -3,7 +3,7 @@
  * ------------------------------------------------------------------
  * All the LOGIC of the cart screen (the step BEFORE paying):
  *   - pickup time (a slot, or the start of a linked pod booking)
- *   - payment method (wallet, PayHere card, or cash at the counter)
+ *   - payment method (FitPod wallet or PayHere card)
  *   - a note for the kitchen
  *   - checking everything and handing it to the Review & Pay screen
  * The order is NOT placed here: that happens on the review screen.
@@ -11,7 +11,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { PAYMENT_METHODS } from '../models/cafeOrder';
-import { getPickupSlots } from '../models/pickupSlots';
+import { getPickupSlots } from '../models/cafePickupSlots';
 import cafeBookingService from '../services/cafeBookingService';
 import cafeWalletService from '../services/cafeWalletService';
 import useCafeCart from './useCafeCart';

@@ -14,10 +14,10 @@ import { ActivityIndicator, Alert, ScrollView, StatusBar, TouchableOpacity, View
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Clock } from 'lucide-react-native';
 
-import Text from '../components/CafeText';
-import ItemImage from '../components/ItemImage';
-import OrderStatusTracker from '../components/OrderStatusTracker';
-import ScreenHeader from '../components/ScreenHeader';
+import Text from '../components/AppText';
+import ItemImage from '../components/CafeItemImage';
+import OrderStatusTracker from '../components/CafeOrderStatusTracker';
+import ScreenHeader from '../components/CafeScreenHeader';
 import useCafeOrderTrackingViewModel from '../../viewmodels/useCafeOrderTrackingViewModel';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
 import { DEV_KITCHEN_SIMULATION } from '../../constants/cafeConfig';
