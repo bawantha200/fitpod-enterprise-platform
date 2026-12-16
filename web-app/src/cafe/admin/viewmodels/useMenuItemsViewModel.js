@@ -10,7 +10,7 @@
  * ------------------------------------------------------------------
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import cafeMenuService from '../../common/services/cafeMenuService';
+import useCafeAdminApi from './useCafeAdminApi';
 import { validateMenuItemInput } from '../../common/models/cafeMenuItem';
 
 export const ALL_CATEGORIES = 'all';
@@ -22,6 +22,7 @@ export const AVAILABILITY_FILTERS = [
 ];
 
 export default function useMenuItemsViewModel() {
+  const api = useCafeAdminApi();
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -46,7 +47,7 @@ export default function useMenuItemsViewModel() {
   // ---- Loading -------------------------------------------------
   useEffect(() => {
     let cancelled = false; // ignore the answer if the page was closed meanwhile
-    Promise.all([cafeMenuService.getCategories(), cafeMenuService.getMenuItems()])
+    Promise.all([api.getCategories(), api.getMenuItems()])
       .then(([loadedCategories, loadedItems]) => {
         if (cancelled) return;
         setCategories(loadedCategories);
@@ -61,7 +62,7 @@ export default function useMenuItemsViewModel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [api]);
 
   // Used by the Refresh / Try again buttons.
   const reload = useCallback(async () => {
@@ -69,8 +70,8 @@ export default function useMenuItemsViewModel() {
     setLoadError('');
     try {
       const [loadedCategories, loadedItems] = await Promise.all([
-        cafeMenuService.getCategories(),
-        cafeMenuService.getMenuItems(),
+        api.getCategories(),
+        api.getMenuItems(),
       ]);
       setCategories(loadedCategories);
       setItems(loadedItems);
@@ -79,7 +80,7 @@ export default function useMenuItemsViewModel() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [api]);
 
   // ---- Add / edit form -----------------------------------------
   const openAddForm = () => {
@@ -107,6 +108,8 @@ export default function useMenuItemsViewModel() {
     const { errors, values } = validateMenuItemInput(formValues, {
       categoryIds: categories.map((category) => category.id),
       otherItems: items.filter((item) => item.id !== editingId),
+      includeSizeMl: false,
+      includeImageUrl: true,
     });
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
@@ -120,8 +123,8 @@ export default function useMenuItemsViewModel() {
     setIsSaving(true);
     try {
       const saved = editingId
-        ? await cafeMenuService.updateMenuItem(editingId, values)
-        : await cafeMenuService.createMenuItem(values);
+        ? await api.updateMenuItem(editingId, values)
+        : await api.createMenuItem(values);
       setItems((previous) =>
         editingId ? previous.map((item) => (item.id === saved.id ? saved : item)) : [...previous, saved]
       );
@@ -142,7 +145,7 @@ export default function useMenuItemsViewModel() {
     setActionError('');
     setNotice('');
     try {
-      const updated = await cafeMenuService.setItemAvailability(item.id, !item.isAvailable);
+      const updated = await api.setItemAvailability(item.id, !item.isAvailable);
       setItems((previous) => previous.map((i) => (i.id === updated.id ? updated : i)));
       setNotice(`"${updated.name}" is now ${updated.isAvailable ? 'available' : 'unavailable'}.`);
     } catch (error) {
@@ -166,7 +169,7 @@ export default function useMenuItemsViewModel() {
     setActionError('');
     setNotice('');
     try {
-      await cafeMenuService.removeMenuItem(item.id);
+      await api.removeMenuItem(item.id);
       setItems((previous) => previous.filter((i) => i.id !== item.id));
       setNotice(`"${item.name}" was removed from the menu.`);
     } catch (error) {

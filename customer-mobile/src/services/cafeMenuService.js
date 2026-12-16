@@ -3,34 +3,29 @@
  * ------------------------------------------------------------------
  * The ONLY place the cafe screens get the menu from.
  *
- * RIGHT NOW it returns fake data (cafeMockMenu.js) after a short delay that
- * imitates a network call. LATER, when the backend is ready, getMenu()
- * becomes one call with apiClient (for example apiClient.get('/cafe/menu'))
- * returning the same { categories, items } object, and no screen changes.
+ * The customer menu comes from the shared public Café API. The mock lookup
+ * remains only for the legacy mock order service; menu failures never fall
+ * back to that data.
  * ------------------------------------------------------------------
  */
-import { FAKE_NETWORK_DELAY_MS } from '../constants/cafeConfig';
+import apiClient from './api/apiClient';
 import { createMockMenu } from '../models/cafeMockMenu';
+const { createCafeMenuApi } = require('./cafeMenuApi.cjs');
 
-const menu = createMockMenu();
-
-/** Pretend to wait for the network. */
-const wait = () => new Promise((resolve) => setTimeout(resolve, FAKE_NETWORK_DELAY_MS));
+const menuApi = createCafeMenuApi((path) => apiClient.get(path));
+const legacyMockMenu = createMockMenu();
 
 /**
- * Looks up one menu item. Used ONLY by the fake order service so it can
- * take prices from the menu. The real backend will do this itself.
+ * Legacy mock order-service helper. Live checkout integration is blocked
+ * pending the backend order and payment contracts.
  */
 export function findMenuItemById(menuItemId) {
-  return menu.items.find((item) => item.id === menuItemId) ?? null;
+  return legacyMockMenu.items.find((item) => item.id === menuItemId) ?? null;
 }
 
 const cafeMenuService = {
   /** The whole menu: { categories: [...], items: [...] }. */
-  async getMenu() {
-    await wait();
-    return createMockMenu();
-  },
+  getMenu: menuApi.getMenu,
 };
 
 export default cafeMenuService;

@@ -10,6 +10,12 @@ import FAQPage from './customer/views/pages/FAQPage';
 import CafePage from './customer/views/pages/CafePage';
 import CafeRoutes from './cafe/CafeRoutes';
 import CafeCustomerRoutes from './cafe/customer/CafeCustomerRoutes';
+import CafeLayout from './cafe/common/views/components/CafeLayout';
+import CafeAdminSessionBridge from './cafe/admin/views/components/CafeAdminSessionBridge';
+import AdminMenuPage from './cafe/admin/views/pages/AdminMenuPage';
+import AdminCategoriesPage from './cafe/admin/views/pages/AdminCategoriesPage';
+import AdminOrdersPage from './cafe/admin/views/pages/AdminOrdersPage';
+import AdminReportsPage from './cafe/admin/views/pages/AdminReportsPage';
 import AdminLayout from './admin/views/components/AdminLayout';
 import { AdminLoginEntry, RequireAdminSession } from './admin/views/components/AdminSessionBoundary';
 import AdminLoginPage from './admin/views/pages/AdminLoginPage';
@@ -51,22 +57,37 @@ function App() {
 
         </Route>
 
-        <Route path="/admin" element={<AdminSessionProvider />}>
-          <Route element={<AdminLoginEntry />}>
-            <Route path="login" element={<AdminLoginPage />} />
+        <Route element={<AdminSessionProvider />}>
+          <Route path="/admin">
+            <Route element={<AdminLoginEntry />}>
+              <Route path="login" element={<AdminLoginPage />} />
+            </Route>
+            <Route element={<RequireAdminSession />}>
+              <Route element={<AdminLayout />}>
+                <Route index element={<Navigate to="dashboard" replace />} />
+                <Route path="dashboard" element={<DashboardPage />} />
+                <Route path="pods" element={<PodManagementPage />} />
+                <Route path="pricing" element={<BookingPricesPage />} />
+                <Route path="bookings" element={<BookingManagementPage />} />
+                <Route path="users" element={<UserManagementPage />} />
+                <Route path="promotions" element={<PromotionManagementPage />} />
+                <Route path="page-settings" element={<PageSettingsPage />} />
+                <Route path="audit-logs" element={<AuditLogsPage />} />
+                <Route path="*" element={<ComingSoonPage />} />
+              </Route>
+            </Route>
           </Route>
-          <Route element={<RequireAdminSession />}>
-            <Route element={<AdminLayout />}>
-              <Route index element={<Navigate to="dashboard" replace />} />
-              <Route path="dashboard" element={<DashboardPage />} />
-              <Route path="pods" element={<PodManagementPage />} />
-              <Route path="pricing" element={<BookingPricesPage />} />
-              <Route path="bookings" element={<BookingManagementPage />} />
-              <Route path="users" element={<UserManagementPage />} />
-              <Route path="promotions" element={<PromotionManagementPage />} />
-              <Route path="page-settings" element={<PageSettingsPage />} />
-              <Route path="audit-logs" element={<AuditLogsPage />} />
-              <Route path="*" element={<ComingSoonPage />} />
+
+          <Route path="/cafe-portal/admin" element={<RequireAdminSession />}>
+            <Route element={<CafeAdminSessionBridge />}>
+              <Route element={<CafeLayout />}>
+                <Route index element={<Navigate to="menu" replace />} />
+                <Route path="menu" element={<AdminMenuPage />} />
+                <Route path="categories" element={<AdminCategoriesPage />} />
+                <Route path="orders" element={<AdminOrdersPage />} />
+                <Route path="reports" element={<AdminReportsPage />} />
+                <Route path="*" element={<Navigate to="/cafe-portal/admin/menu" replace />} />
+              </Route>
             </Route>
           </Route>
         </Route>

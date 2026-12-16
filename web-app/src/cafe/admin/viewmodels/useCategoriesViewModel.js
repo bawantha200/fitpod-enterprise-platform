@@ -9,10 +9,11 @@
  * ------------------------------------------------------------------
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import cafeMenuService from '../../common/services/cafeMenuService';
+import useCafeAdminApi from './useCafeAdminApi';
 import { validateCategoryName } from '../../common/models/cafeCategory';
 
 export default function useCategoriesViewModel() {
+  const api = useCafeAdminApi();
   const [categories, setCategories] = useState([]);
   const [items, setItems] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -33,7 +34,7 @@ export default function useCategoriesViewModel() {
   // ---- Loading -------------------------------------------------
   useEffect(() => {
     let cancelled = false; // ignore the answer if the page was closed meanwhile
-    Promise.all([cafeMenuService.getCategories(), cafeMenuService.getMenuItems()])
+    Promise.all([api.getCategories(), api.getMenuItems()])
       .then(([loadedCategories, loadedItems]) => {
         if (cancelled) return;
         setCategories(loadedCategories);
@@ -48,7 +49,7 @@ export default function useCategoriesViewModel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [api]);
 
   // Used by the Refresh / Try again buttons.
   const reload = useCallback(async () => {
@@ -56,8 +57,8 @@ export default function useCategoriesViewModel() {
     setLoadError('');
     try {
       const [loadedCategories, loadedItems] = await Promise.all([
-        cafeMenuService.getCategories(),
-        cafeMenuService.getMenuItems(),
+        api.getCategories(),
+        api.getMenuItems(),
       ]);
       setCategories(loadedCategories);
       setItems(loadedItems);
@@ -66,7 +67,7 @@ export default function useCategoriesViewModel() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [api]);
 
   // ---- Add / rename form ---------------------------------------
   const openAddForm = () => {
@@ -105,8 +106,8 @@ export default function useCategoriesViewModel() {
     setIsSaving(true);
     try {
       const saved = editingId
-        ? await cafeMenuService.updateCategory(editingId, name)
-        : await cafeMenuService.createCategory(name);
+        ? await api.updateCategory(editingId, name)
+        : await api.createCategory(name);
       setCategories((previous) =>
         editingId ? previous.map((c) => (c.id === saved.id ? saved : c)) : [...previous, saved]
       );
@@ -135,7 +136,7 @@ export default function useCategoriesViewModel() {
     setActionError('');
     setNotice('');
     try {
-      await cafeMenuService.removeCategory(category.id);
+      await api.removeCategory(category.id);
       setCategories((previous) => previous.filter((c) => c.id !== category.id));
       setNotice(`Category "${category.name}" was removed.`);
     } catch (error) {

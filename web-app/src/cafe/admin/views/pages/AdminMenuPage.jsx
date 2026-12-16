@@ -125,7 +125,6 @@ export default function AdminMenuPage() {
                   <tr>
                     <th scope="col" className={cellClass}>Item</th>
                     <th scope="col" className={cellClass}>Category</th>
-                    <th scope="col" className={cellClass}>Size</th>
                     <th scope="col" className={cellClass}>Price</th>
                     <th scope="col" className={cellClass}>Availability</th>
                     <th scope="col" className={cellClass}><span className="sr-only">Actions</span></th>
@@ -154,7 +153,6 @@ export default function AdminMenuPage() {
                           </div>
                         </th>
                         <td className={`${cellClass} text-[#a0a0a0]`}>{vm.categoryNames[item.categoryId]}</td>
-                        <td className={`${cellClass} text-[#a0a0a0]`}>{item.sizeMl} ml</td>
                         <td className={cellClass}>{formatCurrency(item.price)}</td>
                         <td className={cellClass}>
                           <AvailabilitySwitch

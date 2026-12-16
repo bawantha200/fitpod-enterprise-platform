@@ -65,13 +65,16 @@ function persistentResult(result, browserSession, expectedRef) {
   return { ...base, selector: result.tabSelector, idleMs: idleAt - issuedAt, accessMs: base.expiresIn * 1000 };
 }
 
-export function createAdminAuthApi(transport, { persistent = false, protocol = 'tab-v1' } = {}) {
+export function createAdminAuthApi(transport, { persistent = false, protocol = 'tab-v1', cafeTransport } = {}) {
   const browserSession = persistent && protocol === 'browser-v1';
   if (persistent && !browserSession && protocol !== 'tab-v1') throw new PortalApiError('configuration');
   transport ??= createPortalTransport('admin', {
     configuredUrl: import.meta.env?.VITE_ADMIN_AUTH_API_URL,
     persistentAdmin: persistent,
     browserSession,
+  });
+  cafeTransport ??= createPortalTransport('cafe', {
+    configuredUrl: import.meta.env?.VITE_ADMIN_AUTH_API_URL,
   });
   async function operation(path, { method = 'POST', selector, signal, data, token } = {}) {
     return transport({ path: '/auth/' + path, method, signal, data, session: { selector } }, token);
@@ -125,7 +128,11 @@ export function createAdminAuthApi(transport, { persistent = false, protocol = '
     },
     request(options, token) {
       if (persistent && (options.session || /^\/auth(?:\/|$)/i.test(options.path))) throw new PortalApiError('configuration');
-      return transport(options, token);
+      const namespace = options.namespace ?? 'admin';
+      if (!['admin', 'cafe'].includes(namespace)) throw new PortalApiError('configuration');
+      const requestOptions = { ...options };
+      delete requestOptions.namespace;
+      return (namespace === 'cafe' ? cafeTransport : transport)(requestOptions, token);
     },
   };
 }

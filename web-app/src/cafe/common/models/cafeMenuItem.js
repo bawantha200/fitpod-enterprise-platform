@@ -7,7 +7,7 @@
  *
  * Menu item shape:
  *   { id, name, categoryId, price (whole Rs.), sizeMl, description,
- *     isAvailable, isRemoved }
+ *     imageUrl, isAvailable, isRemoved }
  * ------------------------------------------------------------------
  */
 
@@ -37,14 +37,15 @@ function toWholeNumber(value) {
  *   errors - an object like { name: 'message' }, empty when everything is fine
  *   values - the cleaned values (trimmed text, real numbers), ready to save
  */
-export function validateMenuItemInput(input, { categoryIds, otherItems }) {
+export function validateMenuItemInput(input, { categoryIds, otherItems, includeSizeMl = true, includeImageUrl = false }) {
   const limits = MENU_ITEM_LIMITS;
   const errors = {};
 
   const name = (input.name ?? '').trim();
   const description = (input.description ?? '').trim();
   const price = toWholeNumber(input.price);
-  const sizeMl = toWholeNumber(input.sizeMl);
+  const sizeMl = includeSizeMl ? toWholeNumber(input.sizeMl) : undefined;
+  const imageUrl = includeImageUrl ? (input.imageUrl ?? '').trim() : '';
 
   if (!name) {
     errors.name = 'Enter the item name.';
@@ -62,8 +63,20 @@ export function validateMenuItemInput(input, { categoryIds, otherItems }) {
     errors.price = 'Enter the price as a whole number of rupees, from 1 to 100,000.';
   }
 
-  if (!Number.isInteger(sizeMl) || sizeMl < 1 || sizeMl > limits.SIZE_ML_MAX) {
+  if (includeSizeMl && (!Number.isInteger(sizeMl) || sizeMl < 1 || sizeMl > limits.SIZE_ML_MAX)) {
     errors.sizeMl = 'Enter the size in ml as a whole number, from 1 to 2,000.';
+  }
+
+  if (imageUrl) {
+    try {
+      const parsed = new URL(imageUrl);
+      if (parsed.protocol !== 'https:' || !parsed.hostname.includes('.') || parsed.hostname.endsWith('.')
+        || parsed.username || parsed.password || imageUrl.length > 2048) {
+        errors.imageUrl = 'Enter a valid HTTPS image URL (up to 2,048 characters).';
+      }
+    } catch {
+      errors.imageUrl = 'Enter a valid HTTPS image URL (up to 2,048 characters).';
+    }
   }
 
   if (description.length > limits.DESCRIPTION_MAX) {
@@ -76,8 +89,9 @@ export function validateMenuItemInput(input, { categoryIds, otherItems }) {
       name,
       categoryId: input.categoryId,
       price,
-      sizeMl,
+      ...(includeSizeMl ? { sizeMl } : {}),
       description,
+      ...(includeImageUrl ? { imageUrl: imageUrl || null } : {}),
       isAvailable: Boolean(input.isAvailable),
     },
   };
