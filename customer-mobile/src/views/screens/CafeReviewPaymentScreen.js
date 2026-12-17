@@ -1,35 +1,20 @@
 /**
  * CafeReviewPaymentScreen.js  (View)
  * ------------------------------------------------------------------
- * "Review & pay": the last look before an order is paid for and placed.
- * What the button does depends on how the customer chose to pay:
- *   - FitPod Wallet        -> pays from the wallet balance
- *   - PayHere card         -> pays online (a clearly marked demo for now)
- * The order is created only when the payment worked. Styled like the
- * wallet "Review payment" screen. All logic is in
- * useCafeReviewPaymentViewModel - this file only draws.
- * Covers Pay With Wallet, Pay Online, Pay At Counter and Confirm Order.
+ * Reviews and confirms a Module 04 order. Payment-method selection is
+ * passed as context; payment is handled separately.
  * ------------------------------------------------------------------
  */
 import React from 'react';
 import { ActivityIndicator, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Lock } from 'lucide-react-native';
 
 import Text from '../components/AppText';
 import ScreenHeader from '../components/CafeScreenHeader';
 import useCafeReviewPaymentViewModel from '../../viewmodels/useCafeReviewPaymentViewModel';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
-import { DEV_PAYMENT_SIMULATION } from '../../constants/cafeConfig';
-import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../models/cafeOrder';
+import { PAYMENT_METHOD_LABELS } from '../../models/cafeOrder';
 import { formatPickup } from '../../models/cafeTime';
-import { PAYMENT_OUTCOMES } from '../../services/cafePaymentService';
-
-const OUTCOME_LABELS = [
-  [PAYMENT_OUTCOMES.SUCCESS, 'Success'],
-  [PAYMENT_OUTCOMES.DECLINED, 'Declined'],
-  [PAYMENT_OUTCOMES.CANCELLED, 'Cancelled'],
-];
 
 /** One "label ..... value" row of the details card. */
 const DetailRow = ({ label, value, valueColor = COLORS.WHITE }) => (
@@ -44,29 +29,17 @@ const DetailRow = ({ label, value, valueColor = COLORS.WHITE }) => (
 const CafeReviewPaymentScreen = ({ navigation, route }) => {
   const vm = useCafeReviewPaymentViewModel(route?.params);
 
-  const handlePay = async () => {
-    const order = await vm.pay();
+  const handleConfirm = async () => {
+    const order = await vm.confirmOrder();
     if (order) navigation.replace('CafeOrderSuccess', { order });
   };
-
-  const isWallet = vm.paymentMethod === PAYMENT_METHODS.WALLET;
-  const isOnline = vm.paymentMethod === PAYMENT_METHODS.ONLINE;
-  const walletTooLow = isWallet && vm.walletBalance !== null && !vm.walletIsEnough;
-
-  const buttonLabel = isWallet ? `Pay ${formatPrice(vm.total)} from wallet` : `Pay ${formatPrice(vm.total)} with PayHere`;
-
-  const caption = isWallet
-    ? 'Paid from your FitPod wallet.'
-    : DEV_PAYMENT_SIMULATION
-        ? 'Demo checkout · No money will be charged.'
-        : 'Secure checkout · Processed by PayHere';
 
   // Opened without the details it needs (should not happen): explain and go back.
   if (!route?.params || vm.lines.length === 0) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.BACKGROUND }}>
-        <ScreenHeader title="Review & pay" onBack={navigation.goBack} />
-        <Text className="text-[#A0A0A0] text-sm px-5 mt-4">There is nothing to pay for. Please go back to your cart.</Text>
+        <ScreenHeader title="Review order" onBack={navigation.goBack} />
+        <Text className="text-[#A0A0A0] text-sm px-5 mt-4">There is no order to confirm. Please go back to your cart.</Text>
       </SafeAreaView>
     );
   }
@@ -74,15 +47,15 @@ const CafeReviewPaymentScreen = ({ navigation, route }) => {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.BACKGROUND }} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar barStyle="light-content" backgroundColor={COLORS.BACKGROUND} />
-      <ScreenHeader title="Review & pay" onBack={navigation.goBack} />
+      <ScreenHeader title="Review order" onBack={navigation.goBack} />
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
-        <Text className="text-sm text-[#A0A0A0] mt-1 mb-6">One last look before you pay.</Text>
+        <Text className="text-sm text-[#A0A0A0] mt-1 mb-6">Confirm the order details. Payment is handled separately.</Text>
 
         {/* Amount */}
         <View className="rounded-[24px] bg-[#B6FF00] p-6">
           <Text className="text-xs font-extrabold tracking-[2px]" style={{ color: 'rgba(0,0,0,0.6)' }}>
-            PAYING FOR YOUR CAFE ORDER
+            ESTIMATED ORDER TOTAL
           </Text>
           <Text className="text-[38px] font-extrabold text-black mt-4">{formatPrice(vm.total)}</Text>
           <Text className="text-xs font-medium mt-2" style={{ color: 'rgba(0,0,0,0.6)' }}>
@@ -107,19 +80,12 @@ const CafeReviewPaymentScreen = ({ navigation, route }) => {
 
           <DetailRow label="Pickup" value={vm.pickupAt ? formatPickup(vm.pickupAt) : '-'} />
           <DetailRow label="Payment method" value={PAYMENT_METHOD_LABELS[vm.paymentMethod] ?? '-'} />
-          {isWallet && vm.walletBalance !== null && (
-            <>
-              <DetailRow label="Wallet balance" value={formatPrice(vm.walletBalance)} />
-              {vm.walletIsEnough && <DetailRow label="Balance after payment" value={formatPrice(vm.walletBalance - vm.total)} />}
-            </>
-          )}
-          {vm.bookingId && <DetailRow label="Pod booking" value={vm.booking ? `${vm.booking.id} · ${vm.booking.label}` : vm.bookingId} />}
           {vm.note.trim() !== '' && <DetailRow label="Note" value={vm.note.trim()} />}
 
           <View className="my-4 h-px bg-[#292929]" />
 
           <View className="flex-row items-center justify-between">
-            <Text className="text-sm font-bold text-white">Total to pay</Text>
+            <Text className="text-sm font-bold text-white">Estimated total</Text>
             <Text className="text-base font-extrabold" style={{ color: COLORS.GREEN }}>
               {formatPrice(vm.total)}
             </Text>
@@ -127,18 +93,6 @@ const CafeReviewPaymentScreen = ({ navigation, route }) => {
         </View>
 
         {/* Problems and notices */}
-        {walletTooLow && (
-          <View className="mt-5">
-            <Text className="text-sm" style={{ color: COLORS.DANGER }} accessibilityRole="alert">
-              Your wallet balance ({formatPrice(vm.walletBalance)}) is too low for this order.
-            </Text>
-            <TouchableOpacity className="mt-3 h-11 rounded-lg border border-[#B6FF00] items-center justify-center" onPress={navigation.goBack} accessibilityRole="button">
-              <Text className="text-xs font-bold" style={{ color: COLORS.GREEN }}>
-                Choose another way to pay
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
         {vm.error !== '' && (
           <View className="mt-5">
             <Text className="text-sm" style={{ color: COLORS.DANGER }} accessibilityRole="alert">
@@ -149,58 +103,26 @@ const CafeReviewPaymentScreen = ({ navigation, route }) => {
             </TouchableOpacity>
           </View>
         )}
-        {vm.notice !== '' && (
-          <Text className="text-sm mt-5 text-[#FFDE59]" accessibilityRole="alert">
-            {vm.notice}
-          </Text>
-        )}
-
-        {/* DEVELOPMENT ONLY: choose what the pretend card payment does */}
-        {DEV_PAYMENT_SIMULATION && isOnline && (
-          <View className="mt-6 rounded-xl border border-dashed border-[#303030] p-3">
-            <Text className="text-[11px] text-[#777777] mb-2">Demo result of the card payment (development only)</Text>
-            <View className="flex-row" style={{ gap: 8 }}>
-              {OUTCOME_LABELS.map(([outcome, label]) => {
-                const selected = vm.simulatedOutcome === outcome;
-                return (
-                  <TouchableOpacity
-                    key={outcome}
-                    className={`flex-1 py-2 rounded-lg items-center border ${selected ? 'bg-[#B6FF00] border-[#B6FF00]' : 'bg-[#222222] border-[#303030]'}`}
-                    onPress={() => vm.chooseSimulatedOutcome(outcome)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`Demo result: ${label}`}
-                  >
-                    <Text className={`text-xs font-semibold ${selected ? 'text-black' : 'text-white'}`}>{label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        )}
       </ScrollView>
 
       {/* Footer */}
       <View className="border-t border-[#222222] bg-black px-6 pb-3 pt-4">
         <TouchableOpacity
           className="flex-row items-center justify-center rounded-2xl py-4"
-          style={{ backgroundColor: vm.canPay ? COLORS.GREEN : 'rgba(182,255,0,0.4)' }}
-          onPress={handlePay}
-          disabled={!vm.canPay}
+          style={{ backgroundColor: vm.canConfirm ? COLORS.GREEN : 'rgba(182,255,0,0.4)' }}
+          onPress={handleConfirm}
+          disabled={!vm.canConfirm}
           activeOpacity={0.85}
           accessibilityRole="button"
-          accessibilityLabel={vm.isPaying ? 'Processing payment' : buttonLabel}
+          accessibilityLabel={vm.isSubmitting ? 'Submitting order' : 'Confirm order'}
         >
-          {vm.isPaying ? (
+          {vm.isSubmitting ? (
             <ActivityIndicator color={COLORS.BACKGROUND} />
           ) : (
-            <>
-              <Text className="mr-2 text-base font-extrabold text-black">{buttonLabel}</Text>
-              <Lock size={18} color={COLORS.BACKGROUND} strokeWidth={2} />
-            </>
+            <Text className="text-base font-extrabold text-black">Confirm order</Text>
           )}
         </TouchableOpacity>
-        <Text className="mt-3 text-center text-[11px] text-[#777777]">{caption}</Text>
+        <Text className="mt-3 text-center text-[11px] text-[#777777]">The server will confirm the total. No payment is taken here.</Text>
       </View>
     </SafeAreaView>
   );

@@ -4,13 +4,12 @@
  * "Order status" (Figma: "Cafe order tracking"): the order number, a
  * friendly headline, the Received / Preparing / Ready tracker, the
  * pickup time and the list of what was ordered. It refreshes by itself
- * while the cafe is working on the order. A customer can cancel an
- * order until the cafe accepts it.
- * Covers Track Order Status, View Order Details and Cancel Order.
+ * while the cafe is working on the order.
+ * Covers Track Order Status and View Order Details.
  * ------------------------------------------------------------------
  */
 import React from 'react';
-import { ActivityIndicator, Alert, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Clock } from 'lucide-react-native';
 
@@ -20,19 +19,12 @@ import OrderStatusTracker from '../components/CafeOrderStatusTracker';
 import ScreenHeader from '../components/CafeScreenHeader';
 import useCafeOrderTrackingViewModel from '../../viewmodels/useCafeOrderTrackingViewModel';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
-import { DEV_KITCHEN_SIMULATION } from '../../constants/cafeConfig';
 import { ORDER_STATUS, getPaymentBadge, getPickupCard, getStatusCopy, getTotalLabel, getTrackerSteps } from '../../models/cafeOrder';
 
 const CafeOrderTrackingScreen = ({ navigation, route }) => {
   const orderId = route?.params?.orderId;
   const vm = useCafeOrderTrackingViewModel(orderId);
   const { order } = vm;
-
-  const confirmCancel = () =>
-    Alert.alert('Cancel this order?', 'The cafe has not started on it yet. If you already paid, you will be refunded.', [
-      { text: 'Keep order', style: 'cancel' },
-      { text: 'Cancel order', style: 'destructive', onPress: vm.cancelOrder },
-    ]);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.BACKGROUND }} edges={['top', 'left', 'right', 'bottom']}>
@@ -51,6 +43,7 @@ const CafeOrderTrackingScreen = ({ navigation, route }) => {
           <Text className="text-sm" style={{ color: COLORS.DANGER }} accessibilityRole="alert">
             {vm.loadError || 'This order could not be found.'}
           </Text>
+          {vm.loadError !== '' && <TouchableOpacity className="mt-4 h-11 rounded-lg border border-[#303030] items-center justify-center" onPress={vm.reload} accessibilityRole="button"><Text className="text-white text-sm font-bold">Try again</Text></TouchableOpacity>}
         </View>
       )}
 
@@ -98,8 +91,8 @@ const CafeOrderTrackingScreen = ({ navigation, route }) => {
               ) : (
                 <Text className="text-[#A0A0A0] text-sm mt-3">
                   {order.status === ORDER_STATUS.REJECTED
-                    ? 'You have not been charged for this order. Any payment is refunded.'
-                    : 'Your order was cancelled. Any payment has been refunded.'}
+                    ? 'The cafe could not accept this order. Contact support with your order reference if you have a payment question.'
+                    : 'This order was cancelled. Contact support with your order reference if you have a payment question.'}
                 </Text>
               )}
             </View>
@@ -137,32 +130,6 @@ const CafeOrderTrackingScreen = ({ navigation, route }) => {
               </View>
             </View>
 
-            {/* Cancel */}
-            {vm.canCancel && (
-              <TouchableOpacity
-                className="mt-5 h-12 rounded-xl border items-center justify-center"
-                style={{ borderColor: COLORS.DANGER, opacity: vm.isCancelling ? 0.5 : 1 }}
-                disabled={vm.isCancelling}
-                onPress={confirmCancel}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel order"
-              >
-                <Text className="text-sm font-bold" style={{ color: COLORS.DANGER }}>
-                  {vm.isCancelling ? 'Cancelling...' : 'Cancel order'}
-                </Text>
-              </TouchableOpacity>
-            )}
-            {vm.cancelError !== '' && (
-              <Text className="text-sm mt-3" style={{ color: COLORS.DANGER }} accessibilityRole="alert">
-                {vm.cancelError}
-              </Text>
-            )}
-
-            {DEV_KITCHEN_SIMULATION && (
-              <Text className="text-[#777777] text-[10px] text-center mt-6">
-                Demo mode: the cafe kitchen is simulated and moves your order along every few seconds.
-              </Text>
-            )}
           </ScrollView>
         );
       })()}

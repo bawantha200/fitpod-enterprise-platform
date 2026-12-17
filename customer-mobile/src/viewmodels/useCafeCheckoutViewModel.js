@@ -65,7 +65,7 @@ export default function useCafeCheckoutViewModel() {
 
   /**
    * Checks the choices. Returns what the Review & Pay screen needs
-   * ({ pickupAt, paymentMethod, note, bookingId }), or null if something
+   * ({ pickupAt, paymentMethod, note }), or null if something
    * is wrong (the message is then in `error`).
    */
   const prepareReview = () => {
@@ -75,7 +75,9 @@ export default function useCafeCheckoutViewModel() {
       return null;
     }
     setError('');
-    return { pickupAt, paymentMethod, note, bookingId: usePreorder && booking ? booking.id : null };
+    // A linked Pod booking only supplies a pickup time; Café order persistence
+    // has no approved booking association yet.
+    return { pickupAt, paymentMethod, note };
   };
 
   return {
