@@ -1,0 +1,326 @@
+const { after, before, test } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const express = require('express');
+const jwt = require('jsonwebtoken');
+const pool = require('../src/config/db');
+const cafeRoutes = require('../src/routes/cafeRoutes');
+const { NOW, KEY, CAFE_ID, compact, cafeClaims, identity } = require('./staffQualificationSupport.cjs');
+
+const CUSTOMER_ID = 'b1a83be2-03fb-4d4d-9a93-8000b23d4420';
+const OTHER_CUSTOMER_ID = 'b1a83be2-03fb-4d4d-9a93-8000b23d4421';
+const ITEM_A = 'ca11a000-0000-4000-8000-000000000001';
+const ITEM_B = 'ca11a000-0000-4000-8000-000000000002';
+const ORIGINAL_JWT_SECRET = process.env.JWT_SECRET;
+const TEST_JWT_SECRET = 'cafe-order-tests-only-not-a-production-secret';
+const adminToken = compact();
+const staffToken = compact(cafeClaims());
+let server;
+let baseUrl;
+let nextOrderNumber = 500;
+let failItemInsert = false;
+let capturedOrderInsert;
+let lastOrderListSql = '';
+const transactionLog = [];
+const menu = new Map([
+  [ITEM_A, { id: ITEM_A, category_id: 'da7a0000-0000-4000-8000-000000000001', name: 'Tea', selling_price: '125.50', is_available: true, deleted_at: null, category_is_active: true }],
+  [ITEM_B, { id: ITEM_B, category_id: 'da7a0000-0000-4000-8000-000000000002', name: 'Toast', selling_price: '75.25', is_available: true, deleted_at: null, category_is_active: true }],
+]);
+const orders = new Map();
+const itemsByOrder = new Map();
+const historyByOrder = new Map();
+
+function pgResult(rows = []) { return { rows, rowCount: rows.length }; }
+function customerToken(userId = CUSTOMER_ID) {
+  return jwt.sign({ userId, userType: 'CUSTOMER' }, TEST_JWT_SECRET, { expiresIn: '5m' });
+}
+
+function orderRow(orderId, values) {
+  const [, customerId, staffId, guestName, guestPhone, totalAmount, orderType, status, paymentMethod, pickupAt, notes] = values;
+  return {
+    id: orderId, order_number: nextOrderNumber++, customer_id: customerId, staff_id: staffId,
+    guest_name: guestName, guest_phone: guestPhone, total_amount: totalAmount, order_type: orderType,
+    status, payment_method: paymentMethod, pickup_at: pickupAt, notes,
+    created_at: new Date('2026-12-15T10:00:00Z'), updated_at: new Date('2026-12-15T10:00:00Z'),
+    account_customer_name: customerId ? 'Test Customer' : null,
+  };
+}
+
+const originalPoolQuery = pool.query;
+const originalPoolConnect = pool.connect;
+
+before(async () => {
+  process.env.JWT_SECRET = TEST_JWT_SECRET;
+  pool.query = async (sql, values = []) => {
+    const text = String(sql);
+    if (text.includes('FROM revoked_auth_sessions')) return pgResult([]);
+    if (text.includes('JOIN customer_profiles')) {
+      return [CUSTOMER_ID, OTHER_CUSTOMER_ID].includes(values[0]) ? pgResult([{ id: values[0] }]) : pgResult([]);
+    }
+    if (text.includes('FROM public.cafe_order_status_history')) {
+      const rows = values[0].flatMap((id) => historyByOrder.get(id) || []);
+      return pgResult(rows);
+    }
+    if (text.includes('FROM public.order_items')) {
+      const rows = values[0].flatMap((id) => itemsByOrder.get(id) || []);
+      return pgResult(rows);
+    }
+    if (text.includes('FROM public.cafe_orders o')) {
+      if (text.includes('LIMIT')) lastOrderListSql = text;
+      const rows = [...orders.values()].filter((row) => {
+        if (text.includes('o.customer_id = $1')) return row.customer_id === values[0];
+        if (text.includes('o.id = $1')) return row.id === values[0] && (!values[1] || row.customer_id === values[1]);
+        return true;
+      }).sort((a, b) => text.includes('ORDER BY o.created_at ASC')
+        ? a.order_number - b.order_number
+        : text.includes('ORDER BY o.updated_at DESC')
+          ? new Date(b.updated_at) - new Date(a.updated_at) || b.order_number - a.order_number
+          : b.order_number - a.order_number);
+      const limit = values.find((value) => typeof value === 'number' && value <= 500);
+      const offset = values.find((value) => typeof value === 'number' && value > 500);
+      return pgResult(limit === undefined ? rows : rows.slice(offset || 0, (offset || 0) + limit));
+    }
+    throw new Error(`Unexpected pool query in Café order test: ${text}`);
+  };
+
+  pool.connect = async () => {
+    let txOrders = orders;
+    let txItems = itemsByOrder;
+    let txHistory = historyByOrder;
+    const replaceMap = (target, source) => {
+      target.clear();
+      for (const [key, value] of source) target.set(key, value);
+    };
+    const client = {
+      async query(sql, values = []) {
+        const text = String(sql);
+        if (text === 'BEGIN') {
+          txOrders = new Map([...orders].map(([key, value]) => [key, { ...value }]));
+          txItems = new Map([...itemsByOrder].map(([key, value]) => [key, [...value]]));
+          txHistory = new Map([...historyByOrder].map(([key, value]) => [key, [...value]]));
+          transactionLog.push('BEGIN');
+          return pgResult([]);
+        }
+        if (text === 'COMMIT') {
+          replaceMap(orders, txOrders); replaceMap(itemsByOrder, txItems); replaceMap(historyByOrder, txHistory);
+          transactionLog.push('COMMIT');
+          return pgResult([]);
+        }
+        if (text === 'ROLLBACK') { transactionLog.push('ROLLBACK'); return pgResult([]); }
+        if (text.includes('FROM public.cafe_items')) {
+          return pgResult(values[0].map((id) => menu.get(id)).filter(Boolean));
+        }
+        if (text.includes('FROM public.order_items oi')) {
+          return pgResult(values[0].flatMap((id) => txItems.get(id) || []));
+        }
+        if (text.includes('FROM public.cafe_order_status_history')) {
+          return pgResult(values[0].flatMap((id) => txHistory.get(id) || []));
+        }
+        if (text.includes('INSERT INTO public.cafe_orders')) {
+          capturedOrderInsert = { sql: text, values };
+          const id = values[0];
+          const row = orderRow(id, values);
+          txOrders.set(id, row);
+          txItems.set(id, []);
+          txHistory.set(id, []);
+          return pgResult([row]);
+        }
+        if (text.includes('INSERT INTO public.order_items')) {
+          if (failItemInsert) throw new Error('fixture order item insert failure');
+          const [orderId, itemId, quantity, unitPrice, , itemName, categoryId] = values;
+          txItems.get(orderId).push({ order_id: orderId, item_id: itemId, quantity, unit_price: unitPrice, name: itemName, category_id: categoryId });
+          return pgResult([]);
+        }
+        if (text.includes('INSERT INTO public.cafe_order_status_history')) {
+          const [orderId, status, changedBy, note] = values;
+          txHistory.get(orderId).push({ order_id: orderId, status, changed_by: changedBy, note, created_at: new Date('2026-12-15T10:00:00Z') });
+          return pgResult([]);
+        }
+        if (text.includes('SELECT id, status FROM public.cafe_orders')) {
+          const row = txOrders.get(values[0]);
+          return pgResult(row ? [{ id: row.id, status: row.status }] : []);
+        }
+        if (text.includes('UPDATE public.cafe_orders SET status')) {
+          const row = txOrders.get(values[0]);
+          row.status = values[1];
+          row.updated_at = new Date('2026-12-15T10:05:00Z');
+          return pgResult([row]);
+        }
+        throw new Error(`Unexpected client query in Café order test: ${text}`);
+      },
+      release() {},
+    };
+    return client;
+  };
+
+  const app = express();
+  app.locals.staffAuthorization = {
+    signingKey: KEY,
+    now: () => NOW,
+    revocationRepository: { isRevoked: async () => false },
+    identityRepository: { findEligibleStaff: async (userId) => identity(userId, userId === CAFE_ID ? 'CAFE_STAFF' : 'ADMIN') },
+  };
+  app.use(express.json());
+  app.use('/api/cafe', cafeRoutes);
+  app.use((error, _req, res, _next) => res.status(error.statusCode || 500).json({ success: false, message: error.message }));
+  server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  pool.query = originalPoolQuery;
+  pool.connect = originalPoolConnect;
+  if (ORIGINAL_JWT_SECRET === undefined) delete process.env.JWT_SECRET;
+  else process.env.JWT_SECRET = ORIGINAL_JWT_SECRET;
+  if (server) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+});
+
+test('customer order creation prices multiple lines from current available menu data', async () => {
+  const response = await fetch(`${baseUrl}/api/cafe/orders`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ items: [{ menuItemId: ITEM_A, quantity: 2 }, { menuItemId: ITEM_B, quantity: 1 }], paymentMethod: 'wallet', pickupAt: '2026-12-15T11:00:00.000Z' }),
+  });
+  const body = await response.json();
+  assert.equal(response.status, 201, JSON.stringify(body));
+  assert.equal(body.data.total, 326.25);
+  assert.equal(body.data.items.length, 2);
+  assert.equal(body.data.items[0].unitPrice, 125.5);
+  assert.equal(body.data.status, 'pending');
+  assert.equal(capturedOrderInsert.values[6], 'mobile');
+  assert.equal(capturedOrderInsert.values[8], 'wallet');
+  assert.match(capturedOrderInsert.sql, /total_cost,?[\s\S]*VALUES/);
+  assert.equal(body.data.customerId, CUSTOMER_ID);
+  assert.equal((await response.headers.get('cache-control')), 'no-store');
+});
+
+test('customer must authenticate and cannot retrieve another customer order', async () => {
+  const unauthenticated = await fetch(`${baseUrl}/api/cafe/orders/my`);
+  assert.equal(unauthenticated.status, 401);
+  const created = [...orders.values()][0];
+  const mine = await fetch(`${baseUrl}/api/cafe/orders/my`, { headers: { authorization: `Bearer ${customerToken()}` } });
+  assert.equal(mine.status, 200);
+  assert.equal((await mine.json()).data[0].customerId, CUSTOMER_ID);
+  const response = await fetch(`${baseUrl}/api/cafe/orders/${created.id}`, { headers: { authorization: `Bearer ${customerToken(OTHER_CUSTOMER_ID)}` } });
+  assert.equal(response.status, 404);
+  const own = await fetch(`${baseUrl}/api/cafe/orders/${created.id}`, { headers: { authorization: `Bearer ${customerToken()}` } });
+  assert.equal(own.status, 200);
+});
+
+test('customer order validation rejects empty orders, malformed IDs, and invalid quantities', async () => {
+  for (const items of [[], [{ menuItemId: 'bad', quantity: 1 }], [{ menuItemId: ITEM_A, quantity: 21 }]]) {
+    const response = await fetch(`${baseUrl}/api/cafe/orders`, {
+      method: 'POST', headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ items }),
+    });
+    assert.equal(response.status, 400);
+  }
+  const timezoneLessPickup = await fetch(`${baseUrl}/api/cafe/orders`, {
+    method: 'POST', headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ items: [{ menuItemId: ITEM_A, quantity: 1 }], pickupAt: '2026-12-15T11:00:00' }),
+  });
+  assert.equal(timezoneLessPickup.status, 400);
+});
+
+test('unavailable menu items prevent order creation', async () => {
+  menu.get(ITEM_B).is_available = false;
+  const response = await fetch(`${baseUrl}/api/cafe/orders`, {
+    method: 'POST', headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ items: [{ menuItemId: ITEM_B, quantity: 1 }] }),
+  });
+  menu.get(ITEM_B).is_available = true;
+  assert.equal(response.status, 409);
+  menu.get(ITEM_B).is_available = true;
+  menu.get(ITEM_B).deleted_at = new Date();
+  const deleted = await fetch(`${baseUrl}/api/cafe/orders`, {
+    method: 'POST', headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ items: [{ menuItemId: ITEM_B, quantity: 1 }] }),
+  });
+  menu.get(ITEM_B).deleted_at = null;
+  assert.equal(deleted.status, 409);
+  const missing = await fetch(`${baseUrl}/api/cafe/orders`, {
+    method: 'POST', headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ items: [{ menuItemId: 'ca11a000-0000-4000-8000-000000000003', quantity: 1 }] }),
+  });
+  assert.equal(missing.status, 409);
+});
+
+test('walk-in order records the authenticated Café Staff identity and starts accepted', async () => {
+  const response = await fetch(`${baseUrl}/api/cafe/staff/orders/walk-in`, {
+    method: 'POST', headers: { authorization: `Bearer ${staffToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ customerName: 'Walk-in Guest', notes: 'No sugar', items: [{ menuItemId: ITEM_A, quantity: 1 }] }),
+  });
+  const body = await response.json();
+  assert.equal(response.status, 201, JSON.stringify(body));
+  assert.equal(body.data.source, 'walk_in');
+  assert.equal(body.data.status, 'accepted');
+  assert.equal(body.data.staffId, CAFE_ID);
+  assert.equal(body.data.customerName, 'Walk-in Guest');
+});
+
+test('Staff incoming queue is oldest first and history is most recently updated first', async () => {
+  for (const customerName of ['Queue oldest', 'Queue newest']) {
+    await fetch(`${baseUrl}/api/cafe/staff/orders/walk-in`, {
+      method: 'POST', headers: { authorization: `Bearer ${staffToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ customerName, items: [{ menuItemId: ITEM_A, quantity: 1 }] }),
+    });
+  }
+  const incoming = await fetch(`${baseUrl}/api/cafe/staff/orders?bucket=incoming&limit=200`, {
+    headers: { authorization: `Bearer ${staffToken}` },
+  });
+  const incomingRows = (await incoming.json()).data;
+  assert.ok(incomingRows.findIndex((order) => order.customerName === 'Queue oldest')
+    < incomingRows.findIndex((order) => order.customerName === 'Queue newest'));
+  assert.match(lastOrderListSql, /ORDER BY o\.created_at ASC, o\.order_number ASC/);
+
+  const history = await fetch(`${baseUrl}/api/cafe/staff/orders?bucket=history&limit=200`, {
+    headers: { authorization: `Bearer ${staffToken}` },
+  });
+  assert.equal(history.status, 200);
+  assert.match(lastOrderListSql, /ORDER BY o\.updated_at DESC, o\.order_number DESC/);
+});
+
+test('Staff order status updates enforce transitions and store status history', async () => {
+  const row = [...orders.values()].find((order) => order.order_type === 'walk_in');
+  const invalid = await fetch(`${baseUrl}/api/cafe/staff/orders/${row.id}/status`, {
+    method: 'PATCH', headers: { authorization: `Bearer ${staffToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'completed' }),
+  });
+  assert.equal(invalid.status, 409);
+  const valid = await fetch(`${baseUrl}/api/cafe/staff/orders/${row.id}/status`, {
+    method: 'PATCH', headers: { authorization: `Bearer ${staffToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'preparing' }),
+  });
+  const validBody = await valid.json();
+  assert.equal(valid.status, 200, JSON.stringify(validBody));
+  assert.equal(validBody.data.status, 'preparing');
+  assert.equal(historyByOrder.get(row.id).at(-1).changed_by, CAFE_ID);
+});
+
+test('Staff and Admin order reads require their shared role middleware', async () => {
+  const noStaff = await fetch(`${baseUrl}/api/cafe/staff/orders`);
+  const noAdmin = await fetch(`${baseUrl}/api/cafe/admin/orders`);
+  assert.equal(noStaff.status, 401);
+  assert.equal(noAdmin.status, 401);
+  const admin = await fetch(`${baseUrl}/api/cafe/admin/orders`, { headers: { authorization: `Bearer ${adminToken}` } });
+  assert.equal(admin.status, 200);
+  const adminBody = await admin.json();
+  assert.ok(Array.isArray(adminBody.data));
+  const existing = [...orders.values()][0];
+  const detail = await fetch(`${baseUrl}/api/cafe/admin/orders/${existing.id}`, { headers: { authorization: `Bearer ${adminToken}` } });
+  assert.equal(detail.status, 200);
+});
+
+test('order item insertion failure rolls back the transaction', async () => {
+  failItemInsert = true;
+  const beforeCount = orders.size;
+  const response = await fetch(`${baseUrl}/api/cafe/staff/orders/walk-in`, {
+    method: 'POST', headers: { authorization: `Bearer ${staffToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ customerName: 'Rollback Guest', items: [{ menuItemId: ITEM_A, quantity: 1 }] }),
+  });
+  failItemInsert = false;
+  assert.equal(response.status, 500);
+  assert.equal(orders.size, beforeCount);
+  assert.equal(transactionLog.at(-1), 'ROLLBACK');
+});

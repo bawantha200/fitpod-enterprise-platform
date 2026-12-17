@@ -1,0 +1,153 @@
+const repository = require('../repositories/cafeOrderRepository');
+
+const ORDER_STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'completed', 'rejected', 'cancelled'];
+const TRANSITIONS = {
+  pending: ['accepted', 'rejected', 'cancelled'],
+  accepted: ['preparing', 'cancelled'],
+  preparing: ['ready', 'cancelled'],
+  ready: ['completed', 'cancelled'],
+  completed: [], rejected: [], cancelled: [],
+};
+const ACTIVE_STATUSES = ['pending', 'accepted', 'preparing', 'ready'];
+const HISTORY_STATUSES = ['completed', 'rejected', 'cancelled'];
+
+function fail(message, statusCode = 400) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
+function orderDto(row) {
+  const rejectedEntry = row.status === 'rejected'
+    ? [...(row.status_history || [])].reverse().find((entry) => entry.status === 'rejected')
+    : null;
+  return {
+    id: row.id,
+    orderNumber: String(row.order_number),
+    source: row.order_type,
+    customerName: row.guest_name || row.account_customer_name || 'Customer',
+    customerId: row.customer_id,
+    staffId: row.staff_id,
+    pickupAt: row.pickup_at,
+    paymentMethod: row.payment_method,
+    items: (row.items || []).map((item) => ({
+      menuItemId: item.item_id,
+      name: item.name,
+      quantity: Number(item.quantity),
+      unitPrice: Number(item.unit_price),
+      categoryId: item.category_id,
+    })),
+    notes: row.notes || '',
+    total: Number(row.total_amount),
+    status: row.status,
+    rejectionReason: rejectedEntry?.note || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    statusHistory: (row.status_history || []).map((entry) => ({
+      status: entry.status,
+      at: entry.created_at,
+      note: entry.note || '',
+      changedBy: entry.changed_by,
+    })),
+  };
+}
+
+function normalizeItems(items) {
+  if (!Array.isArray(items) || items.length === 0) throw fail('At least one order item is required.');
+  const seen = new Set();
+  return items.map((line) => {
+    const menuItemId = line.menuItemId ?? line.itemId;
+    const { quantity } = line;
+    if (seen.has(menuItemId)) throw fail('Each menu item may appear only once in an order.');
+    seen.add(menuItemId);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) throw fail('Each item quantity must be between 1 and 20.');
+    return { menuItemId, quantity };
+  });
+}
+
+async function createCustomerOrder(customerId, input) {
+  const result = await repository.createOrder({
+    customerId,
+    orderType: 'mobile',
+    initialStatus: 'pending',
+    paymentMethod: input.paymentMethod || null,
+    pickupAt: input.pickupAt || null,
+    notes: input.notes?.trim() || null,
+    items: normalizeItems(input.items).map(({ menuItemId, quantity }) => ({ itemId: menuItemId, quantity })),
+  });
+  if (result.unavailable) throw fail('One or more menu items are unavailable. Refresh the menu and try again.', 409);
+  return orderDto(result.order);
+}
+
+async function createWalkInOrder(staffId, input) {
+  const guestName = input.customerName.trim();
+  if (!guestName) throw fail('Customer name is required.');
+  const result = await repository.createOrder({
+    staffId,
+    guestName,
+    guestPhone: input.customerPhone?.trim() || null,
+    orderType: 'walk_in',
+    initialStatus: 'accepted',
+    notes: input.notes?.trim() || null,
+    items: normalizeItems(input.items).map(({ menuItemId, quantity }) => ({ itemId: menuItemId, quantity })),
+  });
+  if (result.unavailable) throw fail('One or more menu items are unavailable. Refresh the menu and try again.', 409);
+  return orderDto(result.order);
+}
+
+async function listCustomerOrders(customerId) {
+  return (await repository.listOrders({ customerId })).map(orderDto);
+}
+
+async function getCustomerOrder(customerId, orderId) {
+  const order = await repository.findOrder(orderId, { customerId });
+  if (!order) throw fail('Order not found.', 404);
+  return orderDto(order);
+}
+
+async function listStaffOrders({ bucket = 'incoming', status, limit, offset }) {
+  const statuses = bucket === 'incoming' ? ACTIVE_STATUSES : bucket === 'history' ? HISTORY_STATUSES : null;
+  if (!statuses) throw fail('bucket must be incoming or history.');
+  if (status && !statuses.includes(status)) throw fail(`Status ${status} does not belong to the ${bucket} order list.`);
+  return (await repository.listOrders({
+    statuses: status ? undefined : statuses, status, limit, offset,
+    oldestFirst: bucket === 'incoming', updatedFirst: bucket === 'history',
+  })).map(orderDto);
+}
+
+async function getStaffOrder(orderId) {
+  const order = await repository.findOrder(orderId);
+  if (!order) throw fail('Order not found.', 404);
+  return orderDto(order);
+}
+
+async function updateStaffStatus(orderId, status, actorId, note = '') {
+  if (!ORDER_STATUSES.includes(status)) throw fail('Unsupported order status.');
+  const result = await repository.changeStatus({ orderId, status, actorId, note: note.trim(), transitions: TRANSITIONS });
+  if (result.notFound) throw fail('Order not found.', 404);
+  if (result.invalidTransition) throw fail(`Order cannot transition from ${result.currentStatus} to ${status}.`, 409);
+  return orderDto(result.order);
+}
+
+async function listAdminOrders(filters) {
+  return (await repository.listOrders(filters)).map(orderDto);
+}
+
+async function getAdminOrder(orderId) {
+  const order = await repository.findOrder(orderId);
+  if (!order) throw fail('Order not found.', 404);
+  return orderDto(order);
+}
+
+module.exports = {
+  ORDER_STATUSES,
+  TRANSITIONS,
+  normalizeItems,
+  createCustomerOrder,
+  listCustomerOrders,
+  getCustomerOrder,
+  listStaffOrders,
+  getStaffOrder,
+  createWalkInOrder,
+  updateStaffStatus,
+  listAdminOrders,
+  getAdminOrder,
+};

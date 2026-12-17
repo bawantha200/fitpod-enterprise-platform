@@ -2,7 +2,11 @@ const express = require("express");
 const cafeController = require("../controllers/cafeController");
 const validateRequest = require("../middleware/validateRequest");
 const requireAdminAuth = require('../middleware/requireAdminAuth');
+const requireCustomerAuth = require('../middleware/requireCustomerAuth');
+const requireCafeStaffAuth = require('../middleware/requireCafeStaffAuth');
 const validators = require("../validators/cafeValidators");
+const orderValidators = require('../validators/cafeOrderValidators');
+const cafeOrderController = require('../controllers/cafeOrderController');
 
 const router = express.Router();
 
@@ -27,5 +31,17 @@ router.post("/admin/items", validators.createItemValidator, validateRequest, caf
 router.patch("/admin/items/:itemId", validators.updateItemValidator, validateRequest, cafeController.updateItem);
 router.patch("/admin/items/:itemId/availability", validators.availabilityValidator, validateRequest, cafeController.updateAvailability);
 router.delete("/admin/items/:itemId", validators.validateItemId, validateRequest, cafeController.deleteItem);
+
+// Customer order routes use the shared Customer authentication contract.
+router.post('/orders', requireCustomerAuth, orderValidators.customerOrderValidators, validateRequest, cafeOrderController.createCustomerOrder);
+router.get('/orders/my', requireCustomerAuth, cafeOrderController.listCustomerOrders);
+router.get('/orders/:orderId', requireCustomerAuth, orderValidators.orderIdValidator, validateRequest, cafeOrderController.getCustomerOrder);
+
+// Café Staff routes use the shared Café Staff role middleware.
+router.use('/staff', requireCafeStaffAuth);
+router.get('/staff/orders', orderValidators.staffListValidators, validateRequest, cafeOrderController.listStaffOrders);
+router.get('/staff/orders/:orderId', orderValidators.orderIdValidator, validateRequest, cafeOrderController.getStaffOrder);
+router.post('/staff/orders/walk-in', orderValidators.walkInOrderValidators, validateRequest, cafeOrderController.createWalkInOrder);
+router.patch('/staff/orders/:orderId/status', orderValidators.updateStatusValidators, validateRequest, cafeOrderController.updateStaffStatus);
 
 module.exports = router;
