@@ -8,12 +8,18 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import { checkBookingBrowser, mountBookingBrowserFixture } from './fixtures/adminBookingBrowser.mjs';
 
 const binary = process.env.FITPOD_CHROME_BINARY;
 if (!binary) throw new Error('Set FITPOD_CHROME_BINARY to a locally installed Chromium browser.');
 const shared = process.env.FITPOD_ADMIN_BROWSER_MODE === 'browser-v1';
 const persistent = shared || process.env.FITPOD_ADMIN_BROWSER_MODE === 'postgres';
+const qualifyManagement = process.env.FITPOD_STAFF_BROWSER_MODE === 'management';
+const qualifyStaff = qualifyManagement || process.env.FITPOD_STAFF_BROWSER_MODE === 'isolated';
+if (persistent && qualifyStaff) throw new Error('Run Staff and persistent Admin browser qualifications separately.');
+const localHost = persistent || qualifyStaff ? 'localhost' : '127.0.0.1';
 const verifyReporting = shared && process.env.FITPOD_VERIFY_BOOKING_UI === '1';
 const user = { id: '0ed01532-b67a-4800-abd4-7931893d4c77', userType: 'STAFF', role: 'ADMIN',
   name: 'Fixture Operator', email: 'operator@example.invalid', employeeCode: 'FIXTURE' };
@@ -25,6 +31,11 @@ let loginStatus = 200;
 let logoutStatus = 503;
 let dropLogoutAcknowledgement = false;
 let holdIdentity;
+const menuCategory = { id: 'smoothies', name: 'Smoothies', isActive: true };
+const menuItems = [
+  { id: 'smoothie', categoryId: menuCategory.id, name: 'Fixture smoothie', sellingPrice: 650, description: 'Fruit blend', isAvailable: true },
+  { id: 'iced-tea', categoryId: menuCategory.id, name: 'Fixture iced tea', sellingPrice: 500, isAvailable: false },
+];
 let holdRefresh;
 let rejectIdentityOnce = false;
 const temp = await realpath(tmpdir());
@@ -36,6 +47,10 @@ let browserControl;
 let pg;
 let reportingFixture;
 const fixtureCleanup = [];
+let staffFixture;
+let staffMiddleware;
+let verificationError;
+let verificationStage = 'starting browser and fixtures';
 
 async function waitFor(check, message) {
   for (let count = 0; count < 240; count++) {
@@ -65,6 +80,27 @@ async function mockApi(req, res, next) {
   } else if (path === '/api/admin/auth/logout' && req.headers.authorization === 'Bearer ' + token) {
     status = logoutStatus;
     data = null;
+  } else if (path === '/api/admin/bookings/summary' && req.headers.authorization === 'Bearer ' + token) {
+    status = 200;
+    data = { totalBookings: 4, upcomingBookings: 2, completedBookings: 1, pendingBookings: 1, cancelledBookings: 0, expiredBookings: 0 };
+  } else if (path === '/api/cafe/menu') {
+    status = 200;
+    data = { categories: [menuCategory], items: menuItems };
+  } else if (req.headers.authorization === 'Bearer ' + token && path === '/api/cafe/admin/categories') {
+    status = 200;
+    data = [menuCategory];
+  } else if (req.headers.authorization === 'Bearer ' + token && path === '/api/cafe/admin/items') {
+    status = 200;
+    data = menuItems;
+  } else if (path === '/api/auth/login' && req.method === 'POST') {
+    status = 200;
+    data = { token: 'customer-wallet-fixture', user: { name: 'Fixture Customer', role: 'customer' } };
+  } else if (path === '/api/wallet' && req.headers.authorization === 'Bearer customer-wallet-fixture') {
+    status = 200;
+    data = { balance: 3500 };
+  } else if (path === '/api/wallet/transactions' && req.headers.authorization === 'Bearer customer-wallet-fixture') {
+    status = 200;
+    data = { transactions: [] };
   }
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ success: status === 200, data: status === 200 ? data : null }));
@@ -72,15 +108,46 @@ async function mockApi(req, res, next) {
 
 try {
   let postgresMiddleware;
-  server = await createServer({ envDir: false, cacheDir: join(profile, 'vite-cache'), define: { 'import.meta.env.VITE_API_URL': '"/api"',
+  // This fixture owns all API traffic. The project's opt-in dev proxy can
+  // forward unmounted fixture routes to the normal local application.
+  server = await createServer({ configFile: false, envDir: false, cacheDir: join(profile, 'vite-cache'), define: { 'import.meta.env.VITE_API_URL': '"/api"',
     'import.meta.env.VITE_ADMIN_PERSISTENT_SESSION_PROTOCOL': JSON.stringify(shared ? 'browser-v1' : 'tab-v1'),
     'import.meta.env.VITE_ADMIN_PERSISTENT_SESSIONS_ENABLED': JSON.stringify(String(persistent)) },
-  plugins: [{ name: 'staff-browser-fixture', configureServer(vite) {
+  plugins: [react(), tailwindcss(), { name: 'staff-browser-fixture', configureServer(vite) {
     vite.middlewares.use((req, res, next) =>
-      persistent ? (postgresMiddleware?.(req, res, next) ?? undefined) : mockApi(req, res, next));
-  } }], server: { host: persistent ? 'localhost' : '127.0.0.1', port: 0, hmr: false } });
+      staffMiddleware && (req.url.startsWith('/api/staff/') ||
+        (qualifyManagement && req.url.startsWith('/api/admin/')) ||
+        (req.url === '/api/cafe/menu' && req.headers['x-fitpod-check-fixture-catalogue'] === '1'))
+        ? staffMiddleware(req, res, next)
+        : persistent ? (postgresMiddleware?.(req, res, next) ?? undefined) : mockApi(req, res, next));
+  } }], server: { host: localHost, port: 0, hmr: false } });
   await server.listen();
-  const origin = 'http://' + (persistent ? 'localhost' : '127.0.0.1') + ':' + server.httpServer.address().port;
+  const origin = 'http://' + localHost + ':' + server.httpServer.address().port;
+  if (qualifyStaff) {
+    const fromBackend = createRequire(new URL('../../backend/package.json', import.meta.url));
+    const { pgBin } = fromBackend('./tests/fixtures/staffSessionPostgres.js');
+    if (!pgBin) throw new Error('Set FITPOD_STAFF_SESSION_PG_BIN for the disposable Staff database.');
+    const { startOperationalStaffFixture } = fromBackend('./tests/fixtures/operationalStaffFixture.js');
+    staffFixture = await startOperationalStaffFixture({ after: teardown => fixtureCleanup.push(teardown) }, { management: qualifyManagement });
+    const { createOperationalStaffRouter } = fromBackend('./src/routes/operationalStaffRoutes.js');
+    const { listPublicMenu } = fromBackend('./src/repositories/cafePublicMenuRepository.js');
+    const app = fromBackend('express')();
+    if (qualifyManagement) {
+      const { createStaffAuthorizationConfig } = fromBackend('./src/config/staffAuthorizationConfig.js');
+      const { createStaffAuthRouter } = fromBackend('./src/routes/staffAuthRoutes.js');
+      const { createStaffManagementRoutes } = fromBackend('./src/routes/staffManagementRoutes.js');
+      app.locals.staffAuthorization = createStaffAuthorizationConfig(staffFixture.pool, { STAFF_JWT_SIGNING_KEY: randomBytes(32).toString('base64url') });
+      const pass = (_req, _res, next) => next();
+      app.use('/api', createStaffAuthRouter(pass, pass));
+      const management = createStaffManagementRoutes({ pool: staffFixture.pool, origin });
+      app.use('/api/admin', management.admin);
+      app.use('/api/staff', createOperationalStaffRouter({ pool: staffFixture.pool, origin, setup: management.setup }));
+    } else {
+      app.use('/api/staff', createOperationalStaffRouter({ pool: staffFixture.pool, origin }));
+    }
+    app.get('/api/cafe/menu', async (_req, res) => res.json({ success: true, data: await listPublicMenu(staffFixture.pool) }));
+    staffMiddleware = app;
+  }
   if (persistent) {
     const fromBackend = createRequire(new URL('../../backend/package.json', import.meta.url));
     const { pgBin, startFixtureDatabase } = fromBackend('./tests/fixtures/staffSessionPostgres.js');
@@ -133,7 +200,8 @@ try {
     const next = (req, res, forward) => forward();
     app.use('/api', createStaffAuthRouter(next, next, cutover));
     if (verifyReporting) reportingFixture = mountBookingBrowserFixture(app, fromBackend);
-    postgresMiddleware = (req, res, next) => req.url.startsWith('/api/') ? app(req, res, next) : next();
+    app.use((_req, res) => res.status(404).json({ success: false }));
+    postgresMiddleware = (req, res, next) => req.url.startsWith('/api/') ? app(req, res) : next();
   }
   browser = spawn(binary, ['--headless=new', '--disable-gpu', '--disable-background-networking', '--no-first-run',
     '--no-default-browser-check', '--disable-popup-blocking', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'],
@@ -152,7 +220,7 @@ try {
     const id = ++sequence;
     const timer = setTimeout(() => {
       pending.delete(id);
-      reject(new Error('Chromium did not answer ' + method));
+      reject(new Error('Chromium did not answer ' + method + ' during ' + verificationStage));
     }, 5000);
     pending.set(id, { resolve, reject, timer });
     socket.send(JSON.stringify({ id, method, params }));
@@ -210,8 +278,8 @@ try {
         'Dialog overflow at ' + width + 'px');
     }
   }
-  function submit(inspect = evaluate) {
-    const fields = JSON.stringify({ 'admin-email': user.email, 'admin-password': password });
+  function submit(inspect = evaluate, email = user.email, credential = password) {
+    const fields = JSON.stringify({ 'admin-email': email, 'admin-password': credential });
     return inspect('(' + ((values) => {
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       for (const [id, value] of Object.entries(values)) {
@@ -224,6 +292,20 @@ try {
   }
   const clickText = text => evaluate('Array.from(document.querySelectorAll("button")).find(button => button.textContent.trim() === '
     + JSON.stringify(text) + ')?.click()');
+  const sidebarLink = (nav, path, action) => evaluate(`(() => {
+    const links = [...document.querySelectorAll(${JSON.stringify([nav].flat()
+      .map(label => 'nav[aria-label="' + label + '"] a[href="' + path + '"]').join(','))})];
+    const link = links.find(item => item.getClientRects().length);
+    return link ? link.${action} : false;
+  })()`);
+  const clickSidebar = path => sidebarLink(['Admin navigation', 'Common Administration'], path, 'click()');
+  const switchWorkspace = path => sidebarLink('Business workspace', path, 'click()');
+  const workspaceSelected = async path => (await sidebarLink('Business workspace', path, 'getAttribute("aria-current")')) === 'true';
+  const toggleAdminSidebar = () => evaluate('document.querySelector("#admin-desktop-sidebar button[aria-expanded]").click()');
+  const dashboardMetric = (section, label) => evaluate(`(() => {
+    const labels = [...document.querySelectorAll(${JSON.stringify('section[aria-label="' + section + '"] p')})];
+    return labels.find(item => item.textContent.trim() === ${JSON.stringify(label)})?.nextElementSibling?.textContent.trim();
+  })()`);
 
   async function attachPage(targetId, command = send, connection = socket) {
     const attach = await command('Target.attachToTarget', { targetId });
@@ -245,7 +327,82 @@ try {
     };
   }
 
-  if (shared) {
+  if (qualifyManagement) {
+    verificationStage = 'checking Admin management pages';
+    await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+    const form = (values, choices = [], inspect = evaluate, selector = 'dialog form') => inspect(`(() => {
+      const form = document.querySelector(${JSON.stringify(selector)});
+      for (const [name,value] of Object.entries(${JSON.stringify(values)})) form.elements[name].value = value;
+      for (const choice of ${JSON.stringify(choices)}) [...form.querySelectorAll('label')].find(label =>
+        label.textContent.includes(choice)).querySelector('input[type=checkbox]').click();
+      form.requestSubmit();
+    })()`);
+    const grants = ['cafe.categories.read','cafe.menu.read','cafe.menu.set_availability','inventory.stock.read'];
+    await navigate('/admin/roles');
+    await waitForText('Sign In to Admin Portal');
+    await submit(evaluate, staffFixture.emails.admin, staffFixture.password);
+    await waitFor(() => evaluate('Boolean(document.querySelector("main button:not([disabled])"))'), 'Role list did not load');
+    assert.equal(await evaluate('document.querySelector("#admin-desktop-sidebar img + span").textContent'), '.FitPod');
+    await clickText('Create custom role');
+    await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] [name=code]"))'), 'Role form did not open');
+    await form({ code:'BROWSER_MIXED',name:'Browser mixed role' },grants);
+    await waitForText('Edit role and grants');
+    await clickText('Close');
+    await waitFor(() => evaluate('!document.querySelector("dialog[open]")'), 'Role dialog did not close');
+
+    await clickSidebar('/admin/staff');
+    await waitFor(() => evaluate('location.pathname === "/admin/staff" && [...document.querySelectorAll("main button")].some(button => button.textContent === "Create Staff account" && !button.disabled)'), 'Staff page did not load');
+    await clickText('Create Staff account');
+    await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] [name=employeeCode]"))'), 'Staff create form did not open');
+    const newEmail = 'browser-staff@staff-fixture.invalid';
+    await form({ name:'Browser Staff account',email:newEmail,employeeCode:'BROWSER-STAFF-04' },['BROWSER_MIXED','INVENTORY_OPERATOR']);
+    await waitForText('One-time Staff setup code');
+    const code = await evaluate('document.querySelector("output[aria-label=\'Staff setup code\']").textContent');
+    assert.equal(code.length,43);
+    await clickText('Done');
+    await waitForText('Effective operational permissions');
+    assert.ok(await evaluate('document.querySelector("dialog").innerText.includes("Browser mixed role") && document.querySelector("dialog").innerText.includes("Inventory Operator")'));
+    await clickText('Close');
+    await waitFor(() => evaluate('!document.querySelector("dialog[open]")'), 'Staff dialog did not close');
+
+    verificationStage = 'checking real Staff setup and sign-in';
+    const credential = randomBytes(18).toString('base64url');
+    const { targetId } = await send('Target.createTarget',{url:origin + '/staff/setup',background:true});
+    const staffPage = await attachPage(targetId);
+    const staffText = text => waitFor(() => staffPage('document.body?.innerText.includes(' + JSON.stringify(text) + ')'), 'Missing Staff browser UI: ' + text);
+    await staffText('Set up your Staff password');
+    assert.equal(await staffPage('document.querySelector("main section img + span").textContent'), '.FitPod');
+    await form({code,password:credential,confirmation:credential},[],staffPage,'main form');
+    await staffText('Your password is ready.');
+    await staffPage('location.href = "/staff/cafe/menu"; true');
+    await staffText('Staff Portal sign-in');
+    await form({email:newEmail,password:credential},[],staffPage,'main form');
+    await staffText('Fixture smoothie');
+    assert.ok(await staffPage('Boolean(document.querySelector("button[aria-label=\'Set Fixture smoothie Out of Stock\']"))'));
+    await staffPage(`document.querySelector("button[aria-label='Set Fixture smoothie Out of Stock']").click()`);
+    await staffText('Set In Stock');
+
+    verificationStage = 'checking live grant removal and Admin drawer';
+    await clickSidebar('/admin/roles');
+    await waitFor(() => evaluate('location.pathname === "/admin/roles" && [...document.querySelectorAll("main button")].some(button => button.textContent === "Browser mixed role")'), 'Custom role was not visible after returning to the role list');
+    await clickText('Browser mixed role');
+    await waitForText('Edit role and grants');
+    await clickText('Edit role and grants');
+    await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] form"))'), 'Role edit form did not open');
+    await form({},grants.slice(0,3));
+    await waitFor(() => evaluate('!document.querySelector("dialog[open] form") && [...document.querySelectorAll("dialog button")].some(button => button.textContent === "Edit role and grants")'), 'Role update did not finish');
+    await staffPage('location.reload(); true');
+    await staffText('Staff access denied');
+    await send('Target.closeTarget',{targetId});
+    await clickText('Close');
+    await assertWidths();
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:460,deviceScaleFactor:1,mobile:false});
+    await evaluate(`document.querySelector('button[aria-label="Open admin navigation"]').click()`);
+    await waitFor(() => evaluate('Boolean(document.querySelector("#admin-drawer[open]"))'), 'Admin drawer did not open');
+    assert.ok(await sidebarLink('Common Administration','/admin/staff','href'));
+    assert.ok(await sidebarLink('Common Administration','/admin/roles','href'));
+    console.log('Isolated Admin management Chrome verification passed for custom roles, onboarding, Staff sign-in, live grant removal and mobile navigation.');
+  } else if (shared) {
     const history = 'JSON.parse(localStorage.getItem("fitpod.admin.browser-v1.enrollment"))?.sessionRef ?? null';
     const booking = 'document.body?.innerText.includes("Booking Management")';
     const pendingLogout = 'document.body?.innerText.includes("Server sign-out could not be confirmed")';
@@ -343,6 +500,11 @@ try {
     assert.notEqual(separateRef, ref);
     await send('Target.closeTarget', { targetId: simultaneous.target.targetId });
     assert.equal(await evaluate(booking), true);
+    const reopened = await open();
+    await waitFor(() => reopened.inspect(booking), 'Reopened tab did not restore after closing its predecessor');
+    assert.equal(await reopened.inspect(history), ref);
+    assert.equal(count('login'), 2);
+    await send('Target.closeTarget', { targetId: reopened.target.targetId });
 
     rejectIdentityOnce = true;
     await reload();
@@ -417,6 +579,24 @@ try {
     await control('Target.disposeBrowserContext', { browserContextId });
 
     await submit();
+    await waitForText('Booking Management');
+    const loginsBeforeWorkspaceSwitch = count('login');
+    await switchWorkspace('/admin/cafe/dashboard');
+    await waitForText('Café Dashboard');
+    await clickSidebar('/admin/audit-logs');
+    await waitFor(() => evaluate('location.pathname === "/admin/audit-logs"'), 'Shared administration route did not open');
+    await toggleAdminSidebar();
+    await reload();
+    await waitFor(() => workspaceSelected('/admin/cafe/dashboard'), 'Café workspace did not survive refresh on a shared route');
+    assert.equal(await evaluate('sessionStorage.getItem("fitpod.admin.workspace")'), 'cafe');
+    assert.equal(await evaluate('document.querySelector("#admin-desktop-sidebar").offsetWidth'), 72);
+    assert.equal(await evaluate('document.querySelector("button[aria-label=\'Expand admin sidebar\']").getAttribute("aria-expanded")'), 'false');
+    await toggleAdminSidebar();
+    assert.equal(await evaluate('sessionStorage.getItem("fitpod.admin.sidebar-collapsed")'), null);
+    assert.equal(count('login'), loginsBeforeWorkspaceSwitch);
+    await switchWorkspace('/admin/dashboard');
+    await waitForText('Gym Dashboard');
+    await clickSidebar('/admin/bookings');
     await waitForText('Booking Management');
     const expiringRef = await evaluate(history);
     await send('Page.bringToFront');
@@ -673,25 +853,429 @@ try {
   const output = JSON.stringify(diagnostics);
   for (const privateValue of [token, password, 'customer-storage-fixture']) assert.ok(!output.includes(privateValue));
   assert.ok(calls.filter(({ path }) => path.startsWith('/api/admin/bookings')).every(call => call.authorization === 'Bearer ' + token));
-  console.log('Mocked Chrome verification passed at ' + widths.join(', ') + 'px for login and protected Booking views.');
+  verificationStage = 'checking Customer routes';
+  await navigate('/about');
+  await waitForText('A better experience');
+  await navigate('/cafe');
+  await waitForText('Feel good');
+  await navigate('/cafe-order');
+  await waitForText('Fixture smoothie');
+  assert.ok(calls.some(call => call.path === '/api/cafe/menu' && !call.authorization));
+  assert.equal(await evaluate('Boolean(document.querySelector(\'[aria-label="Increase quantity of Fixture iced tea"]\'))'), false);
+  await evaluate('document.querySelector(\'article[aria-label="Fixture smoothie"] button\').click()');
+  await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open]"))'), 'Café item details did not open');
+  await assertWidths();
+  await evaluate('document.querySelector(\'dialog button[aria-label^="Add 1 to cart"]\').click()');
+  await waitForText('Cart (1)');
+  await evaluate('document.querySelector(\'a[href="/cafe-order/cart"]\').click()');
+  await waitForText('Online checkout is currently unavailable');
+  await waitForText('Fixture smoothie');
+  await evaluate('document.querySelector(\'[aria-label="Decrease quantity of Fixture smoothie"]\').click()');
+  await waitForText('Your cart is empty');
+
+  await navigate('/login');
+  await waitForText('Sign in to view your wallet');
+  await evaluate(`(() => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    for (const [id, value] of [['login-email', 'customer@example.invalid'], ['login-password', 'customer fixture']]) {
+      const input = document.getElementById(id);
+      setValue.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    document.querySelector('form').requestSubmit();
+  })()`);
+  await waitForText('Your wallet');
+  await waitForText('3,500');
+  await waitForText('Transaction history');
+
+  const staffNav = () => evaluate(`Array.from(document.querySelectorAll('nav[aria-label="Staff navigation"] a'), link => link.getAttribute('href'))`);
+  async function staffLogin(path, name) {
+    await navigate(path);
+    await waitForText('Staff Portal sign-in');
+    assert.equal(await evaluate('document.querySelector("main section img + span").textContent'), '.FitPod');
+    assert.equal(await evaluate('Boolean(document.querySelector("#staff-preview-scenario"))'), false);
+    assert.equal(await evaluate('document.querySelector("[name=password]").type'), 'password');
+    await evaluate(`document.querySelector('[aria-label="Show password"]').click()`);
+    assert.equal(await evaluate('document.querySelector("[name=password]").type'), 'text');
+    await evaluate(`(() => {
+      const form = document.querySelector('main form');
+      form.elements.email.value = ${JSON.stringify(staffFixture.emails[name])};
+      form.elements.password.value = ${JSON.stringify(staffFixture.password)};
+      form.requestSubmit();
+    })()`);
   }
+
+  if (staffFixture) {
+    verificationStage = 'checking Staff read-only access';
+    await staffLogin('/staff/cafe/menu?source=direct#menu', 'reader');
+    await waitForText('Fixture smoothie');
+    assert.equal(await evaluate('location.pathname + location.search + location.hash'), '/staff/cafe/menu?source=direct#menu');
+    assert.equal(await evaluate(`Boolean(document.querySelector('button[aria-label^="Set Fixture smoothie"]'))`), false);
+    assert.equal((await staffNav()).some(path => path.startsWith('/staff/inventory/')), false);
+    await navigate('/staff/inventory/stock');
+    await waitForText('Staff access denied');
+    await clickText('Logout');
+    await waitForText('Staff Portal sign-in');
+
+    verificationStage = 'checking Staff combined grants and menu availability';
+    await staffLogin('/cafe-portal/staff/walk-in?source=legacy#menu', 'combined');
+    await waitForText('Staff access denied');
+    await waitFor(() => evaluate('location.pathname === "/staff/cafe/pos"'), 'Staff canonical URL did not resolve');
+    assert.equal(await evaluate('location.pathname + location.search + location.hash'), '/staff/cafe/pos?source=legacy#menu');
+    assert.ok((await staffNav()).includes('/staff/inventory/stock'));
+    await navigate('/staff/inventory/stock');
+    await waitForText('This feature is currently unavailable.');
+    await navigate('/staff/inventory/profit');
+    await waitForText('Staff page unavailable');
+    await navigate('/staff/cafe/menu');
+    await waitForText('Fixture smoothie');
+    await evaluate(`document.querySelector('button[aria-label="Set Fixture smoothie Out of Stock"]').click()`);
+    await waitForText('Set In Stock');
+    const publicResponse = await fetch(origin + '/api/cafe/menu', { headers: { 'X-FitPod-Check-Fixture-Catalogue': '1' } });
+    assert.equal((await publicResponse.json()).data.items.length, 0);
+    await reload();
+    await waitForText('Set In Stock');
+    assert.equal(await evaluate('document.querySelector("#staff-desktop-sidebar img + span").textContent'), '.FitPod');
+    await evaluate(`document.querySelector('button[aria-label="Collapse Staff sidebar"]').click()`);
+    assert.equal(await evaluate('document.getElementById("staff-desktop-sidebar").offsetWidth'), 72);
+    assert.equal(await evaluate('document.querySelector("#staff-desktop-sidebar img").alt'), '.FitPod');
+    await evaluate(`document.querySelector('button[aria-label="Expand Staff sidebar"]').click()`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 460, deviceScaleFactor: 1, mobile: false });
+    assert.equal(await evaluate('document.querySelector("header img + span").innerText'), '.FitPod');
+    await evaluate(`document.querySelector('button[aria-label="Open Staff navigation"]').click()`);
+    await waitFor(() => evaluate('Boolean(document.querySelector("#staff-navigation-drawer[open]"))'), 'Staff drawer did not open');
+    assert.equal(await evaluate('document.querySelector("#staff-navigation-drawer img + span").innerText'), '.FitPod');
+    await evaluate(`document.querySelector('#staff-navigation-drawer a[href="/staff/profile"]').click()`);
+    await waitForText('FIXTURE-combined');
+    assert.equal(await evaluate('Boolean(document.querySelector("#staff-navigation-drawer[open]"))'), false);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+
+    verificationStage = 'checking concurrent Staff tabs';
+    const { targetId } = await send('Target.createTarget', { url: origin + '/staff/cafe/menu', background: true });
+    const peer = await attachPage(targetId);
+    const peerMenu = () => peer('document.body?.innerText.includes("Fixture smoothie")');
+    await waitFor(peerMenu, 'Staff session did not restore in a new tab');
+    await Promise.all([peer('location.reload(); true'), reload()]);
+    await waitFor(peerMenu, 'Concurrent Staff tab reload did not restore');
+    await waitForText('FIXTURE-combined');
+    verificationStage = 'checking Staff warning, continuation and logout';
+    await staffFixture.pool.query(`UPDATE public.staff_portal_sessions SET created_at=now()-interval '29 minutes',
+      last_activity_at=now()-interval '29 minutes' WHERE user_id=$1 AND revoked_at IS NULL`, [staffFixture.ids.combined]);
+    await reload();
+    await waitForText('Continue Session');
+    await clickText('Continue Session');
+    await waitFor(() => evaluate('!document.body.innerText.includes("Continue Session")'), 'Staff continuation did not dismiss warning');
+    await clickText('Logout');
+    await waitForText('Staff Portal sign-in');
+    await waitFor(() => peer('document.body?.innerText.includes("Staff Portal sign-in")'), 'Staff logout did not propagate');
+    await send('Target.closeTarget', { targetId });
+    await staffLogin('/staff/dashboard', 'empty');
+    await waitForText('No operational access');
+    assert.deepEqual(await staffNav(), ['/staff/dashboard', '/staff/profile']);
+    await clickText('Logout');
+    await waitForText('Staff Portal sign-in');
+    console.log('Isolated Staff Chrome checks passed for login, permission scopes, availability, refresh, tabs, continuation, logout and responsive navigation.');
+  } else {
+    await navigate('/staff/inventory/stock');
+    await waitForText('Staff Portal sign-in');
+    assert.equal(await evaluate('document.querySelector("main section img + span").textContent'), '.FitPod');
+    assert.equal(await evaluate('Boolean(document.querySelector("#staff-preview-scenario"))'), false);
+  }
+  verificationStage = 'checking unified Admin routes and sidebar';
+  await navigate('/admin/orders');
+  await waitForText('Sign In to Admin Portal');
+  assert.equal(await evaluate('history.state.usr.returnTo'), '/admin/orders');
+  const cafeAdminCalls = () => calls.filter(call => call.path.startsWith('/api/cafe/admin/'));
+  const loginCount = calls.filter(call => call.path === '/api/admin/auth/login').length;
+  await navigate('/cafe-portal/admin/menu?source=legacy#menu');
+  await waitForText('Sign In to Admin Portal');
+  assert.equal(await evaluate('history.state.usr.returnTo'), '/admin/cafe/menu?source=legacy#menu');
+  assert.equal(cafeAdminCalls().length, 0);
+  await submit();
+  await waitForText('Fixture smoothie');
+  assert.equal(await evaluate('location.pathname + location.search + location.hash'), '/admin/cafe/menu?source=legacy#menu');
+  await waitFor(() => evaluate('Boolean(document.querySelector(\'nav[aria-label="Admin navigation"]\'))'), 'Missing unified Admin sidebar');
+  assert.ok(cafeAdminCalls().some(call => call.path === '/api/cafe/admin/items' && call.authorization === 'Bearer ' + token));
+  await clickText('Add menu item');
+  await waitFor(() => evaluate('Boolean(document.getElementById("item-form-title"))'), 'Missing menu form');
+  await clickText('Cancel');
+  await evaluate('document.querySelector(\'a[href="/admin/cafe/categories"]\').click()');
+  await waitFor(() => evaluate('location.pathname === "/admin/cafe/categories" && Array.from(document.querySelectorAll("button")).some(button => button.textContent.trim() === "Add category" && !button.disabled)'), 'Café categories did not finish loading');
+  await waitForText('Smoothies');
+  await clickText('Add category');
+  await waitFor(() => evaluate('Boolean(document.getElementById("category-form-title"))'), 'Missing category form');
+  await clickText('Cancel');
+  await evaluate('document.querySelector(\'a[href="/admin/orders"]\').click()');
+  await waitForText('All Cafe Orders');
+  await evaluate('document.querySelector(\'a[href="/admin/reports/cafe"]\').click()');
+  await waitFor(() => evaluate('Array.from(document.querySelectorAll("button")).some(button => button.textContent.trim() === "Download CSV" && !button.disabled)'), 'Café report did not load');
+  await evaluate(`(() => {
+    window.cafeDownloads = [];
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (!this.download || !this.href.startsWith('blob:')) return click.call(this);
+      window.cafeDownloads.push(this.download);
+    };
+  })()`);
+  for (const [button, extension] of [['Download CSV', '.csv'], ['Download PDF', '.pdf'], ['Download Word', '.docx']]) {
+    await clickText(button);
+    await waitFor(() => evaluate('window.cafeDownloads.some(name => name.endsWith(' + JSON.stringify(extension) + '))'), 'Missing Café report export ' + extension);
+  }
+  // Simulate a bookmarked legacy entry within the active browser session.
+  await evaluate(`(() => {
+    history.pushState({ idx: (history.state?.idx ?? 0) + 1 }, '', '/cafe-portal/admin/orders?source=legacy#orders');
+    window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+  })()`);
+  await waitForText('All Cafe Orders');
+  assert.equal(await evaluate('location.pathname + location.search + location.hash'), '/admin/orders?source=legacy#orders');
+  assert.equal(await workspaceSelected('/admin/cafe/dashboard'), true);
+  assert.equal(await sidebarLink('Admin navigation', '/admin/bookings', 'href'), false);
+  await switchWorkspace('/admin/cafe/dashboard');
+  await waitFor(async () => await dashboardMetric('Café catalogue metrics', 'Menu items') === '2', 'Café catalogue metrics did not load');
+  await clickSidebar('/admin/audit-logs');
+  await waitFor(() => evaluate('location.pathname === "/admin/audit-logs"'), 'Café shared navigation did not open');
+  assert.equal(await workspaceSelected('/admin/cafe/dashboard'), true);
+  await switchWorkspace('/admin/dashboard');
+  await waitFor(async () => await dashboardMetric('Gym booking metrics', 'Total bookings') === '4', 'Gym booking metrics did not load');
+  assert.equal(await sidebarLink('Admin navigation', '/admin/cafe/menu', 'href'), false);
+  assert.ok(await sidebarLink('Common Administration', '/admin/audit-logs', 'href'));
+  await evaluate('history.back()');
+  await waitFor(async () => (await evaluate('location.pathname === "/admin/audit-logs"')) &&
+    await workspaceSelected('/admin/cafe/dashboard'), 'Back did not restore the Café workspace on a shared route');
+  await evaluate('history.forward()');
+  await waitFor(() => workspaceSelected('/admin/dashboard'), 'Forward did not restore the Gym workspace');
+  await clickSidebar('/admin/bookings#booking-calendar-title');
+  await waitFor(() => evaluate('document.activeElement.id === "booking-calendar-title"'), 'Schedule link did not focus the booking calendar');
+  assert.equal(await sidebarLink('Admin navigation', '/admin/bookings#booking-calendar-title', 'getAttribute("aria-current")'), 'page');
+
+  const sidebarMetrics = selector => evaluate(`(() => {
+    const panel = document.querySelector(${JSON.stringify(selector)});
+    const box = element => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    const regions = Array.from(panel.querySelectorAll('.admin-sidebar-nav'), nav => ({
+      heading: nav.previousElementSibling.textContent.trim(),
+      headingBox: box(nav.previousElementSibling),
+      box: box(nav),
+      top: nav.scrollTop,
+      overflow: nav.scrollHeight - nav.clientHeight,
+      horizontalOverflow: nav.scrollWidth - nav.clientWidth,
+      scrollbarWidth: getComputedStyle(nav, '::-webkit-scrollbar').width,
+      rowHeights: [...new Set(Array.from(nav.children, link => box(link).height))],
+      completeRows: Array.from(nav.children, link => box(link)).filter(row => {
+        const viewport = box(nav);
+        return row.y >= viewport.y && row.y + row.height <= viewport.y + viewport.height;
+      }).length,
+    }));
+    return { regions, header: box(panel.querySelector('header')), footer: box(panel.querySelector('footer')),
+      outerTop: panel.scrollTop, outerOverflow: panel.scrollHeight - panel.clientHeight,
+      websiteManagementVisible: Boolean(panel.querySelector('a[href="/admin/website"]')) };
+  })()`);
+  const checkSidebar = async (selector, height) => {
+    const before = await sidebarMetrics(selector);
+    assert.equal(before.regions.length, 2);
+    assert.equal(before.regions[1].heading, 'Common Administration');
+    assert.equal(before.websiteManagementVisible, false);
+    assert.equal(before.regions[0].rowHeights.length, 1);
+    for (const region of before.regions) {
+      assert.equal(region.scrollbarWidth, '5px');
+      assert.equal(region.horizontalOverflow, 0);
+      assert.ok(region.box.height > 0);
+      assert.ok(region.headingBox.y + region.headingBox.height <= region.box.y);
+    }
+    assert.ok(before.header.y + before.header.height <= before.regions[0].headingBox.y);
+    assert.ok(before.regions[0].box.y + before.regions[0].box.height < before.regions[1].headingBox.y);
+    assert.ok(before.regions[1].box.y + before.regions[1].box.height <= before.footer.y);
+    assert.ok(before.footer.y + before.footer.height <= height);
+    assert.equal(before.outerOverflow, 0);
+    return before;
+  };
+  const checkWorkspaceAllocation = (gym, cafe, expectedRows) => {
+    assert.equal(gym.regions[0].heading, 'Gym Management');
+    assert.equal(cafe.regions[0].heading, 'Café Management');
+    assert.deepEqual(cafe.regions[0].box, gym.regions[0].box);
+    assert.deepEqual(cafe.regions[0].rowHeights, gym.regions[0].rowHeights);
+    assert.equal(cafe.regions[0].completeRows, gym.regions[0].completeRows);
+    assert.ok(gym.regions[0].completeRows > 0);
+    if (expectedRows !== undefined) assert.equal(gym.regions[0].completeRows, expectedRows);
+    assert.deepEqual(cafe.regions[1].box, gym.regions[1].box);
+    assert.deepEqual(cafe.regions[1].headingBox, gym.regions[1].headingBox);
+  };
+  const scrollSidebar = async (selector, index) => {
+    const before = await sidebarMetrics(selector);
+    const { box, top, overflow } = before.regions[index];
+    assert.ok(overflow > top + 30);
+    await send('Input.dispatchMouseEvent', {
+      type: 'mouseWheel', x: Math.floor(box.x + box.width / 2), y: Math.floor(box.y + box.height / 2), deltaX: 0, deltaY: 45,
+    });
+    await waitFor(async () => (await sidebarMetrics(selector)).regions[index].top > top, 'Sidebar section did not scroll');
+    const after = await sidebarMetrics(selector);
+    assert.deepEqual(after.regions[1 - index], before.regions[1 - index]);
+    assert.deepEqual(after.regions[index].headingBox, before.regions[index].headingBox);
+    assert.deepEqual(after.header, before.header);
+    assert.deepEqual(after.footer, before.footer);
+    assert.equal(after.outerTop, 0);
+    return after.regions[index].top;
+  };
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  const gymDesktop = await checkSidebar('aside', 900);
+  await switchWorkspace('/admin/cafe/dashboard');
+  await waitForText('Café Dashboard');
+  checkWorkspaceAllocation(gymDesktop, await checkSidebar('aside', 900), 4);
+  await switchWorkspace('/admin/dashboard');
+  await waitForText('Gym Dashboard');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 480, deviceScaleFactor: 1, mobile: false });
+  const gymShort = await checkSidebar('aside', 480);
+  await scrollSidebar('aside', 0);
+  const desktopCommonTop = await scrollSidebar('aside', 1);
+  await switchWorkspace('/admin/cafe/dashboard');
+  await waitForText('Café Dashboard');
+  const switchedDesktop = await checkSidebar('aside', 480);
+  checkWorkspaceAllocation(gymShort, switchedDesktop);
+  assert.equal(switchedDesktop.regions[1].top, desktopCommonTop);
+  assert.equal(await sidebarLink('Admin navigation', '/admin/cafe/dashboard', 'getAttribute("aria-current")'), 'page');
+  await switchWorkspace('/admin/dashboard');
+  await waitForText('Gym Dashboard');
+
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 460, deviceScaleFactor: 1, mobile: false });
+  const mobileSidebar = 'dialog[open] > div';
+  await evaluate('document.querySelector(\'[aria-label="Open admin navigation"]\').click()');
+  await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] .admin-sidebar-nav"))'), 'Mobile workspace drawer did not open');
+  const gymMobile = await checkSidebar(mobileSidebar, 460);
+  await scrollSidebar(mobileSidebar, 0);
+  const drawerCommonTop = await scrollSidebar(mobileSidebar, 1);
+  await sidebarLink('Business workspace', '/admin/cafe/dashboard', 'focus()');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await waitForText('Café Dashboard');
+  assert.equal(await evaluate('Boolean(document.querySelector("dialog[open]"))'), false);
+  assert.equal(await evaluate('document.documentElement.scrollWidth === document.documentElement.clientWidth'), true);
+  await evaluate('document.querySelector(\'[aria-label="Open admin navigation"]\').click()');
+  await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] .admin-sidebar-nav"))'), 'Mobile workspace drawer did not reopen');
+  await waitFor(async () => (await sidebarMetrics(mobileSidebar)).regions[1].top === drawerCommonTop,
+    'Common Administration lost its scroll position when switching workspaces in the drawer');
+  checkWorkspaceAllocation(gymMobile, await checkSidebar(mobileSidebar, 460));
+  await sidebarLink('Common Administration', '/admin/page-settings', 'focus()');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  assert.ok(await evaluate(`(() => {
+    const link = document.activeElement;
+    const nav = link.closest('nav[aria-label="Common Administration"]');
+    if (!nav || link.getAttribute('href') !== '/admin/audit-logs') return false;
+    const bounds = nav.getBoundingClientRect();
+    const item = link.getBoundingClientRect();
+    return item.top >= bounds.top && item.bottom <= bounds.bottom;
+  })()`), 'Keyboard focus did not reveal the common administration link');
+  await evaluate('document.querySelector(\'[aria-label="Close admin navigation"]\').click()');
+  assert.equal(await evaluate('Boolean(document.querySelector("dialog[open]"))'), false);
+  assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'), 'Open admin navigation');
+  await evaluate('document.querySelector(\'[aria-label="Open admin navigation"]\').click()');
+  await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] .admin-sidebar-nav"))'), 'Mobile drawer did not open for Page Settings');
+  assert.equal(await sidebarLink('Common Administration', '/admin/page-settings', 'textContent.trim()'), 'Page Settings');
+  await clickSidebar('/admin/page-settings');
+  await waitFor(() => evaluate('location.pathname === "/admin/page-settings" && document.querySelector("main h1")?.textContent === "Page Settings"'),
+    'Page Settings link did not open the existing editor');
+  assert.equal(await evaluate('document.querySelector(".admin-shell > div > header h1")?.textContent'), 'Page Settings');
+  assert.equal(calls.filter(call => call.path === '/api/admin/auth/login').length, loginCount + 1);
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 480, deviceScaleFactor: 1, mobile: false });
+  const desktopShell = 'document.getElementById("admin-desktop-sidebar")';
+  const mainWidth = () => evaluate('document.querySelector(".admin-shell main").offsetWidth');
+  const expandedMainWidth = await mainWidth();
+  await waitFor(() => evaluate(`${desktopShell}.querySelector("header img").naturalWidth > 0`), 'Official sidebar logo did not load');
+  assert.deepEqual(await evaluate(`(() => {
+    const header = ${desktopShell}.querySelector('header');
+    const logo = header.querySelector('img');
+    return [logo.getAttribute('src'), logo.offsetWidth, logo.offsetHeight, header.textContent.includes('fitpod.'),
+      header.textContent.includes('Operations workspace') || header.textContent.includes('Colombo')];
+  })()`), ['/images/fitpod-logo.jpg', 40, 40, true, false]);
+  await toggleAdminSidebar();
+  await waitFor(() => evaluate(`${desktopShell}.offsetWidth === 72`), 'Admin sidebar did not collapse');
+  assert.equal(await mainWidth(), expandedMainWidth + 152);
+  assert.equal(await evaluate(`${desktopShell}.querySelector("header img").alt`), 'FitPod');
+  for (const [nav, path, label] of [
+    ['Admin navigation', '/admin/cafe/menu', 'Menu Management'],
+    ['Common Administration', '/admin/page-settings', 'Page Settings'],
+    ['Business workspace', '/admin/dashboard', 'Gym'],
+  ]) {
+    assert.equal(await sidebarLink(nav, path, 'title'), label);
+    assert.equal(await sidebarLink(nav, path, 'querySelector("span").className'), 'sr-only');
+  }
+  assert.equal(await sidebarLink('Common Administration', '/admin/page-settings', 'getAttribute("aria-current")'), 'page');
+  await scrollSidebar('aside', 0);
+  await scrollSidebar('aside', 1);
+  await switchWorkspace('/admin/dashboard');
+  await waitFor(() => workspaceSelected('/admin/dashboard'), 'Collapsed rail did not switch to Gym');
+  await switchWorkspace('/admin/cafe/dashboard');
+  await waitFor(() => workspaceSelected('/admin/cafe/dashboard'), 'Collapsed rail did not switch to Café');
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 460, deviceScaleFactor: 1, mobile: false });
+  await evaluate('document.querySelector(\'[aria-label="Open admin navigation"]\').click()');
+  await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open]"))'), 'Mobile drawer did not open from collapsed layout');
+  assert.equal(await sidebarLink('Business workspace', '/admin/dashboard', 'querySelector("span").className'), '');
+  assert.equal(await evaluate('Boolean(document.querySelector("dialog[open] button[aria-expanded]"))'), false);
+  await switchWorkspace('/admin/dashboard');
+  await waitForText('Gym Dashboard');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 480, deviceScaleFactor: 1, mobile: false });
+  assert.equal(await evaluate(`${desktopShell}.offsetWidth`), 72);
+  const collapsedMainWidth = await mainWidth();
+  await toggleAdminSidebar();
+  assert.equal(await evaluate(`${desktopShell}.offsetWidth`), 224);
+  assert.equal(await mainWidth(), collapsedMainWidth - 152);
+  await toggleAdminSidebar();
+  const logoutButton = `${desktopShell}.querySelector('footer button')`;
+  const logoutColors = () => evaluate(`(() => {
+    const { color, backgroundColor } = getComputedStyle(${logoutButton});
+    return [color, backgroundColor];
+  })()`);
+  const idleLogout = await logoutColors();
+  assert.notEqual(idleLogout[1], 'rgba(0, 0, 0, 0)');
+  const logoutPoint = await evaluate(`(() => { const box = ${logoutButton}.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...logoutPoint });
+  await waitFor(async () => (await logoutColors())[1] !== idleLogout[1], 'Logout background did not strengthen on hover');
+  assert.equal((await logoutColors())[0], 'rgb(255, 100, 100)');
+  const logoutsBeforeRail = calls.filter(call => call.path === '/api/admin/auth/logout').length;
+  await evaluate(`${logoutButton}.focus()`);
+  assert.equal(await evaluate(`document.activeElement === ${logoutButton}`), true);
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  await waitFor(() => calls.filter(call => call.path === '/api/admin/auth/logout').length > logoutsBeforeRail,
+    'Collapsed Logout did not submit from the keyboard');
+  await waitForText('Sign In to Admin Portal');
+  assert.equal(calls.filter(call => call.path === '/api/admin/auth/logout').length, logoutsBeforeRail + 1);
+  console.log('Mocked Chrome verification passed for Admin workspaces, Booking, Customer, Café and Inventory routes at ' + widths.join(', ') + 'px.');
+  }
+} catch (error) {
+  verificationError = error;
+  throw error;
 } finally {
+  const cleanupErrors = [];
   reportingFixture?.releaseSummary();
   reportingFixture?.releaseLate();
   holdIdentity?.resolve();
   holdRefresh?.resolve();
+  if (browser && browser.exitCode === null && !browser.signalCode) {
+    try {
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ id: 999999, method: 'Browser.close' }));
+      else browser.kill();
+      await once(browser, 'exit', { signal: AbortSignal.timeout(12_000) });
+    } catch (error) {
+      browser.kill();
+      cleanupErrors.push(new Error('Chromium fixture shutdown did not complete.', { cause: error }));
+    }
+  }
   browserControl?.close();
   socket?.close();
-  if (browser && browser.exitCode === null && !browser.signalCode) {
-    const exited = once(browser, 'exit', { signal: AbortSignal.timeout(5000) });
-    browser.kill();
-    await exited;
-  }
   server?.httpServer?.closeAllConnections();
-  await server?.close();
-  for (const cleanup of fixtureCleanup) await cleanup();
+  try { await server?.close(); } catch (error) { cleanupErrors.push(error); }
+  for (const cleanup of fixtureCleanup) {
+    try { await cleanup(); } catch (error) { cleanupErrors.push(error); }
+  }
   const resolved = await realpath(profile);
   assert.equal(dirname(resolved), temp);
   assert.ok(basename(resolved).startsWith('fitpod-admin-browser-'));
-  await rm(resolved, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+  try { await rm(resolved, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); }
+  catch (error) { cleanupErrors.push(error); }
+  if (cleanupErrors.length && verificationError) console.error('Fixture cleanup also failed:', cleanupErrors.map(error => error.message));
+  if (cleanupErrors.length && !verificationError) throw new AggregateError(cleanupErrors, 'Fixture cleanup failed.');
 }

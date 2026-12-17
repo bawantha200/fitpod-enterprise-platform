@@ -52,10 +52,17 @@ function verifyTarget(env) {
   return `${target.hostname}/${database}`;
 }
 
+function readRoleCompatibility(value) {
+  if (value === undefined || value === 'false') return false;
+  if (value === 'true') return true;
+  throw new StaffProvisioningError('FITPOD_STAFF_ROLE_COMPATIBILITY must be true or false.');
+}
+
 async function main() {
   if (process.argv.length !== 2) throw new StaffProvisioningError('Do not pass account fields or passwords on the command line.');
   require('dotenv').config({ quiet: true });
   const target = verifyTarget(process.env);
+  const roleCompatibility = readRoleCompatibility(process.env.FITPOD_STAFF_ROLE_COMPATIBILITY);
   const prompt = createStaffPrompt(process.stdin, process.stdout);
   let pool;
   try {
@@ -77,7 +84,8 @@ async function main() {
     }
     prompt.close();
     pool = require('../src/config/db');
-    const result = await provisionStaff(pool, input);
+    // The CLI verifies an operator-controlled database target, not an authenticated actor.
+    const result = await provisionStaff(pool, input, { roleCompatibility });
     process.stdout.write(`Created ${result.role} staff account ${result.id}.\n`);
   } finally {
     prompt.close();
@@ -94,4 +102,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createStaffPrompt, verifyTarget };
+module.exports = { createStaffPrompt, verifyTarget, readRoleCompatibility };

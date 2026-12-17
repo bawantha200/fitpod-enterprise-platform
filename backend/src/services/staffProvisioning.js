@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const { validateEmail } = require('../validators/commonValidators');
 const { isUuid } = require('./sessionVerification');
+const { createStaffRbacRepository } = require('../repositories/staffRbacRepository');
 
 const USER_COLUMNS = ['name', 'email', 'password_hash', 'user_type', 'account_status'];
 const PROFILE_COLUMNS = ['user_id', 'role_id', 'employee_code'];
@@ -77,7 +78,15 @@ async function inspectSchema(client, userFields, profileFields, account, passwor
   const { rows: columns } = await client.query(`SELECT table_name, column_name, data_type, character_maximum_length,
       is_generated, is_identity, is_nullable, column_default
     FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
-  [['users', 'staff_profiles', 'roles']]);
+  [['users', 'staff_profiles', 'roles', 'fitpod_staff_activation']]);
+  if (columns.some(column => column.table_name === 'fitpod_staff_activation')) {
+    const { rows: [gate] } = await client.query("SELECT expanded_writers, EXISTS(SELECT FROM public.fitpod_staff_schema_history"
+      + " WHERE migration_id='staff_catalogue_shared' AND rolled_back_at IS NULL) AS operational_catalogue"
+      + " FROM public.fitpod_staff_activation WHERE singleton");
+    if (!gate || gate.expanded_writers || gate.operational_catalogue) {
+      throw new StaffProvisioningError('Compatibility provisioning is closed after the operational catalogue is installed.');
+    }
+  }
   const users = checkColumns(columns, 'users', userFields, {
     name: account.name, email: account.email, password_hash: passwordHash,
   });
@@ -100,15 +109,20 @@ async function inspectSchema(client, userFields, profileFields, account, passwor
       AND i.indisready AND i.indislive AND i.indnkeyatts = 1 AND i.indpred IS NULL`, [['users', 'staff_profiles']]);
   const keys = (table, definitions) => indexes.filter(index => index.table_name === table
     && definitions.includes(index.index_key.replace(/\s/g, ''))).map(index => index.index_name);
-  const emailIndexes = keys('users', ['lower(btrim(email))', 'lower(btrim(email::text))', 'lower(btrim((email)::text))']);
+  const canonicalEmailIndexes = keys('users', ['lower(btrim(email))', 'lower(btrim(email::text))', 'lower(btrim((email)::text))']);
   const employeeIndexes = keys('staff_profiles', ['employee_code']);
-  if (!emailIndexes.length || !employeeIndexes.length) {
+  if (!canonicalEmailIndexes.length || !employeeIndexes.length) {
     throw new StaffProvisioningError('Verified unique canonical email and employee code indexes are required.');
   }
-  return { emailIndexes, employeeIndexes };
+  const emailIndexes = [...canonicalEmailIndexes, ...keys('users', ['email'])];
+  const expanded = columns.some(column => column.table_name === 'roles' && column.column_name === 'code');
+  return { emailIndexes, employeeIndexes, expanded };
 }
 
-async function provisionStaff(pool, input) {
+async function provisionStaff(pool, input, { roleCompatibility = false, assignedBy = null } = {}) {
+  if (typeof roleCompatibility !== 'boolean' || (assignedBy !== null && (!roleCompatibility || !isUuid(assignedBy)))) {
+    throw new StaffProvisioningError('Invalid staff role compatibility or assignment actor.');
+  }
   const account = await validateStaffProvisioning(input);
   const passwordHash = await bcrypt.hash(input.password, 10);
   const columns = [...PROFILE_COLUMNS];
@@ -123,17 +137,35 @@ async function provisionStaff(pool, input) {
     await client.query('BEGIN');
     await client.query("SET LOCAL statement_timeout = '8s'");
     await client.query("SET LOCAL lock_timeout = '2s'");
-    indexes = await inspectSchema(client, USER_COLUMNS, columns, account, passwordHash);
+    // Hold the role lock before inspecting the expansion marker so a schema
+    // migration cannot cross this writer's legacy/compatibility decision.
     const { rows: roles } = await client.query('SELECT id FROM public.roles WHERE name = $1 LIMIT 2 FOR SHARE', [account.role]);
+    indexes = await inspectSchema(client, USER_COLUMNS, columns, account, passwordHash);
     if (roles.length !== 1) throw new StaffProvisioningError('The selected staff role must already exist exactly once.');
+    if (indexes.expanded !== roleCompatibility) {
+      throw new StaffProvisioningError('Staff role compatibility mode must match the target RBAC schema.');
+    }
+    const roleId = roles[0].id;
+    const rbac = roleCompatibility ? createStaffRbacRepository(client) : null;
+    if (rbac) {
+      const role = await rbac.findActiveRole(account.role);
+      if (!isUuid(roleId) || role?.id !== roleId || (account.role === 'ADMIN' && !role.is_system)) {
+        throw new StaffProvisioningError('The selected legacy role is not available for compatibility provisioning.');
+      }
+    }
 
     const { rows: [user] } = await client.query(`INSERT INTO public.users (name, email, password_hash, user_type, account_status)
       VALUES ($1, $2, $3, 'STAFF', 'ACTIVE') RETURNING id`, [account.name, account.email, passwordHash]);
     if (!isUuid(user?.id)) throw new StaffProvisioningError('The database did not return a valid staff user ID.');
     const placeholders = columns.map((_, index) => `$${index + 1}`);
     const profile = await client.query(`INSERT INTO public.staff_profiles (${columns.join(', ')})
-      VALUES (${placeholders.join(', ')})`, [user.id, roles[0].id, account.employeeCode, ...optionalValues]);
+      VALUES (${placeholders.join(', ')})${rbac ? ' RETURNING id' : ''}`, [user.id, roleId, account.employeeCode, ...optionalValues]);
     if (profile.rowCount !== 1) throw new StaffProvisioningError('The staff profile was not created.');
+    if (rbac) {
+      const profileId = profile.rows[0]?.id;
+      if (!isUuid(profileId)) throw new StaffProvisioningError('The database did not return a valid staff profile ID.');
+      await rbac.recordProvisionedAssignment(profileId, roleId, assignedBy);
+    }
     await client.query('COMMIT');
     return { id: user.id, name: account.name, email: account.email, userType: 'STAFF', role: account.role, employeeCode: account.employeeCode };
   } catch (error) {
