@@ -27,7 +27,7 @@ This functional result leaves the outstanding production security qualification 
 
 ## Manual verification checklist
 
-1. Start the backend and web app with their standard `npm run dev` commands and the existing Admin settings. Sign in at `http://localhost:5173/admin/login` and open Booking Management.
+1. Start the backend and web app with their standard `npm run dev` commands and the trusted local development certificate. Sign in at `https://localhost:5173/admin/login` and open Booking Management.
 2. Confirm all six cards load. Search, change the date and status filters, sort a column, and use the next and previous buttons. Changing a filter should return to page 1. Open a booking to verify the details dialog and the display of missing data.
 3. Select a pod and check both Day and Week. Confirm local hours, cleaning, unavailable intervals, and duration-specific available starts against the Colombo schedule.
 4. Open Export Bookings. Verify the count, change the range, and confirm a download. The file should have the backend filename and include the selected date range independent of the reservation filters. Confirm that an empty or over-limit preview disables the download.

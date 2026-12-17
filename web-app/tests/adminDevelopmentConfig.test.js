@@ -1,42 +1,59 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import process from 'node:process';
 import test from 'node:test';
 import { resolveConfig } from 'vite';
 
-test('standard Vite startup proxies the Admin API and the Caf? and pod routes when opted in', async t => {
-  const prior = process.env.FITPOD_LOCAL_ADMIN;
+test('normal Vite development uses HTTPS and proxies all browser APIs to verified loopback TLS', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'fitpod-vite-tls-config-'));
+  const certificate = join(directory, 'certificate.pem');
+  writeFileSync(certificate, 'Config test material. The listener is not started.');
+  const settings = {
+    FITPOD_LOCAL_ADMIN: undefined,
+    FITPOD_LOCAL_TLS_CERT: certificate,
+    FITPOD_LOCAL_TLS_KEY: certificate,
+    FITPOD_LOCAL_TLS_CA: certificate,
+    FITPOD_LOCAL_API_TLS_PORT: undefined,
+  };
+  const prior = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+  for (const [key, value] of Object.entries(settings)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
   t.after(() => {
-    if (prior === undefined) delete process.env.FITPOD_LOCAL_ADMIN;
-    else process.env.FITPOD_LOCAL_ADMIN = prior;
+    for (const [key, value] of Object.entries(prior)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(certificate);
+    rmdirSync(directory);
   });
-  process.env.FITPOD_LOCAL_ADMIN = 'false';
-  const ordinary = await resolveConfig({ envDir: false, mode: 'development' }, 'serve');
-  assert.equal(ordinary.server.proxy, undefined);
-  assert.equal(ordinary.define?.['import.meta.env.VITE_ADMIN_AUTH_API_URL'], undefined);
 
-  process.env.FITPOD_LOCAL_ADMIN = 'true';
-  const optIn = { envDir: false, mode: 'development' };
-  const admin = await resolveConfig(optIn, 'serve');
-  assert.equal(admin.mode, ordinary.mode);
-  assert.equal(admin.server.host, 'localhost');
-  assert.equal(admin.server.port, 5173);
-  assert.equal(admin.server.strictPort, true);
-  assert.equal(admin.define['import.meta.env.VITE_ADMIN_AUTH_API_URL'], '"/api"');
-  assert.equal(admin.define['import.meta.env.VITE_API_URL'], undefined);
-  const routes = Object.entries(admin.server.proxy).map(([pattern, forward]) => {
-    assert.deepEqual(forward, { target: 'http://127.0.0.1:5000', changeOrigin: false });
-    return new RegExp(pattern);
-  });
-  for (const path of ['/api/admin/auth/session?probe=1', '/api/admin/bookings', '/api/admin/bookings/export.csv?from=2099-01-01', '/api/pods', '/api/cafe/menu', '/api/cafe/categories', '/api/cafe/admin/items', '/api/cafe/admin/categories/id/active']) {
-    assert.ok(routes.some(route => route.test(path)), path);
+  const options = { envDir: false, mode: 'development' };
+  const local = await resolveConfig(options, 'serve');
+  assert.equal(local.server.host, 'localhost');
+  assert.equal(local.server.port, 5173);
+  assert.equal(local.server.strictPort, true);
+  assert.ok(local.server.https.cert);
+  assert.equal(local.define['import.meta.env.VITE_ADMIN_AUTH_API_URL'], '"/api"');
+  assert.equal(local.define['import.meta.env.VITE_API_URL'], '"/api"');
+  const [[pattern, forward]] = Object.entries(local.server.proxy);
+  assert.equal(forward.target, 'https://127.0.0.1:5001');
+  assert.equal(forward.changeOrigin, false);
+  assert.equal(forward.secure, true);
+  assert.equal(forward.agent.options.rejectUnauthorized, true);
+  assert.ok(forward.agent.options.ca);
+  const route = new RegExp(pattern);
+  for (const api of ['/api/auth/login', '/api/admin/auth/session', '/api/staff/auth/me', '/api/cafe/menu?include=all']) {
+    assert.ok(route.test(api), api);
   }
-  for (const path of ['/api/auth/login', '/api/cafe/auth/login', '/api/cafe/menu/other', '/api/cafe/admin/items-other', '/api/admin/auth-other', '/api/admin/bookings-other', '/api/pods/one', '/api/health']) {
-    assert.equal(routes.some(route => route.test(path)), false, path);
-  }
+  for (const page of ['/api-preview', '/admin/login', '/staff/login', '/']) assert.equal(route.test(page), false, page);
 
-  const build = await resolveConfig(optIn, 'build');
+  const build = await resolveConfig(options, 'build');
   assert.equal(build.server.proxy, undefined);
   assert.equal(build.define?.['import.meta.env.VITE_ADMIN_AUTH_API_URL'], undefined);
-  const preview = await resolveConfig(optIn, 'serve', 'production', 'production', true);
+  const preview = await resolveConfig(options, 'serve', 'production', 'production', true);
   assert.equal(preview.server.proxy, undefined);
 });

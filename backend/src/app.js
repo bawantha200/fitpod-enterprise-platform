@@ -110,8 +110,9 @@ const generalLimiter = rateLimit({
 // Staff login has a dedicated limiter and parser. Protected staff routes use the general limiter.
 app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adminPersistentSessions));
 try {
-  mountSharedStaffPortal(app);
+  app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app) === true;
 } catch {
+  app.locals.sharedStaffPortalMounted = false;
   console.warn('Shared Staff APIs remain disabled because their configuration is invalid.');
 }
 

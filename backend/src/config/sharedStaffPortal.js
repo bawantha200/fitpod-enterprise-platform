@@ -82,6 +82,7 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
       return readGate(req,res,() => management.admin(req,res,next));
     });
   }
+  return true;
 }
 
 module.exports = { mountSharedStaffPortal };

@@ -8,7 +8,7 @@ import { canonicalCafeAdminPath } from '../src/admin/adminCafePaths.js';
 let vite;
 let routes;
 before(async () => {
-  vite = await createServer({ envDir: false, appType: 'custom', server: { middlewareMode: true, hmr: false } });
+  vite = await createServer({ mode: 'test', envDir: false, appType: 'custom', server: { middlewareMode: true, hmr: false } });
   const { getAppRouteElements } = await vite.ssrLoadModule('/src/routing/routeElements.jsx');
   routes = createRoutesFromElements(getAppRouteElements());
 });

@@ -23,13 +23,13 @@ The final-minute warning retains the existing UI and exact 15-minute policy. For
 
 ### Local development
 
-Use the standard `npm run dev` from `backend` and `web-app`. For shared Admin sessions, set `FITPOD_LOCAL_ADMIN=true` once in the ignored `backend/.env` and `web-app/.env.local` files. You can also supply the flag in the process environment for a single run. Leave backend `PORT` unset or set it to `5000`. Use the approved development database since normal backend startup includes configured Booking workers.
+Use the standard `npm run dev` from `backend` and `web-app`. The default development origin is `https://localhost:5173` for Customer, Admin and Staff. Follow the [team local development setup](../../backend/docs/staff-portal-phase-05-2-shared-preparation.md#team-local-development) to trust the workstation CA before starting. Use the approved development database since normal backend startup includes configured Booking workers.
 
 On Windows, run `npm run admin:setup-key` once from `backend` under the Windows account that starts development. The command stores a dedicated signing key protected by Windows DPAPI in the local user profile outside the repository. It keeps an existing key if run again. The Admin-enabled backend development command loads that key when `STAFF_JWT_SIGNING_KEY` is absent. If you use an approved secret source that injects `STAFF_JWT_SIGNING_KEY`, the injected key takes precedence. Non-Windows developers need an approved development secret source. Keep signing keys out of environment files.
 
-Open `http://localhost:5173/admin/login`. Vite preserves the browser Host when proxying Admin auth, Admin Booking reports, and the exact `/api/pods` catalog route. Customer and Café API settings retain their existing values. Check backend health directly at `http://127.0.0.1:5000/api/health`. Mobile startup remains `npx expo start` from `customer-mobile` with its existing configuration.
+Open `https://localhost:5173/admin/login`. Vite preserves the browser Host on the same-origin API proxy and validates the loopback Express TLS server. Check web backend health at `https://localhost:5173/api/health`. Mobile startup remains `npx expo start` from `customer-mobile`, with its existing HTTP API on port 5000.
 
-Without the opt-in flag the standard commands retain their default behavior. To temporarily disable the local opt-in, confirm Admin sign-out, stop both processes and set `$env:FITPOD_LOCAL_ADMIN = 'false'` in both terminals before restarting. For independent Admin verification without schedulers, use `node --env-file=.env scripts/start-admin-local.cjs` from `backend` with an approved process-injected signing key and use the standard frontend command with the flag enabled.
+For independent legacy qualification, use the HTTP fixture commands in the applicable authentication qualification guide. For ordinary HTTPS verification without schedulers, set `FITPOD_LOCAL_PAUSE_JOBS=true` in the backend terminal before starting.
 
 ### Cutover and rollback
 

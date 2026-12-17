@@ -22,7 +22,7 @@ function postLogin(url, headers, body) {
   });
 }
 
-test('the standard Admin-enabled dev entry fails closed before database startup without a staff key', () => {
+test('standard HTTPS development fails closed before database startup without a staff key', () => {
   const backend = path.resolve(__dirname, '..');
   const { scripts } = require('../package.json');
   const [runner, ...args] = scripts.dev.split(' ');
@@ -33,7 +33,7 @@ test('the standard Admin-enabled dev entry fails closed before database startup 
       ...process.env,
       DATABASE_URL: 'postgresql://fixture:fixture@127.0.0.1:1/fixture',
       NODE_ENV: 'development',
-      FITPOD_LOCAL_ADMIN: 'true',
+      FITPOD_LOCAL_ADMIN: '',
       PORT: '5000',
       STAFF_JWT_SIGNING_KEY: '',
     },
@@ -43,6 +43,22 @@ test('the standard Admin-enabled dev entry fails closed before database startup 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /A valid dedicated STAFF_JWT_SIGNING_KEY is required/);
   assert.doesNotMatch(result.stdout, /FitPod Backend running/);
+});
+
+test('normal local development clears inherited Staff activation gates and credentials', () => {
+  const names = ['API', 'RBAC', 'MANAGEMENT', 'WRITERS', 'DATABASE_URL'].map(name => 'FITPOD_SHARED_STAFF_' + name);
+  const previous = names.map(name => process.env[name]);
+  try {
+    names.forEach(name => { process.env[name] = 'inherited-fixture'; });
+    const { configureLocalStaffDevelopment } = require('../src/config/localStaffDevelopment');
+    configureLocalStaffDevelopment({ operator: false });
+    assert.deepEqual(names.map(name => process.env[name]), ['false', 'false', 'false', 'false', undefined]);
+  } finally {
+    names.forEach((name, index) => {
+      if (previous[index] === undefined) delete process.env[name];
+      else process.env[name] = previous[index];
+    });
+  }
 });
 
 test('default and Admin development share the normal server lifecycle', { skip: !pgBin, timeout: 120_000 }, async t => {

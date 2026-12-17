@@ -19,6 +19,7 @@ let pages;
 
 before(async () => {
   vite = await createServer({
+    mode: 'test',
     configFile: resolve(process.cwd(), 'vite.config.js'),
     appType: 'custom',
     server: { middlewareMode: true },
