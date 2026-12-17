@@ -8,7 +8,7 @@ import { createServer } from 'vite';
 import {
   contentTargetDefinitions,
   createInitialContentForTarget,
-} from '../src/admin/models/pageSettingsModel.js';
+} from '../src/admin/features/page-settings/models/pageSettingsModel.js';
 import { resolve } from 'node:path';
 import process from 'node:process';
 
@@ -23,12 +23,15 @@ before(async () => {
     appType: 'custom',
     server: { middlewareMode: true },
   });
-  ({ WebsiteContentProvider } = await vite.ssrLoadModule('/src/customer/viewmodels/WebsiteContentProvider.jsx'));
-  ({ createWebsiteContentApi: apiFactory } = await vite.ssrLoadModule('/src/customer/models/websiteContentApi.js'));
+  ({ WebsiteContentProvider } = await vite.ssrLoadModule('/src/customer/features/website/viewmodels/WebsiteContentProvider.jsx'));
+  ({ createWebsiteContentApi: apiFactory } = await vite.ssrLoadModule('/src/customer/features/website/services/websiteContentApi.js'));
   pages = await Promise.all([
     'HomePage', 'AboutUsPage', 'OurPodPage', 'ServicesPage',
     'CafePage', 'FAQPage', 'ContactUsPage',
-  ].map(async (name) => (await vite.ssrLoadModule(`/src/customer/views/pages/${name}.jsx`)).default));
+  ].map(async (name) => {
+    const feature = name === 'CafePage' ? 'cafe-storefront' : 'website';
+    return (await vite.ssrLoadModule('/src/customer/features/' + feature + '/views/pages/' + name + '.jsx')).default;
+  }));
 });
 
 after(async () => {

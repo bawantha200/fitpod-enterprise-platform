@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPageSettingsApi } from '../src/admin/models/pageSettingsApiService.js';
-import { contentTargetDefinitions, createInitialContentForTarget } from '../src/admin/models/pageSettingsModel.js';
-import { createPageSettingsWorkflow, pageSettingsUnavailableMessage } from '../src/admin/viewmodels/pageSettingsWorkflow.js';
+import { createPageSettingsApi } from '../src/admin/features/page-settings/services/pageSettingsApiService.js';
+import { contentTargetDefinitions, createInitialContentForTarget } from '../src/admin/features/page-settings/models/pageSettingsModel.js';
+import { createPageSettingsWorkflow, pageSettingsUnavailableMessage } from '../src/admin/features/page-settings/viewmodels/pageSettingsWorkflow.js';
 
 const fixtureRecord = (contentKey, overrides = {}) => ({
   id: `id-${contentKey}`,
@@ -143,8 +143,8 @@ test('unavailable Admin API makes no requests and keeps mutation unavailable', a
 
 test('UI requires explicit publish confirmation and keeps browser draft actions separate from database success', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const page = fs.readFileSync(path.resolve(here, '../src/admin/views/pages/PageSettingsPage.jsx'), 'utf8');
-  const hook = fs.readFileSync(path.resolve(here, '../src/admin/viewmodels/usePageSettings.js'), 'utf8');
+  const page = fs.readFileSync(path.resolve(here, '../src/admin/features/page-settings/views/pages/PageSettingsPage.jsx'), 'utf8');
+  const hook = fs.readFileSync(path.resolve(here, '../src/admin/features/page-settings/viewmodels/usePageSettings.js'), 'utf8');
   assert.match(page, /onClick=\{\(\) => setConfirmation\('publish'\)\}/);
   assert.match(page, /Publish now/);
   assert.match(page, /not been uploaded/);

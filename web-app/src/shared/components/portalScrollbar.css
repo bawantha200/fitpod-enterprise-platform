@@ -1,0 +1,44 @@
+.admin-sidebar-nav,
+.portal-scrollbar {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+/* Standard scrollbar colors apply to the whole scroller in Firefox. */
+@supports not selector(::-webkit-scrollbar) {
+  .admin-sidebar-nav,
+  .portal-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-adm-bar) transparent;
+  }
+
+  @media (hover: hover) {
+    .admin-sidebar-nav:hover,
+    .portal-scrollbar:hover {
+      scrollbar-color: var(--color-adm-lime) transparent;
+    }
+  }
+}
+
+.admin-sidebar-nav::-webkit-scrollbar,
+.portal-scrollbar::-webkit-scrollbar {
+  width: 5px;
+}
+
+.admin-sidebar-nav::-webkit-scrollbar-track,
+.portal-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.admin-sidebar-nav::-webkit-scrollbar-thumb,
+.portal-scrollbar::-webkit-scrollbar-thumb {
+  background-color: var(--color-adm-bar);
+  border-radius: 9999px;
+}
+
+.admin-sidebar-nav::-webkit-scrollbar-thumb:hover,
+.portal-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-adm-lime);
+}

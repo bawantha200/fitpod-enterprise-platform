@@ -1,6 +1,6 @@
 const pool = require("../config/db");
+const { listPublicMenu: readPublicMenu, categoryColumns } = require('./cafePublicMenuRepository');
 
-const categoryColumns = `id, name, description, is_active, sort_order, created_at, updated_at`;
 const itemColumns = `id, category_id, category, name, description, selling_price, image_url, is_available, deleted_at, created_at, updated_at`;
 
 const transaction = async (work) => {
@@ -18,29 +18,7 @@ const transaction = async (work) => {
   }
 };
 
-const listPublicMenu = async () => {
-  const [categories, items] = await Promise.all([
-    pool.query(
-      `SELECT ${categoryColumns}
-         FROM cafe_categories
-        WHERE is_active = TRUE
-        ORDER BY sort_order ASC, LOWER(name) ASC`
-    ),
-    pool.query(
-      `SELECT i.id, i.category_id, i.name, i.description, i.selling_price,
-              i.image_url, i.is_available, i.created_at, i.updated_at,
-              c.name AS category_name, c.description AS category_description,
-              c.sort_order AS category_sort_order
-         FROM cafe_items i
-         JOIN cafe_categories c ON c.id = i.category_id
-        WHERE i.is_available = TRUE
-          AND i.deleted_at IS NULL
-          AND c.is_active = TRUE
-        ORDER BY c.sort_order ASC, LOWER(c.name) ASC, LOWER(i.name) ASC`
-    ),
-  ]);
-  return { categories: categories.rows, items: items.rows };
-};
+const listPublicMenu = () => readPublicMenu(pool);
 
 const listCategories = async ({ activeOnly = false } = {}) => {
   const result = await pool.query(

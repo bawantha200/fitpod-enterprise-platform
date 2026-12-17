@@ -5,8 +5,8 @@ import { createElement } from 'react';
 import { createServer } from 'vite';
 import {
   bookingDatePresets, bookingDateTypes, defaultExportSelection, downloadMockBookingReport, prepareBookingExport,
-} from '../src/admin/models/bookingExport.js';
-import { createBookingCsv } from '../src/admin/models/bookingQueries.js';
+} from '../src/admin/features/booking-management/models/bookingExport.js';
+import { createBookingCsv } from '../src/admin/features/booking-management/models/bookingQueries.js';
 
 const now = Date.parse('2026-12-11T18:30:00Z');
 const row = (id, createdAt, sessionStart, extra = {}) => ({ id, createdAt, sessionStart, ...extra });
@@ -118,7 +118,7 @@ test('the download adapter uses the report filename and a CSV blob and releases 
 test('export dialog renders its preview, custom inputs, and disabled states through Vite', async () => {
   const vite = await createServer({ appType: 'custom', server: { middlewareMode: true, hmr: false } });
   try {
-    const { default: Dialog } = await vite.ssrLoadModule('/src/admin/views/components/BookingExportDialog.jsx');
+    const { default: Dialog } = await vite.ssrLoadModule('/src/admin/features/booking-management/views/components/BookingExportDialog.jsx');
     const previewFor = (selection) => {
       const { records, ...report } = reportFor(selection);
       return { ...report, preview: report.error ? { status: 'idle' } : {

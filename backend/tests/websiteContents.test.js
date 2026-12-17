@@ -25,7 +25,7 @@ const { createWebsiteContentController } = require('../src/controllers/websiteCo
 const { CONFIRMATION, PRODUCTION_CONFIRMATION, TARGET_KEYS, runInitializer } = require('../scripts/initializeWebsiteContents');
 
 test('backend content contracts include nine targets, exclude Wallet, and exactly match frontend defaults', async () => {
-  const frontendPath = path.resolve(__dirname, '../../web-app/src/admin/models/pageSettingsModel.js');
+  const frontendPath = path.resolve(__dirname, '../../web-app/src/admin/features/page-settings/models/pageSettingsModel.js');
   const frontend = await import(pathToFileURL(frontendPath).href);
   const frontendDefaults = Object.fromEntries(frontend.contentTargetDefinitions.map(({ id, createInitialContent }) => [id, createInitialContent()]));
   assert.deepEqual(CONTENT_KEYS, ['home', 'shared-footer', 'shared-header', 'about', 'our-pod', 'services', 'cafe', 'faq', 'contact']);

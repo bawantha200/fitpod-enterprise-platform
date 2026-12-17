@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCalendar, buildDaySchedule } from '../src/admin/models/bookingCalendar.js';
+import { buildCalendar, buildDaySchedule } from '../src/admin/features/booking-management/models/bookingCalendar.js';
 import {
   MINUTE, dateKey, formatTimestamp, localTimestamp, sessionDuration, timestamp,
-} from '../src/admin/models/bookingDates.js';
+} from '../src/admin/features/booking-management/models/bookingDates.js';
 import {
   bookingStatuses, bookingSummary, bookingTypes, createMockSchedule, lookup, participantCollections,
   paymentStatuses, schedulingSettings, statusDisplay,
-} from '../src/admin/models/bookingModel.js';
+} from '../src/admin/features/booking-management/models/bookingModel.js';
 import {
   bookingDateRange, createBookingCsv, defaultFilters, defaultSort, escapeCsvCell,
   filterBookings, paginateBookings, sortBookings,
-} from '../src/admin/models/bookingQueries.js';
+} from '../src/admin/features/booking-management/models/bookingQueries.js';
 
 const date = '2026-12-12';
 const at = (time) => localTimestamp(date, time);

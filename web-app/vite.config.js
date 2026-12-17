@@ -16,6 +16,8 @@ export default defineConfig(({ command, isPreview, mode }) => {
       proxy: {
         '^/api/admin/auth(?:[/?]|$)': { target: 'http://127.0.0.1:5000', changeOrigin: false },
         '^/api/admin/bookings(?:[/?]|$)': { target: 'http://127.0.0.1:5000', changeOrigin: false },
+        '^/api/cafe/(?:menu|categories)/?(?:[?]|$)': { target: 'http://127.0.0.1:5000', changeOrigin: false },
+        '^/api/cafe/admin/(?:items|categories)(?:[/?]|$)': { target: 'http://127.0.0.1:5000', changeOrigin: false },
         '^/api/pods/?(?:\\?|$)': { target: 'http://127.0.0.1:5000', changeOrigin: false },
       },
     },
