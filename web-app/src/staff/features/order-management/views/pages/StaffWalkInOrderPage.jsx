@@ -18,24 +18,24 @@ import { cafeTheme } from '../../../../../shared/constants/cafeTheme';
 import { formatCurrency } from '../../../../../shared/utils/cafeFormatters';
 
 /** Shown after an order was submitted successfully. */
-function OrderCreatedMessage({ order, onNewOrder, posPreview }) {
+function OrderCreatedMessage({ order, onNewOrder }) {
   return (
     <section>
-      <h1 className={cafeTheme.title}>{posPreview ? 'Point of Sale (POS)' : 'Walk-in Order'}</h1>
+      <h1 className={cafeTheme.title}>Point of Sale (POS)</h1>
       <div className={`${cafeTheme.card} mt-6 max-w-md p-6`} role="status">
         <span className="inline-flex rounded-full bg-[#b6ff00] p-2 text-black">
           <Check size={20} aria-hidden="true" />
         </span>
         <h2 className="mt-3 text-lg font-bold">Order #{order.orderNumber} created</h2>
         <p className={`${cafeTheme.muted} mt-1`}>
-          {order.customerName}, total {formatCurrency(order.total)}. {posPreview ? 'The demo order is visible in Live Orders.' : 'It is now in the Incoming Orders list as Accepted.'}
+          {order.customerName}, total {formatCurrency(order.total)}. The order is available in Live Orders.
         </p>
         <div className="mt-5 flex flex-wrap gap-2">
           <button type="button" className={cafeTheme.buttonPrimary} onClick={onNewOrder}>
             Create another order
           </button>
           <Link to="/staff/cafe/orders" className={cafeTheme.buttonGhost}>
-            {posPreview ? 'View live orders' : 'View incoming orders'}
+            View live orders
           </Link>
         </div>
       </div>
@@ -43,19 +43,19 @@ function OrderCreatedMessage({ order, onNewOrder, posPreview }) {
   );
 }
 
-export default function StaffWalkInOrderPage({ posPreview = false }) {
+export default function StaffWalkInOrderPage() {
   const vm = useWalkInOrderViewModel();
 
   if (vm.createdOrder) {
-    return <OrderCreatedMessage order={vm.createdOrder} onNewOrder={vm.startNewOrder} posPreview={posPreview} />;
+    return <OrderCreatedMessage order={vm.createdOrder} onNewOrder={vm.startNewOrder} />;
   }
 
   const categoryTabs = [{ id: ALL_CATEGORIES, name: 'All' }, ...vm.categories];
 
   return (
     <section>
-      <h1 className={cafeTheme.title}>{posPreview ? 'Point of Sale (POS)' : 'Walk-in Order'}</h1>
-      <p className={`${cafeTheme.muted} mt-1`}>{posPreview ? 'Build and submit a demo walk-in order. Payments, receipts and stock changes are unavailable.' : 'Pick the items, set the quantities, then review and submit.'}</p>
+      <h1 className={cafeTheme.title}>Point of Sale (POS)</h1>
+      <p className={`${cafeTheme.muted} mt-1`}>Build and review a walk-in order from the live catalogue. Order submission, payment and receipts are unavailable.</p>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         {/* Left: the menu */}
@@ -149,7 +149,7 @@ export default function StaffWalkInOrderPage({ posPreview = false }) {
           isSubmitting={vm.isSubmitting}
           error={vm.submitError}
           onBack={vm.backToEditing}
-          onSubmit={vm.submitOrder}
+          onSubmit={vm.canSubmit ? vm.submitOrder : undefined}
         />
       )}
     </section>

@@ -9,10 +9,10 @@ import {
 } from '../components/ui';
 
 function MaterialForm({ material, onClose }) {
-  const { categories, units, materials, actions } = useInventory();
+  const { categories, units, materials, actions, available } = useInventory();
   const editing = !!material;
   const [f, setF] = useState({
-    name: material?.name ?? '', category: material?.category ?? categories[0], unit: material?.unit ?? units[0],
+    name: material?.name ?? '', category: material?.category ?? categories[0] ?? '', unit: material?.unit ?? units[0] ?? '',
     stock: '', minStock: material?.minStock ?? '', unitCost: material?.unitCost ?? '', supplier: material?.supplier ?? '', expiry: material?.expiry ?? '',
   });
   const [tried, setTried] = useState(false);
@@ -40,7 +40,7 @@ function MaterialForm({ material, onClose }) {
       title={editing ? `Edit ${material.name}` : 'Add raw material'}
       subtitle={editing ? material.code : 'Create an ingredient you buy and stock.'}
       onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save}>{editing ? 'Save changes' : 'Add material'}</Button></>}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!available} onClick={save}>{editing ? 'Save changes' : 'Add material'}</Button></>}
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Material name" error={show('name')} className="sm:col-span-2">
@@ -69,7 +69,7 @@ function MaterialForm({ material, onClose }) {
 }
 
 function CategoriesUnits({ onClose }) {
-  const { categories, units, actions } = useInventory();
+  const { categories, units, actions, available } = useInventory();
   const [cat, setCat] = useState('');
   const [unit, setUnit] = useState('');
   const dup = (list, v) => list.some((x) => x.toLowerCase() === v.trim().toLowerCase());
@@ -86,7 +86,7 @@ function CategoriesUnits({ onClose }) {
             <div className="mb-3 flex flex-wrap gap-1.5">{s.list.map((x) => <span key={x} className="rounded-md bg-adm-chip px-2 py-1 text-xs">{x}</span>)}</div>
             <div className="flex gap-2">
               <input aria-label={s.ph} className={inputCls} value={s.val} placeholder={s.ph} onChange={(e) => s.setVal(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add(s.list, s.val, s.fn, s.setVal)} />
-              <Button icon={Plus} onClick={() => add(s.list, s.val, s.fn, s.setVal)} disabled={!s.val.trim() || dup(s.list, s.val)}>Add</Button>
+              <Button icon={Plus} onClick={() => add(s.list, s.val, s.fn, s.setVal)} disabled={!available || !s.val.trim() || dup(s.list, s.val)}>Add</Button>
             </div>
             {s.val.trim() && dup(s.list, s.val) && <p className="mt-1 text-[11px] text-adm-red">Already in the list</p>}
           </div>
@@ -139,7 +139,7 @@ function MaterialDetail({ material: m, onClose, onEdit }) {
 }
 
 export default function RawMaterialsPage() {
-  const { materials, categories, recipes, menuItems, actions } = useInventory();
+  const { materials, categories, recipes, menuItems, actions, available } = useInventory();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('All');
   const [status, setStatus] = useState('all');
@@ -168,7 +168,7 @@ export default function RawMaterialsPage() {
         <div className="flex justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
           <IconButton label={`View ${m.name}`} icon={Eye} onClick={() => setDialog({ type: 'view', material: m })} />
           <IconButton label={`Edit ${m.name}`} icon={Pencil} onClick={() => setDialog({ type: 'edit', material: m })} />
-          <IconButton label={m.active ? `Deactivate ${m.name}` : `Reactivate ${m.name}`} icon={Power} tone={m.active ? 'danger' : 'quiet'} onClick={() => (m.active ? setDialog({ type: 'deactivate', material: m }) : actions.toggleMaterial(m.id))} />
+          <IconButton label={m.active ? `Deactivate ${m.name}` : `Reactivate ${m.name}`} icon={Power} disabled={!available} tone={m.active ? 'danger' : 'quiet'} onClick={() => (m.active ? setDialog({ type: 'deactivate', material: m }) : actions.toggleMaterial(m.id))} />
         </div>
       ),
     },
@@ -191,7 +191,7 @@ export default function RawMaterialsPage() {
             <option value="all">All statuses</option><option value="ok">In stock</option><option value="low">Low stock</option><option value="out">Out of stock</option><option value="inactive">Inactive</option>
           </select>
         </div>
-        <Table columns={columns} rows={rows} empty="No raw materials match your filters." onRowClick={(m) => setDialog({ type: 'view', material: m })} />
+        <Table columns={columns} rows={rows} empty={available ? 'No raw materials match your filters.' : 'Raw material data is unavailable.'} onRowClick={(m) => setDialog({ type: 'view', material: m })} />
       </Card>
 
       {dialog?.type === 'add' && <MaterialForm onClose={() => setDialog(null)} />}
@@ -202,7 +202,7 @@ export default function RawMaterialsPage() {
         <ConfirmDialog
           danger title={`Deactivate ${dialog.material.name}?`} confirmLabel="Deactivate"
           message={usedCount(dialog.material.id) ? `It is used in ${usedCount(dialog.material.id)} recipe(s). It will stop appearing in new purchases, wastage and alerts, but existing records stay.` : 'It will stop appearing in new purchases, wastage and alerts. Existing records stay.'}
-          onConfirm={() => actions.toggleMaterial(dialog.material.id)} onClose={() => setDialog(null)}
+          disabled={!available} onConfirm={() => actions.toggleMaterial(dialog.material.id)} onClose={() => setDialog(null)}
         />
       )}
     </div>

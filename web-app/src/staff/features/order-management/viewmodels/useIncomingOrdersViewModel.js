@@ -10,7 +10,6 @@
  * ------------------------------------------------------------------
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import cafeOrderService from '../../../../shared/services/cafe/cafeOrderService';
 import {
   ACTIVE_STATUSES,
   FORWARD_STEPS,
@@ -27,9 +26,9 @@ export const ORDER_FILTERS = [
   { key: 'ready', label: 'Ready', statuses: [ORDER_STATUS.READY] },
 ];
 
-export default function useIncomingOrdersViewModel() {
+export default function useIncomingOrdersViewModel(orderService) {
   const [orders, setOrders] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(Boolean(orderService));
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
@@ -41,8 +40,9 @@ export default function useIncomingOrdersViewModel() {
   // ---- Loading -------------------------------------------------
   // First load when the page opens.
   useEffect(() => {
+    if (!orderService) return;
     let cancelled = false; // ignore the answer if the page was closed meanwhile
-    cafeOrderService
+    orderService
       .getIncomingOrders()
       .then((data) => {
         if (!cancelled) setOrders(data);
@@ -56,20 +56,21 @@ export default function useIncomingOrdersViewModel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [orderService]);
 
   // Used by the Refresh / Try again buttons.
   const reload = useCallback(async () => {
+    if (!orderService) return;
     setIsLoading(true);
     setLoadError('');
     try {
-      setOrders(await cafeOrderService.getIncomingOrders());
+      setOrders(await orderService.getIncomingOrders());
     } catch (error) {
       setLoadError(error.message || 'Could not load the orders.');
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [orderService]);
 
   // ---- Actions -------------------------------------------------
   /** Puts an updated order into the list (or removes it if it is no longer "incoming"). */
@@ -83,6 +84,7 @@ export default function useIncomingOrdersViewModel() {
 
   /** Runs one service call with busy / error / success-message handling. */
   const runAction = async (orderId, serviceCall, successMessage) => {
+    if (!orderService) return false;
     setBusyOrderId(orderId);
     setActionError('');
     setNotice('');
@@ -99,7 +101,7 @@ export default function useIncomingOrdersViewModel() {
   };
 
   const acceptOrder = (order) =>
-    runAction(order.id, () => cafeOrderService.acceptOrder(order.id), `Order #${order.orderNumber} accepted.`);
+    runAction(order.id, () => orderService.acceptOrder(order.id), `Order #${order.orderNumber} accepted.`);
 
   /** Moves an accepted order to its next step (preparing, ready, completed). */
   const advanceOrder = (order) => {
@@ -107,7 +109,7 @@ export default function useIncomingOrdersViewModel() {
     if (!step) return Promise.resolve(false);
     return runAction(
       order.id,
-      () => cafeOrderService.updateOrderStatus(order.id, step.to),
+      () => orderService.updateOrderStatus(order.id, step.to),
       `Order #${order.orderNumber} marked as ${ORDER_STATUS_LABELS[step.to].toLowerCase()}.`
     );
   };
@@ -126,7 +128,7 @@ export default function useIncomingOrdersViewModel() {
     if (!order) return false;
     const ok = await runAction(
       order.id,
-      () => cafeOrderService.rejectOrder(order.id, reason),
+      () => orderService.rejectOrder(order.id, reason),
       `Order #${order.orderNumber} rejected.`
     );
     if (ok) setRejectingOrderId(null);
@@ -161,6 +163,7 @@ export default function useIncomingOrdersViewModel() {
     selectedOrder: orders.find((o) => o.id === selectedOrderId) ?? null,
     rejectingOrder: orders.find((o) => o.id === rejectingOrderId) ?? null,
     // state
+    available: Boolean(orderService),
     isLoading,
     loadError,
     actionError,

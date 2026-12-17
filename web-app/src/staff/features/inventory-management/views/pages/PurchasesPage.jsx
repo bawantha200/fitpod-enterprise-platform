@@ -8,7 +8,7 @@ import { Badge, Button, Card, Field, IconButton, Modal, PageHeader, SearchBox, S
 const blankLine = (m) => ({ materialId: m?.id ?? '', qty: '', unitCost: m ? String(m.unitCost) : '', expiry: '' });
 
 function PurchaseForm({ presetMaterialId, onClose }) {
-  const { activeMaterials, purchases, actions } = useInventory();
+  const { activeMaterials, purchases, actions, available } = useInventory();
   const preset = activeMaterials.find((m) => m.id === presetMaterialId);
   const [head, setHead] = useState({ date: TODAY_ISO, supplier: preset?.supplier ?? '', invoice: '' });
   const [lines, setLines] = useState([
@@ -41,7 +41,7 @@ function PurchaseForm({ presetMaterialId, onClose }) {
         <>
           <span className="mr-auto self-center text-sm">Total <b className="text-adm-lime">{fmtLKR(total, 2)}</b></span>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={save}>Save purchase</Button>
+          <Button variant="primary" disabled={!available} onClick={save}>Save purchase</Button>
         </>
       }
     >
@@ -109,7 +109,7 @@ function PurchaseDetail({ purchase: p, onClose }) {
 
 export default function PurchasesPage() {
   const loc = useLocation();
-  const { purchases } = useInventory();
+  const { purchases, available } = useInventory();
   const [q, setQ] = useState('');
   const [form, setForm] = useState(() => (loc.state?.open ? { materialId: loc.state.materialId } : null));
   const [detail, setDetail] = useState(null);
@@ -122,16 +122,16 @@ export default function PurchasesPage() {
 
   return (
     <div>
-      <PageHeader eyebrow="Inventory" title="Purchases" subtitle="Record what you buy from suppliers. Stock and costs update automatically." actions={<Button variant="primary" icon={Plus} onClick={() => setForm({})}>Record purchase</Button>} />
+      <PageHeader eyebrow="Inventory" title="Purchases" subtitle="Supplier purchases and their stock and cost details." actions={<Button variant="primary" icon={Plus} onClick={() => setForm({})}>Record purchase</Button>} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <StatCard label="Spent · last 30 days" value={fmtLKR(sum(month, (p) => p.total))} note={`${month.length} purchases`} tone="muted" />
-        <StatCard label="Top supplier" value={top ? top[0] : '—'} note={top ? fmtLKR(top[1]) : 'No purchases yet'} tone="muted" />
+        <StatCard label="Spent · last 30 days" value={available ? fmtLKR(sum(month, (p) => p.total)) : '—'} note={available ? `${month.length} purchases` : undefined} tone="muted" />
+        <StatCard label="Top supplier" value={top ? top[0] : '—'} note={top ? fmtLKR(top[1]) : undefined} tone="muted" />
         <StatCard label="Latest purchase" value={purchases[0] ? purchases[0].id : '—'} note={purchases[0] ? fmtDateFull(purchases[0].date) : ''} tone="muted" />
       </div>
       <Card flush className="overflow-hidden" title="Purchase history">
         <div className="px-4 pb-3"><SearchBox value={q} onChange={setQ} placeholder="Search by reference, supplier or invoice" /></div>
         <Table
-          rows={rows} empty="No purchases found." onRowClick={setDetail}
+          rows={rows} empty={available ? 'No purchases found.' : 'Purchase history is unavailable.'} onRowClick={setDetail}
           columns={[
             { key: 'id', header: 'Reference', render: (p) => <span className="font-semibold">{p.id}</span> },
             { key: 'date', header: 'Date', render: (p) => fmtDateFull(p.date) },

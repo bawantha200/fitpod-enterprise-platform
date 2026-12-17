@@ -20,9 +20,9 @@ export default function WalkInMenuItemCard({ item, categoryName, quantityInOrder
           <p className="text-xs font-semibold text-[#b6ff00]">{categoryName}</p>
           <div className="mt-1 flex items-start justify-between gap-3">
             <h3 className="font-semibold">{item.name}</h3>
-            <span className="shrink-0 text-sm font-bold">{formatCurrency(item.price)}</span>
+            <span className="shrink-0 text-sm font-bold">{formatCurrency(item.sellingPrice)}</span>
           </div>
-          <p className={`${cafeTheme.muted} mt-1`}>{item.sizeMl} ml</p>
+          {item.sizeMl != null && <p className={cafeTheme.muted}>{item.sizeMl} ml</p>}
         </div>
       </div>
 

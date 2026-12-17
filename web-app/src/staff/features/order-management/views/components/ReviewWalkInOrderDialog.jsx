@@ -58,8 +58,8 @@ export default function ReviewWalkInOrderDialog({ lines, total, customerName, no
           <button type="button" className={cafeTheme.buttonGhost} onClick={onBack} disabled={isSubmitting}>
             Back to edit
           </button>
-          <button type="button" className={cafeTheme.buttonPrimary} onClick={onSubmit} disabled={isSubmitting}>
-            {isSubmitting ? 'Submitting...' : 'Submit order'}
+          <button type="button" className={cafeTheme.buttonPrimary} onClick={onSubmit} disabled={isSubmitting || !onSubmit}>
+            {isSubmitting ? 'Submitting...' : onSubmit ? 'Submit order' : 'Submission unavailable'}
           </button>
         </div>
       </div>

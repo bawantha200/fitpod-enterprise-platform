@@ -8,7 +8,7 @@ import { Badge, Button, Card, Field, Modal, PageHeader, StatCard, Table, inputCl
 import { HBarList } from '../components/charts';
 
 function WastageForm({ presetId, onClose }) {
-  const { activeMaterials, actions } = useInventory();
+  const { activeMaterials, actions, available } = useInventory();
   const [f, setF] = useState({ materialId: presetId ?? '', qty: '', reason: WASTAGE_REASONS[0], note: '' });
   const [tried, setTried] = useState(false);
   const m = activeMaterials.find((x) => x.id === f.materialId);
@@ -20,7 +20,7 @@ function WastageForm({ presetId, onClose }) {
   const save = () => { setTried(true); if (errs.materialId || errs.qty) return; actions.recordWastage(f); onClose(); };
   return (
     <Modal size="sm" title="Record wastage" subtitle="Discarded stock is removed from inventory." onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save}>Record wastage</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!available} onClick={save}>Record wastage</Button></>}>
       <div className="space-y-4">
         <Field label="Material" error={tried ? errs.materialId : ''}>
           <select className={inputCls} value={f.materialId} onChange={(e) => setF({ ...f, materialId: e.target.value })}>
@@ -40,7 +40,7 @@ function WastageForm({ presetId, onClose }) {
 
 export default function WastagePage() {
   const loc = useLocation();
-  const { wastage, materials } = useInventory();
+  const { wastage, materials, available } = useInventory();
   const [form, setForm] = useState(() => (loc.state?.open ? { id: loc.state.materialId } : null));
   const [reason, setReason] = useState('All');
   const nameOf = (id) => materials.find((m) => m.id === id);
@@ -56,15 +56,15 @@ export default function WastagePage() {
     <div>
       <PageHeader eyebrow="Inventory" title="Wastage" subtitle="Track discarded ingredients so you can see what waste costs." actions={<Button variant="primary" icon={Plus} onClick={() => setForm({})}>Record wastage</Button>} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Waste cost · 30 days" value={fmtLKR(sum(month, (w) => w.cost))} note={`${month.length} entries`} tone="muted" />
+        <StatCard label="Waste cost · 30 days" value={available ? fmtLKR(sum(month, (w) => w.cost)) : '—'} note={available ? `${month.length} entries` : undefined} tone="muted" />
         <StatCard label="Most common reason" value={reasons[0]?.label ?? '—'} note={reasons[0] ? fmtLKR(reasons[0].value) : ''} tone="muted" />
         <StatCard label="Costliest material" value={mats[0]?.label ?? '—'} note={mats[0] ? fmtLKR(mats[0].value) : ''} tone="muted" />
-        <StatCard label="Today" value={fmtLKR(sum(wastage.filter((w) => w.date === dayOffset(0)), (w) => w.cost))} note="Wastage cost today" tone="muted" />
+        <StatCard label="Today" value={available ? fmtLKR(sum(wastage.filter((w) => w.date === dayOffset(0)), (w) => w.cost)) : '—'} note="Wastage cost today" tone="muted" />
       </div>
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2" flush title="Wastage history" action={<select aria-label="Reason" className={`${inputCls} w-auto py-1.5`} value={reason} onChange={(e) => setReason(e.target.value)}><option>All</option>{WASTAGE_REASONS.map((r) => <option key={r}>{r}</option>)}</select>}>
           <Table
-            rows={rows} empty="No wastage recorded."
+            rows={rows} empty={available ? 'No wastage recorded.' : 'Wastage history is unavailable.'}
             columns={[
               { key: 'd', header: 'Date', render: (w) => fmtDateFull(w.date) },
               { key: 'm', header: 'Material', render: (w) => <div><p className="font-semibold">{nameOf(w.materialId)?.name}</p>{w.note && <p className="text-[11px] text-adm-muted">{w.note}</p>}</div> },
@@ -74,7 +74,7 @@ export default function WastagePage() {
             ]}
           />
         </Card>
-        <Card title="Cost by reason" subtitle="Last 30 days"><HBarList items={reasons} format={fmtLKR} empty="No wastage in this period" /></Card>
+        <Card title="Cost by reason" subtitle="Last 30 days"><HBarList items={reasons} format={fmtLKR} empty={available ? 'No wastage in this period' : 'Wastage costs are unavailable'} /></Card>
       </div>
       {form && <WastageForm presetId={form.id} onClose={() => setForm(null)} />}
     </div>

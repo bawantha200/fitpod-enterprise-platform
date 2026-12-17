@@ -179,7 +179,7 @@ export function Modal({ title, subtitle, onClose, children, footer, size = 'md' 
   );
 }
 
-export function ConfirmDialog({ title, message, confirmLabel, danger = false, onConfirm, onClose }) {
+export function ConfirmDialog({ title, message, confirmLabel, danger = false, disabled = false, onConfirm, onClose }) {
   return (
     <Modal
       size="sm"
@@ -188,7 +188,7 @@ export function ConfirmDialog({ title, message, confirmLabel, danger = false, on
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant={danger ? 'danger' : 'primary'} onClick={() => { onConfirm(); onClose(); }}>
+          <Button variant={danger ? 'danger' : 'primary'} disabled={disabled} onClick={() => { onConfirm(); onClose(); }}>
             {confirmLabel}
           </Button>
         </>
@@ -200,7 +200,6 @@ export function ConfirmDialog({ title, message, confirmLabel, danger = false, on
 }
 
 export function Table({ columns, rows, rowKey = 'id', empty = 'Nothing to show yet.', onRowClick }) {
-  if (!rows.length) return <EmptyState title={empty} />;
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] border-collapse text-[13px]">
@@ -212,6 +211,7 @@ export function Table({ columns, rows, rowKey = 'id', empty = 'Nothing to show y
           </tr>
         </thead>
         <tbody>
+          {!rows.length && <tr><td colSpan={columns.length}><EmptyState title={empty} /></td></tr>}
           {rows.map((r) => (
             <tr
               key={r[rowKey]}

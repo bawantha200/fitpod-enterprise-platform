@@ -15,19 +15,17 @@ import OrderDetailsPanel from '../../../../../shared/components/cafe/OrderDetail
 import RejectOrderDialog from '../components/RejectOrderDialog';
 import { cafeTheme } from '../../../../../shared/constants/cafeTheme';
 
-export default function StaffIncomingOrdersPage({ workflowPreview = false }) {
+export default function StaffIncomingOrdersPage() {
   const vm = useIncomingOrdersViewModel();
 
   return (
     <section>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className={cafeTheme.title}>{workflowPreview ? 'Live Orders' : 'Incoming Orders'}</h1>
-          <p className={`${cafeTheme.muted} mt-1`}>{workflowPreview
-            ? 'Read-only demo queue. Planned flow: New Orders → Preparing → Ready → Completed. Automatic acceptance awaits server validation.'
-            : 'Oldest orders first. Accept new orders and move them along.'}</p>
+          <h1 className={cafeTheme.title}>Live Orders</h1>
+          <p className={cafeTheme.muted}>Track new, preparing and ready orders.</p>
         </div>
-        <button type="button" className={cafeTheme.buttonGhost} onClick={vm.reload} disabled={vm.isLoading}>
+        <button type="button" className={cafeTheme.buttonGhost} onClick={vm.reload} disabled={!vm.available || vm.isLoading}>
           <RefreshCw size={16} aria-hidden="true" />
           Refresh
         </button>
@@ -49,7 +47,7 @@ export default function StaffIncomingOrdersPage({ workflowPreview = false }) {
                   : 'border-[#303030] text-[#a0a0a0] hover:border-[#b6ff00] hover:text-white'
               }`}
             >
-              {filter.label} ({filter.count})
+              {filter.label}{vm.available && ' (' + filter.count + ')'}
             </button>
           );
         })}
@@ -69,7 +67,9 @@ export default function StaffIncomingOrdersPage({ workflowPreview = false }) {
 
       {/* Orders */}
       <div className="mt-6">
-        {vm.isLoading ? (
+        {!vm.available ? (
+          <p role="status" className={cafeTheme.muted}>The live orders feed is unavailable. Order actions are disabled until it is connected.</p>
+        ) : vm.isLoading ? (
           <p className={cafeTheme.muted}>Loading orders...</p>
         ) : vm.loadError ? (
           <div className={`${cafeTheme.card} max-w-md p-6`}>
@@ -87,9 +87,9 @@ export default function StaffIncomingOrdersPage({ workflowPreview = false }) {
                 key={order.id}
                 order={order}
                 isBusy={vm.busyOrderId === order.id}
-                onAccept={workflowPreview ? undefined : vm.acceptOrder}
-                onReject={workflowPreview ? undefined : vm.startReject}
-                onAdvance={workflowPreview ? undefined : vm.advanceOrder}
+                onAccept={vm.available ? vm.acceptOrder : undefined}
+                onReject={vm.available ? vm.startReject : undefined}
+                onAdvance={vm.available ? vm.advanceOrder : undefined}
                 onViewDetails={vm.openDetails}
               />
             ))}

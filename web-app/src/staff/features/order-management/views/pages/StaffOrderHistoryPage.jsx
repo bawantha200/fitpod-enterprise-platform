@@ -27,7 +27,7 @@ export default function StaffOrderHistoryPage() {
           <h1 className={cafeTheme.title}>Order History</h1>
           <p className={`${cafeTheme.muted} mt-1`}>Finished orders, most recently updated first.</p>
         </div>
-        <button type="button" className={cafeTheme.buttonGhost} onClick={vm.reload} disabled={vm.isLoading}>
+        <button type="button" className={cafeTheme.buttonGhost} onClick={vm.reload} disabled={!vm.available || vm.isLoading}>
           <RefreshCw size={16} aria-hidden="true" />
           Refresh
         </button>
@@ -72,7 +72,12 @@ export default function StaffOrderHistoryPage() {
 
       {/* Results */}
       <div className="mt-6">
-        {vm.isLoading ? (
+        {!vm.available ? (
+          <>
+            <p role="status" className={cafeTheme.muted}>The order history feed is unavailable.</p>
+            <div className="mt-3"><OrdersTable orders={[]} caption="Finished cafe orders" dateLabel="Last updated" getDate={getLastUpdated} /></div>
+          </>
+        ) : vm.isLoading ? (
           <p className={cafeTheme.muted}>Loading order history...</p>
         ) : vm.loadError ? (
           <div className={`${cafeTheme.card} max-w-md p-6`}>

@@ -1,9 +1,8 @@
 # Module 05 – Cafe Inventory & Profit Analysis (Staff Dashboard)
 
-Web-app only (React + Tailwind v4 + lucide-react + react-router-dom). **Interface work only**:
-all data is in memory (demo seed) so every screen, form and validation works without the backend.
+The unified Staff Portal mounts these layouts under `/staff/inventory` and checks each feature's permissions. `StaffInventoryProvider.jsx` supplies the unavailable state while Inventory has no backend integration. Filters and forms stay available for UI work. Saving, stock deduction, and report export require real data or API support. Recipes reads the Café catalogue when the Staff session has the menu-read permission.
 
-The unified Staff Portal owns `/staff/inventory` and its feature permissions. These draft inventory pages and their in-memory provider remain unmounted. The unmounted Profit and Expenses drafts live under `src/admin/features/inventory-finance` and reuse the inventory draft models.
+The original in-memory provider and fixture models are retained for module development and stay outside the mounted Staff routes. The Profit and Expenses drafts remain under `src/admin/features/inventory-finance`.
 No new npm packages are needed. It uses the `adm-*` colour tokens that already exist in `src/index.css`.
 
 ## Draft screens
@@ -34,13 +33,12 @@ inventory-management/
 
 ## Connecting to the backend later
 
-All writes go through `viewmodels/InventoryProvider.jsx` (`actions.*`). Replace the `setDb(...)` bodies with Axios
-calls (`src/shared/services/api/apiClient.js`) and keep the same action names; the views do not change.
+Replace the unavailable dataset in `viewmodels/StaffInventoryProvider.jsx` with permission-scoped Staff API results. Wire each action to its authenticated Staff endpoint and enable its control only when that action is implemented and permitted. The original provider documents the existing business rules and form contracts.
 Suggested endpoints: `/inventory/materials`, `/inventory/recipes`, `/inventory/purchases`, `/inventory/stock/adjustments`,
 `/inventory/wastage`, `/inventory/alerts`, `/inventory/expenses`, `/inventory/reports/*`.
 
 ## Things that come from other modules (not built here)
 
-- **Cafe menu items and cafe sales** come from Module 04. Here they are demo data (`models/seedData.js`, `models/salesData.js`).
-- **Order-based deduction** is triggered by Module 04 when an order is confirmed. The "Order deduction" tab simulates it.
+- **Café menu items** come from the Staff catalogue. Sales and ingredient usage still require order and inventory APIs.
+- **Order-based deduction** retains its form and ingredient table. It cannot submit a stock change without the inventory API.
 - **Login and roles**: Staff identity and effective permissions come from the unified Staff session. A future integration must use the verified actor for persisted activity.

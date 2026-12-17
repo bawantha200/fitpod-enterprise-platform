@@ -85,11 +85,15 @@ test('Staff POS needs every required permission, including menu and categories',
   assert.equal(canAccessStaffFeature(pos, ['cafe.menu.read', 'cafe.categories.read', 'cafe.orders.create_walk_in']), true);
 });
 
-test('unified Staff routing keeps all canonical destinations without mounting fixture-backed pages', () => {
+test('unified Staff routing binds all canonical feature layouts behind permission checks', () => {
   const routes = readFileSync(new URL('../src/staff/routes.jsx', import.meta.url), 'utf8');
-  assert.match(routes, /<StaffMenuPage\s*\/>/);
+  const views = routes.match(/const views = \{([\s\S]*?)\};/)[1];
+  const keys = [...views.matchAll(/'([^']+)':\s*\w+/g)].map(([, id]) => id);
+  assert.deepEqual(keys.sort(), staffFeatures.map(({ id }) => id).sort());
+  assert.match(routes, /'cafe-menu': StaffMenuPage/);
+  assert.match(routes, /<StaffFeatureAccess feature=\{feature\}>\{page\}<\/StaffFeatureAccess>/);
   assert.match(routes, /\/cafe-portal\/staff\/walk-in/);
-  assert.doesNotMatch(routes, /InventoryProvider|StaffIncomingOrdersPage|StaffWalkInOrderPage|StaffOrderHistoryPage/);
+  assert.doesNotMatch(routes, /CafePlaceholderPage|\/viewmodels\/InventoryProvider['"]/);
   const login = readFileSync(new URL('../src/staff/auth/StaffLoginPage.jsx', import.meta.url), 'utf8');
   assert.match(login, /autoComplete="current-password"/);
   assert.doesNotMatch(login, /enterPreview|staff-preview-scenario|Preview permissions/);

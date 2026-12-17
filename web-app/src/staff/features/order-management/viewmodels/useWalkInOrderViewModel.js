@@ -10,9 +10,8 @@
  * The page file only draws what this hook returns.
  * ------------------------------------------------------------------
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import cafeMenuService from '../../../../shared/services/cafe/cafeMenuService';
-import cafeOrderService from '../../../../shared/services/cafe/cafeOrderService';
+import { useCallback, useMemo, useState } from 'react';
+import { useStaffCafeCatalogue } from '../../cafe-management/useStaffCafeCatalogue';
 import { MAX_QUANTITY_PER_ITEM, calculateOrderTotal } from '../../../../shared/models/cafe/cafeOrder';
 
 export const ALL_CATEGORIES = 'all';
@@ -20,12 +19,9 @@ export const ALL_CATEGORIES = 'all';
 /** Keeps a number between a minimum and a maximum. */
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
-export default function useWalkInOrderViewModel() {
+export default function useWalkInOrderViewModel(orderService) {
   // Menu
-  const [categories, setCategories] = useState([]);
-  const [menuItems, setMenuItems] = useState([]);
-  const [isLoadingMenu, setIsLoadingMenu] = useState(true);
-  const [menuError, setMenuError] = useState('');
+  const { categories, items: menuItems, loading: isLoadingMenu, loadError: menuError, reload: reloadMenu } = useStaffCafeCatalogue();
   const [selectedCategoryId, setSelectedCategoryId] = useState(ALL_CATEGORIES);
   const [searchText, setSearchText] = useState('');
 
@@ -40,44 +36,6 @@ export default function useWalkInOrderViewModel() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [createdOrder, setCreatedOrder] = useState(null);
-
-  // ---- Loading the menu ---------------------------------------
-  useEffect(() => {
-    let cancelled = false; // ignore the answer if the page was closed meanwhile
-    Promise.all([cafeMenuService.getCategories(), cafeMenuService.getMenuItems()])
-      .then(([loadedCategories, loadedItems]) => {
-        if (cancelled) return;
-        setCategories(loadedCategories);
-        setMenuItems(loadedItems);
-      })
-      .catch((error) => {
-        if (!cancelled) setMenuError(error.message || 'Could not load the menu.');
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoadingMenu(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Used by the "Try again" button.
-  const reloadMenu = useCallback(async () => {
-    setIsLoadingMenu(true);
-    setMenuError('');
-    try {
-      const [loadedCategories, loadedItems] = await Promise.all([
-        cafeMenuService.getCategories(),
-        cafeMenuService.getMenuItems(),
-      ]);
-      setCategories(loadedCategories);
-      setMenuItems(loadedItems);
-    } catch (error) {
-      setMenuError(error.message || 'Could not load the menu.');
-    } finally {
-      setIsLoadingMenu(false);
-    }
-  }, []);
 
   // ---- Building the order -------------------------------------
   /** Adds one of an item (or +1 if it is already in the order). */
@@ -129,10 +87,11 @@ export default function useWalkInOrderViewModel() {
   }, []);
 
   const submitOrder = async () => {
+    if (!orderService) return false;
     setIsSubmitting(true);
     setSubmitError('');
     try {
-      const order = await cafeOrderService.createWalkInOrder({
+      const order = await orderService.createWalkInOrder({
         items: cart.map(({ menuItemId, quantity }) => ({ menuItemId, quantity })),
         notes,
         customerName,
@@ -176,9 +135,9 @@ export default function useWalkInOrderViewModel() {
           return {
             menuItemId: item.id,
             name: item.name,
-            unitPrice: item.price,
+            unitPrice: item.sellingPrice,
             quantity: line.quantity,
-            lineTotal: item.price * line.quantity,
+            lineTotal: item.sellingPrice * line.quantity,
           };
         })
         .filter(Boolean),
@@ -222,6 +181,7 @@ export default function useWalkInOrderViewModel() {
     // review and submit
     isReviewing,
     isSubmitting,
+    canSubmit: Boolean(orderService),
     submitError,
     createdOrder,
     startReview,

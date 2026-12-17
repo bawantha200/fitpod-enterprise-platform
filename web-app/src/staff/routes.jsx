@@ -7,17 +7,47 @@ import StaffLayout from './layout/StaffLayout';
 import StaffRedirect from './components/StaffRedirect';
 import StaffDashboardPage from './features/dashboard/StaffDashboardPage';
 import StaffProfilePage from './features/profile/StaffProfilePage';
-import CafePlaceholderPage from './features/cafe-management/CafePlaceholderPage';
 import StaffMenuPage from './features/cafe-management/StaffMenuPage';
+import StaffCafeOverviewPage from './features/cafe-management/StaffCafeOverviewPage';
+import StaffCafeReportsPage from './features/cafe-management/StaffCafeReportsPage';
+import StaffIncomingOrdersPage from './features/order-management/views/pages/StaffIncomingOrdersPage';
+import StaffWalkInOrderPage from './features/order-management/views/pages/StaffWalkInOrderPage';
+import StaffOrderHistoryPage from './features/order-management/views/pages/StaffOrderHistoryPage';
+import StaffInventoryProvider from './features/inventory-management/viewmodels/StaffInventoryProvider';
+import OverviewPage from './features/inventory-management/views/pages/OverviewPage';
+import RawMaterialsPage from './features/inventory-management/views/pages/RawMaterialsPage';
+import RecipesPage from './features/inventory-management/views/pages/RecipesPage';
+import PurchasesPage from './features/inventory-management/views/pages/PurchasesPage';
+import StockPage from './features/inventory-management/views/pages/StockPage';
+import WastagePage from './features/inventory-management/views/pages/WastagePage';
+import AlertsPage from './features/inventory-management/views/pages/AlertsPage';
+import ReportsPage from './features/inventory-management/views/pages/ReportsPage';
 import { staffFeatures } from './staffMenu';
 
-const views = { 'cafe-menu': <StaffMenuPage /> };
+const views = {
+  'cafe-overview': StaffCafeOverviewPage,
+  'cafe-menu': StaffMenuPage,
+  'cafe-orders': StaffIncomingOrdersPage,
+  'cafe-pos': StaffWalkInOrderPage,
+  'cafe-history': StaffOrderHistoryPage,
+  'cafe-reports': StaffCafeReportsPage,
+  'inventory-overview': OverviewPage,
+  'inventory-materials': RawMaterialsPage,
+  'inventory-recipes': RecipesPage,
+  'inventory-purchases': PurchasesPage,
+  'inventory-stock': StockPage,
+  'inventory-wastage': WastagePage,
+  'inventory-alerts': AlertsPage,
+  'inventory-reports': ReportsPage,
+};
 
 function staffRoutesFor(group) {
-  return staffFeatures.filter(feature => feature.group === group).map(feature => (
-    <Route key={feature.id} path={feature.page}
-      element={<StaffFeatureAccess feature={feature}>{views[feature.id] ?? <CafePlaceholderPage feature={feature} />}</StaffFeatureAccess>} />
-  ));
+  return staffFeatures.filter(feature => feature.group === group).map(feature => {
+    const View = views[feature.id];
+    const page = group === 'inventory' ? <StaffInventoryProvider><View /></StaffInventoryProvider> : <View />;
+    return <Route key={feature.id} path={feature.page}
+      element={<StaffFeatureAccess feature={feature}>{page}</StaffFeatureAccess>} />;
+  });
 }
 
 export function getStaffRoutes() {

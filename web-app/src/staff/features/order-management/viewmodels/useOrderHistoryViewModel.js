@@ -9,7 +9,6 @@
  * ------------------------------------------------------------------
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import cafeOrderService from '../../../../shared/services/cafe/cafeOrderService';
 import { FINISHED_STATUSES, ORDER_STATUS, orderMatchesSearch } from '../../../../shared/models/cafe/cafeOrder';
 import { ORDER_SOURCE_FILTERS } from '../../../../shared/models/cafe/cafeOrderFilters';
 
@@ -20,9 +19,9 @@ export const HISTORY_STATUS_FILTERS = [
   { key: 'cancelled', label: 'Cancelled', statuses: [ORDER_STATUS.CANCELLED] },
 ];
 
-export default function useOrderHistoryViewModel() {
+export default function useOrderHistoryViewModel(orderService) {
   const [orders, setOrders] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(Boolean(orderService));
   const [loadError, setLoadError] = useState('');
   const [statusFilterKey, setStatusFilterKey] = useState('all');
   const [sourceFilterKey, setSourceFilterKey] = useState('all');
@@ -31,8 +30,9 @@ export default function useOrderHistoryViewModel() {
 
   // ---- Loading -------------------------------------------------
   useEffect(() => {
+    if (!orderService) return;
     let cancelled = false; // ignore the answer if the page was closed meanwhile
-    cafeOrderService
+    orderService
       .getOrderHistory()
       .then((data) => {
         if (!cancelled) setOrders(data);
@@ -46,20 +46,21 @@ export default function useOrderHistoryViewModel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [orderService]);
 
   // Used by the Refresh / Try again buttons.
   const reload = useCallback(async () => {
+    if (!orderService) return;
     setIsLoading(true);
     setLoadError('');
     try {
-      setOrders(await cafeOrderService.getOrderHistory());
+      setOrders(await orderService.getOrderHistory());
     } catch (error) {
       setLoadError(error.message || 'Could not load the order history.');
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [orderService]);
 
   // ---- Filters -------------------------------------------------
   const hasActiveFilters = statusFilterKey !== 'all' || sourceFilterKey !== 'all' || searchText.trim() !== '';
@@ -92,6 +93,7 @@ export default function useOrderHistoryViewModel() {
     totalCount: orders.length,
     selectedOrder: orders.find((o) => o.id === selectedOrderId) ?? null,
     // state
+    available: Boolean(orderService),
     isLoading,
     loadError,
     statusFilterKey,

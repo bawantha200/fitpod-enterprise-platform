@@ -10,7 +10,7 @@ const typeTone = { purchase: 'green', order: 'grey', wastage: 'red', adjustment:
 const typeLabel = { purchase: 'Purchase', order: 'Cafe order', wastage: 'Wastage', adjustment: 'Adjustment' };
 
 function AdjustForm({ material: m, onClose }) {
-  const { actions } = useInventory();
+  const { actions, available } = useInventory();
   const [mode, setMode] = useState('increase');
   const [qty, setQty] = useState('');
   const [reason, setReason] = useState(ADJUST_REASONS[0]);
@@ -22,7 +22,7 @@ function AdjustForm({ material: m, onClose }) {
   const save = () => { setTried(true); if (err) return; actions.adjustStock({ materialId: m.id, mode, qty, reason, note }); onClose(); };
   return (
     <Modal size="sm" title={`Adjust ${m.name}`} subtitle={`Currently ${fmtNum(m.stock)} ${m.unit}`} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save}>Save adjustment</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!available} onClick={save}>Save adjustment</Button></>}>
       <div className="space-y-4">
         <Segmented label="Adjustment type" value={mode} onChange={setMode} options={[{ value: 'increase', label: 'Add' }, { value: 'decrease', label: 'Remove' }, { value: 'set', label: 'Set count' }]} />
         <Field label={`${mode === 'set' ? 'Counted quantity' : 'Quantity'} (${m.unit})`} error={tried ? err : ''}>
@@ -37,11 +37,11 @@ function AdjustForm({ material: m, onClose }) {
 }
 
 function OrderDeduction() {
-  const { menuItems, recipes, materials, processedOrders, actions } = useInventory();
+  const { menuItems, recipes, materials, processedOrders, actions, available } = useInventory();
   const withRecipe = menuItems.filter((i) => recipes[i.id]);
-  const [itemId, setItemId] = useState(withRecipe[0].id);
+  const [itemId, setItemId] = useState(withRecipe[0]?.id ?? '');
   const [servings, setServings] = useState('1');
-  const [ref, setRef] = useState(`CF-${1048 + Math.max(0, processedOrders.length - 7)}`);
+  const [ref, setRef] = useState('');
   const [result, setResult] = useState(null);
   const n = Math.max(0, Number(servings) || 0);
 
@@ -54,20 +54,20 @@ function OrderDeduction() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-5">
-      <Card className="lg:col-span-2" title="Process an order" subtitle="Demo of the automatic deduction Cafe & Orders triggers">
+      <Card className="lg:col-span-2" title="Process an order" subtitle="Review ingredients for a Café order before deducting stock.">
         <div className="space-y-3">
           <Field label="Order reference" hint="Each reference can be deducted only once"><input className={inputCls} value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
           <Field label="Menu item"><select className={inputCls} value={itemId} onChange={(e) => { setItemId(e.target.value); setResult(null); }}>{withRecipe.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></Field>
           <Field label="Servings"><input type="number" min="1" className={inputCls} value={servings} onChange={(e) => setServings(e.target.value)} /></Field>
-          <Button variant="primary" className="w-full" onClick={run}>Deduct ingredients</Button>
+          <Button variant="primary" className="w-full" disabled={!available || !itemId} onClick={run}>Deduct ingredients</Button>
           {result && <Callout tone={result.ok ? 'green' : 'red'} title={result.ok ? 'Stock deducted' : 'Not processed'}>{result.message}</Callout>}
           <p className="text-[11px] text-adm-muted">Processed so far: {processedOrders.slice(-6).join(', ')}</p>
         </div>
       </Card>
-      <Card className="lg:col-span-3" title="Ingredients to deduct" subtitle={`${n} × ${menuItems.find((i) => i.id === itemId).name}`} flush>
+      <Card className="lg:col-span-3" title="Ingredients to deduct" subtitle={menuItems.find(item => item.id === itemId)?.name ?? "Select a menu item with a recipe."} flush>
         <Table
           rowKey="materialId"
-          rows={recipes[itemId]}
+          rows={recipes[itemId] ?? []} empty="No recipe available."
           columns={[
             { key: 'n', header: 'Ingredient', render: (r) => materials.find((m) => m.id === r.materialId).name },
             { key: 'd', header: 'Deduct', align: 'right', render: (r) => `${fmtNum(r.qty * n)} ${materials.find((m) => m.id === r.materialId).unit}` },
@@ -82,7 +82,7 @@ function OrderDeduction() {
 
 export default function StockPage() {
   const loc = useLocation();
-  const { activeMaterials, materials, movements } = useInventory();
+  const { activeMaterials, materials, movements, available } = useInventory();
   const [tab, setTab] = useState(loc.state?.tab ?? 'levels');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
@@ -108,7 +108,7 @@ export default function StockPage() {
             </select>
           </div>
           <Table
-            rows={levels} empty="No materials match."
+            rows={levels} empty={available ? 'No materials match.' : 'Stock levels are unavailable.'}
             columns={[
               { key: 'n', header: 'Material', render: (m) => <div><p className="font-semibold">{m.name}</p><p className="text-[11px] text-adm-muted">{m.code}</p></div> },
               { key: 's', header: 'In stock', render: (m) => <div className="space-y-1.5"><span className="tabular-nums">{fmtNum(m.stock)} {m.unit}</span><StockBar stock={m.stock} min={m.minStock} /></div> },
@@ -129,7 +129,7 @@ export default function StockPage() {
             </select>
           </div>
           <Table
-            rows={moves.slice(0, limit)} empty="No movements match."
+            rows={moves.slice(0, limit)} empty={available ? 'No movements match.' : 'Movement history is unavailable.'}
             columns={[
               { key: 'w', header: 'Date & time', render: (m) => <span className="text-adm-muted">{fmtDate(m.date)} · {m.time}</span> },
               { key: 'n', header: 'Material', render: (m) => nameOf(m.materialId)?.name },

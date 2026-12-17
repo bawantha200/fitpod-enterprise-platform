@@ -924,7 +924,11 @@ try {
     assert.equal(await evaluate('location.pathname + location.search + location.hash'), '/staff/cafe/pos?source=legacy#menu');
     assert.ok((await staffNav()).includes('/staff/inventory/stock'));
     await navigate('/staff/inventory/stock');
-    await waitForText('This feature is currently unavailable.');
+    await waitForText('Stock & movements');
+    await waitForText('Stock levels are unavailable.');
+    await clickText('Order deduction');
+    await waitForText('No recipe available.');
+    assert.equal(await evaluate('Array.from(document.querySelectorAll("main button")).find(button => button.textContent.includes("Deduct ingredients")).disabled'), true);
     await navigate('/staff/inventory/profit');
     await waitForText('Staff page unavailable');
     await navigate('/staff/cafe/menu');

@@ -7,7 +7,7 @@ import { daysUntil, fmtDateFull, fmtNum } from '../../models/inventoryHelpers';
 import { Badge, Button, Card, EmptyState, Field, PageHeader, Segmented, Table, inputCls } from '../components/ui';
 
 function Thresholds() {
-  const { activeMaterials, settings, actions } = useInventory();
+  const { activeMaterials, settings, actions, available } = useInventory();
   const [draft, setDraft] = useState({});
   const val = (m) => draft[m.id] ?? m.minStock;
   const invalid = (m) => draft[m.id] !== undefined && (draft[m.id] === '' || Number(draft[m.id]) < 0);
@@ -18,13 +18,14 @@ function Thresholds() {
     <div className="grid gap-4 lg:grid-cols-4">
       <Card className="self-start" title="Expiry warning" subtitle="Flag stock this many days before it expires">
         <Field label="Warn me">
-          <select className={inputCls} value={settings.expiryWarnDays} onChange={(e) => actions.setExpiryWarnDays(e.target.value)}>
+          <select className={inputCls} value={settings.expiryWarnDays} disabled={!available} onChange={(e) => actions.setExpiryWarnDays(e.target.value)}>
+            <option value="">Unavailable</option>
             {[3, 5, 7, 10, 14].map((d) => <option key={d} value={d}>{d} days before</option>)}
           </select>
         </Field>
       </Card>
       <Card className="lg:col-span-3" flush title="Minimum stock levels" subtitle="An alert is raised when stock reaches the level, or goes below it."
-        action={<Button variant="primary" size="sm" disabled={!changed.length || anyInvalid} onClick={() => { actions.saveMinLevels(draft); setDraft({}); }}>Save {changed.length ? `${changed.length} change${changed.length === 1 ? '' : 's'}` : 'changes'}</Button>}>
+        action={<Button variant="primary" size="sm" disabled={!available || !changed.length || anyInvalid} onClick={() => { actions.saveMinLevels(draft); setDraft({}); }}>Save {changed.length ? `${changed.length} change${changed.length === 1 ? '' : 's'}` : 'changes'}</Button>}>
         <Table
           rows={activeMaterials}
           columns={[
@@ -48,7 +49,7 @@ function Thresholds() {
 
 export default function AlertsPage() {
   const navigate = useNavigate();
-  const { alerts, settings, actions } = useInventory();
+  const { alerts, settings, actions, available } = useInventory();
   const [tab, setTab] = useState('stock');
   const go = (p, state) => navigate(`${BASE_PATH}/${p}`, { state });
 
@@ -60,7 +61,7 @@ export default function AlertsPage() {
   return (
     <div>
       <PageHeader eyebrow="Inventory" title="Alerts & expiry" subtitle="Low stock and expiring ingredients, so nothing runs out or goes to waste."
-        actions={tab !== 'thresholds' && <Button icon={Check} disabled={!unack.length} onClick={() => actions.acknowledge(unack.map((a) => a.id))}>Acknowledge all</Button>} />
+        actions={tab !== 'thresholds' && <Button icon={Check} disabled={!available || !unack.length} onClick={() => actions.acknowledge(unack.map((a) => a.id))}>Acknowledge all</Button>} />
       <div className="mb-4">
         <Segmented label="Alert views" value={tab} onChange={setTab} options={[{ value: 'stock', label: `Low stock (${stock.length})` }, { value: 'expiry', label: `Expiry (${expiry.length})` }, { value: 'thresholds', label: 'Settings' }]} />
       </div>
@@ -68,7 +69,7 @@ export default function AlertsPage() {
       {tab === 'thresholds' ? <Thresholds /> : (
         <Card flush className="overflow-hidden">
           {list.length === 0 ? (
-            <EmptyState title={tab === 'stock' ? 'No low stock' : 'Nothing expiring'} hint={tab === 'stock' ? 'Every material is above its minimum level.' : `Nothing expires within ${settings.expiryWarnDays} days.`} />
+            <EmptyState title={!available ? 'Alert data is unavailable' : tab === 'stock' ? 'No low stock' : 'Nothing expiring'} hint={!available ? undefined : tab === 'stock' ? 'Every material is above its minimum level.' : `Nothing expires within ${settings.expiryWarnDays} days.`} />
           ) : tab === 'stock' ? (
             <Table
               rows={list}
@@ -80,7 +81,7 @@ export default function AlertsPage() {
                 { key: 'st', header: 'Status', render: (a) => (a.acknowledged ? <Badge>Acknowledged</Badge> : <Badge tone={a.state === 'out' ? 'red' : 'amber'}>{a.state === 'out' ? 'Out of stock' : 'Low stock'}</Badge>) },
                 { key: 'a', header: '', align: 'right', render: (a) => (
                   <div className="flex justify-end gap-2">
-                    {!a.acknowledged && <Button size="sm" variant="quiet" onClick={() => actions.acknowledge([a.id])}>Acknowledge</Button>}
+                    {!a.acknowledged && <Button size="sm" variant="quiet" disabled={!available} onClick={() => actions.acknowledge([a.id])}>Acknowledge</Button>}
                     <Button size="sm" variant="primary" onClick={() => go('purchases', { open: true, materialId: a.material.id })}>Restock</Button>
                   </div>
                 ) },
@@ -97,7 +98,7 @@ export default function AlertsPage() {
                 { key: 'st', header: 'Status', render: (a) => (a.acknowledged ? <Badge>Acknowledged</Badge> : <Badge tone={a.state === 'expired' ? 'red' : 'amber'}>{a.state === 'expired' ? 'Expired' : 'Near expiry'}</Badge>) },
                 { key: 'a', header: '', align: 'right', render: (a) => (
                   <div className="flex justify-end gap-2">
-                    {!a.acknowledged && <Button size="sm" variant="quiet" onClick={() => actions.acknowledge([a.id])}>Acknowledge</Button>}
+                    {!a.acknowledged && <Button size="sm" variant="quiet" disabled={!available} onClick={() => actions.acknowledge([a.id])}>Acknowledge</Button>}
                     <Button size="sm" onClick={() => go('wastage', { open: true, materialId: a.material.id })}>Record wastage</Button>
                   </div>
                 ) },
