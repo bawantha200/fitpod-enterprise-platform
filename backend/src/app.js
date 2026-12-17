@@ -8,6 +8,7 @@ const pool = require("./config/db");
 const { createCorsOptions } = require('./config/corsOptions');
 const { createStaffAuthorizationConfig } = require('./config/staffAuthorizationConfig');
 const { createAdminPersistentSessions, adminSessionCors } = require('./config/adminPersistentSessions');
+const { mountSharedStaffPortal } = require('./config/sharedStaffPortal');
 
 const { createAuthRouter } = require("./routes/authRoutes");
 const { createStaffAuthRouter } = require("./routes/staffAuthRoutes");
@@ -108,6 +109,11 @@ const generalLimiter = rateLimit({
 
 // Staff login has a dedicated limiter and parser. Protected staff routes use the general limiter.
 app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adminPersistentSessions));
+try {
+  mountSharedStaffPortal(app);
+} catch {
+  console.warn('Shared Staff APIs remain disabled because their configuration is invalid.');
+}
 
 // Parse CMS requests with a smaller limit before the global JSON parser.
 app.use("/api/admin/website-contents", express.json({ limit: "256kb" }));

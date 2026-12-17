@@ -1,1 +1,9 @@
 * text=auto
+
+# Byte-exact SQL reviewed for the shared Staff release.
+backend/database/migrations/20261219_staff_portal_shared.sql text eol=lf
+backend/database/migrations/20261220_staff_management_shared.sql text eol=lf
+backend/database/migrations/20261221_staff_catalogue_shared.sql text eol=lf
+backend/database/rollbacks/20261219_staff_portal_shared.sql text eol=lf
+backend/database/rollbacks/20261220_staff_management_shared.sql text eol=lf
+backend/database/rollbacks/20261221_staff_catalogue_shared.sql text eol=lf

@@ -1,0 +1,31 @@
+{
+  "status": "proposal_only",
+  "role_code": "DEVELOPMENT_STAFF",
+  "source": "standard grants in staff-rbac.phase-02.proposed.json",
+  "permissions": [
+    "cafe.menu.read",
+    "cafe.menu.set_availability",
+    "cafe.categories.read",
+    "cafe.orders.read",
+    "cafe.orders.create_walk_in",
+    "cafe.orders.prepare",
+    "cafe.orders.mark_ready",
+    "cafe.orders.complete",
+    "inventory.stock.read",
+    "inventory.movements.read",
+    "inventory.alerts.read",
+    "inventory.alerts.acknowledge",
+    "inventory.materials.read",
+    "inventory.materials.create",
+    "inventory.materials.update",
+    "inventory.recipes.read",
+    "inventory.recipes.create",
+    "inventory.recipes.update",
+    "inventory.purchases.read",
+    "inventory.purchases.record",
+    "inventory.waste.read",
+    "inventory.waste.record",
+    "operations.cafe_reports.read",
+    "operations.inventory_reports.read"
+  ]
+}
