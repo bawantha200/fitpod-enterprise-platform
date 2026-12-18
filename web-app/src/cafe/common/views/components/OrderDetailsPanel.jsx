@@ -11,7 +11,7 @@ import { cafeTheme } from '../../constants/cafeTheme';
 import { ORDER_SOURCE_LABELS, ORDER_STATUS_LABELS } from '../../models/cafeOrder';
 import { formatCurrency, formatDateTime } from '../../utils/formatters';
 
-export default function OrderDetailsPanel({ order, onClose }) {
+export default function OrderDetailsPanel({ order, onClose, isLoading = false, error = '', onRetry }) {
   const closeButtonRef = useRef(null);
 
   // Move keyboard focus into the panel when it opens.
@@ -40,11 +40,9 @@ export default function OrderDetailsPanel({ order, onClose }) {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="details-title" className="text-xl font-bold">
-              Order #{order.orderNumber}
+              {order ? `Order #${order.orderNumber}` : 'Order details'}
             </h2>
-            <p className={cafeTheme.muted}>
-              {ORDER_SOURCE_LABELS[order.source]} for {order.customerName}
-            </p>
+            {order && <p className={cafeTheme.muted}>{ORDER_SOURCE_LABELS[order.source]} for {order.customerName}</p>}
           </div>
           <button
             ref={closeButtonRef}
@@ -57,6 +55,9 @@ export default function OrderDetailsPanel({ order, onClose }) {
           </button>
         </div>
 
+        {isLoading && <p className={`${cafeTheme.muted} mt-6`}>Loading order details...</p>}
+        {!isLoading && error && <div className="mt-6"><p role="alert" className="text-sm text-[#ff6b6b]">{error}</p>{onRetry && <button type="button" className={`${cafeTheme.buttonPrimary} mt-3`} onClick={onRetry}>Try again</button>}</div>}
+        {!isLoading && !error && order && <>
         <div className="mt-3">
           <OrderStatusBadge status={order.status} />
         </div>
@@ -101,6 +102,10 @@ export default function OrderDetailsPanel({ order, onClose }) {
             </li>
           ))}
         </ol>
+        {order.statusHistory.length === 0 && (
+          <p className={`${cafeTheme.muted} mt-2 text-sm`}>No status history is available for this order.</p>
+        )}
+        </>}
       </aside>
     </div>
   );

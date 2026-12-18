@@ -10,7 +10,7 @@
  * ------------------------------------------------------------------
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import cafeOrderService from '../../common/services/cafeOrderService';
+import cafeOrderApi from '../../common/services/cafeOrderApi';
 import {
   ACTIVE_STATUSES,
   FORWARD_STEPS,
@@ -36,14 +36,17 @@ export default function useIncomingOrdersViewModel() {
   const [busyOrderId, setBusyOrderId] = useState(null);
   const [activeFilter, setActiveFilter] = useState('all');
   const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState('');
   const [rejectingOrderId, setRejectingOrderId] = useState(null);
 
   // ---- Loading -------------------------------------------------
   // First load when the page opens.
   useEffect(() => {
     let cancelled = false; // ignore the answer if the page was closed meanwhile
-    cafeOrderService
-      .getIncomingOrders()
+    cafeOrderApi
+      .listStaffOrders({ bucket: 'incoming', limit: 200, offset: 0 })
       .then((data) => {
         if (!cancelled) setOrders(data);
       })
@@ -63,7 +66,7 @@ export default function useIncomingOrdersViewModel() {
     setIsLoading(true);
     setLoadError('');
     try {
-      setOrders(await cafeOrderService.getIncomingOrders());
+      setOrders(await cafeOrderApi.listStaffOrders({ bucket: 'incoming', limit: 200, offset: 0 }));
     } catch (error) {
       setLoadError(error.message || 'Could not load the orders.');
     } finally {
@@ -74,6 +77,7 @@ export default function useIncomingOrdersViewModel() {
   // ---- Actions -------------------------------------------------
   /** Puts an updated order into the list (or removes it if it is no longer "incoming"). */
   const applyUpdatedOrder = (updated) => {
+    setSelectedOrder((selected) => selected?.id === updated.id ? updated : selected);
     setOrders((previous) =>
       ACTIVE_STATUSES.includes(updated.status)
         ? previous.map((o) => (o.id === updated.id ? updated : o))
@@ -99,7 +103,7 @@ export default function useIncomingOrdersViewModel() {
   };
 
   const acceptOrder = (order) =>
-    runAction(order.id, () => cafeOrderService.acceptOrder(order.id), `Order #${order.orderNumber} accepted.`);
+    runAction(order.id, () => cafeOrderApi.updateStaffOrderStatus(order.id, ORDER_STATUS.ACCEPTED), `Order #${order.orderNumber} accepted.`);
 
   /** Moves an accepted order to its next step (preparing, ready, completed). */
   const advanceOrder = (order) => {
@@ -107,7 +111,7 @@ export default function useIncomingOrdersViewModel() {
     if (!step) return Promise.resolve(false);
     return runAction(
       order.id,
-      () => cafeOrderService.updateOrderStatus(order.id, step.to),
+      () => cafeOrderApi.updateStaffOrderStatus(order.id, step.to),
       `Order #${order.orderNumber} marked as ${ORDER_STATUS_LABELS[step.to].toLowerCase()}.`
     );
   };
@@ -126,7 +130,7 @@ export default function useIncomingOrdersViewModel() {
     if (!order) return false;
     const ok = await runAction(
       order.id,
-      () => cafeOrderService.rejectOrder(order.id, reason),
+      () => cafeOrderApi.updateStaffOrderStatus(order.id, ORDER_STATUS.REJECTED, reason),
       `Order #${order.orderNumber} rejected.`
     );
     if (ok) setRejectingOrderId(null);
@@ -134,8 +138,23 @@ export default function useIncomingOrdersViewModel() {
   };
 
   // Details panel
-  const openDetails = (order) => setSelectedOrderId(order.id);
-  const closeDetails = useCallback(() => setSelectedOrderId(null), []);
+  const openDetails = async (order) => {
+    setSelectedOrderId(order.id);
+    setSelectedOrder(null);
+    setDetailsLoading(true);
+    setDetailsError('');
+    try { setSelectedOrder(await cafeOrderApi.getStaffOrder(order.id)); }
+    catch (error) { setDetailsError(error.message || 'Could not load order details.'); }
+    finally { setDetailsLoading(false); }
+  };
+  const closeDetails = useCallback(() => { setSelectedOrderId(null); setSelectedOrder(null); }, []);
+  const reloadDetails = useCallback(async () => {
+    if (!selectedOrderId) return;
+    setDetailsLoading(true); setDetailsError('');
+    try { setSelectedOrder(await cafeOrderApi.getStaffOrder(selectedOrderId)); }
+    catch (error) { setDetailsError(error.message || 'Could not load order details.'); }
+    finally { setDetailsLoading(false); }
+  }, [selectedOrderId]);
 
   // ---- Values the page displays -------------------------------
   const filters = useMemo(
@@ -158,7 +177,11 @@ export default function useIncomingOrdersViewModel() {
     visibleOrders,
     filters,
     activeFilter,
-    selectedOrder: orders.find((o) => o.id === selectedOrderId) ?? null,
+    selectedOrder,
+    hasSelectedOrder: !!selectedOrderId,
+    detailsLoading,
+    detailsError,
+    reloadDetails,
     rejectingOrder: orders.find((o) => o.id === rejectingOrderId) ?? null,
     // state
     isLoading,

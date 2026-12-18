@@ -99,7 +99,8 @@ export function canTransition(from, to) {
 
 /** When an order last changed status (ISO date string). */
 export function getLastUpdated(order) {
-  return order.statusHistory[order.statusHistory.length - 1].at;
+  const history = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+  return history.at(-1)?.at || order.updatedAt || order.createdAt || null;
 }
 
 /** True if an order matches what was typed in a search box (order number or customer name). */

@@ -9,7 +9,7 @@
  * ------------------------------------------------------------------
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import cafeOrderService from '../../common/services/cafeOrderService';
+import cafeOrderApi from '../../common/services/cafeOrderApi';
 import { FINISHED_STATUSES, ORDER_STATUS, orderMatchesSearch } from '../../common/models/cafeOrder';
 import { ORDER_SOURCE_FILTERS } from '../../common/constants/cafeOrderFilters';
 
@@ -28,12 +28,15 @@ export default function useOrderHistoryViewModel() {
   const [sourceFilterKey, setSourceFilterKey] = useState('all');
   const [searchText, setSearchText] = useState('');
   const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState('');
 
   // ---- Loading -------------------------------------------------
   useEffect(() => {
     let cancelled = false; // ignore the answer if the page was closed meanwhile
-    cafeOrderService
-      .getOrderHistory()
+    cafeOrderApi
+      .listStaffOrders({ bucket: 'history', limit: 200, offset: 0 })
       .then((data) => {
         if (!cancelled) setOrders(data);
       })
@@ -53,7 +56,7 @@ export default function useOrderHistoryViewModel() {
     setIsLoading(true);
     setLoadError('');
     try {
-      setOrders(await cafeOrderService.getOrderHistory());
+      setOrders(await cafeOrderApi.listStaffOrders({ bucket: 'history', limit: 200, offset: 0 }));
     } catch (error) {
       setLoadError(error.message || 'Could not load the order history.');
     } finally {
@@ -83,14 +86,30 @@ export default function useOrderHistoryViewModel() {
   }, [orders, statusFilterKey, sourceFilterKey, searchText]);
 
   // ---- Details panel -------------------------------------------
-  const openDetails = (order) => setSelectedOrderId(order.id);
-  const closeDetails = useCallback(() => setSelectedOrderId(null), []);
+  const openDetails = async (order) => {
+    setSelectedOrderId(order.id); setSelectedOrder(null); setDetailsLoading(true); setDetailsError('');
+    try { setSelectedOrder(await cafeOrderApi.getStaffOrder(order.id)); }
+    catch (error) { setDetailsError(error.message || 'Could not load order details.'); }
+    finally { setDetailsLoading(false); }
+  };
+  const closeDetails = useCallback(() => { setSelectedOrderId(null); setSelectedOrder(null); }, []);
+  const reloadDetails = useCallback(async () => {
+    if (!selectedOrderId) return;
+    setDetailsLoading(true); setDetailsError('');
+    try { setSelectedOrder(await cafeOrderApi.getStaffOrder(selectedOrderId)); }
+    catch (error) { setDetailsError(error.message || 'Could not load order details.'); }
+    finally { setDetailsLoading(false); }
+  }, [selectedOrderId]);
 
   return {
     // data
     visibleOrders,
     totalCount: orders.length,
-    selectedOrder: orders.find((o) => o.id === selectedOrderId) ?? null,
+    selectedOrder,
+    hasSelectedOrder: !!selectedOrderId,
+    detailsLoading,
+    detailsError,
+    reloadDetails,
     // state
     isLoading,
     loadError,

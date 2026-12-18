@@ -11,11 +11,13 @@
  * ------------------------------------------------------------------
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import cafeMenuService from '../../common/services/cafeMenuService';
-import cafeOrderService from '../../common/services/cafeOrderService';
+import cafeCustomerMenuApi from '../../customer/services/cafeCustomerMenuApi.js';
+import { buildWalkInOrderRequest, createWalkInMenuLoader } from '../services/cafeWalkInMenu.js';
+import cafeOrderApi from '../../common/services/cafeOrderApi';
 import { MAX_QUANTITY_PER_ITEM, calculateOrderTotal } from '../../common/models/cafeOrder';
 
 export const ALL_CATEGORIES = 'all';
+const loadAvailableMenu = createWalkInMenuLoader(cafeCustomerMenuApi);
 
 /** Keeps a number between a minimum and a maximum. */
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
@@ -44,8 +46,8 @@ export default function useWalkInOrderViewModel() {
   // ---- Loading the menu ---------------------------------------
   useEffect(() => {
     let cancelled = false; // ignore the answer if the page was closed meanwhile
-    Promise.all([cafeMenuService.getCategories(), cafeMenuService.getMenuItems()])
-      .then(([loadedCategories, loadedItems]) => {
+    loadAvailableMenu()
+      .then(({ categories: loadedCategories, items: loadedItems }) => {
         if (cancelled) return;
         setCategories(loadedCategories);
         setMenuItems(loadedItems);
@@ -66,10 +68,7 @@ export default function useWalkInOrderViewModel() {
     setIsLoadingMenu(true);
     setMenuError('');
     try {
-      const [loadedCategories, loadedItems] = await Promise.all([
-        cafeMenuService.getCategories(),
-        cafeMenuService.getMenuItems(),
-      ]);
+      const { categories: loadedCategories, items: loadedItems } = await loadAvailableMenu();
       setCategories(loadedCategories);
       setMenuItems(loadedItems);
     } catch (error) {
@@ -132,11 +131,11 @@ export default function useWalkInOrderViewModel() {
     setIsSubmitting(true);
     setSubmitError('');
     try {
-      const order = await cafeOrderService.createWalkInOrder({
-        items: cart.map(({ menuItemId, quantity }) => ({ menuItemId, quantity })),
-        notes,
-        customerName,
-      });
+      const availableIds = new Set(menuItems.filter((item) => item.isAvailable).map((item) => item.id));
+      if (cart.some((line) => !availableIds.has(line.menuItemId))) {
+        throw new Error('The menu changed while you were preparing this order. Remove unavailable items and try again.');
+      }
+      const order = await cafeOrderApi.createWalkInOrder(buildWalkInOrderRequest(cart, customerName, notes));
       setCreatedOrder(order);
       setIsReviewing(false);
       clearOrder();
