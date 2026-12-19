@@ -37,6 +37,8 @@
   },
   "scripts": {
     "start": "expo start",
+    "lint": "node ./scripts/checkSource.cjs",
+    "test": "node --test test/trackB2.test.cjs \"tests/*.test.js\" \"tests/*.test.cjs\"",
     "test:track-b2": "node ./test/trackB2.test.cjs",
     "start:track-b3": "node ./scripts/startTrackB3.cjs",
     "start:track-b42": "node ./scripts/startTrackB42.cjs",

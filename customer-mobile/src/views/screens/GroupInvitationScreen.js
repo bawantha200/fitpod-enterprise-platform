@@ -1,3 +1,4 @@
+import { navigateBookingTab } from '../../navigation/bookingRoutes';
 import React, { useCallback } from 'react';
 import { BackHandler, FlatList, TextInput, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -11,8 +12,8 @@ const EMPTY_BOOKING = {};
 
 export default function GroupInvitationScreen({ navigation, route }) {
   const booking = route?.params || EMPTY_BOOKING;
-  const returnTo = booking.returnTo === 'Bookings' ? 'Bookings' : 'Home';
-  const goBack = useCallback(() => navigation.navigate(returnTo), [navigation, returnTo]);
+  const returnTo = ['Booking', 'Bookings'].includes(booking.returnTo) ? 'Bookings' : 'Home';
+  const goBack = useCallback(() => navigateBookingTab(navigation, returnTo), [navigation, returnTo]);
   useFocusEffect(useCallback(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       goBack();
@@ -20,7 +21,7 @@ export default function GroupInvitationScreen({ navigation, route }) {
     });
     return () => subscription.remove();
   }, [goBack]));
-  const vm = useGroupInvitationViewModel(booking, () => navigation.navigate('BookingHistory', { screen: 'MyBookings' }));
+  const vm = useGroupInvitationViewModel(booking, () => navigateBookingTab(navigation, 'BookingHistory', { screen: 'MyBookings' }));
   const selected = vm.selectedFriends;
   const atCapacity = Boolean(vm.data && selected.length >= vm.data.maxInvitees);
   const organizerOnly = vm.data?.pod.capacity === 1;
@@ -61,7 +62,7 @@ export default function GroupInvitationScreen({ navigation, route }) {
               <View className="mb-3">
                 <InvitationNotice text="This pod has room for one person. Choose a pod with at least two seats to invite friends." />
                 <TouchableOpacity accessibilityRole="button" className="min-h-11 self-start justify-center px-3"
-                  onPress={() => navigation.navigate('PodDetails', { ...booking, selectedTime: booking.startTime, returnTo: 'Booking' })}>
+                  onPress={() => navigateBookingTab(navigation, 'PodDetails', { ...booking, selectedTime: booking.startTime, returnTo: 'Booking' })}>
                   <Text className="text-sm font-semibold text-[#B6FF00]">Choose a different pod</Text>
                 </TouchableOpacity>
               </View>
