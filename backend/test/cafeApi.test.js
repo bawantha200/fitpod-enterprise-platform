@@ -2,10 +2,10 @@ const { after, before, test } = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const express = require("express");
-const pool = require("../src/config/db");
-const cafeRepository = require("../src/repositories/cafeRepository");
-const cafeService = require("../src/services/cafeService");
-const cafeRoutes = require("../src/routes/cafeRoutes");
+const pool = require("../src/shared/db/db");
+const cafeRepository = require("../src/modules/cafe/repositories/cafeRepository");
+const cafeService = require("../src/modules/cafe/services/cafeService");
+const cafeRoutes = require("../src/modules/cafe/routes/cafeRoutes");
 const { NOW, KEY, compact, identity } = require("./staffQualificationSupport.cjs");
 
 const adminToken = compact();

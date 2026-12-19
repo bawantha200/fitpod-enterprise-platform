@@ -3,7 +3,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { Client } = require('pg');
-const { databasePoolOptions } = require('../src/config/databasePoolOptions');
+const { databasePoolOptions } = require('../src/shared/db/databasePoolOptions');
 
 const manifest = require('../database/checks/shared-staff-migration-manifest.json');
 const databaseRoot = path.join(__dirname,'../database');

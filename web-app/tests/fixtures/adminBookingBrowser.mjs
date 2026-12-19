@@ -11,9 +11,9 @@ const csv = '\uFEFF"Booking ID","Total amount"\r\n"' + id + '","5200.00"\r\n';
 const filename = 'fixture-bookings.csv';
 
 export function mountBookingBrowserFixture(app, fromBackend) {
-  const requireAdminAuth = fromBackend('./src/middleware/requireAdminAuth.js');
-  const { createAdminBookingController } = fromBackend('./src/controllers/adminBookingController.js');
-  const { createAdminBookingRouter } = fromBackend('./src/routes/adminBookingRoutes.js');
+  const requireAdminAuth = fromBackend('./src/modules/staff/middleware/requireAdminAuth.js');
+  const { createAdminBookingController } = fromBackend('./src/modules/booking-reporting/controllers/adminBookingController.js');
+  const { createAdminBookingRouter } = fromBackend('./src/modules/booking-reporting/routes/adminBookingRoutes.js');
   const gate = Promise.withResolvers();
   const late = Promise.withResolvers();
   const observed = { summaries: 0, lists: [], calendars: [], previews: [], downloads: [] };
@@ -63,7 +63,7 @@ export function mountBookingBrowserFixture(app, fromBackend) {
     },
   });
   app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth, controller }));
-  app.use('/api/admin/bookings', fromBackend('./src/middleware/errorMiddleware.js'));
+  app.use('/api/admin/bookings', fromBackend('./src/shared/http/errorMiddleware.js'));
   return { observed, releaseSummary: gate.resolve, releaseLate: late.resolve };
 }
 

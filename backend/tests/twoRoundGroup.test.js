@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { processTwoRound, respondTwoRound } = require('../src/repositories/twoRoundGroupRepository');
+const { processTwoRound, respondTwoRound } = require('../src/modules/booking/repositories/twoRoundGroupRepository');
 
 const invitationDeadline = new Date('2026-12-06T12:05:00Z');
 const finalDeadline = new Date('2026-12-06T12:10:00Z');

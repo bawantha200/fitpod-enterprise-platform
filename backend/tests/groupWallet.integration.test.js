@@ -4,8 +4,8 @@ const { randomUUID } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { connectTestDatabase } = require('./testDatabaseSafety');
-const { debitGroupBookingWallets } = require('../src/repositories/walletRepository');
-const { stageGroupWorkflow, recoverGroupDeadlines, settleGroupWorkflow } = require('../src/repositories/groupWalletWorkflowRepository');
+const { debitGroupBookingWallets } = require('../src/modules/payments/repositories/walletRepository');
+const { stageGroupWorkflow, recoverGroupDeadlines, settleGroupWorkflow } = require('../src/modules/booking/repositories/groupWalletWorkflowRepository');
 
 test('PostgreSQL group wallet atomicity and concurrent spending', async (t) => {
   const { pool } = await connectTestDatabase();

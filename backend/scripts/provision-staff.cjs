@@ -1,7 +1,7 @@
 const { createInterface } = require('node:readline/promises');
 const { Writable } = require('node:stream');
-const { databasePoolOptions } = require('../src/config/databasePoolOptions');
-const { provisionStaff, validateStaffProvisioning, StaffProvisioningError } = require('../src/services/staffProvisioning');
+const { databasePoolOptions } = require('../src/shared/db/databasePoolOptions');
+const { provisionStaff, validateStaffProvisioning, StaffProvisioningError } = require('../src/modules/staff/index');
 
 function createStaffPrompt(input, output) {
   if (!input.isTTY || !output.isTTY || typeof input.setRawMode !== 'function') {
@@ -83,7 +83,7 @@ async function main() {
       return;
     }
     prompt.close();
-    pool = require('../src/config/db');
+    pool = require('../src/shared/db/db');
     // The CLI verifies an operator-controlled database target, not an authenticated actor.
     const result = await provisionStaff(pool, input, { roleCompatibility });
     process.stdout.write(`Created ${result.role} staff account ${result.id}.\n`);

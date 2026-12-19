@@ -2,8 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { validationResult } = require('express-validator');
 
-const bookingService = require('../src/services/bookingService');
-const { availabilityQueryValidators } = require('../src/validators/bookingValidators');
+const bookingService = require('../src/modules/booking/services/bookingService');
+const { availabilityQueryValidators } = require('../src/modules/booking/validators/bookingValidators');
 
 const POD_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_POD_ID = '22222222-2222-4222-8222-222222222222';

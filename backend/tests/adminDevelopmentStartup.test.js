@@ -63,7 +63,7 @@ test('normal local development clears inherited Staff activation gates and crede
 
 test('default and Admin development share the normal server lifecycle', { skip: !pgBin, timeout: 120_000 }, async t => {
   const pool = await startFixtureDatabase(t);
-  const databaseModule = require.resolve('../src/config/db');
+  const databaseModule = require.resolve('../src/shared/db/db');
   const appModule = require.resolve('../src/app');
   const serverModule = require.resolve('../src/server');
   require.cache[databaseModule] = { exports: pool };

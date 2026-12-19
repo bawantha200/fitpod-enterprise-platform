@@ -3,8 +3,8 @@ const DEVELOPMENT_CONFIRMATION = 'I_HAVE_VERIFIED_THIS_IS_THE_APPROVED_DEVELOPME
 const TARGET_KEYS = ['home', 'about', 'our-pod', 'services', 'cafe', 'faq', 'contact', 'shared-header', 'shared-footer'];
 
 const prepareDefaults = () => {
-  const { getDefaultContent } = require('../src/content/websiteContentContracts');
-  const { validateContent } = require('../src/validators/websiteContentValidators');
+  const { getDefaultContent } = require('../src/modules/website-content/content/websiteContentContracts');
+  const { validateContent } = require('../src/modules/website-content/validators/websiteContentValidators');
   return TARGET_KEYS.map((contentKey) => {
     const content = getDefaultContent(contentKey);
     if (validateContent(contentKey, content).length) throw new Error(`Source defaults for ${contentKey} failed validation.`);
@@ -147,9 +147,9 @@ const main = async () => {
     process.exitCode = 1;
     return;
   }
-  const pool = require('../src/config/db');
+  const pool = require('../src/shared/db/db');
   try {
-    const { createWebsiteContentService } = require('../src/services/websiteContentService');
+    const { createWebsiteContentService } = require('../src/modules/website-content/services/websiteContentService');
     const result = await runInitializer({ pool, service: createWebsiteContentService(), production, dryRun });
     if (dryRun) {
       console.log(`Dry run complete; no database writes performed. Verified targets: ${result.targets.join(', ')}.`);

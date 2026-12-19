@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { createDirectSocialComposition } = require('../src/services/directSocialComposition');
+const { createDirectSocialComposition } = require('../src/modules/customer-identity/services/directSocialComposition');
 
 test('real PostgreSQL enforces the auth migrations, shared challenges, identity linking and revocation', async () => {
   const connection = new URL(process.env.FITPOD_AUTH_FIXTURE_URL);
@@ -93,10 +93,10 @@ test('real PostgreSQL enforces the auth migrations, shared challenges, identity 
       (SELECT direct_issuer FROM public.user_auth_providers WHERE provider_user_id = 'legacy-subject') AS legacy_issuer,
       (SELECT count(*)::int FROM public.customer_profiles) AS profile_count`, [existing.id]);
     assert.deepEqual(history.rows[0], { better_auth_count: 1, legacy_issuer: null, profile_count: 2 });
-    const dbModule = require.resolve('../src/config/db');
+    const dbModule = require.resolve('../src/shared/db/db');
     // Exercise the real auth paths while confining them to the verified fixture connection.
     require.cache[dbModule] = { id: dbModule, filename: dbModule, loaded: true, exports: pools[1] };
-    const customerAuth = require('../src/middleware/customerAuth');
+    const customerAuth = require('../src/modules/customer-identity/middleware/customerAuth');
     const authorization = `Bearer ${token}`;
     const checkSession = async () => {
       let status;
@@ -109,7 +109,7 @@ test('real PostgreSQL enforces the auth migrations, shared challenges, identity 
     };
     assert.equal(await checkSession(), 200);
     require.cache[dbModule].exports = pool;
-    const { revokeSession } = require('../src/services/authService');
+    const { revokeSession } = require('../src/modules/customer-identity/services/authService');
     await revokeSession(authorization);
     assert.equal(await checkSession(), 401);
   } finally {

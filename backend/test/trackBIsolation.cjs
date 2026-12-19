@@ -8,7 +8,7 @@ if (Object.keys(require.cache).some(filename => filename.startsWith(appRoot))) {
 }
 
 for (const name of Object.keys(process.env)) {
-  if (/^(DATABASE|PG|DOTENV|GOOGLE_|FACEBOOK_|NEON_|BETTER_AUTH_|JWT_|PAYHERE_|EXPO_PUBLIC_|PUBLIC_BASE_URL$|DIRECT_SOCIAL_AUTH_ENABLED$)/i.test(name)) {
+  if (/^(DATABASE|TEST_DATABASE|FITPOD_SHARED_STAFF_|PG|DOTENV|GOOGLE_|FACEBOOK_|NEON_|BETTER_AUTH_|JWT_|PAYHERE_|EXPO_PUBLIC_|PUBLIC_BASE_URL$|DIRECT_SOCIAL_AUTH_ENABLED$)/i.test(name)) {
     delete process.env[name];
   }
 }
@@ -17,8 +17,15 @@ process.env.NODE_ENV = "test";
 
 const fail = () => { throw new Error("Track B isolation blocked a database, config, job, or network operation."); };
 process.loadEnvFile = fail;
-const dbPath = require.resolve("../src/config/db");
+const dbPath = require.resolve("../src/shared/db/db");
 const serverPath = require.resolve("../src/server");
+const sharedStaffPortalPath = require.resolve("../src/config/sharedStaffPortal");
+class BlockedStaffPool {
+  constructor() {
+    fail();
+  }
+}
+const blockedStaffPg = Object.freeze({ Pool: BlockedStaffPool });
 let fakePool = {};
 const dbMock = {
   query: (...args) => (fakePool.query || fail)(...args),
@@ -26,6 +33,8 @@ const dbMock = {
 };
 const load = Module._load;
 Module._load = function (request, parent, isMain) {
+  // Let the real Staff mount inspect its closed gates without loading a database driver.
+  if (request === "pg" && parent?.filename === sharedStaffPortalPath) return blockedStaffPg;
   if (/^(?:pg|dotenv|node-cron)(?:$|[/-])/.test(request)) return fail();
   if (parent && /(?:^|[\\/])(?:db|server)(?:\.js)?$/.test(request)) {
     const resolved = Module._resolveFilename(request, parent, isMain);

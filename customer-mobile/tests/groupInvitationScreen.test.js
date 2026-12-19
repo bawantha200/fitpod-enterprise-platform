@@ -1,23 +1,7 @@
 const assert = require('node:assert/strict');
-const path = require('node:path');
 const test = require('node:test');
 const { createElement, Fragment } = require('react');
-const { transformFileSync } = require('@babel/core');
-
-// Render the real JSX and view model with native hosts and HTTP stubbed.
-function loadComponent(file, modules) {
-  const filename = path.resolve(__dirname, '../src', file);
-  const { code } = transformFileSync(filename, {
-    configFile: false, babelrc: false,
-    plugins: ['@babel/plugin-transform-react-jsx', '@babel/plugin-transform-modules-commonjs'],
-  });
-  const result = { exports: {} };
-  new Function('require', 'module', 'exports', code)((id) => {
-    if (Object.hasOwn(modules, id)) return modules[id];
-    return require(id.startsWith('.') ? path.resolve(path.dirname(filename), id) : id);
-  }, result, result.exports);
-  return result.exports;
-}
+const { load: loadComponent } = require('./helpers/groupBookingApiRender');
 
 const hosts = new Proxy({}, { get: (_, name) => name });
 const tick = () => new Promise(setImmediate);
@@ -287,7 +271,8 @@ test('authenticated tabs open Profile and keep the correct active tab on invitat
   for (const name of ['Login', 'Registration', 'Home', 'Booking', 'PodDetails', 'GroupInvitation', 'GroupInvitationsList',
     'GroupInvitationDetails', 'Payment', 'BookingConfirmation', 'Wallet', 'ReviewPayment', 'PaymentSuccess',
     'AccessPass', 'MyBookings', 'BookingDetails', 'UnavailableTab', 'Profile', 'LinkProvider', 'Friends',
-    'WalletHistory']) modules[`../views/screens/${name}Screen`] = name;
+    'WalletHistory', 'Cafe', 'CafeCart', 'CafeOrderTracking', 'CafeReviewPayment',
+    'CafeOrderSuccess', 'CafeItemDetails', 'CafeOrders']) modules[`../views/screens/${name}Screen`] = name;
   const { default: AppNavigator } = loadComponent('navigation/AppNavigator.js', modules);
   const root = AppNavigator();
   const tabs = find(root, (node) => node.props?.name === 'MainTabs').props.component().props.children;

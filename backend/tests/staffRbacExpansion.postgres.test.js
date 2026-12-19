@@ -5,10 +5,10 @@ const { join } = require('node:path');
 const test = require('node:test');
 const bcrypt = require('bcryptjs');
 const { pgBin, startFixtureDatabase } = require('./fixtures/staffSessionPostgres');
-const { BROWSER_PROTOCOL, browserRefreshDigest } = require('../src/config/adminSessionProtocol');
-const { createStaffIdentityRepository } = require('../src/repositories/staffIdentityRepository');
-const { createStaffSessionRepository } = require('../src/repositories/staffSessionRepository');
-const { createStaffPersistentSessionService } = require('../src/services/staffPersistentSessionService');
+const { BROWSER_PROTOCOL, browserRefreshDigest } = require('../src/modules/staff/config/adminSessionProtocol');
+const { createStaffIdentityRepository } = require('../src/modules/staff/repositories/staffIdentityRepository');
+const { createStaffSessionRepository } = require('../src/modules/staff/repositories/staffSessionRepository');
+const { createStaffPersistentSessionService } = require('../src/modules/staff/services/staffPersistentSessionService');
 
 const read = path => readFileSync(join(__dirname, path), 'utf8');
 const migration = read('../database/migrations/20261216_expand_staff_rbac.sql');

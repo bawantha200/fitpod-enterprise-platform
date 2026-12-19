@@ -1,4 +1,4 @@
-const { databasePoolOptions } = require("../src/config/databasePoolOptions");
+const { databasePoolOptions } = require("../src/shared/db/databasePoolOptions");
 const { readTestDatabase, verifyTestDatabase } = require("./android-dev-test-database.cjs");
 const express = require("express");
 const { once } = require("node:events");
@@ -149,7 +149,7 @@ async function main() {
     process.env.DATABASE_URL = test.options.connectionString;
   }
 
-  const pool = require("../src/config/db");
+  const pool = require("../src/shared/db/db");
   try {
     if (!test) {
       const { rows: [schema] } = await pool.query(`SELECT current_database() AS name,

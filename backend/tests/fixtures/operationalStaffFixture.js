@@ -122,7 +122,7 @@ async function startOperationalStaffFixture(t, { management = false } = {}) {
       WHERE p.user_id = $1 AND r.code = ANY($2)`, [ids[name], roles]);
   }
   if (management) {
-    const { catalogue } = require('../../src/services/staffManagementPolicy');
+    const { catalogue } = require('../../src/modules/staff/services/staffManagementPolicy');
     for (const item of catalogue.filter(permission => permission.assignable)) {
       await pool.query(`INSERT INTO public.permissions(code,module,display_name,description,is_operationally_assignable)
         VALUES ($1,$2,$3,$4,true) ON CONFLICT(code) DO UPDATE SET is_active=true,deactivated_at=NULL`,

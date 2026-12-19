@@ -9,12 +9,12 @@ const {
   createAdminBookingPricingTransactionRunner,
   MUTATION_LOCK_NAMESPACE,
   MUTATION_LOCK_KEY,
-} = require('../src/repositories/adminBookingPricingRepository');
+} = require('../src/modules/booking/repositories/adminBookingPricingRepository');
 const {
   createAdminBookingPricingService,
   assertDefaultRuleInvariant,
-} = require('../src/services/adminBookingPricingService');
-const { createAdminBookingPricingController } = require('../src/controllers/adminBookingPricingController');
+} = require('../src/modules/booking/services/adminBookingPricingService');
+const { createAdminBookingPricingController } = require('../src/modules/booking/controllers/adminBookingPricingController');
 const {
   rejectUnknownFields,
   validatePricingRequest,
@@ -23,8 +23,8 @@ const {
   validateUpdatePricingRule,
   validatePricingActivation,
   isValidConcurrencyTimestamp,
-} = require('../src/validators/adminBookingPricingValidators');
-const { failClosedAdminPricing, createAdminBookingPricingRouter } = require('../src/routes/adminBookingPricingRoutes');
+} = require('../src/modules/booking/validators/adminBookingPricingValidators');
+const { failClosedAdminPricing, createAdminBookingPricingRouter } = require('../src/modules/booking/routes/adminBookingPricingRoutes');
 
 const DEFAULT_ID = '11111111-1111-4111-8111-111111111111';
 const SPECIAL_ID = '22222222-2222-4222-8222-222222222222';

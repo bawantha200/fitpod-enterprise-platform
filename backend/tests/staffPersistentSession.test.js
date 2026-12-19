@@ -6,8 +6,8 @@ const test = require('node:test');
 const cors = require('cors');
 const express = require('express');
 const jwt = require('jsonwebtoken');
-const { createAdminPersistentSessions, adminSessionCors } = require('../src/config/adminPersistentSessions');
-const { createStaffAuthRouter } = require('../src/routes/staffAuthRoutes');
+const { createAdminPersistentSessions, adminSessionCors } = require('../src/modules/staff/config/adminPersistentSessions');
+const { createStaffAuthRouter } = require('../src/modules/staff/routes/staffAuthRoutes');
 
 const origin = 'https://admin.example.test';
 const key = randomBytes(32);

@@ -3,11 +3,11 @@ const { createHash, randomBytes, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const test = require('node:test');
 const jwt = require('jsonwebtoken');
-const { createStaffAuthorizationConfig } = require('../src/config/staffAuthorizationConfig');
-const requireAdminAuth = require('../src/middleware/requireAdminAuth');
+const { createStaffAuthorizationConfig } = require('../src/modules/staff/config/staffAuthorizationConfig');
+const requireAdminAuth = require('../src/modules/staff/middleware/requireAdminAuth');
 
 const appPath = require.resolve('../src/app');
-const databasePath = require.resolve('../src/config/db');
+const databasePath = require.resolve('../src/shared/db/db');
 
 test('valid staff configuration decodes the key and delegates bound reads to the supplied pool', async () => {
   const key = randomBytes(32);

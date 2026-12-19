@@ -1,10 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const bookingRepository = require('../src/repositories/bookingRepository');
-const groupBookingService = require('../src/services/groupBookingService');
-const groupBookingRoutes = require('../src/routes/groupBookingRoutes');
-const requireCustomerAuth = require('../src/middleware/requireCustomerAuth');
-const pool = require('../src/config/db');
+const bookingRepository = require('../src/modules/booking/repositories/bookingRepository');
+const groupBookingService = require('../src/modules/booking/services/groupBookingService');
+const groupBookingRoutes = require('../src/modules/booking/routes/groupBookingRoutes');
+const requireCustomerAuth = require('../src/modules/customer-identity/middleware/requireCustomerAuth');
+const pool = require('../src/shared/db/db');
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const ORGANIZER_ID = '22222222-2222-4222-8222-222222222222';
@@ -147,7 +147,7 @@ test('repository creates a five-minute group hold and accepts the organizer in t
 });
 
 test('group creation HTTP endpoint fails closed while wallet authorization is unavailable', async () => {
-  const { createGroupBooking } = require('../src/controllers/groupBookingController');
+  const { createGroupBooking } = require('../src/modules/booking/controllers/groupBookingController');
   await createGroupBooking({}, {}, (error) => {
     assert.equal(error.statusCode, 503);
     assert.match(error.message, /split wallet payments/);

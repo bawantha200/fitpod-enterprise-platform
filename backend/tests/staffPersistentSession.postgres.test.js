@@ -7,11 +7,11 @@ const cors = require('cors');
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const { pgBin, startFixtureDatabase } = require('./fixtures/staffSessionPostgres');
-const { adminSessionCors } = require('../src/config/adminPersistentSessions');
-const { createStaffSessionRepository } = require('../src/repositories/staffSessionRepository');
-const { createStaffIdentityRepository } = require('../src/repositories/staffIdentityRepository');
-const { createStaffPersistentSessionService } = require('../src/services/staffPersistentSessionService');
-const { createStaffAuthRouter } = require('../src/routes/staffAuthRoutes');
+const { adminSessionCors } = require('../src/modules/staff/config/adminPersistentSessions');
+const { createStaffSessionRepository } = require('../src/modules/staff/repositories/staffSessionRepository');
+const { createStaffIdentityRepository } = require('../src/modules/staff/repositories/staffIdentityRepository');
+const { createStaffPersistentSessionService } = require('../src/modules/staff/services/staffPersistentSessionService');
+const { createStaffAuthRouter } = require('../src/modules/staff/routes/staffAuthRoutes');
 
 const key = randomBytes(32);
 const admin = randomUUID();

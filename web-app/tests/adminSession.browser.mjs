@@ -129,13 +129,13 @@ try {
     if (!pgBin) throw new Error('Set FITPOD_STAFF_SESSION_PG_BIN for the disposable Staff database.');
     const { startOperationalStaffFixture } = fromBackend('./tests/fixtures/operationalStaffFixture.js');
     staffFixture = await startOperationalStaffFixture({ after: teardown => fixtureCleanup.push(teardown) }, { management: qualifyManagement });
-    const { createOperationalStaffRouter } = fromBackend('./src/routes/operationalStaffRoutes.js');
-    const { listPublicMenu } = fromBackend('./src/repositories/cafePublicMenuRepository.js');
+    const { createOperationalStaffRouter } = fromBackend('./src/modules/staff/routes/operationalStaffRoutes.js');
+    const { listPublicMenu } = fromBackend('./src/modules/cafe/repositories/cafePublicMenuRepository.js');
     const app = fromBackend('express')();
     if (qualifyManagement) {
-      const { createStaffAuthorizationConfig } = fromBackend('./src/config/staffAuthorizationConfig.js');
-      const { createStaffAuthRouter } = fromBackend('./src/routes/staffAuthRoutes.js');
-      const { createStaffManagementRoutes } = fromBackend('./src/routes/staffManagementRoutes.js');
+      const { createStaffAuthorizationConfig } = fromBackend('./src/modules/staff/config/staffAuthorizationConfig.js');
+      const { createStaffAuthRouter } = fromBackend('./src/modules/staff/routes/staffAuthRoutes.js');
+      const { createStaffManagementRoutes } = fromBackend('./src/modules/staff/routes/staffManagementRoutes.js');
       app.locals.staffAuthorization = createStaffAuthorizationConfig(staffFixture.pool, { STAFF_JWT_SIGNING_KEY: randomBytes(32).toString('base64url') });
       const pass = (_req, _res, next) => next();
       app.use('/api', createStaffAuthRouter(pass, pass));
@@ -160,8 +160,8 @@ try {
     await pg.query('INSERT INTO public.staff_profiles VALUES ($1,1,$2)', [user.id, user.employeeCode]);
     const express = fromBackend('express');
     const app = express();
-    const { createStaffAuthRouter } = fromBackend('./src/routes/staffAuthRoutes.js');
-    const { createAdminPersistentSessions } = fromBackend('./src/config/adminPersistentSessions.js');
+    const { createStaffAuthRouter } = fromBackend('./src/modules/staff/routes/staffAuthRoutes.js');
+    const { createAdminPersistentSessions } = fromBackend('./src/modules/staff/config/adminPersistentSessions.js');
     app.locals.staffAuthorization = { signingKey: randomBytes(32) };
     const cutover = createAdminPersistentSessions(pg, app.locals.staffAuthorization, {
       NODE_ENV: 'development', ADMIN_PERSISTENT_SESSIONS_ENABLED: 'true', ADMIN_SESSION_ORIGIN: origin,
@@ -343,6 +343,8 @@ try {
     await submit(evaluate, staffFixture.emails.admin, staffFixture.password);
     await waitFor(() => evaluate('Boolean(document.querySelector("main button:not([disabled])"))'), 'Role list did not load');
     assert.equal(await evaluate('document.querySelector("#admin-desktop-sidebar img + span").textContent'), '.FitPod');
+    await waitFor(() => evaluate(`Array.from(document.querySelectorAll("main button:not([disabled])"))
+      .some(button => button.textContent.trim() === "Create custom role")`), 'Create custom role did not become available');
     await clickText('Create custom role');
     await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] [name=code]"))'), 'Role form did not open');
     await form({ code:'BROWSER_MIXED',name:'Browser mixed role' },grants);

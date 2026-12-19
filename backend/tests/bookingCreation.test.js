@@ -1,12 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const bookingService = require('../src/services/bookingService');
-const requireCustomerAuth = require('../src/middleware/requireCustomerAuth');
-const bookingRepository = require('../src/repositories/bookingRepository');
-const pool = require('../src/config/db');
+const bookingService = require('../src/modules/booking/services/bookingService');
+const requireCustomerAuth = require('../src/modules/customer-identity/middleware/requireCustomerAuth');
+const bookingRepository = require('../src/modules/booking/repositories/bookingRepository');
+const pool = require('../src/shared/db/db');
 const jwt = require('jsonwebtoken');
-const bookingRoutes = require('../src/routes/bookingRoutes');
-const { createBookingValidators } = require('../src/validators/bookingValidators');
+const bookingRoutes = require('../src/modules/booking/routes/bookingRoutes');
+const { createBookingValidators } = require('../src/modules/booking/validators/bookingValidators');
 const { validationResult } = require('express-validator');
 
 const POD_ID = '11111111-1111-4111-8111-111111111111';

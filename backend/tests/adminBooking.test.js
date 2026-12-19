@@ -2,11 +2,11 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const test = require('node:test');
 const express = require('express');
-const { createAdminBookingController } = require('../src/controllers/adminBookingController');
-const { createAdminBookingRepository } = require('../src/repositories/adminBookingRepository');
-const { createAdminBookingRouter } = require('../src/routes/adminBookingRoutes');
-const { createAdminBookingService } = require('../src/services/adminBookingService');
-const errorMiddleware = require('../src/middleware/errorMiddleware');
+const { createAdminBookingController } = require('../src/modules/booking-reporting/controllers/adminBookingController');
+const { createAdminBookingRepository } = require('../src/modules/booking-reporting/repositories/adminBookingRepository');
+const { createAdminBookingRouter } = require('../src/modules/booking-reporting/routes/adminBookingRoutes');
+const { createAdminBookingService } = require('../src/modules/booking-reporting/services/adminBookingService');
+const errorMiddleware = require('../src/shared/http/errorMiddleware');
 
 const podId = 'c0000000-0000-4000-8000-000000000001';
 const basePath = '/api/admin/bookings';
