@@ -8,11 +8,11 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { startFixtureDatabase, pgBin } = require('./fixtures/staffSessionPostgres');
 const { executeSharedStaffFile, manifest } = require('../scripts/shared-staff-migration.cjs');
-const { createStaffAuthRouter } = require('../src/routes/staffAuthRoutes');
-const { createOperationalStaffRouter } = require('../src/routes/operationalStaffRoutes');
-const { createStaffManagementRoutes } = require('../src/routes/staffManagementRoutes');
-const { createStaffAuthorizationConfig } = require('../src/config/staffAuthorizationConfig');
-const { createStaffSessionRepository } = require('../src/repositories/staffSessionRepository');
+const { createStaffAuthRouter } = require('../src/modules/staff/routes/staffAuthRoutes');
+const { createOperationalStaffRouter } = require('../src/modules/staff/routes/operationalStaffRoutes');
+const { createStaffManagementRoutes } = require('../src/modules/staff/routes/staffManagementRoutes');
+const { createStaffAuthorizationConfig } = require('../src/modules/staff/config/staffAuthorizationConfig');
+const { createStaffSessionRepository } = require('../src/modules/staff/repositories/staffSessionRepository');
 const { mountSharedStaffPortal } = require('../src/config/sharedStaffPortal');
 
 const read = file => readFile(path.join(__dirname,file),'utf8');

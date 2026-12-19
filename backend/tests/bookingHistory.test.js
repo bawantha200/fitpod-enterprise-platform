@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const pool = require('../src/config/db');
-const controller = require('../src/controllers/bookingController');
+const pool = require('../src/shared/db/db');
+const controller = require('../src/modules/booking/controllers/bookingController');
 
 test('booking history includes owners and accepted participants and preserves historical pods', async (context) => {
   const rows = [

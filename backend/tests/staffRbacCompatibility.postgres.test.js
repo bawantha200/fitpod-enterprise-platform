@@ -4,10 +4,10 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const test = require('node:test');
 const { pgBin, startFixtureDatabase } = require('./fixtures/staffSessionPostgres');
-const { provisionStaff } = require('../src/services/staffProvisioning');
-const { createStaffRbacRepository } = require('../src/repositories/staffRbacRepository');
-const { createStaffRbacService, reconcileLegacyStaffRoles } = require('../src/services/staffRbac');
-const { createStaffIdentityRepository } = require('../src/repositories/staffIdentityRepository');
+const { provisionStaff } = require('../src/modules/staff/services/staffProvisioning');
+const { createStaffRbacRepository } = require('../src/modules/staff/repositories/staffRbacRepository');
+const { createStaffRbacService, reconcileLegacyStaffRoles } = require('../src/modules/staff/services/staffRbac');
+const { createStaffIdentityRepository } = require('../src/modules/staff/repositories/staffIdentityRepository');
 const { readRoleCompatibility } = require('../scripts/provision-staff.cjs');
 
 const read = path => readFileSync(join(__dirname, path), 'utf8');

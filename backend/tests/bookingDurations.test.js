@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const bookingService = require('../src/services/bookingService');
-const bookingController = require('../src/controllers/bookingController');
+const bookingService = require('../src/modules/booking/services/bookingService');
+const bookingController = require('../src/modules/booking/controllers/bookingController');
 
 const makeResponse = () => {
   const response = {

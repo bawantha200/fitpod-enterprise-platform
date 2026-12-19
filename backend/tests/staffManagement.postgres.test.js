@@ -7,10 +7,10 @@ const test = require('node:test');
 const express = require('express');
 const { pgBin } = require('./fixtures/staffSessionPostgres');
 const { startOperationalStaffFixture } = require('./fixtures/operationalStaffFixture');
-const { createStaffAuthorizationConfig } = require('../src/config/staffAuthorizationConfig');
-const { createStaffAuthRouter } = require('../src/routes/staffAuthRoutes');
-const { createOperationalStaffRouter } = require('../src/routes/operationalStaffRoutes');
-const { createStaffManagementRoutes } = require('../src/routes/staffManagementRoutes');
+const { createStaffAuthorizationConfig } = require('../src/modules/staff/config/staffAuthorizationConfig');
+const { createStaffAuthRouter } = require('../src/modules/staff/routes/staffAuthRoutes');
+const { createOperationalStaffRouter } = require('../src/modules/staff/routes/operationalStaffRoutes');
+const { createStaffManagementRoutes } = require('../src/modules/staff/routes/staffManagementRoutes');
 
 test('isolated protected management, role changes, real Staff setup and last Admin invariant', { skip: !pgBin }, async t => {
   const { pool, ids, emails, password, rollback } = await startOperationalStaffFixture(t, { management: true });

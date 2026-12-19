@@ -42,12 +42,12 @@ if (localDevelopment) {
 }
 
 const app = require("./app");
-const pool = require("./config/db");
-const { prepareGroupBookingRuntime } = require("./config/groupBookingRuntime");
-const { preparePaidBookingCancellationRuntime } = require("./config/paidBookingCancellationRuntime");
-const bookingService = require("./services/bookingService");
-const { recoverGroupDeadlines } = require("./repositories/groupWalletWorkflowRepository");
-const { dispatchTwoRound } = require("./repositories/twoRoundGroupRepository");
+const pool = require("./shared/db/db");
+const { prepareGroupBookingRuntime } = require("./modules/booking/index");
+const { preparePaidBookingCancellationRuntime } = require("./modules/booking/index");
+const bookingService = require("./modules/booking/index");
+const { recoverGroupDeadlines } = require("./modules/booking/index");
+const { dispatchTwoRound } = require("./modules/booking/index");
 const cron = require("node-cron");
 
 const PORT = process.env.PORT || 5000;

@@ -1,0 +1,15 @@
+module.exports = {
+  get createWalletRouter() { return require('./routes/walletRoutes').createWalletRouter; },
+  get getConfig() { return require('./services/payhereService').getConfig; },
+  get generateOrderId() { return require('./services/payhereService').generateOrderId; },
+  get formatAmount() { return require('./services/payhereService').formatAmount; },
+  get generateCheckoutHash() { return require('./services/payhereService').generateCheckoutHash; },
+  get verifyNotification() { return require('./services/payhereService').verifyNotification; },
+  get recordBookingDebit() { return require('./repositories/walletRepository').recordBookingDebit; },
+  get debitGroupBookingWallets() { return require('./repositories/walletRepository').debitGroupBookingWallets; },
+  get getBookingWalletEligibility() { return require('./repositories/walletRepository').getBookingWalletEligibility; },
+  get getExactBookingWalletEligibility() { return require('./repositories/walletRepository').getExactBookingWalletEligibility; },
+  get creditCancelledBookingPayments() { return require('./repositories/paidBookingRefundRepository').creditCancelledBookingPayments; },
+  get getBookingCancellationRefunds() { return require('./repositories/paidBookingRefundRepository').getBookingCancellationRefunds; },
+  get getPaidBookingRefund() { return require('./repositories/paidBookingRefundRepository').getPaidBookingRefund; },
+};

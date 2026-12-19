@@ -8,7 +8,7 @@ const {
   CONTENT_KEYS,
   defaultContentByKey,
   getDefaultContent,
-} = require('../src/content/websiteContentContracts');
+} = require('../src/modules/website-content/content/websiteContentContracts');
 const {
   MAX_CONTENT_BYTES,
   validateContent,
@@ -16,12 +16,12 @@ const {
   validateDraftRequest,
   validateExpectedVersion,
   validatePublishRequest,
-} = require('../src/validators/websiteContentValidators');
-const { createWebsiteContentRepository } = require('../src/repositories/websiteContentRepository');
-const { createWebsiteContentService } = require('../src/services/websiteContentService');
-const { createAdminWebsiteContentRouter } = require('../src/routes/adminWebsiteContentRoutes');
-const { createPublicWebsiteContentRouter } = require('../src/routes/publicWebsiteContentRoutes');
-const { createWebsiteContentController } = require('../src/controllers/websiteContentController');
+} = require('../src/modules/website-content/validators/websiteContentValidators');
+const { createWebsiteContentRepository } = require('../src/modules/website-content/repositories/websiteContentRepository');
+const { createWebsiteContentService } = require('../src/modules/website-content/services/websiteContentService');
+const { createAdminWebsiteContentRouter } = require('../src/modules/website-content/routes/adminWebsiteContentRoutes');
+const { createPublicWebsiteContentRouter } = require('../src/modules/website-content/routes/publicWebsiteContentRoutes');
+const { createWebsiteContentController } = require('../src/modules/website-content/controllers/websiteContentController');
 const { CONFIRMATION, PRODUCTION_CONFIRMATION, TARGET_KEYS, runInitializer } = require('../scripts/initializeWebsiteContents');
 
 test('backend content contracts include nine targets, exclude Wallet, and exactly match frontend defaults', async () => {

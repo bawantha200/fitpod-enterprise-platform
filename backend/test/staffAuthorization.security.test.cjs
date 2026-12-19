@@ -11,9 +11,9 @@ after(() => {
   isolation.finish();
 });
 const jwt = require('jsonwebtoken');
-const admin = require('../src/middleware/requireAdminAuth');
-const cafe = require('../src/middleware/requireCafeStaffAuth');
-const { createStaffIdentityRepository } = require('../src/repositories/staffIdentityRepository');
+const admin = require('../src/modules/staff/middleware/requireAdminAuth');
+const cafe = require('../src/modules/staff/middleware/requireCafeStaffAuth');
+const { createStaffIdentityRepository } = require('../src/modules/staff/repositories/staffIdentityRepository');
 
 function invoke(token, { guard = admin, config, reqFields, revoked = () => false, lookup = id => identity(id) } = {}) {
   const seen = [], headers = {}, responses = [];

@@ -1,4 +1,4 @@
-const { databasePoolOptions } = require("../src/config/databasePoolOptions");
+const { databasePoolOptions } = require("../src/shared/db/databasePoolOptions");
 
 const productionEndpoint = "ep-misty-wind-aop7ebup";
 const endpointId = hostname => hostname.split(".")[0].replace(/-pooler$/, "");

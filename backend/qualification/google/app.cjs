@@ -2,11 +2,11 @@ const { createHash, randomBytes } = require("node:crypto");
 const express = require("express");
 const rateLimit = require("express-rate-limit");
 const jwt = require("jsonwebtoken");
-const { createDirectSocialIdentityVerifier, SocialAuthError } = require("../../src/services/directSocialIdentityVerifier");
-const { createDirectSocialLogin, createInMemorySocialReplayGuard } = require("../../src/services/directSocialLogin");
-const { issueCustomerSession } = require("../../src/services/customerSession");
+const { createDirectSocialIdentityVerifier, SocialAuthError } = require("../../src/modules/customer-identity/services/directSocialIdentityVerifier");
+const { createDirectSocialLogin, createInMemorySocialReplayGuard } = require("../../src/modules/customer-identity/services/directSocialLogin");
+const { issueCustomerSession } = require("../../src/modules/customer-identity/services/customerSession");
 const { createDirectSocialHandler, createGoogleNonceHandler, handleDirectSocialBodyError } =
-  require("../../src/controllers/directSocialController");
+  require("../../src/modules/customer-identity/controllers/directSocialController");
 
 const HOST = "127.0.0.1";
 const PORT = 8765;

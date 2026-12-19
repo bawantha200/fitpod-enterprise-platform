@@ -1,8 +1,8 @@
 const { createHash } = require('node:crypto');
 const { Pool } = require('pg');
-const { databasePoolOptions } = require('./databasePoolOptions');
-const { createOperationalStaffRouter } = require('../routes/operationalStaffRoutes');
-const { createStaffManagementRoutes } = require('../routes/staffManagementRoutes');
+const { databasePoolOptions } = require('../shared/db/databasePoolOptions');
+const { createOperationalStaffRouter } = require('../modules/staff/index');
+const { createStaffManagementRoutes } = require('../modules/staff/index');
 const manifest = require('../../database/checks/shared-staff-migration-manifest.json');
 
 const branch = 'br-green-sunset-ao1gag58';

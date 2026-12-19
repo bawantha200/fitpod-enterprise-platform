@@ -4,7 +4,7 @@ const test = require('node:test');
 const express = require('express');
 const { pgBin } = require('./fixtures/staffSessionPostgres');
 const { startOperationalStaffFixture } = require('./fixtures/operationalStaffFixture');
-const { createOperationalStaffRouter } = require('../src/routes/operationalStaffRoutes');
+const { createOperationalStaffRouter } = require('../src/modules/staff/routes/operationalStaffRoutes');
 
 test('isolated Staff HTTP sessions, RBAC and audited availability', { skip: !pgBin }, async t => {
   const fixture = await startOperationalStaffFixture(t);
@@ -60,7 +60,7 @@ test('isolated Staff HTTP sessions, RBAC and audited availability', { skip: !pgB
     .map(result => result.status).sort(), [200, 409]);
   const [updated] = (await request('/cafe/menu', { cookie: reader.cookie })).data;
   assert.equal(updated.isAvailable, false);
-  const { listPublicMenu } = require('../src/repositories/cafePublicMenuRepository');
+  const { listPublicMenu } = require('../src/modules/cafe/repositories/cafePublicMenuRepository');
   assert.equal((await listPublicMenu(pool)).items.length, 0);
   assert.equal((await availability(editor.cookie, { isAvailable: true, version: updated.version })).status, 200);
   assert.equal((await listPublicMenu(pool)).items.length, 1);

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const pool = require('../src/config/db');
-const bookingRepository = require('../src/repositories/bookingRepository');
+const pool = require('../src/shared/db/db');
+const bookingRepository = require('../src/modules/booking/repositories/bookingRepository');
 
 const bookingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 

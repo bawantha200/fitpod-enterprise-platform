@@ -1,4 +1,4 @@
-const { createStaffAuthorizationConfig } = require('./staffAuthorizationConfig');
+const { createStaffAuthorizationConfig } = require('../modules/staff/index');
 
 function configureLocalAdminDevelopment({ https = false } = {}) {
   if (process.env.NODE_ENV === 'production') {

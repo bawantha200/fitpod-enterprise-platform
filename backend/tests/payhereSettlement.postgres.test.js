@@ -1,0 +1,290 @@
+const assert = require('node:assert/strict');
+const { createHash, randomUUID } = require('node:crypto');
+const { once } = require('node:events');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const express = require('express');
+const { pgBin, startFixtureDatabase } = require('./fixtures/staffSessionPostgres');
+const { createTwoRoundSandbox } = require('./twoRoundSandbox');
+
+const guardedNeon = process.env.FITPOD_PAYHERE_REGRESSION_NEON === '1';
+const price = '1234.56';
+const bookingRoute = 'bookings';
+const walletRoute = 'wallet';
+
+async function startPaymentFixture(t) {
+  if (guardedNeon) {
+    const sandbox = await createTwoRoundSandbox(randomUUID());
+    t.after(sandbox.close);
+    return { db: sandbox.executor, owner: sandbox.accounts[0], podId: sandbox.pod.id };
+  }
+
+  const db = await startFixtureDatabase(t, {
+    async initialize(pool) {
+      for (const file of [
+        'fixtures/bookingBaseline.v1.schema.sql',
+        'fixtures/bookingBaseline.v1.seed.sql',
+        '../migrations/20261210_paid_booking_refunds.sql',
+        '../migrations/20261211_allow_wallet_refund_credits.sql',
+      ]) {
+        await pool.query(readFileSync(path.join(__dirname, file), 'utf8'));
+      }
+    },
+  });
+
+  const applicationDb = require('../src/shared/db/db');
+  t.mock.method(applicationDb, 'query', db.query.bind(db));
+  t.mock.method(applicationDb, 'connect', db.connect.bind(db));
+  const { rows: [owner] } = await db.query('SELECT id, user_id AS "userId" FROM customer_profiles ORDER BY id LIMIT 1');
+  const { rows: [{ id: podId }] } = await db.query("INSERT INTO pods (name, status) VALUES ('Synthetic PayHere Pod', 'AVAILABLE') RETURNING id");
+  await db.query('INSERT INTO wallets (customer_id, balance) VALUES ($1, 100000)', [owner.id]);
+  return { db, owner, podId };
+}
+
+async function startCallbackServer(t, merchant) {
+  const config = {
+    PAYHERE_MERCHANT_ID: merchant.id,
+    PAYHERE_MERCHANT_SECRET: merchant.mobile,
+    PAYHERE_WEB_MERCHANT_SECRET: merchant.web,
+    ACCESS_PASSCODE_ENCRYPTION_KEY: randomUUID(),
+  };
+  const previous = Object.fromEntries(Object.keys(config).map(key => [key, process.env[key]]));
+  Object.assign(process.env, config);
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  const app = express();
+  app.use('/api/bookings', require('../src/modules/booking/routes/bookingRoutes'));
+    const { createWalletRouter } = require('../src/modules/payments/routes/walletRoutes');
+    const { processVerifiedBookingNotification } = require('../src/modules/booking');
+    app.use('/api/wallet', createWalletRouter({ processBookingNotification: processVerifiedBookingNotification }));
+  app.use((error, _req, res, _next) => res.status(500).send(error.code || 'Fixture error'));
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+
+  return async (route, orderId, overrides = {}) => {
+    const body = {
+      merchant_id: merchant.id,
+      order_id: orderId,
+      payhere_amount: price,
+      payhere_currency: 'LKR',
+      status_code: '2',
+      payment_id: `receipt-${orderId}`,
+      ...overrides,
+    };
+    if (body.md5sig === undefined) {
+      const md5 = value => createHash('md5').update(value).digest('hex').toUpperCase();
+      const secret = orderId.startsWith('WB-') ? merchant.web : merchant.mobile;
+      body.md5sig = md5(body.merchant_id + body.order_id + body.payhere_amount + body.payhere_currency
+        + body.status_code + md5(secret));
+    }
+    const response = await fetch(`${base}/${route}/payhere/notify`, {
+      method: 'POST',
+      body: new URLSearchParams(body),
+    });
+    return [response.status, await response.text()];
+  };
+}
+
+test('synthetic PayHere callbacks preserve booking settlement and wallet accounting', {
+  skip: !guardedNeon && !pgBin,
+}, async (t) => {
+  const { db, owner, podId } = await startPaymentFixture(t);
+  const notify = await startCallbackServer(t, { id: randomUUID(), mobile: randomUUID(), web: randomUUID() });
+  const { cancelPaidBooking } = require('../src/modules/booking/services/paidBookingCancellationService');
+
+  async function bookingOrder({ expired = false, type = 'SOLO' } = {}) {
+    const { rows: [{ id }] } = await db.query(`INSERT INTO bookings
+      (customer_id, pod_id, booking_type, start_time, end_time, hold_expires_at, total_amount)
+      VALUES ($1, $2, $3, now() + interval '1 day', now() + interval '25 hours',
+        now() + ($4::integer * interval '1 minute'), $5) RETURNING id`,
+    [owner.id, podId, type, expired ? -1 : 5, price]);
+    const orderId = `BK-${randomUUID()}`;
+    await db.query(`INSERT INTO payments
+      (customer_id, booking_id, payment_type, amount, payment_gateway, merchant_order_id, status)
+      VALUES ($1, $2, 'BOOKING', $3, 'PAYHERE', $4, 'PENDING')`, [owner.id, id, price, orderId]);
+    return { id, orderId };
+  }
+
+  async function bookingState(orderId) {
+    const { rows: [row] } = await db.query(`SELECT b.status, b.payment_status, b.hold_expires_at,
+      p.status AS receipt, p.paid_at, p.gateway_transaction_id AS gateway_id, p.amount::text,
+      bp.status AS pass, (bp.created_at = p.paid_at AND p.paid_at = b.updated_at) AS attributed,
+      (SELECT count(*)::int FROM wallet_transactions w WHERE w.reference_id = b.id) AS ledger_count
+      FROM payments p JOIN bookings b ON b.id = p.booking_id
+      LEFT JOIN booking_passcodes bp ON bp.booking_id = b.id
+      WHERE p.merchant_order_id = $1`, [orderId]);
+    return row;
+  }
+
+  async function walletState() {
+    const { rows: [row] } = await db.query(`SELECT w.balance::text, count(wt.id)::int AS ledger_count
+      FROM wallets w LEFT JOIN wallet_transactions wt ON wt.wallet_id = w.id
+      WHERE w.customer_id = $1 GROUP BY w.id`, [owner.id]);
+    return row;
+  }
+
+  async function assertConfirmed(orderId) {
+    const saved = await bookingState(orderId);
+    assert.deepEqual({
+      lifecycle: saved.status, payment: saved.payment_status, hold: saved.hold_expires_at,
+      receipt: saved.receipt, gateway: saved.gateway_id, pass: saved.pass,
+      attributed: saved.attributed, amount: saved.amount, ledgerEntries: saved.ledger_count,
+    }, {
+      lifecycle: 'CONFIRMED', payment: 'COMPLETED', hold: null,
+      receipt: 'SUCCESS', gateway: `receipt-${orderId}`, pass: 'ACTIVE',
+      attributed: true, amount: price, ledgerEntries: 0,
+    });
+    return saved;
+  }
+
+  await t.test('a successful booking notification on the Wallet callback confirms the booking and is idempotent', async () => {
+    const { orderId } = await bookingOrder();
+    const wallet = await walletState();
+    assert.deepEqual(await notify(walletRoute, orderId), [200, 'OK']);
+    const first = await assertConfirmed(orderId);
+    assert.deepEqual(await notify(walletRoute, orderId, { payment_id: 'duplicate-reference' }), [200, 'OK']);
+    assert.deepEqual(await bookingState(orderId), first);
+    assert.deepEqual(await walletState(), wallet);
+  });
+
+  await t.test('concurrent notifications across the two endpoints settle only once', async () => {
+    const { orderId } = await bookingOrder();
+    const before = await walletState();
+    assert.deepEqual(await Promise.all([notify(bookingRoute, orderId), notify(walletRoute, orderId)]), [[200, 'OK'], [200, 'OK']]);
+    const settled = await assertConfirmed(orderId);
+    assert.deepEqual(await notify(bookingRoute, orderId, { payment_id: 'later-reference' }), [200, 'OK']);
+    assert.deepEqual(await bookingState(orderId), settled);
+    assert.deepEqual(await walletState(), before);
+  });
+
+  await t.test('both endpoints reject invalid signatures, wrong merchants, amounts and currencies', async () => {
+    const { orderId } = await bookingOrder();
+    const booking = await bookingState(orderId);
+    const wallet = await walletState();
+    for (const route of [walletRoute, bookingRoute]) {
+      assert.deepEqual(await notify(route, orderId, { md5sig: 'invalid' }), [400, 'Invalid signature']);
+      assert.deepEqual(await notify(route, orderId, { merchant_id: 'other-merchant' }), [400, 'Invalid signature']);
+      assert.deepEqual(await notify(route, orderId, { payhere_amount: '1234.57' }), [400, 'Amount mismatch']);
+      assert.deepEqual(await notify(route, orderId, { payhere_currency: 'USD' }), [400, 'Amount mismatch']);
+    }
+    assert.deepEqual(await bookingState(orderId), booking);
+    assert.deepEqual(await walletState(), wallet);
+  });
+
+  await t.test('pending and negative notifications leave bookings unpaid; late money is recorded without issuing a pass', async () => {
+    for (const code of ['-1', '-2', '-3']) {
+      const { id, orderId } = await bookingOrder();
+      assert.deepEqual(await notify(walletRoute, orderId, { status_code: '0' }), [200, 'OK']);
+      assert.equal((await bookingState(orderId)).receipt, 'PENDING');
+      assert.deepEqual(await notify(walletRoute, orderId, { status_code: code }), [200, 'OK']);
+      const failed = await bookingState(orderId);
+      assert.equal(failed.receipt, 'FAILED');
+      assert.equal(failed.payment_status, 'PENDING');
+      assert.equal(failed.pass, null);
+      await db.query("UPDATE bookings SET hold_expires_at = now() - interval '1 minute' WHERE id = $1", [id]);
+      assert.deepEqual(await notify(walletRoute, orderId), [200, 'OK']);
+      const late = await bookingState(orderId);
+      assert.equal(late.status, 'EXPIRED');
+      assert.equal(late.receipt, 'SUCCESS');
+      assert.equal(late.payment_status, 'PENDING');
+      assert.equal(late.pass, null);
+      assert.equal(late.attributed, null);
+      assert.equal(late.ledger_count, 0);
+      assert.ok(late.paid_at);
+    }
+  });
+
+  await t.test('an expired order and a historical group without consent cannot be confirmed through Wallet', async () => {
+    const expired = await bookingOrder({ expired: true });
+    const group = await bookingOrder({ type: 'SHARED' });
+    await db.query("INSERT INTO booking_participants (booking_id, customer_id, split_amount, status) VALUES ($1, $2, $3, 'PENDING')",
+      [group.id, owner.id, price]);
+    for (const [{ orderId }, expectedStatus] of [[expired, 'EXPIRED'], [group, 'PENDING']]) {
+      assert.deepEqual(await notify(walletRoute, orderId), [200, 'OK']);
+      const late = await bookingState(orderId);
+      assert.equal(late.status, expectedStatus);
+      assert.equal(late.payment_status, 'PENDING');
+      assert.equal(late.receipt, 'SUCCESS');
+      assert.equal(late.pass, null);
+      assert.equal(late.ledger_count, 0);
+    }
+  });
+
+  await t.test('an injected pass insertion failure rolls back booking and receipt updates', async () => {
+    const { orderId } = await bookingOrder();
+    const before = await bookingState(orderId);
+    await db.query("ALTER TABLE booking_passcodes ADD CONSTRAINT payhere_fixture_block_new_pass CHECK (status <> 'ACTIVE') NOT VALID");
+    try {
+      assert.deepEqual(await notify(walletRoute, orderId), [500, '23514']);
+      assert.deepEqual(await bookingState(orderId), before);
+    } finally {
+      await db.query('ALTER TABLE booking_passcodes DROP CONSTRAINT payhere_fixture_block_new_pass');
+    }
+    assert.deepEqual(await notify(walletRoute, orderId), [200, 'OK']);
+    await assertConfirmed(orderId);
+  });
+
+  await t.test('a booking paid through the Wallet callback remains attributable and refunds exactly once', async () => {
+    const { id, orderId } = await bookingOrder();
+    const before = await walletState();
+    assert.deepEqual(await notify(walletRoute, orderId), [200, 'OK']);
+    await assertConfirmed(orderId);
+    const runtime = { mode: 'ISOLATED_DEVELOPMENT', executor: db };
+    const first = await cancelPaidBooking(id, owner.userId, runtime);
+    assert.equal(first.already_cancelled, false);
+    assert.equal(first.refund.amount, price);
+    assert.equal(first.refund.destination, 'FITPOD_WALLET');
+    const after = await walletState();
+    assert.equal(after.ledger_count, before.ledger_count + 1);
+    const { rows: [receipt] } = await db.query(`SELECT r.amount::text, (w.balance - $2::numeric)::text AS credited,
+      wt.transaction_type, wt.reference_id, p.merchant_order_id
+      FROM booking_payment_refunds r JOIN wallet_transactions wt ON wt.id = r.wallet_transaction_id
+      JOIN wallets w ON w.id = wt.wallet_id JOIN payments p ON p.id = r.original_payment_id
+      WHERE r.booking_id = $1`, [id, before.balance]);
+    assert.deepEqual(receipt, { amount: price, credited: price, transaction_type: 'CREDIT', reference_id: id, merchant_order_id: orderId });
+    assert.deepEqual(await cancelPaidBooking(id, owner.userId, runtime), { ...first, already_cancelled: true });
+    assert.deepEqual(await walletState(), after);
+    const cancelled = await bookingState(orderId);
+    assert.equal(cancelled.status, 'CANCELLED');
+    assert.equal(cancelled.pass, 'REVOKED');
+    assert.equal(cancelled.receipt, 'SUCCESS');
+    assert.equal(cancelled.ledger_count, 1);
+  });
+
+  await t.test('Wallet mobile and Web top-ups credit exact amounts once and reject invalid or failed notifications', async () => {
+    async function topup(prefix) {
+      const orderId = `${prefix}-${randomUUID()}`;
+      await db.query(`INSERT INTO payments (customer_id, payment_type, amount, payment_gateway, merchant_order_id, status)
+        VALUES ($1, 'TOPUP', $2, 'PAYHERE', $3, 'PENDING')`, [owner.id, price, orderId]);
+      return orderId;
+    }
+    for (const prefix of ['WT', 'WB']) {
+      const before = await walletState();
+      const orderId = await topup(prefix);
+      assert.deepEqual(await notify(walletRoute, orderId, { payhere_amount: '1234.57' }), [400, 'Amount mismatch']);
+      assert.deepEqual(await notify(walletRoute, orderId, { payhere_currency: 'USD' }), [400, 'Amount mismatch']);
+      assert.deepEqual(await walletState(), before);
+      assert.deepEqual(await Promise.all([notify(walletRoute, orderId), notify(walletRoute, orderId)]), [[200, 'OK'], [200, 'OK']]);
+      const { rows: [credit] } = await db.query(`SELECT count(*)::int AS entries, sum(wt.amount)::text AS amount,
+        (w.balance - $2::numeric)::text AS credited
+        FROM payments p JOIN wallet_transactions wt ON wt.payment_id = p.id AND wt.transaction_type = 'TOPUP'
+        JOIN wallets w ON w.id = wt.wallet_id WHERE p.merchant_order_id = $1 AND p.status = 'SUCCESS'
+        GROUP BY w.id`, [orderId, before.balance]);
+      assert.deepEqual(credit, { entries: 1, amount: price, credited: price });
+      const after = await walletState();
+      assert.equal(after.ledger_count, before.ledger_count + 1);
+      const failed = await topup(prefix);
+      assert.deepEqual(await notify(walletRoute, failed, { status_code: '-1' }), [200, 'OK']);
+      assert.equal((await db.query('SELECT status FROM payments WHERE merchant_order_id = $1', [failed])).rows[0].status, 'FAILED');
+      assert.deepEqual(await walletState(), after);
+    }
+  });
+});

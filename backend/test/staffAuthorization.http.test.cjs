@@ -9,8 +9,8 @@ const { isolate, NOW, ADMIN_ID, CAFE_ID, KEY, OTHER_KEY, claims, cafeClaims, com
 
 const isolation = isolate({ loopback: true });
 const express = require('express');
-const requireAdminAuth = require('../src/middleware/requireAdminAuth');
-const requireCafeStaffAuth = require('../src/middleware/requireCafeStaffAuth');
+const requireAdminAuth = require('../src/modules/staff/middleware/requireAdminAuth');
+const requireCafeStaffAuth = require('../src/modules/staff/middleware/requireCafeStaffAuth');
 const app = express();
 const root = '/__qualification';
 const adminPath = `${root}/admin`;

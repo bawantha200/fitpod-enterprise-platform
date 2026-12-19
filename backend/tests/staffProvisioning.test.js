@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { PassThrough, Writable } = require('node:stream');
 const test = require('node:test');
 const bcrypt = require('bcryptjs');
-const { provisionStaff } = require('../src/services/staffProvisioning');
+const { provisionStaff } = require('../src/modules/staff/services/staffProvisioning');
 const { createStaffPrompt, verifyTarget } = require('../scripts/provision-staff.cjs');
 
 const id = '11111111-1111-4111-8111-111111111111';

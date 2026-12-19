@@ -174,7 +174,7 @@ test('customer pages retain existing default copy and fixed routes when no conte
 });
 
 test('all nine frontend and backend CMS defaults stay consistent and free of mojibake', () => {
-  const backendDefaults = JSON.parse(readFileSync(resolve(process.cwd(), '../backend/src/content/websiteContentDefaults.json'), 'utf8'));
+  const backendDefaults = JSON.parse(readFileSync(resolve(process.cwd(), '../backend/src/modules/website-content/content/websiteContentDefaults.json'), 'utf8'));
   const frontendDefaults = Object.fromEntries(contentTargetDefinitions.map(({ id }) => [id, createInitialContentForTarget(id)]));
   const mojibake = /\u00e2(?:\u20ac[\u2122\u201d\u201c]|\u2020[\u201c\u201d])|\u00c3.|\u00ef\u00bf\u00bd|\ufffd/;
 
