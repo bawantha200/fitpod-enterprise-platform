@@ -14,6 +14,7 @@ const { createStaffManagementRoutes } = require('../src/modules/staff/routes/sta
 const { createStaffAuthorizationConfig } = require('../src/modules/staff/config/staffAuthorizationConfig');
 const { createStaffSessionRepository } = require('../src/modules/staff/repositories/staffSessionRepository');
 const { mountSharedStaffPortal } = require('../src/config/sharedStaffPortal');
+const { verifyLocalStaffStartup } = require('./fixtures/staffLocalStartup');
 
 const read = file => readFile(path.join(__dirname,file),'utf8');
 const email = 'phase05-admin@fixture.invalid';
@@ -170,6 +171,14 @@ test('shared schema forward, least privilege, compatibility, locking and activat
   const concurrentEdits=await Promise.all([1,2].map(()=>call('admin/roles/'+cafe.id,{method:'PATCH',token,body:edit})));
   assert.deepEqual(concurrentEdits.map(result=>result.status).sort(),[200,409]);
   assert.equal((await call(availabilityPath,{cookie:staff.cookie,method:'PATCH',body:{version:menu.data[0].version,isAvailable:true}})).status,403);
+  await t.test('the local Staff operator opt-in registers the HTTPS routes used by Vite', {
+    skip: process.platform !== 'win32',
+  }, async startup => {
+    await pool.query('CREATE ROLE neondb_owner NOLOGIN');
+    await verifyLocalStaffStartup(startup, {
+      pool, email: account.email, password, customerPassword: pass, menuItemId: menu.data[0].id,
+    });
+  });
   await pool.query('UPDATE public.fitpod_staff_activation SET staff_api=false,expanded_authorization=false,management_reads=false,expanded_writers=false');
   await assert.rejects(run(pool,'catalogue-rollback'));
   await assert.rejects(run(pool,'management-rollback'));
