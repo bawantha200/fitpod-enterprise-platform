@@ -10,6 +10,9 @@
  *   id, orderNumber,            // id is internal, orderNumber is shown to people
  *   source,                     // ORDER_SOURCE.MOBILE or ORDER_SOURCE.WALK_IN
  *   customerName,
+ *   customerId, pickupAt,              // only for orders a customer placed online
+ *   paymentMethod,                     // selected method context; payment is separate
+ *   paymentStatus,                     // mock-only; the Café order API does not return this
  *   items: [{ menuItemId, name, quantity, unitPrice, categoryId }],  // a SNAPSHOT of the item when ordered
  *   notes,                      // customer / staff note ('' if none)
  *   total,                      // sum of quantity * unitPrice
@@ -47,9 +50,20 @@ export const ORDER_SOURCE = {
 };
 
 export const ORDER_SOURCE_LABELS = {
-  [ORDER_SOURCE.MOBILE]: 'Mobile pre-order',
+  [ORDER_SOURCE.MOBILE]: 'Online pre-order', // placed by a customer in the mobile app or on the website
   [ORDER_SOURCE.WALK_IN]: 'Walk-in',
 };
+
+/** Payment-method context accepted for an online cafe order; processing is separate. */
+export const PAYMENT_METHODS = { WALLET: 'wallet', ONLINE: 'online' };
+
+export const PAYMENT_METHOD_LABELS = {
+  [PAYMENT_METHODS.WALLET]: 'FitPod Wallet',
+  [PAYMENT_METHODS.ONLINE]: 'Card payment',
+};
+
+/** paid = already paid, refunded = money given back. */
+export const PAYMENT_STATUS = { PAID: 'paid', REFUNDED: 'refunded' };
 
 /** Limits shared by the screens and the service. */
 export const MAX_QUANTITY_PER_ITEM = 20;
