@@ -72,7 +72,7 @@ export function findMenuItemById(menuItemId) {
 }
 
 const cafeMenuService = {
-  /** All categories (e.g. Fresh Juices, Smoothies). */
+  /** All categories (e.g. Smoothies, Bowls). */
   async getCategories() {
     await wait();
     return copy(menu.categories);

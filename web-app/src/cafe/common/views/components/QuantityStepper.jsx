@@ -1,7 +1,7 @@
 /**
  * QuantityStepper.jsx  (View component, shared)
  * A "- 2 +" control for changing a quantity. `label` is the item name,
- * used only for screen readers ("Decrease quantity of Green Energy").
+ * used only for screen readers ("Decrease quantity of Protein smoothie").
  */
 import { Minus, Plus } from 'lucide-react';
 
