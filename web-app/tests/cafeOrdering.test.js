@@ -35,8 +35,12 @@ test('the real route table preserves wallet precedence and separates Staff, Admi
   const { getAppRouteElements } = await vite.ssrLoadModule('/src/routing/routeElements.jsx');
   const routes = createRoutesFromElements(getAppRouteElements());
   const elements = (url) => matchRoutes(routes, url).flatMap(({ route }) => route.element ? [route.element.type.name] : []);
-  assert.deepEqual(elements('/wallet'), ['CustomerLayout', 'CustomerWebsiteContentBoundary', 'WalletPage']);
-  assert.deepEqual(elements('/cafe-order/cart'), ['CustomerLayout', 'CustomerWebsiteContentBoundary', 'CafeCustomerRoutes']);
+  assert.deepEqual(elements('/wallet'), ['CustomerLayout', 'WalletPage']);
+  assert.deepEqual(elements('/customer/bookings'), ['CustomerLayout', 'BookingsPage']);
+  assert.deepEqual(elements('/customer/bookings/example'), ['CustomerLayout', 'BookingsPage']);
+  assert.deepEqual(elements('/customer/home'), ['CustomerLayout', 'CustomerHome']);
+  assert.deepEqual(elements('/'), ['WebsiteLayout', 'CustomerWebsiteContentBoundary', 'HomePage']);
+  assert.deepEqual(elements('/cafe-order/cart'), ['WebsiteLayout', 'CustomerWebsiteContentBoundary', 'CafeCustomerRoutes']);
   assert.deepEqual(elements('/cafe-portal/staff/orders'), ['StaffRedirect']);
   assert.deepEqual(elements('/cafe-portal/admin/menu'), ['AdminSessionProvider', 'RequireAdminSession', 'LegacyCafeAdminRedirect']);
   assert.deepEqual(elements('/admin/bookings'), ['AdminSessionProvider', 'RequireAdminSession', 'AdminLayout', 'BookingManagementPage']);
