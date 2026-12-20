@@ -8,7 +8,7 @@
  *   exportReportCsv(report)  -> builds it and starts the download
  * ------------------------------------------------------------------
  */
-import { addDays, formatSortableDateTime, toDateInputValue } from './dateUtils';
+import { addDays, formatSortableDateTime, toDateInputValue } from './dateUtils.js';
 
 /**
  * One CSV cell. Text with commas, quotes or line breaks is wrapped in quotes.
@@ -41,6 +41,7 @@ export function buildReportCsv(report) {
     row('Pending sales (orders in progress)', summary.pendingSales),
     row('Orders placed', summary.ordersPlaced),
     row('Completed orders', summary.completedOrders),
+    row('Pending orders', summary.pendingOrders ?? 0),
     row('In progress', summary.inProgressOrders),
     row('Rejected orders', summary.rejectedOrders),
     row('Cancelled orders', summary.cancelledOrders),
@@ -59,7 +60,7 @@ export function buildReportCsv(report) {
     row('Item', 'Items sold', 'Sales'),
     ...report.topItems.map((entry) => row(entry.name, entry.quantity, entry.sales)),
     '',
-    row('Mobile and walk-in orders'),
+    row('Online and walk-in orders'),
     row('Order type', 'Orders placed', 'Sales'),
     ...report.sourceBreakdown.map((entry) => row(entry.label, entry.orders, entry.sales)),
     '',

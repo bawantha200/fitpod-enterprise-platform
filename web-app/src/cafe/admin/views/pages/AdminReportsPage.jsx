@@ -138,7 +138,7 @@ export default function AdminReportsPage() {
                 <HorizontalBarChart rows={report.topItems.map((entry) => ({ label: entry.name, value: entry.quantity, valueText: `${entry.quantity} sold, ${formatCurrency(entry.sales)}` }))} />
               </ChartCard>
 
-              <ChartCard title="Mobile and walk-in orders" description="All orders placed in this period.">
+              <ChartCard title="Online and walk-in orders" description="All orders placed in this period.">
                 <DonutChart
                   slices={report.sourceBreakdown.map((entry, index) => ({ label: entry.label, value: entry.orders, color: SOURCE_COLORS[index] }))}
                   centerValue={report.summary.ordersPlaced}

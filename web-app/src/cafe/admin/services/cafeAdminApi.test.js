@@ -118,6 +118,44 @@ test('covers Admin list, detail, update and delete endpoints', async () => {
   ]);
 });
 
+test('loads report data with the selected period, timezone, category and order-type filters', async () => {
+  const calls = [];
+  const report = {
+    period: { type: 'daily', label: 'Monday, 15 December 2026', granularity: 'hour' },
+    summary: { ordersPlaced: 4, completedOrders: 1, pendingOrders: 1, sales: 500 },
+    trend: [], orders: [], categoryBreakdown: [], topItems: [], sourceBreakdown: [], hourBreakdown: [],
+  };
+  const api = createCafeAdminApi(async (options) => {
+    calls.push(options);
+    return response(report);
+  });
+  assert.equal(await api.getReport({
+    period: {
+      start: '2026-12-15T00:00:00.000Z', end: '2026-12-16T00:00:00.000Z',
+      type: 'daily', label: 'Monday, 15 December 2026', granularity: 'hour',
+    },
+    filters: { categoryId: 'category-uuid', source: 'walk_in' },
+    timeZone: 'UTC',
+  }), report);
+  assert.deepEqual(calls, [{
+    path: '/admin/reports', method: 'GET', params: {
+      from: '2026-12-15T00:00:00.000Z', to: '2026-12-16T00:00:00.000Z',
+      periodType: 'daily', periodLabel: 'Monday, 15 December 2026', granularity: 'hour',
+      timeZone: 'UTC', categoryId: 'category-uuid', orderType: 'walk_in',
+    },
+  }]);
+});
+
+test('surfaces report API failures for the Reports view model error and retry state', async () => {
+  const api = createCafeAdminApi(async () => {
+    throw Object.assign(new Error('Report service unavailable.'), { status: 503 });
+  });
+  await assert.rejects(api.getReport({
+    period: { start: '2026-12-15T00:00:00.000Z', end: '2026-12-16T00:00:00.000Z' },
+    filters: {}, timeZone: 'UTC',
+  }), (error) => error.status === 503 && error.message === 'Report service unavailable.');
+});
+
 test('fails closed when no request dependency is supplied and reports unsuccessful API responses', async () => {
   assert.throws(() => createCafeAdminApi(), /requires an authenticated Café-namespaced request function/);
   const api = createCafeAdminApi(async () => ({

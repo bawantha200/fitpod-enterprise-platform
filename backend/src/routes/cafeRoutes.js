@@ -7,6 +7,8 @@ const requireCafeStaffAuth = require('../middleware/requireCafeStaffAuth');
 const validators = require("../validators/cafeValidators");
 const orderValidators = require('../validators/cafeOrderValidators');
 const cafeOrderController = require('../controllers/cafeOrderController');
+const cafeReportController = require('../controllers/cafeReportController');
+const reportValidators = require('../validators/cafeReportValidators');
 
 const router = express.Router();
 
@@ -43,5 +45,7 @@ router.get('/staff/orders', orderValidators.staffListValidators, validateRequest
 router.get('/staff/orders/:orderId', orderValidators.orderIdValidator, validateRequest, cafeOrderController.getStaffOrder);
 router.post('/staff/orders/walk-in', orderValidators.walkInOrderValidators, validateRequest, cafeOrderController.createWalkInOrder);
 router.patch('/staff/orders/:orderId/status', orderValidators.updateStatusValidators, validateRequest, cafeOrderController.updateStaffStatus);
+
+router.get('/admin/reports', reportValidators.reportValidators, validateRequest, cafeReportController.getAdminReport);
 
 module.exports = router;

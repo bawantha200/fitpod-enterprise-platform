@@ -11,8 +11,7 @@
  * ------------------------------------------------------------------
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import cafeMenuService from '../../common/services/cafeMenuService';
-import cafeReportService from '../../common/services/cafeReportService';
+import useCafeAdminApi from './useCafeAdminApi';
 import { PERIOD_TYPES, resolvePeriod } from '../../common/models/cafeReport';
 import { ORDER_SOURCE_FILTERS } from '../../common/constants/cafeOrderFilters';
 import { addDays, parseDateInput, toDateInputValue } from '../../common/utils/dateUtils';
@@ -23,6 +22,8 @@ import { exportReportDocx } from '../../common/utils/reportDocx';
 export const ALL_CATEGORIES = 'all';
 
 export default function useReportsViewModel() {
+  const api = useCafeAdminApi();
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   // "Today" is fixed when the page opens.
   const [today] = useState(() => new Date());
 
@@ -48,8 +49,7 @@ export default function useReportsViewModel() {
   // The category list for the filter drop-down.
   useEffect(() => {
     let cancelled = false;
-    cafeMenuService
-      .getCategories()
+    api.getCategories()
       .then((data) => {
         if (!cancelled) setCategories(data);
       })
@@ -59,7 +59,7 @@ export default function useReportsViewModel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [api]);
 
   // The exact period (or an error message such as "end before start").
   const period = useMemo(
@@ -74,15 +74,16 @@ export default function useReportsViewModel() {
     return {
       period,
       filters: { categoryId: categoryId === ALL_CATEGORIES ? null : categoryId, source: sourceFilter.source },
+      timeZone,
     };
-  }, [period, categoryId, sourceKey]);
+  }, [period, categoryId, sourceKey, timeZone]);
   const requestKey = request ? `${JSON.stringify(request)}#${reloadCount}` : null;
 
   // Load the report whenever the request changes.
   useEffect(() => {
     if (!request) return undefined;
     let cancelled = false; // ignore an old answer if the admin already changed the filters
-    cafeReportService
+    api
       .getReport(request)
       .then((report) => {
         if (!cancelled) setLoaded({ key: requestKey, report, error: '' });
@@ -93,7 +94,7 @@ export default function useReportsViewModel() {
     return () => {
       cancelled = true;
     };
-  }, [request, requestKey]);
+  }, [api, request, requestKey]);
 
   const isCurrent = requestKey !== null && loaded.key === requestKey;
   const isLoading = requestKey !== null && !isCurrent;

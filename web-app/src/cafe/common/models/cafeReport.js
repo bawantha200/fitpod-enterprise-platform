@@ -201,6 +201,7 @@ export function buildReport(orders, period, filters, categories) {
   const summary = {
     ordersPlaced: selected.length,
     completedOrders: 0,
+    pendingOrders: 0,
     inProgressOrders: 0,
     rejectedOrders: 0,
     cancelledOrders: 0,
@@ -243,6 +244,7 @@ export function buildReport(orders, period, filters, categories) {
         itemTotals.set(line.name, item);
       });
     } else if (ACTIVE_STATUSES.includes(order.status)) {
+      if (order.status === ORDER_STATUS.PENDING) summary.pendingOrders += 1;
       summary.inProgressOrders += 1;
       summary.pendingSales += amount;
     } else if (order.status === ORDER_STATUS.REJECTED) {

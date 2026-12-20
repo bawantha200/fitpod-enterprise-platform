@@ -65,12 +65,33 @@ export function createCafeAdminApi(request) {
     throw new TypeError('createCafeAdminApi requires an authenticated Café-namespaced request function.');
   }
 
-  async function call(path, method = 'GET', data) {
-    const response = await request({ path, method, ...(data === undefined ? {} : { data }) });
+  async function call(path, method = 'GET', data, params) {
+    const response = await request({
+      path, method,
+      ...(data === undefined ? {} : { data }),
+      ...(params === undefined ? {} : { params }),
+    });
     return unwrap(response);
   }
 
   return {
+    async getReport({ period, filters, timeZone }) {
+      const params = {
+        from: period.start,
+        to: period.end,
+        periodType: period.type,
+        periodLabel: period.label,
+        granularity: period.granularity,
+        timeZone,
+        categoryId: filters.categoryId ?? undefined,
+        orderType: filters.source ?? undefined,
+      };
+      const report = await call('/admin/reports', 'GET', undefined, params);
+      if (!report || !report.summary || !Array.isArray(report.trend) || !Array.isArray(report.orders)) {
+        throw new CafeAdminApiError('The Café service returned an invalid report.');
+      }
+      return report;
+    },
     async getCategories() {
       return requireArray(await call('/admin/categories'), mapCafeCategory, 'category');
     },
