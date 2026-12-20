@@ -46,6 +46,8 @@ router.get('/staff/orders/:orderId', orderValidators.orderIdValidator, validateR
 router.post('/staff/orders/walk-in', orderValidators.walkInOrderValidators, validateRequest, cafeOrderController.createWalkInOrder);
 router.patch('/staff/orders/:orderId/status', orderValidators.updateStatusValidators, validateRequest, cafeOrderController.updateStaffStatus);
 
+router.get('/admin/orders', orderValidators.adminListValidators, validateRequest, cafeOrderController.listAdminOrders);
+router.get('/admin/orders/:orderId', orderValidators.orderIdValidator, validateRequest, cafeOrderController.getAdminOrder);
 router.get('/admin/reports', reportValidators.reportValidators, validateRequest, cafeReportController.getAdminReport);
 
 module.exports = router;
