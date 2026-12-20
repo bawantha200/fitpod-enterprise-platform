@@ -40,7 +40,7 @@ import {
   validateHeaderContent,
   validateHomePageContent,
   validateHomeSection,
-} from '../src/admin/models/pageSettingsModel.js';
+} from '../src/admin/features/page-settings/models/pageSettingsModel.js';
 
 test('Home Page editor starts with the current seven homepage section identifiers and source copy', () => {
   const content = createInitialHomePageContent();

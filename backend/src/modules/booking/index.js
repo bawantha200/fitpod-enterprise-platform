@@ -1,0 +1,17 @@
+module.exports = {
+  get bookingRouter() { return require('./routes/bookingRoutes'); },
+  get groupBookingRouter() { return require('./routes/groupBookingRoutes'); },
+  get podRouter() { return require('./routes/podRoutes'); },
+  get processVerifiedBookingNotification() { return require('./repositories/bookingPayhereRepository').processNotification; },
+  get prepareGroupBookingRuntime() { return require('./config/groupBookingRuntime').prepareGroupBookingRuntime; },
+  get preparePaidBookingCancellationRuntime() { return require('./config/paidBookingCancellationRuntime').preparePaidBookingCancellationRuntime; },
+  get recoverGroupDeadlines() { return require('./repositories/groupWalletWorkflowRepository').recoverGroupDeadlines; },
+  get dispatchTwoRound() { return require('./repositories/twoRoundGroupRepository').dispatchTwoRound; },
+  get releaseExpiredBookingHolds() { return require('./services/bookingService').releaseExpiredBookingHolds; },
+  get completeEndedBookings() { return require('./services/bookingService').completeEndedBookings; },
+  get getAvailabilitySnapshotResult() { return require('./services/bookingService').getAvailabilitySnapshotResult; },
+  get getEffectiveOperatingHours() { return require('./services/bookingService').getEffectiveOperatingHours; },
+  get isBlockingBooking() { return require('./services/bookingService').isBlockingBooking; },
+  get localDateTimeToUtc() { return require('./services/bookingService').localDateTimeToUtc; },
+  get timeToMinutes() { return require('./services/bookingService').timeToMinutes; },
+};

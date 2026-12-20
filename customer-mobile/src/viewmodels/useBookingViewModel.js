@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { resetBookingHolds } from '../services/bookingHoldService';
 import apiClient from '../services/api/apiClient';
 import { getBookingTimeSelection, indexBookingTimes, isPermittedDuration } from './bookingTimeOptions';
 
@@ -484,11 +485,11 @@ const useBookingState = () => {
   };
 };
 
-export const BookingStateProvider = ({ children }) => (
-  <BookingStateContext.Provider value={useBookingState()}>
-    {children}
-  </BookingStateContext.Provider>
-);
+export const BookingStateProvider = ({ children }) => {
+  const state = useBookingState();
+  useEffect(() => resetBookingHolds, []);
+  return <BookingStateContext.Provider value={state}>{children}</BookingStateContext.Provider>;
+};
 
 const useBookingViewModel = () => {
   const state = useContext(BookingStateContext);

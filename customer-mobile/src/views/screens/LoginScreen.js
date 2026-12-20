@@ -64,27 +64,21 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
 
     try {
       const credentials = { email: normalizedEmail, password };
-      const loginPath = '/api/auth/login';
-      const apiRoot = API_BASE_URL.replace(/\/+$/, '').replace(/\/api$/i, '');
       const response = isolatedAuth
-        ? await isolatedAuth.post(loginPath, credentials)
-        : await fetch(`${apiRoot}${loginPath}`, {
+        ? await isolatedAuth.post('/api/auth/login', credentials)
+        : await fetch(`${API_BASE_URL}/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(credentials),
         });
 
-      const result = typeof response.json === 'function' ? await response.json() : response.data;
-      if (!isAuthSessionRevisionCurrent(revision)) return;
+      if (!mounted.current || !isAuthSessionRevisionCurrent(revision)) return;
       const status = Number.isInteger(response.status) && response.status >= 100 && response.status <= 599
         ? response.status
         : null;
       if (status !== null) console.info('[Auth] Password login HTTP status', status);
 
-      const requestSucceeded = typeof response.ok === 'boolean'
-        ? response.ok
-        : status >= 200 && status < 300;
-      if (!requestSucceeded || !result.success) {
+      if (!response.ok) {
         const messages = {
           400: 'Check your email and password and try again.',
           401: 'Invalid email or password.',
@@ -95,10 +89,17 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
         return;
       }
 
-      const token = result.data?.token;
-      const user = result.data?.user;
+      const result = await response.json().catch(() => null);
+      if (!mounted.current || !isAuthSessionRevisionCurrent(revision)) return;
+      if (result?.success === false) {
+        showMessage('Login Failed', 'FitPod could not sign you in. Please try again.');
+        return;
+      }
 
-      if (!token || !user) {
+      const token = result?.data?.token;
+      const user = result?.data?.user;
+      if (result?.success !== true || typeof token !== 'string' || !token.trim()
+        || !user || typeof user !== 'object' || Array.isArray(user)) {
         showMessage(
           'Login Failed',
           'Invalid authentication response from server.'
@@ -108,7 +109,7 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
 
       await establishSession(token, user, rememberMe, revision);
     } catch {
-      if (!isAuthSessionRevisionCurrent(revision)) return;
+      if (!mounted.current || !isAuthSessionRevisionCurrent(revision)) return;
       console.warn('[Auth] Request failed.', { operation: 'password_login' });
       showMessage(
         'Connection Error',
@@ -139,13 +140,15 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
       await establishSession(result.token, result.user, true, revision);
     } catch (error) {
       if (!isCurrent()) return;
-      if (typeof __DEV__ !== 'undefined' && __DEV__) {
-        console.warn('[SocialAuth] sign-in flow failed', {
-          provider,
-          errorCode: typeof error?.code === 'string' ? error.code : 'UNKNOWN_ERROR',
-        });
+      const [title, message] = directSocialFeedback(provider, error);
+      if (provider === 'facebook' && error?.code === 'PROVIDER_PROFILE_INCOMPLETE' && Platform.OS === 'android') {
+        Alert.alert(title, message, [
+          { text: 'Back to Sign In', style: 'cancel' },
+          { text: 'Create FitPod Account', onPress: () => { if (isCurrent()) navigation.navigate('Registration'); } },
+        ]);
+      } else {
+        showMessage(title, message);
       }
-      showMessage(...directSocialFeedback(provider, error));
     } finally {
       loginInProgress.current = false;
       if (mounted.current) setActiveProvider(null);

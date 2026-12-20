@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { identifyFunding, cancelPaidBooking, getPaidCancellationPreview } = require('../src/services/paidBookingCancellationService');
-const routes = require('../src/routes/bookingRoutes');
-const customerAuth = require('../src/middleware/requireCustomerAuth');
+const { identifyFunding, cancelPaidBooking, getPaidCancellationPreview } = require('../src/modules/booking/services/paidBookingCancellationService');
+const routes = require('../src/modules/booking/routes/bookingRoutes');
+const customerAuth = require('../src/modules/customer-identity/middleware/requireCustomerAuth');
 const { createSandboxApp } = require('./twoRoundSandbox');
 
 const booking = { booking_type: 'SOLO', customer_id: 'owner', total_amount: '100.01' };

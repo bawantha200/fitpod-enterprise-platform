@@ -1,3 +1,4 @@
+import { navigateBookingTab } from '../../navigation/bookingRoutes';
 import React from 'react';
 import Text from '../components/AppText';
 
@@ -47,7 +48,7 @@ const PodDetailsScreen = ({ navigation, route }) => {
       selectedPod,
     };
 
-    navigation.navigate('Bookings', bookingParams);
+    navigateBookingTab(navigation, 'Bookings', bookingParams);
   };
 
   return (

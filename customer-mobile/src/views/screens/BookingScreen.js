@@ -1,3 +1,4 @@
+import { navigateBookingTab } from '../../navigation/bookingRoutes';
 import React, { useEffect, useState } from 'react';
 import Text from '../components/AppText';
 
@@ -70,7 +71,7 @@ const BookingScreen = ({ navigation, route }) => {
 
   // Navigate to Pod Details only when user wants to change pod
   const handleChangePod = () => {
-    navigation.navigate('PodDetails', {
+    navigateBookingTab(navigation, 'PodDetails', {
       ...params,
       selectedPod,
       selectedPodId,

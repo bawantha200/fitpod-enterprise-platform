@@ -1,3 +1,4 @@
+import { navigateBookingTab } from '../navigation/bookingRoutes';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -80,7 +81,7 @@ export default function useBookingFlow(navigation, booking, ready) {
 
     if (currentHold) {
       if (currentHold.booking_type === 'SHARED') {
-        navigation.navigate('BookingHistory', {
+        navigateBookingTab(navigation, 'BookingHistory', {
           screen: 'GroupInvitationDetails', params: { bookingId: currentHold.id }, initial: false,
         });
         return;
@@ -93,7 +94,7 @@ export default function useBookingFlow(navigation, booking, ready) {
           showExpired();
           return;
         }
-        navigation.getParent()?.navigate('Payment', {
+        (navigation.getParent() ?? navigation).navigate('Payment', {
           ...(validated.booking.bookingParams || booking.getPaymentNavigationParams()),
           bookingHold: validated.booking,
         });
@@ -108,7 +109,7 @@ export default function useBookingFlow(navigation, booking, ready) {
 
     if (resumeOnly) {
       setActiveHold(null);
-      navigation.navigate('Bookings');
+      navigateBookingTab(navigation, 'Bookings');
       return;
     }
     if (!isFocused || !ready) return;
@@ -135,7 +136,7 @@ export default function useBookingFlow(navigation, booking, ready) {
       const bookingParams = booking.getPaymentNavigationParams();
       const heldBooking = await createBookingHold(bookingParams);
       setActiveHold(heldBooking);
-      navigation.getParent()?.navigate('Payment', { ...bookingParams, bookingHold: heldBooking });
+      (navigation.getParent() ?? navigation).navigate('Payment', { ...bookingParams, bookingHold: heldBooking });
     } catch (error) {
       Alert.alert(
         error.response?.status === 409 ? 'Time slot no longer available' : 'Unable to reserve this time',

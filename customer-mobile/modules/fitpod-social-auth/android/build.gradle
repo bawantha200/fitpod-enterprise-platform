@@ -6,35 +6,52 @@ plugins {
 group = 'com.fitpod.socialauth'
 version = '1.0.0'
 
-def facebookAppId = providers.gradleProperty('fitpodTrackBFacebookAppId').orElse('0').get()
-if (!(facebookAppId ==~ /[0-9]+/)) {
-  throw new GradleException('Use a numeric nonproduction Facebook App ID.')
-}
+def debugFacebookAppId = providers.gradleProperty('fitpodTrackBFacebookAppId').orElse('0').get()
+def debugFacebookClientToken = providers.gradleProperty('fitpodTrackBFacebookClientToken').orElse('').get()
+def releaseFacebookAppId = providers.environmentVariable('EXPO_PUBLIC_FACEBOOK_APP_ID').orElse('').get().trim() ?: '0'
+def releaseFacebookClientToken = providers.environmentVariable('EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN').orElse('').get().trim()
 def providerAuthAllowed = providers.gradleProperty('fitpodTrackBAllowProviderAuth').orElse('false').get() == 'true'
 def googleQualification = providers.gradleProperty('fitpodTrackBGoogleQualification').orElse('false').get() == 'true'
-if (googleQualification && (providerAuthAllowed || facebookAppId != '0' ||
+if (googleQualification && (providerAuthAllowed || debugFacebookAppId != '0' ||
     System.getProperty('fitpod.trackb42.separateBuild') != 'true')) {
   throw new GradleException('Track B.4.2 requires the separate Google-only build with Facebook disabled.')
 }
 
+def configureProviders = { variant, boolean allowed, boolean qualification, String appId, String clientToken ->
+  if (!(appId ==~ /0|[1-9][0-9]*/) ||
+      (appId != '0' && !(clientToken ==~ /[A-Za-z0-9_-]{1,256}/)) ||
+      (appId == '0' && !clientToken.isEmpty())) {
+    throw new GradleException('Supply a numeric Facebook App ID and public mobile Client Token together.')
+  }
+  variant.buildConfigField 'boolean', 'TRACK_B_PROVIDER_AUTH', allowed.toString()
+  variant.buildConfigField 'boolean', 'TRACK_B_GOOGLE_QUALIFICATION', qualification.toString()
+  variant.buildConfigField 'String', 'TRACK_B_FACEBOOK_APP_ID', '"' + appId + '"'
+  variant.resValue 'string', 'fitpod_facebook_app_id', 'fb' + appId
+  variant.resValue 'string', 'fitpod_facebook_client_token', clientToken
+  variant.manifestPlaceholders = [fitpodFacebookScheme: 'fb' + appId,
+                                  fitpodFacebookRedirectEnabled: (allowed && appId != '0').toString()]
+}
+
 android {
   namespace 'com.fitpod.socialauth'
-  buildFeatures { buildConfig true }
+  buildFeatures {
+    buildConfig true
+    resValues true
+  }
   buildTypes {
     debug {
-      buildConfigField 'boolean', 'TRACK_B_PROVIDER_AUTH', providerAuthAllowed.toString()
-      buildConfigField 'boolean', 'TRACK_B_GOOGLE_QUALIFICATION', googleQualification.toString()
-      buildConfigField 'String', 'TRACK_B_FACEBOOK_APP_ID', '"' + facebookAppId + '"'
-      manifestPlaceholders = [fitpodFacebookScheme: 'fb' + facebookAppId,
-                              fitpodFacebookRedirectEnabled: (providerAuthAllowed && facebookAppId != '0').toString()]
+      configureProviders(delegate, providerAuthAllowed, googleQualification, debugFacebookAppId, debugFacebookClientToken)
+    }
+    release {
+      configureProviders(delegate, true, false, releaseFacebookAppId, releaseFacebookClientToken)
     }
   }
 }
 
 dependencies {
-  debugImplementation 'androidx.activity:activity:1.10.1'
-  debugImplementation 'androidx.credentials:credentials:1.6.0'
-  debugImplementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
-  debugImplementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'
-  debugImplementation 'com.facebook.android:facebook-login:18.3.0'
+  implementation 'androidx.activity:activity:1.10.1'
+  implementation 'androidx.credentials:credentials:1.6.0'
+  implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+  implementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'
+  implementation 'com.facebook.android:facebook-login:18.3.0'
 }

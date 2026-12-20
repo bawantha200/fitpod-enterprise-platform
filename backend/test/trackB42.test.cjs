@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const jwt = require("jsonwebtoken");
 const { createGoogleQualificationApp, KEY_URL, readConfig } = require("../qualification/google/app.cjs");
-const { createDirectSocialIdentityVerifier } = require("../src/services/directSocialIdentityVerifier");
+const { createDirectSocialIdentityVerifier } = require("../src/modules/customer-identity/services/directSocialIdentityVerifier");
 
 const config = { webClientId: "123-web.apps.googleusercontent.com", androidClientId: "123-android.apps.googleusercontent.com",
   testEmail: "qualification.fixture@gmail.com" };

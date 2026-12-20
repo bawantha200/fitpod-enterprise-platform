@@ -52,6 +52,41 @@ function loadNativeAuthForUrl(baseUrl, { dev = false, optIn, fetchStub, bridge }
   }).nativeCustomerAuth;
 }
 
+test("native Facebook requires HTTPS before invoking the SDK, including opted-in LAN", async () => {
+  for (const host of ["127.0.0.1", "192.168.1.10"]) {
+    const nativeAuth = loadNativeAuthForUrl(`http://${host}:5001/api`, { dev: true, optIn: "true" });
+    for (const link of [undefined, { token, password: "synthetic-password" }]) {
+      await assert.rejects(nativeAuth(link).signIn("facebook", () => true), { code: "FACEBOOK_HTTPS_REQUIRED" });
+    }
+  }
+});
+
+test("native Facebook exchanges login and link credentials only via the native HTTPS transport", async () => {
+  const postCalls = [];
+  const bridge = {
+    providerAuthAllowed: () => true,
+    async signInFacebook() { return { type: "success", accessToken }; },
+    async postFacebookExchange(url, body, bearer) {
+      postCalls.push([url, JSON.parse(body), bearer]);
+      const data = bearer ? { linked: true } : { token, user };
+      return { status: 200, body: JSON.stringify({ success: true, data }) };
+    },
+  };
+  const nativeAuth = loadNativeAuthForUrl("https://fitpod.example.invalid:5001/api", { bridge });
+  assert.deepEqual(await nativeAuth().signIn("facebook", () => true), { status: "success", token, user });
+  const password = "synthetic-password";
+  assert.deepEqual(await nativeAuth({ token, password }).signIn("facebook", () => true), { status: "linked" });
+  assert.deepEqual(postCalls, [
+    ["https://fitpod.example.invalid:5001/api/auth/facebook", { accessToken }, ""],
+    ["https://fitpod.example.invalid:5001/api/auth/facebook/link", { accessToken, password }, token],
+  ]);
+
+  bridge.postFacebookExchange = async () => ({ status: 307, body: "" });
+  await assert.rejects(nativeAuth().signIn("facebook", () => true), { code: "NETWORK_ERROR" });
+  delete bridge.postFacebookExchange;
+  await assert.rejects(nativeAuth().signIn("facebook", () => true), { code: "UNSUPPORTED_PROVIDER_TOKEN" });
+});
+
 test("Android native Google sign-in uses the opted-in development LAN for nonce and exchange", async () => {
   const requests = [];
   const nativeCustomerAuth = loadNativeAuthForUrl("http://192.168.243.34:5000/api", {
@@ -161,6 +196,7 @@ function createReactHarness() {
 function createMobileHarness({ post, native, sessionFetch, ...sdkOptions } = {}) {
   const requests = [];
   const alerts = [];
+  const navigation = [];
   const storage = new Map();
   const secure = new Map();
   const config = { API_BASE_URL: "https://fitpod.example.invalid/api", TOKEN_KEY: "fitpod_token", USER_KEY: "fitpod_user", REMEMBER_KEY: "fitpod_remember" };
@@ -216,10 +252,13 @@ function createMobileHarness({ post, native, sessionFetch, ...sdkOptions } = {})
   }).default;
 
   return {
-    ...sdk, requests, alerts, secure, storage, session, authContext,
+    ...sdk, requests, alerts, navigation, secure, storage, session, authContext,
     render(isolated = true) {
       react.resetCursor();
-      return LoginScreen({ isolatedAuth: isolated ? isolatedAuth : undefined, navigation: { navigate() {} } });
+      return LoginScreen({
+        isolatedAuth: isolated ? isolatedAuth : undefined,
+        navigation: { navigate: (...args) => navigation.push(args) },
+      });
     },
   };
 }
@@ -278,13 +317,20 @@ test("booking, wallet and PayHere requests use the stored FitPod session after G
   await button(mobile.render(), "Continue with Google").onPress();
   const apiBase = "https://fitpod.example.invalid/api";
   let intercept;
-  compile("services/api/apiClient.js")({
+  const client = compile("services/api/apiClient.js")({
     "../../config/api": { API_BASE_URL: apiBase },
     "../authSessionService": mobile.session,
     axios: {
       create(config) {
         assert.equal(config.baseURL, apiBase);
-        return { interceptors: { request: { use(handler) { intercept = handler; } } } };
+        return {
+          interceptors: { request: { use(handler) { intercept = handler; } } },
+          async request(options) {
+            const request = await intercept(options);
+            const result = await fetchStub(config.baseURL + request.url, request);
+            return { status: result.status, data: await result.json() };
+          },
+        };
       },
     },
   });
@@ -300,18 +346,19 @@ test("booking, wallet and PayHere requests use the stored FitPod session after G
     return response({ orderId: "checkout-order" });
   };
   const dependencies = {
-    "../config/api": { API_BASE_URL: apiBase },
-    "./authSessionService": mobile.session,
+    "../features/payments/paymentRequest": compile("features/payments/paymentRequest.js")({
+      "../../services/api/apiClient": client,
+    }),
+    "../features/payments/payHereSdk": compile("features/payments/payHereSdk.js")({
+      "react-native": { NativeModules: { PayhereOfficial: {} } },
+      "@payhere/payhere-mobilesdk-reactnative": {
+        default: { startPayment(_order, completed) { completed("synthetic-payment"); } },
+      },
+    }),
   };
   const { getWalletBalance } = compile("services/walletService.js")(dependencies, fetchStub);
   assert.equal(await getWalletBalance(), 250);
-  const { startPayment } = compile("services/paymentService.js")({
-    ...dependencies,
-    "react-native": { NativeModules: { PayhereOfficial: {} } },
-    "@payhere/payhere-mobilesdk-reactnative": {
-      default: { startPayment(_order, completed) { completed("synthetic-payment"); } },
-    },
-  }, fetchStub);
+  const { startPayment } = compile("services/paymentService.js")(dependencies, fetchStub);
   assert.equal((await startPayment({ bookingId: "booking-1" })).status, "success");
   assert.deepEqual(requests, [
     `${apiBase}/wallet`,
@@ -352,7 +399,7 @@ test("mobile maps FitPod conflicts, incomplete email, replay, and disabled respo
     ["Google", 409, "ACCOUNT_LINKING_REQUIRED", "Existing FitPod Account"],
     ["Google", 409, "ACCOUNT_EMAIL_CONFLICT", "Account Could Not Be Resolved"],
     ["Google", 422, "PROVIDER_PROFILE_INCOMPLETE", "Registration Unavailable"],
-    ["Facebook", 422, "PROVIDER_PROFILE_INCOMPLETE", "Facebook Registration Unavailable"],
+    ["Facebook", 422, "PROVIDER_PROFILE_INCOMPLETE", "Set Up FitPod First"],
     ["Google", 403, "ACCOUNT_INACTIVE", "Account Inactive"],
     ["Facebook", 403, "CUSTOMER_ACCOUNT_REQUIRED", "Customer Account Required"],
     ["Facebook", 401, "INVALID_PROVIDER_CREDENTIAL", "Sign-In Expired or Invalid"],
@@ -367,6 +414,11 @@ test("mobile maps FitPod conflicts, incomplete email, replay, and disabled respo
     assert.equal(mobile.alerts[0][0], title);
     assert.doesNotMatch(JSON.stringify(mobile.alerts), /raw-provider-marker|internal-raw-error/);
     assert.equal(mobile.secure.size, 0);
+    if (provider === "Facebook" && code === "PROVIDER_PROFILE_INCOMPLETE") {
+      assert.deepEqual(mobile.navigation, []);
+      mobile.alerts[0][2].find(action => action.text === "Create FitPod Account").onPress();
+      assert.deepEqual(mobile.navigation, [["Registration"]]);
+    }
     if (status === 503 && provider === "Google") assert.deepEqual(mobile.sdkCalls, []);
   }
 });
@@ -418,18 +470,38 @@ test("pending sign-in excludes competing actions and a stale result never reache
   assert.equal(mobile.secure.size, 0);
 });
 
-test("password login uses the same session store and handles API URLs ending in /api", async () => {
+function fillPasswordLogin(mobile, isolated) {
+  const form = mobile.render(isolated);
+  find(form, node => node.type === "TextInput" && node.props.keyboardType === "email-address")
+    .props.onChangeText(" TEST@example.test ");
+  find(form, node => node.type === "TextInput" && node.props.secureTextEntry === true)
+    .props.onChangeText("synthetic-password");
+  return mobile.render(isolated);
+}
+
+test("password login sends one request and stores the FitPod session with either transport", async () => {
   for (const isolated of [true, false]) {
     const mobile = createMobileHarness();
-    const form = mobile.render(isolated);
-    find(form, node => node.type === "TextInput" && node.props.keyboardType === "email-address")
-      .props.onChangeText(" TEST@example.test ");
-    find(form, node => node.type === "TextInput" && node.props.secureTextEntry === true)
-      .props.onChangeText("synthetic-password");
-    await button(mobile.render(isolated), "Login").onPress();
+    const form = fillPasswordLogin(mobile, isolated);
+    const submitPassword = find(form, node => node.props.onSubmitEditing).props.onSubmitEditing;
+    await Promise.all([button(form, "Login").onPress(), submitPassword()]);
     assert.deepEqual(mobile.requests, [[isolated ? "/api/auth/login" : "https://fitpod.example.invalid/api/auth/login",
       { email: "test@example.test", password: "synthetic-password" }]]);
     assert.deepEqual([...mobile.secure.values()], [token]);
+  }
+});
+
+test("password login handles non-JSON responses and leaves the session empty", async () => {
+  for (const [status, message] of [
+    [429, "Too many attempts. Please try again later."],
+    [200, "Invalid authentication response from server."],
+  ]) {
+    const mobile = createMobileHarness({ post: () => new Response("<html>Unexpected response</html>", { status }) });
+    const form = fillPasswordLogin(mobile, true);
+    await button(form, "Login").onPress();
+    assert.deepEqual(mobile.alerts, [["Login Failed", message]]);
+    assert.equal(mobile.requests.length, 1);
+    assert.equal(mobile.secure.size, 0);
   }
 });
 
@@ -447,8 +519,6 @@ function createNativeFixture(changes = {}) {
   const configuration = {
     platform: "android",
     googleClientId: "synthetic.apps.googleusercontent.com",
-    facebookAppId: "1234",
-    facebookClientToken: "synthetic-client-token",
     bridge: {
       providerAuthAllowed: () => true,
       async signInGoogle(...args) {
@@ -481,7 +551,7 @@ test("Android Facebook submits the classic callback token without provider confi
   const { calls, configuration } = createNativeFixture();
   const mobile = createMobileHarness({ native: configuration });
   await button(mobile.render(), "Continue with Facebook").onPress();
-  assert.deepEqual(calls, [["facebook", configuration.facebookAppId, configuration.facebookClientToken]]);
+  assert.deepEqual(calls, [["facebook"]]);
   assert.deepEqual(mobile.requests, [["/api/auth/facebook", { accessToken }]]);
   assert.deepEqual([...mobile.secure.values()], [token]);
 });
@@ -489,7 +559,7 @@ test("Android Facebook submits the classic callback token without provider confi
 test("native auth fails closed on unsupported platform, missing configuration and disabled build", async () => {
   for (const [provider, configuration, message] of [
     ["Google", { config: { googleClientId: "" } }, "This sign-in method is currently unavailable."],
-    ["Facebook", { config: { facebookClientToken: "" } }, "This sign-in method is currently unavailable."],
+    ["Facebook", { bridge: { signInFacebook: async () => ({ type: "notConfigured" }) } }, "This sign-in method is currently unavailable."],
     ["Facebook", { config: { platform: "ios" } }, "This sign-in method is unavailable on this device."],
     ["Google", { bridge: { providerAuthAllowed: () => false } }, "Direct social sign-in is currently disabled."],
   ]) {

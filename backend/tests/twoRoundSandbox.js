@@ -1,6 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
+const bcrypt = require('bcryptjs');
 const { connectTestDatabase } = require('./testDatabaseSafety');
 
 const schemaPattern = /^group_rounds_test_[a-f0-9]{32}$/;
@@ -11,12 +12,73 @@ const groupTables = ['customer_friend_requests', 'group_booking_workflows', 'gro
 const fixtureAccounts = ['organizer', 'friend-one', 'friend-two'];
 const disposableExecutors = new WeakSet();
 
+async function withFixtureTransaction(pool, schema, initialize) {
+  if (!schemaPattern.test(schema)) throw new Error('Invalid Two-Round sandbox schema.');
+  const client = await pool.connect();
+  let releaseError;
+  try {
+    await client.query('BEGIN');
+    const fixtures = await initialize(client);
+    await client.query('COMMIT');
+    return fixtures;
+  } catch (error) {
+    try { await client.query('ROLLBACK'); }
+    catch (rollbackError) { releaseError = rollbackError; }
+    throw error;
+  } finally {
+    client.release(releaseError);
+  }
+}
+
+async function insertFixtureAccount(client, schema, name, passwordHash, balance) {
+  const userId = randomUUID();
+  const id = randomUUID();
+  const email = `${name}@fitpod.test`;
+  await client.query(
+    `INSERT INTO ${schema}.users (id, name, email, password_hash, user_type, account_status)
+     VALUES ($1, $2, $3, $4, 'CUSTOMER', 'ACTIVE')`,
+    [userId, name, email, passwordHash]
+  );
+  await client.query(
+    `INSERT INTO ${schema}.customer_profiles (id, user_id, phone) VALUES ($1, $2, NULL)`,
+    [id, userId]
+  );
+  await client.query(
+    `INSERT INTO ${schema}.wallets (id, customer_id, balance) VALUES ($1, $2, $3)`,
+    [randomUUID(), id, balance]
+  );
+  return { userId, id, email };
+}
+
+async function initializeSandboxFixtures(pool, schema, password) {
+  if (!schemaPattern.test(schema)) throw new Error('Invalid Two-Round sandbox schema.');
+  const passwordHash = await bcrypt.hash(password, 10);
+  return withFixtureTransaction(pool, schema, async (client) => {
+    const accounts = [];
+    for (const name of fixtureAccounts) {
+      accounts.push(await insertFixtureAccount(client, schema, name, passwordHash, 100000));
+    }
+    await client.query(
+      `INSERT INTO ${schema}.customer_friend_requests (sender_customer_id, receiver_customer_id, status)
+       VALUES ($1, $2, 'ACCEPTED'), ($3, $1, 'ACCEPTED')`,
+      accounts.map(({ userId }) => userId)
+    );
+    const pod = { id: randomUUID() };
+    await client.query(
+      `INSERT INTO ${schema}.pods (id, name, status, capacity)
+       VALUES ($1, 'Two-Round Test Pod', 'AVAILABLE', $2)`,
+      [pod.id, accounts.length]
+    );
+    return { accounts, pod };
+  });
+}
+
 const createTwoRoundSandbox = async (password, { attach = false } = {}) => {
   if (!attach && (typeof password !== 'string' || password.length < 12)) throw new Error('Use a test-only password of at least 12 characters.');
   const { pool } = await connectTestDatabase();
   let schema = `group_rounds_test_${randomUUID().replaceAll('-', '')}`;
   let ownsSchema = false;
-  const db = require('../src/config/db');
+  const db = require('../src/shared/db/db');
   const original = { query: db.query, connect: db.connect };
   const previousJwt = process.env.JWT_SECRET;
   const executor = {
@@ -73,27 +135,24 @@ const createTwoRoundSandbox = async (password, { attach = false } = {}) => {
     for (const file of ['20261206_group_wallet_workflows.sql', '20261207_two_round_group_bookings.sql', '20261208_automatic_group_round_two.sql', '20261209_group_booking_shared_deadline.sql', '20261210_paid_booking_refunds.sql', '20261211_allow_wallet_refund_credits.sql']) {
       await executor.query(readFileSync(path.join(__dirname, '../migrations', file), 'utf8'));
     }
+    const { accounts, pod } = await initializeSandboxFixtures(pool, schema, password);
     process.env.JWT_SECRET = randomUUID() + randomUUID();
     db.query = executor.query;
     db.connect = executor.connect;
-    const auth = require('../src/services/authService');
-    const accounts = [];
-    for (const name of fixtureAccounts) {
-      const email = `${name}@fitpod.test`;
-      const { user, token } = await auth.register({ name, email, password });
-      const { rows } = await executor.query('SELECT id FROM customer_profiles WHERE user_id = $1', [user.id]);
-      accounts.push({ userId: user.id, id: rows[0].id, email, token });
+    const auth = require('../src/modules/customer-identity/services/authService');
+    for (const account of accounts) {
+      const { token } = await auth.login({ email: account.email, password });
+      account.token = token;
     }
-    await executor.query(`
-      INSERT INTO customer_friend_requests (sender_customer_id, receiver_customer_id, status)
-      VALUES ($1, $2, 'ACCEPTED'), ($3, $1, 'ACCEPTED')`, accounts.map(({ userId }) => userId));
-    await executor.query('UPDATE wallets SET balance = 100000');
-    const { rows: [pod] } = await executor.query(
-      "INSERT INTO pods (name, status, capacity) VALUES ('Two-Round Test Pod', 'AVAILABLE', $1) RETURNING id",
-      [accounts.length]
-    );
     disposableExecutors.add(executor);
-    return { executor, close, accounts, pod, schema };
+    const createUnrelatedCustomer = async () => {
+      if (!disposableExecutors.has(executor)) throw new Error('The owned sandbox is closed.');
+      const passwordHash = await bcrypt.hash(password, 10);
+      const { email } = await withFixtureTransaction(pool, schema,
+        (client) => insertFixtureAccount(client, schema, 'unrelated', passwordHash, 0));
+      return auth.login({ email, password });
+    };
+    return { executor, close, accounts, pod, schema, createUnrelatedCustomer };
   } catch (error) { await close(); throw error; }
 };
 
@@ -112,16 +171,16 @@ const createSandboxApp = (executor, { paidCancellationDev = false } = {}) => {
     allowedHeaders: ['Authorization', 'Content-Type'],
   }));
   app.use(express.json());
-  app.post('/api/auth/login', require('../src/controllers/authController').login);
-  app.get('/api/pods', require('../src/controllers/podController').getAllPods);
-  const wallet = require('../src/controllers/walletController');
-  const requireAuth = require('../src/middleware/requireAuth');
+  app.post('/api/auth/login', require('../src/modules/customer-identity/controllers/authController').login);
+  app.get('/api/pods', require('../src/modules/booking/controllers/podController').getAllPods);
+  const wallet = require('../src/modules/payments/controllers/walletController');
+  const requireAuth = require('../src/modules/customer-identity/middleware/requireAuth');
   app.get('/api/wallet', requireAuth, wallet.getWallet);
   app.get('/api/wallet/transactions', requireAuth, wallet.getTransactions);
-  app.use('/api/bookings', require('../src/routes/bookingRoutes'));
-  app.use('/api/group-bookings', require('../src/routes/groupBookingRoutes'));
-  app.use(require('../src/middleware/errorMiddleware'));
+  app.use('/api/bookings', require('../src/modules/booking/routes/bookingRoutes'));
+  app.use('/api/group-bookings', require('../src/modules/booking/routes/groupBookingRoutes'));
+  app.use(require('../src/shared/http/errorMiddleware'));
   return app;
 };
 
-module.exports = { createTwoRoundSandbox, createSandboxApp };
+module.exports = { createTwoRoundSandbox, createSandboxApp, initializeSandboxFixtures };

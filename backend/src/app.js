@@ -1,36 +1,65 @@
 const { METHODS } = require("node:http");
+const { isIP } = require("node:net");
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit"); 
-const pool = require("./config/db");
+const pool = require("./shared/db/db");
 const { createCorsOptions } = require('./config/corsOptions');
+const { createStaffAuthorizationConfig } = require('./modules/staff/index');
+const { createAdminPersistentSessions, adminSessionCors } = require('./modules/staff/index');
+const { mountSharedStaffPortal } = require('./config/sharedStaffPortal');
 
-const { createAuthRouter } = require("./routes/authRoutes");
-const { createDirectSocialComposition } = require("./services/directSocialComposition");
-const walletRoutes = require("./routes/walletRoutes");
-const bookingRoutes = require("./routes/bookingRoutes");
-const friendRoutes = require("./routes/friendRoutes");
-const groupBookingRoutes = require("./routes/groupBookingRoutes");
-const podRoutes = require("./routes/podRoutes");
-const { handleDirectSocialBodyError } = require("./controllers/directSocialController");
-const publicWebsiteContentRoutes = require("./routes/publicWebsiteContentRoutes").router;
-const bannerRoutes = require("./routes/bannerRoutes");
+const { createAuthRouter } = require("./modules/customer-identity/index");
+const { createStaffAuthRouter } = require("./modules/staff/index");
+const { createAdminBookingRouter } = require('./modules/booking-reporting/index');
+const { requireAdminAuth } = require('./modules/staff/index');
+const { createDirectSocialComposition } = require("./modules/customer-identity/index");
+const { createWalletRouter } = require("./modules/payments/index");
+const { processVerifiedBookingNotification } = require("./modules/booking");
+const { bookingRouter: bookingRoutes } = require("./modules/booking/index");
+const { cafeRouter: cafeRoutes } = require("./modules/cafe/index");
+const { friendRouter: friendRoutes } = require("./modules/customer-identity/index");
+const { groupBookingRouter: groupBookingRoutes } = require("./modules/booking/index");
+const { podRouter: podRoutes } = require("./modules/booking/index");
+const { handleDirectSocialBodyError } = require("./modules/customer-identity/index");
+const { publicWebsiteContentRouter: publicWebsiteContentRoutes } = require("./modules/website-content/index");
+const { bannerRouter: bannerRoutes } = require("./modules/website-content/index");
 
-const notFoundMiddleware = require("./middleware/notFoundMiddleware");
-const errorMiddleware = require("./middleware/errorMiddleware");
+const notFoundMiddleware = require("./shared/http/notFoundMiddleware");
+const errorMiddleware = require("./shared/http/errorMiddleware");
 
 const app = express();
 
+try {
+  app.locals.staffAuthorization = createStaffAuthorizationConfig(pool);
+} catch {
+  console.warn("Staff authorization unavailable: invalid STAFF_JWT_SIGNING_KEY configuration.");
+}
+app.locals.adminPersistentSessions = createAdminPersistentSessions(pool, app.locals.staffAuthorization);
+
+const normalizeProxyIp = ip => ip.replace(/^::ffff:(?=\d+\.)/i, "");
+const trustedHttpsProxies = new Set((process.env.FITPOD_TRUSTED_HTTPS_PROXY_IPS || "")
+  .split(",").map(ip => normalizeProxyIp(ip.trim())).filter(ip => isIP(ip)));
+if (trustedHttpsProxies.size) {
+  app.set("trust proxy", (ip, hop) => hop === 0 && trustedHttpsProxies.has(normalizeProxyIp(ip)));
+}
 
 app.use(helmet()); 
 
-const corsOptions = createCorsOptions();
+const corsOptions = adminSessionCors(app.locals.adminPersistentSessions, createCorsOptions());
 
 app.use(cors(corsOptions));
 app.options(/.*/, cors(corsOptions));
 
 const directSocialPath = /^\/api\/auth\/(?:google(?:\/nonce|\/link)?|facebook(?:\/link)?)\/?$/i;
+app.post(/^\/api\/auth\/facebook(?:\/link)?\/?$/i, (req, res, next) => {
+  const secure = req.socket.encrypted === true || (req.secure && req.get("X-Forwarded-Proto") === "https");
+  if (process.env.DIRECT_SOCIAL_AUTH_ENABLED !== "true" || secure) return next();
+  return res.set("Cache-Control", "no-store").status(403).json({
+    success: false, message: "Facebook authentication requires HTTPS.", data: { code: "FACEBOOK_HTTPS_REQUIRED" },
+  });
+});
 const directSocialLimiter = rateLimit({
   windowMs: 60_000,
   max: 10,
@@ -49,13 +78,7 @@ app.use(directSocialPath, (req, res, next) => {
   return parseSocialJson(req, res, next);
 }, handleDirectSocialBodyError);
 
-// Parse CMS requests with a smaller limit before the global JSON parser.
-app.use("/api/admin/website-contents", express.json({ limit: "256kb" }));
-app.use(express.json({ limit: "10mb" }));
-app.use(express.urlencoded({ extended: true, limit: "10mb" }));
-
-
-app.use((req, res, next) => {
+function logRequest(req, res, next) {
   const startedAt = performance.now();
   const method = METHODS.includes(req.method) ? req.method : "UNKNOWN";
 
@@ -72,20 +95,34 @@ app.use((req, res, next) => {
 
   if (/^\/api\/(admin\/)?website-contents(?:\/|$)/.test(req.path)) {
     console.log("CMS request body omitted");
-  } else if (req.method === "POST" && /^\/api\/auth\/(google|facebook)$/.test(req.path)) {
-    console.log("Request Body: [social authentication credentials redacted]");
-  } else {
-    console.log('Request Body:', req.body);
+  } else if (req.method === "POST" &&
+      (directSocialPath.test(req.path) || /^\/api\/auth\/(?:login|register)\/?$/i.test(req.path))) {
+    console.log("Authentication request body omitted");
   }
   next();
-});
-
+}
 
 const generalLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000, 
-  max: 100, 
+  windowMs: 60_000,
+  max: 100,
   message: { success: false, message: "Too many requests from this IP, please try again later." }
 });
+
+// Staff login has a dedicated limiter and parser. Protected staff routes use the general limiter.
+app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adminPersistentSessions));
+try {
+  app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app) === true;
+} catch {
+  app.locals.sharedStaffPortalMounted = false;
+  console.warn('Shared Staff APIs remain disabled because their configuration is invalid.');
+}
+
+// Parse CMS requests with a smaller limit before the global JSON parser.
+app.use("/api/admin/website-contents", express.json({ limit: "256kb" }));
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+app.use(logRequest);
+
 app.use("/api", generalLimiter);
 
 const authLimiter = rateLimit({
@@ -124,8 +161,10 @@ app.get("/api/health", async (req, res, next) => {
 });
 
 // API Routes
-app.use("/api/wallet", walletRoutes);
+app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth }));
+app.use("/api/wallet", createWalletRouter({ processBookingNotification: processVerifiedBookingNotification }));
 app.use("/api/bookings", bookingRoutes);
+app.use("/api/cafe", cafeRoutes);
 app.use("/api/friends", friendRoutes);
 
 app.use("/api/group-bookings", groupBookingRoutes);

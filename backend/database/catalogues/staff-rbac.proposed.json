@@ -1,0 +1,503 @@
+{
+  "status": "proposal_only",
+  "permissions": [
+    {
+      "code": "cafe.menu.read",
+      "display_name": "Read operational menu",
+      "module": "cafe",
+      "description": "Read catalogue information needed for service or recipes.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "cafe.menu.set_availability",
+      "display_name": "Set item availability",
+      "module": "cafe",
+      "description": "Change stock-facing availability without editing catalogue, prices or descriptions.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "cafe.categories.read",
+      "display_name": "Read Café categories",
+      "module": "cafe",
+      "description": "Read operational catalogue categories.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "cafe.orders.read",
+      "display_name": "Read operational orders",
+      "module": "cafe",
+      "description": "Read the authorized operational queue and its order details.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "cafe.orders.create_walk_in",
+      "display_name": "Create walk-in order",
+      "module": "cafe",
+      "description": "Record an authorized staff walk-in order.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "cafe.orders.accept",
+      "display_name": "Accept order",
+      "module": "cafe",
+      "description": "Accept an eligible incoming order.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "cafe.orders.reject",
+      "display_name": "Reject order",
+      "module": "cafe",
+      "description": "Reject an eligible incoming order with a reason.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "cafe.orders.prepare",
+      "display_name": "Start order preparation",
+      "module": "cafe",
+      "description": "Move an eligible order into preparation.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "cafe.orders.mark_ready",
+      "display_name": "Mark order ready",
+      "module": "cafe",
+      "description": "Mark an eligible order ready for handover.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "cafe.orders.complete",
+      "display_name": "Complete order",
+      "module": "cafe",
+      "description": "Record handover of an eligible order.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.stock.read",
+      "display_name": "Read stock",
+      "module": "inventory",
+      "description": "Read stock levels within the operational scope.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.stock.adjust",
+      "display_name": "Adjust stock",
+      "module": "inventory",
+      "description": "Record an accountable manual stock adjustment.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.movements.read",
+      "display_name": "Read stock movements",
+      "module": "inventory",
+      "description": "Read scoped stock movement history.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.alerts.read",
+      "display_name": "Read inventory alerts",
+      "module": "inventory",
+      "description": "Read stock and expiry alerts.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.alerts.acknowledge",
+      "display_name": "Acknowledge inventory alert",
+      "module": "inventory",
+      "description": "Acknowledge an inventory alert without adjusting stock.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.materials.read",
+      "display_name": "Read raw materials",
+      "module": "inventory",
+      "description": "Read raw material records.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.materials.create",
+      "display_name": "Create raw material",
+      "module": "inventory",
+      "description": "Create a raw material record.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.materials.update",
+      "display_name": "Update raw material",
+      "module": "inventory",
+      "description": "Edit a raw material record.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.materials.deactivate",
+      "display_name": "Deactivate raw material",
+      "module": "inventory",
+      "description": "Retire a material after checking recipe and stock references.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.recipes.read",
+      "display_name": "Read recipes",
+      "module": "inventory",
+      "description": "Read operational recipe and ingredient quantities.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.recipes.create",
+      "display_name": "Create recipe",
+      "module": "inventory",
+      "description": "Create a recipe with its ingredients.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.recipes.update",
+      "display_name": "Update recipe",
+      "module": "inventory",
+      "description": "Edit recipe ingredients and quantities.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.recipes.deactivate",
+      "display_name": "Deactivate recipe",
+      "module": "inventory",
+      "description": "Retire a recipe with history preserved.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.purchases.read",
+      "display_name": "Read purchases",
+      "module": "inventory",
+      "description": "Read authorized purchase history.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.purchases.record",
+      "display_name": "Record purchase",
+      "module": "inventory",
+      "description": "Record a purchase and its associated stock movement.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.purchases.correct",
+      "display_name": "Correct purchase",
+      "module": "inventory",
+      "description": "Record an accountable correction for an existing purchase.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.waste.read",
+      "display_name": "Read wastage",
+      "module": "inventory",
+      "description": "Read authorized waste history.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.waste.record",
+      "display_name": "Record wastage",
+      "module": "inventory",
+      "description": "Record wastage and its associated stock movement.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "inventory.waste.correct",
+      "display_name": "Correct wastage",
+      "module": "inventory",
+      "description": "Record an accountable correction for a waste movement.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "operations.cafe_reports.read",
+      "display_name": "Read Café operations reports",
+      "module": "operations",
+      "description": "Read scoped queue and workload metrics.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "operations.cafe_reports.export",
+      "display_name": "Export Café operations reports",
+      "module": "operations",
+      "description": "Export approved operational datasets.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "operations.inventory_reports.read",
+      "display_name": "Read inventory operations reports",
+      "module": "operations",
+      "description": "Read scoped stock, usage, purchases and waste reports.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "operations.inventory_reports.export",
+      "display_name": "Export inventory operations reports",
+      "module": "operations",
+      "description": "Export approved inventory operational datasets.",
+      "is_operationally_assignable": true,
+      "classification": "operational",
+      "api_status": "reserved"
+    },
+    {
+      "code": "admin.cafe_menu.read",
+      "display_name": "Read Admin catalogue",
+      "module": "admin",
+      "description": "Read Admin menu item records.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "implemented"
+    },
+    {
+      "code": "admin.cafe_menu.create",
+      "display_name": "Create menu item",
+      "module": "admin",
+      "description": "Create a menu item in the Admin catalogue.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "implemented"
+    },
+    {
+      "code": "admin.cafe_menu.update",
+      "display_name": "Update menu item",
+      "module": "admin",
+      "description": "Edit Admin catalogue fields including price.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "implemented"
+    },
+    {
+      "code": "admin.cafe_menu.remove",
+      "display_name": "Remove menu item",
+      "module": "admin",
+      "description": "Remove an item from the Admin catalogue.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "implemented"
+    },
+    {
+      "code": "admin.cafe_menu.set_availability",
+      "display_name": "Set Admin menu availability",
+      "module": "admin",
+      "description": "Change catalogue availability through the verified Admin route.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "implemented"
+    },
+    {
+      "code": "admin.cafe_categories.read",
+      "display_name": "Read Admin categories",
+      "module": "admin",
+      "description": "Read Admin category records.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "implemented"
+    },
+    {
+      "code": "admin.cafe_categories.create",
+      "display_name": "Create category",
+      "module": "admin",
+      "description": "Create a catalogue category.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "implemented"
+    },
+    {
+      "code": "admin.cafe_categories.update",
+      "display_name": "Update category",
+      "module": "admin",
+      "description": "Edit category details.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "implemented"
+    },
+    {
+      "code": "admin.cafe_categories.set_active",
+      "display_name": "Activate or deactivate category",
+      "module": "admin",
+      "description": "Change the category's active state.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "implemented"
+    },
+    {
+      "code": "admin.cafe_categories.remove",
+      "display_name": "Remove category",
+      "module": "admin",
+      "description": "Remove a category after reference checks.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "implemented"
+    },
+    {
+      "code": "admin.bookings.read",
+      "display_name": "Read Admin booking reports",
+      "module": "admin",
+      "description": "Read business-wide booking records and reports.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "implemented"
+    },
+    {
+      "code": "admin.bookings.export",
+      "display_name": "Export Admin booking reports",
+      "module": "admin",
+      "description": "Preview or export business-wide booking data.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "implemented"
+    },
+    {
+      "code": "admin.cafe_sales.read",
+      "display_name": "Read Café sales and margin reports",
+      "module": "admin",
+      "description": "Read business-wide Café sales data and margins.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "reserved"
+    },
+    {
+      "code": "admin.cafe_sales.export",
+      "display_name": "Export Café sales and margin reports",
+      "module": "admin",
+      "description": "Export business-wide Café sales or margin data.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "reserved"
+    },
+    {
+      "code": "admin.staff_accounts.manage",
+      "display_name": "Manage staff accounts",
+      "module": "admin",
+      "description": "Administer staff provisioning, suspension and session revocation.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "reserved"
+    },
+    {
+      "code": "admin.roles.manage",
+      "display_name": "Manage operational roles",
+      "module": "admin",
+      "description": "Create, edit, deactivate and assign operational roles.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "reserved"
+    },
+    {
+      "code": "admin.admin_membership.manage",
+      "display_name": "Manage protected Admin membership",
+      "module": "admin",
+      "description": "Use the separate protected workflow for Admin membership changes.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "reserved"
+    },
+    {
+      "code": "admin.audit_logs.read",
+      "display_name": "Read staff administration audit logs",
+      "module": "admin",
+      "description": "Read protected role and account events.",
+      "is_operationally_assignable": false,
+      "classification": "protected_admin",
+      "api_status": "reserved"
+    }
+  ],
+  "proposed_default_roles": [
+    {
+      "code": "CAFE_OPERATOR",
+      "permissions": [
+        "cafe.menu.read",
+        "cafe.categories.read",
+        "cafe.orders.read",
+        "cafe.orders.create_walk_in",
+        "cafe.orders.accept",
+        "cafe.orders.reject",
+        "cafe.orders.prepare",
+        "cafe.orders.mark_ready",
+        "cafe.orders.complete",
+        "operations.cafe_reports.read"
+      ]
+    },
+    {
+      "code": "INVENTORY_OPERATOR",
+      "permissions": [
+        "cafe.menu.read",
+        "cafe.categories.read",
+        "inventory.stock.read",
+        "inventory.movements.read",
+        "inventory.alerts.read",
+        "inventory.alerts.acknowledge",
+        "inventory.materials.read",
+        "inventory.materials.create",
+        "inventory.materials.update",
+        "inventory.recipes.read",
+        "inventory.recipes.create",
+        "inventory.recipes.update",
+        "inventory.purchases.read",
+        "inventory.purchases.record",
+        "inventory.waste.read",
+        "inventory.waste.record",
+        "operations.inventory_reports.read"
+      ]
+    }
+  ]
+}

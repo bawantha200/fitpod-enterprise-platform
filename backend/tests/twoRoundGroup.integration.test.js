@@ -2,13 +2,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { createTwoRoundSandbox, createSandboxApp } = require('./twoRoundSandbox');
-const { dispatchTwoRound, respondTwoRound } = require('../src/repositories/twoRoundGroupRepository');
+const { dispatchTwoRound, respondTwoRound } = require('../src/modules/booking/repositories/twoRoundGroupRepository');
 const { assertReviewRendered, assertConfirmedHistoryRendered, assertAccessPassRendered } = require('../../customer-mobile/tests/helpers/groupBookingApiRender');
 
 test('isolated authenticated two-round booking lifecycle', async (t) => {
   const password = randomUUID();
   const sandbox = await createTwoRoundSandbox(password);
-  const { executor: db, accounts: [owner, first, second], pod } = sandbox;
+  const { executor: db, accounts: [owner, first, second], pod, createUnrelatedCustomer } = sandbox;
   const server = createSandboxApp(db).listen(0, '127.0.0.1');
   try {
     if (!server.listening) await new Promise((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); });
@@ -121,7 +121,7 @@ test('isolated authenticated two-round booking lifecycle', async (t) => {
     };
     await t.test('normal routes use general feature switches and enforce active accounts and booking ownership', async () => {
       const jwt = require('jsonwebtoken');
-      const { prepareGroupBookingRuntime } = require('../src/config/groupBookingRuntime');
+      const { prepareGroupBookingRuntime } = require('../src/modules/booking/config/groupBookingRuntime');
       const app = require('../src/app');
       const env = { JWT_SECRET: process.env.JWT_SECRET };
       const { rows: [{ branch_id }] } = await db.query("SELECT current_setting('neon.branch_id', true) AS branch_id");
@@ -483,7 +483,7 @@ test('isolated authenticated two-round booking lifecycle', async (t) => {
       const { rows: [group] } = await db.query(`SELECT b.id FROM bookings b
         JOIN booking_participants p ON p.booking_id = b.id AND p.customer_id = $1
         WHERE b.status = 'CONFIRMED' AND b.booking_type = 'SHARED' AND p.status = 'PAID' LIMIT 1`, [first.id]);
-      const outsider = await require('../src/services/authService').register({ name: 'Unrelated customer', email: 'unrelated@fitpod.test', password });
+      const outsider = await createUnrelatedCustomer();
       await api(outsider, `/bookings/${group.id}`, undefined, 404);
       await db.query("UPDATE payments SET status = 'FAILED' WHERE booking_id = $1 AND customer_id = $2", [group.id, first.id]);
       try {

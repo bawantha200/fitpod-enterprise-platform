@@ -1,7 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { API_BASE_URL } from '../config/api';
-import { createNativeAndroidSocialAuth } from './directSocialAuth';
+import { createNativeAndroidSocialAuth, DirectSocialError } from './directSocialAuth';
 
 function isPrivateIPv4(hostname) {
   const octets = hostname.split('.');
@@ -27,19 +27,35 @@ export function nativeCustomerAuth(link) {
     throw new Error('A secure FitPod API URL is required.');
   }
   const root = url.href.replace(/\/+$/, '').replace(/\/api$/i, '');
+  const bridge = requireOptionalNativeModule('FitPodSocialAuth');
   return createNativeAndroidSocialAuth({
     linking: Boolean(link),
     platform: Platform.OS,
-    bridge: requireOptionalNativeModule('FitPodSocialAuth'),
+    bridge,
     googleClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
-    facebookAppId: process.env.EXPO_PUBLIC_FACEBOOK_APP_ID,
-    facebookClientToken: process.env.EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN,
-    post(path, body) {
+    ensureFacebookTransport() {
+      if (url.protocol !== 'https:') {
+        throw new DirectSocialError('FACEBOOK_HTTPS_REQUIRED');
+      }
+      if (typeof bridge?.postFacebookExchange !== 'function') {
+        throw new DirectSocialError('UNSUPPORTED_PROVIDER_TOKEN');
+      }
+    },
+    async post(path, body) {
       const exchange = path === '/api/auth/google' || path === '/api/auth/facebook';
-      return fetch(root + (link && exchange ? `${path}/link` : path), {
+      const endpoint = root + (link && exchange ? `${path}/link` : path);
+      const json = JSON.stringify(link && exchange ? { ...body, password: link.password } : body || {});
+      if (path === '/api/auth/facebook') {
+        // React Native's fetch polyfill does not enforce redirect: 'error'.
+        const result = await bridge.postFacebookExchange(endpoint, json, link?.token || '');
+        if (!Number.isInteger(result?.status) || result.status < 200 || result.status >= 600 ||
+            (result.status >= 300 && result.status < 400)) throw new Error('Facebook exchange failed.');
+        return { ok: result.status < 300, status: result.status, async json() { return JSON.parse(result.body); } };
+      }
+      return fetch(endpoint, {
         method: 'POST', redirect: 'error',
         headers: { 'Content-Type': 'application/json', ...(link && exchange ? { Authorization: `Bearer ${link.token}` } : {}) },
-        body: JSON.stringify(link && exchange ? { ...body, password: link.password } : body || {}),
+        body: json,
       });
     },
   });

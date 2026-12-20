@@ -1,0 +1,1209 @@
+{
+  "status": "proposal_only",
+  "base_catalogue": "staff-rbac.proposed.json",
+  "notes": [
+    "Proposed Staff API paths describe integration contracts. Legacy Admin API status indicates current transport, not permission enforcement.",
+    "Default roles are editable templates. ADMIN stays protected outside operational grants. Policy-pending capabilities are unavailable until approved.",
+    "Inventory recipe endpoints expose a minimal menu item reference projection scoped to recipe operations. They do not grant access to the Café catalogue or cause the Café navigation group to appear for Inventory-only staff."
+  ],
+  "route_requirements": [
+    {
+      "name": "Café Overview",
+      "path": "/staff/cafe/overview",
+      "any": [
+        "cafe.menu.read",
+        "cafe.orders.read",
+        "operations.cafe_reports.read"
+      ],
+      "implementation": "placeholder"
+    },
+    {
+      "name": "Menu & Availability",
+      "path": "/staff/cafe/menu",
+      "all": [
+        "cafe.menu.read",
+        "cafe.categories.read"
+      ],
+      "implementation": "placeholder"
+    },
+    {
+      "name": "Live Orders",
+      "path": "/staff/cafe/orders",
+      "all": [
+        "cafe.orders.read"
+      ],
+      "implementation": "read_only_demo"
+    },
+    {
+      "name": "Point of Sale (POS)",
+      "path": "/staff/cafe/pos",
+      "all": [
+        "cafe.menu.read",
+        "cafe.categories.read",
+        "cafe.orders.create_walk_in"
+      ],
+      "implementation": "in_memory_demo"
+    },
+    {
+      "name": "Order History",
+      "path": "/staff/cafe/history",
+      "all": [
+        "cafe.orders.read"
+      ],
+      "implementation": "in_memory_demo"
+    },
+    {
+      "name": "Café Reports",
+      "path": "/staff/cafe/reports",
+      "all": [
+        "operations.cafe_reports.read"
+      ],
+      "implementation": "placeholder"
+    },
+    {
+      "name": "Inventory Overview",
+      "path": "/staff/inventory/overview",
+      "all": [
+        "inventory.stock.read"
+      ],
+      "implementation": "in_memory_demo"
+    },
+    {
+      "name": "Raw Materials",
+      "path": "/staff/inventory/materials",
+      "all": [
+        "inventory.materials.read"
+      ],
+      "implementation": "in_memory_demo"
+    },
+    {
+      "name": "Recipes",
+      "path": "/staff/inventory/recipes",
+      "all": [
+        "inventory.recipes.read"
+      ],
+      "implementation": "in_memory_demo"
+    },
+    {
+      "name": "Purchases",
+      "path": "/staff/inventory/purchases",
+      "all": [
+        "inventory.purchases.read"
+      ],
+      "implementation": "in_memory_demo"
+    },
+    {
+      "name": "Stock & Movements",
+      "path": "/staff/inventory/stock",
+      "all": [
+        "inventory.stock.read",
+        "inventory.movements.read"
+      ],
+      "implementation": "in_memory_demo"
+    },
+    {
+      "name": "Wastage",
+      "path": "/staff/inventory/wastage",
+      "all": [
+        "inventory.waste.read"
+      ],
+      "implementation": "in_memory_demo"
+    },
+    {
+      "name": "Alerts & Expiry",
+      "path": "/staff/inventory/alerts",
+      "all": [
+        "inventory.alerts.read"
+      ],
+      "implementation": "in_memory_demo"
+    },
+    {
+      "name": "Inventory Reports",
+      "path": "/staff/inventory/reports",
+      "all": [
+        "operations.inventory_reports.read"
+      ],
+      "implementation": "in_memory_demo"
+    }
+  ],
+  "permissions": [
+    {
+      "code": "cafe.menu.read",
+      "display_name": "Read operational menu",
+      "description": "Read catalogue information needed for service or recipes.",
+      "module": "cafe",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/cafe/overview",
+        "/staff/cafe/menu",
+        "/staff/cafe/pos"
+      ],
+      "ui_action": "View menu, item details and effective availability",
+      "backend_operation": "GET /api/staff/cafe/menu; GET /api/staff/cafe/menu/:itemId",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "CAFE_OPERATOR"
+      ]
+    },
+    {
+      "code": "cafe.menu.set_availability",
+      "display_name": "Set item availability",
+      "description": "Change stock-facing availability without editing catalogue, prices or descriptions.",
+      "module": "cafe",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/cafe/menu"
+      ],
+      "ui_action": "Set manual In Stock or Out of Stock",
+      "backend_operation": "PATCH /api/staff/cafe/menu/:itemId/availability",
+      "depends_on": [
+        "cafe.menu.read",
+        "cafe.categories.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "CAFE_OPERATOR"
+      ]
+    },
+    {
+      "code": "cafe.categories.read",
+      "display_name": "Read Café categories",
+      "description": "Read operational catalogue categories.",
+      "module": "cafe",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/cafe/menu",
+        "/staff/cafe/pos"
+      ],
+      "ui_action": "Browse and filter by menu category",
+      "backend_operation": "GET /api/staff/cafe/categories",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "CAFE_OPERATOR"
+      ]
+    },
+    {
+      "code": "cafe.orders.read",
+      "display_name": "Read operational orders",
+      "description": "Read the authorized operational queue and its order details.",
+      "module": "cafe",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/cafe/overview",
+        "/staff/cafe/orders",
+        "/staff/cafe/history"
+      ],
+      "ui_action": "View scoped live queue, order detail and order history",
+      "backend_operation": "GET /api/staff/cafe/orders; GET /api/staff/cafe/orders/:orderId",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "CAFE_OPERATOR"
+      ]
+    },
+    {
+      "code": "cafe.orders.create_walk_in",
+      "display_name": "Create walk-in order",
+      "description": "Record an authorized staff walk-in order.",
+      "module": "cafe",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/cafe/pos"
+      ],
+      "ui_action": "Validate cart, quote current prices and submit walk-in order",
+      "backend_operation": "POST /api/staff/cafe/pos/quotes; POST /api/staff/cafe/pos/orders",
+      "depends_on": [
+        "cafe.menu.read",
+        "cafe.categories.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "CAFE_OPERATOR"
+      ]
+    },
+    {
+      "code": "cafe.orders.accept",
+      "display_name": "Accept order",
+      "description": "Accept an eligible incoming order.",
+      "module": "cafe",
+      "classification": "retired",
+      "is_operationally_assignable": false,
+      "routes": [],
+      "ui_action": "Remove manual Accept from normal workflow",
+      "backend_operation": "System order confirmation after all checks",
+      "depends_on": [],
+      "implementation": "retirement_candidate",
+      "grant_policy": "retired",
+      "default_roles": []
+    },
+    {
+      "code": "cafe.orders.reject",
+      "display_name": "Reject order",
+      "description": "Reject an eligible incoming order with a reason.",
+      "module": "cafe",
+      "classification": "retired",
+      "is_operationally_assignable": false,
+      "routes": [],
+      "ui_action": "Remove manual Reject from normal workflow",
+      "backend_operation": "System validation failure before confirmation",
+      "depends_on": [],
+      "implementation": "retirement_candidate",
+      "grant_policy": "retired",
+      "default_roles": []
+    },
+    {
+      "code": "cafe.orders.prepare",
+      "display_name": "Start order preparation",
+      "description": "Move an eligible order into preparation.",
+      "module": "cafe",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/cafe/orders"
+      ],
+      "ui_action": "Start preparing a New order",
+      "backend_operation": "POST /api/staff/cafe/orders/:orderId/start-preparing",
+      "depends_on": [
+        "cafe.orders.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "CAFE_OPERATOR"
+      ]
+    },
+    {
+      "code": "cafe.orders.mark_ready",
+      "display_name": "Mark order ready",
+      "description": "Mark an eligible order ready for handover.",
+      "module": "cafe",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/cafe/orders"
+      ],
+      "ui_action": "Mark Preparing order Ready",
+      "backend_operation": "POST /api/staff/cafe/orders/:orderId/mark-ready",
+      "depends_on": [
+        "cafe.orders.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "CAFE_OPERATOR"
+      ]
+    },
+    {
+      "code": "cafe.orders.complete",
+      "display_name": "Complete order",
+      "description": "Record handover of an eligible order.",
+      "module": "cafe",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/cafe/orders"
+      ],
+      "ui_action": "Complete a Ready order",
+      "backend_operation": "POST /api/staff/cafe/orders/:orderId/complete",
+      "depends_on": [
+        "cafe.orders.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "CAFE_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.stock.read",
+      "display_name": "Read stock",
+      "description": "Read stock levels within the operational scope.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/overview",
+        "/staff/inventory/stock"
+      ],
+      "ui_action": "View stock balances and overview totals",
+      "backend_operation": "GET /api/staff/inventory/stock",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.stock.adjust",
+      "display_name": "Adjust stock",
+      "description": "Record an accountable manual stock adjustment.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/stock"
+      ],
+      "ui_action": "Record an authorized, attributable stock adjustment",
+      "backend_operation": "POST /api/staff/inventory/stock/adjustments",
+      "depends_on": [
+        "inventory.stock.read",
+        "inventory.movements.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "controlled",
+      "default_roles": []
+    },
+    {
+      "code": "inventory.movements.read",
+      "display_name": "Read stock movements",
+      "description": "Read scoped stock movement history.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/stock"
+      ],
+      "ui_action": "View stock movement ledger",
+      "backend_operation": "GET /api/staff/inventory/movements",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.alerts.read",
+      "display_name": "Read inventory alerts",
+      "description": "Read stock and expiry alerts.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/alerts"
+      ],
+      "ui_action": "View low-stock and expiry alerts",
+      "backend_operation": "GET /api/staff/inventory/alerts",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.alerts.acknowledge",
+      "display_name": "Acknowledge inventory alert",
+      "description": "Acknowledge an inventory alert without adjusting stock.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/alerts"
+      ],
+      "ui_action": "Acknowledge an alert",
+      "backend_operation": "POST /api/staff/inventory/alerts/:alertId/acknowledge",
+      "depends_on": [
+        "inventory.alerts.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.materials.read",
+      "display_name": "Read raw materials",
+      "description": "Read raw material records.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/materials"
+      ],
+      "ui_action": "View raw materials and reference selectors",
+      "backend_operation": "GET /api/staff/inventory/materials; GET /api/staff/inventory/material-reference-data",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.materials.create",
+      "display_name": "Create raw material",
+      "description": "Create a raw material record.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/materials"
+      ],
+      "ui_action": "Create raw material master data",
+      "backend_operation": "POST /api/staff/inventory/materials",
+      "depends_on": [
+        "inventory.materials.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.materials.update",
+      "display_name": "Update raw material",
+      "description": "Edit a raw material record.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/materials"
+      ],
+      "ui_action": "Update raw material descriptive fields",
+      "backend_operation": "PATCH /api/staff/inventory/materials/:materialId",
+      "depends_on": [
+        "inventory.materials.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.materials.deactivate",
+      "display_name": "Deactivate raw material",
+      "description": "Retire a material after checking recipe and stock references.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/materials"
+      ],
+      "ui_action": "Deactivate material after dependency checks",
+      "backend_operation": "POST /api/staff/inventory/materials/:materialId/deactivate",
+      "depends_on": [
+        "inventory.materials.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "controlled",
+      "default_roles": []
+    },
+    {
+      "code": "inventory.recipes.read",
+      "display_name": "Read recipes",
+      "description": "Read operational recipe and ingredient quantities.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/recipes"
+      ],
+      "ui_action": "View menu-to-ingredient recipes",
+      "backend_operation": "GET /api/staff/inventory/recipes; GET /api/staff/inventory/recipe-menu-references",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.recipes.create",
+      "display_name": "Create recipe",
+      "description": "Create a recipe with its ingredients.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/recipes"
+      ],
+      "ui_action": "Create a recipe using approved menu and ingredient references",
+      "backend_operation": "POST /api/staff/inventory/recipes",
+      "depends_on": [
+        "inventory.recipes.read",
+        "inventory.materials.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.recipes.update",
+      "display_name": "Update recipe",
+      "description": "Edit recipe ingredients and quantities.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/recipes"
+      ],
+      "ui_action": "Update recipe quantities and ingredient references",
+      "backend_operation": "PATCH /api/staff/inventory/recipes/:recipeId",
+      "depends_on": [
+        "inventory.recipes.read",
+        "inventory.materials.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.recipes.deactivate",
+      "display_name": "Deactivate recipe",
+      "description": "Retire a recipe with history preserved.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/recipes"
+      ],
+      "ui_action": "Deactivate a recipe after dependency checks",
+      "backend_operation": "POST /api/staff/inventory/recipes/:recipeId/deactivate",
+      "depends_on": [
+        "inventory.recipes.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "controlled",
+      "default_roles": []
+    },
+    {
+      "code": "inventory.purchases.read",
+      "display_name": "Read purchases",
+      "description": "Read authorized purchase history.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/purchases"
+      ],
+      "ui_action": "View purchase records and line item details",
+      "backend_operation": "GET /api/staff/inventory/purchases; GET /api/staff/inventory/purchases/:purchaseId",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.purchases.record",
+      "display_name": "Record purchase",
+      "description": "Record a purchase and its associated stock movement.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/purchases"
+      ],
+      "ui_action": "Record a purchase and receive inventory",
+      "backend_operation": "POST /api/staff/inventory/purchases",
+      "depends_on": [
+        "inventory.purchases.read",
+        "inventory.materials.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.purchases.correct",
+      "display_name": "Correct purchase",
+      "description": "Record an accountable correction for an existing purchase.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/purchases"
+      ],
+      "ui_action": "Record a reasoned purchase correction",
+      "backend_operation": "POST /api/staff/inventory/purchases/:purchaseId/corrections",
+      "depends_on": [
+        "inventory.purchases.read",
+        "inventory.movements.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "controlled",
+      "default_roles": []
+    },
+    {
+      "code": "inventory.waste.read",
+      "display_name": "Read wastage",
+      "description": "Read authorized waste history.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/wastage"
+      ],
+      "ui_action": "View wastage records",
+      "backend_operation": "GET /api/staff/inventory/wastage",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.waste.record",
+      "display_name": "Record wastage",
+      "description": "Record wastage and its associated stock movement.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/wastage"
+      ],
+      "ui_action": "Record wastage and decrement approved stock",
+      "backend_operation": "POST /api/staff/inventory/wastage",
+      "depends_on": [
+        "inventory.waste.read",
+        "inventory.materials.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "inventory.waste.correct",
+      "display_name": "Correct wastage",
+      "description": "Record an accountable correction for a waste movement.",
+      "module": "inventory",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/wastage"
+      ],
+      "ui_action": "Record a reasoned wastage correction",
+      "backend_operation": "POST /api/staff/inventory/wastage/:wastageId/corrections",
+      "depends_on": [
+        "inventory.waste.read",
+        "inventory.movements.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "controlled",
+      "default_roles": []
+    },
+    {
+      "code": "operations.cafe_reports.read",
+      "display_name": "Read Café operations reports",
+      "description": "Read scoped queue and workload metrics.",
+      "module": "operations",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/cafe/overview",
+        "/staff/cafe/reports"
+      ],
+      "ui_action": "View order stats, operational sales summaries, popular items and preparation performance",
+      "backend_operation": "GET /api/staff/cafe/reports",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "CAFE_OPERATOR"
+      ]
+    },
+    {
+      "code": "operations.cafe_reports.export",
+      "display_name": "Export Café operations reports",
+      "description": "Export approved operational datasets.",
+      "module": "operations",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/cafe/reports"
+      ],
+      "ui_action": "Export scoped operational Café reports",
+      "backend_operation": "GET /api/staff/cafe/reports/export",
+      "depends_on": [
+        "operations.cafe_reports.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "optional",
+      "default_roles": []
+    },
+    {
+      "code": "operations.inventory_reports.read",
+      "display_name": "Read inventory operations reports",
+      "description": "Read scoped stock, usage, purchases and waste reports.",
+      "module": "operations",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/reports"
+      ],
+      "ui_action": "View operational inventory reports",
+      "backend_operation": "GET /api/staff/inventory/reports",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "standard",
+      "default_roles": [
+        "INVENTORY_OPERATOR"
+      ]
+    },
+    {
+      "code": "operations.inventory_reports.export",
+      "display_name": "Export inventory operations reports",
+      "description": "Export approved inventory operational datasets.",
+      "module": "operations",
+      "classification": "operational",
+      "is_operationally_assignable": true,
+      "routes": [
+        "/staff/inventory/reports"
+      ],
+      "ui_action": "Export scoped operational inventory reports",
+      "backend_operation": "GET /api/staff/inventory/reports/export",
+      "depends_on": [
+        "operations.inventory_reports.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "optional",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_menu.read",
+      "display_name": "Read Admin catalogue",
+      "description": "Read Admin menu item records.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/cafe/menu"
+      ],
+      "ui_action": "View full menu catalogue and item details",
+      "backend_operation": "GET /api/cafe/admin/items; GET /api/cafe/admin/items/:itemId",
+      "depends_on": [],
+      "implementation": "legacy_admin_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_menu.create",
+      "display_name": "Create menu item",
+      "description": "Create a menu item in the Admin catalogue.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/cafe/menu"
+      ],
+      "ui_action": "Create menu item",
+      "backend_operation": "POST /api/cafe/admin/items",
+      "depends_on": [
+        "admin.cafe_menu.read"
+      ],
+      "implementation": "legacy_admin_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_menu.update",
+      "display_name": "Update menu item",
+      "description": "Edit Admin catalogue fields including price.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/cafe/menu"
+      ],
+      "ui_action": "Edit menu item, price, image and category",
+      "backend_operation": "PATCH /api/cafe/admin/items/:itemId",
+      "depends_on": [
+        "admin.cafe_menu.read"
+      ],
+      "implementation": "legacy_admin_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_menu.remove",
+      "display_name": "Remove menu item",
+      "description": "Remove an item from the Admin catalogue.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/cafe/menu"
+      ],
+      "ui_action": "Remove menu item",
+      "backend_operation": "DELETE /api/cafe/admin/items/:itemId",
+      "depends_on": [
+        "admin.cafe_menu.read"
+      ],
+      "implementation": "legacy_admin_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_menu.set_availability",
+      "display_name": "Set Admin menu availability",
+      "description": "Change catalogue availability through the verified Admin route.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/cafe/menu"
+      ],
+      "ui_action": "Change availability from Admin catalogue",
+      "backend_operation": "PATCH /api/cafe/admin/items/:itemId/availability",
+      "depends_on": [
+        "admin.cafe_menu.read"
+      ],
+      "implementation": "legacy_admin_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_categories.read",
+      "display_name": "Read Admin categories",
+      "description": "Read Admin category records.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/cafe/categories"
+      ],
+      "ui_action": "View all Café categories",
+      "backend_operation": "GET /api/cafe/admin/categories",
+      "depends_on": [],
+      "implementation": "legacy_admin_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_categories.create",
+      "display_name": "Create category",
+      "description": "Create a catalogue category.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/cafe/categories"
+      ],
+      "ui_action": "Create Café category",
+      "backend_operation": "POST /api/cafe/admin/categories",
+      "depends_on": [
+        "admin.cafe_categories.read"
+      ],
+      "implementation": "legacy_admin_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_categories.update",
+      "display_name": "Update category",
+      "description": "Edit category details.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/cafe/categories"
+      ],
+      "ui_action": "Edit Café category",
+      "backend_operation": "PATCH /api/cafe/admin/categories/:categoryId",
+      "depends_on": [
+        "admin.cafe_categories.read"
+      ],
+      "implementation": "legacy_admin_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_categories.set_active",
+      "display_name": "Activate or deactivate category",
+      "description": "Change the category's active state.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/cafe/categories"
+      ],
+      "ui_action": "Set Café category active status",
+      "backend_operation": "PATCH /api/cafe/admin/categories/:categoryId/active",
+      "depends_on": [
+        "admin.cafe_categories.read"
+      ],
+      "implementation": "legacy_admin_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_categories.remove",
+      "display_name": "Remove category",
+      "description": "Remove a category after reference checks.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/cafe/categories"
+      ],
+      "ui_action": "Remove Café category",
+      "backend_operation": "DELETE /api/cafe/admin/categories/:categoryId",
+      "depends_on": [
+        "admin.cafe_categories.read"
+      ],
+      "implementation": "legacy_admin_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.bookings.read",
+      "display_name": "Read Admin booking reports",
+      "description": "Read business-wide booking records and reports.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/bookings"
+      ],
+      "ui_action": "View booking list, details, calendar and summary",
+      "backend_operation": "GET /api/admin/bookings; GET /api/admin/bookings/:bookingId; GET /api/admin/bookings/calendar; GET /api/admin/bookings/summary",
+      "depends_on": [],
+      "implementation": "legacy_admin_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.bookings.export",
+      "display_name": "Export Admin booking reports",
+      "description": "Preview or export business-wide booking data.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/bookings"
+      ],
+      "ui_action": "Preview or export booking data",
+      "backend_operation": "GET /api/admin/bookings/export/preview; GET /api/admin/bookings/export.csv",
+      "depends_on": [
+        "admin.bookings.read"
+      ],
+      "implementation": "legacy_admin_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_sales.read",
+      "display_name": "Read Café sales and margin reports",
+      "description": "Read business-wide Café sales data and margins.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/reports/cafe"
+      ],
+      "ui_action": "View protected Café sales analysis",
+      "backend_operation": "Service operation: query protected Café sales report",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_sales.export",
+      "display_name": "Export Café sales and margin reports",
+      "description": "Export business-wide Café sales or margin data.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/reports/cafe"
+      ],
+      "ui_action": "Export protected Café sales data",
+      "backend_operation": "Service operation: export protected Café sales report",
+      "depends_on": [
+        "admin.cafe_sales.read"
+      ],
+      "implementation": "planned_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.staff_accounts.manage",
+      "display_name": "Manage staff accounts",
+      "description": "Administer staff provisioning, suspension and session revocation.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/staff"
+      ],
+      "ui_action": "List, create, update, suspend and deactivate operational accounts; view their effective permissions",
+      "backend_operation": "GET /api/admin/staff; POST /api/admin/staff; GET /api/admin/staff/:staffId; PATCH /api/admin/staff/:staffId; POST /api/admin/staff/:staffId/status; GET /api/admin/staff/:staffId/effective-permissions",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.roles.manage",
+      "display_name": "Manage operational roles",
+      "description": "Create, edit, deactivate and assign operational roles.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/roles"
+      ],
+      "ui_action": "Create and edit operational roles and permissions; add or remove role assignments",
+      "backend_operation": "GET /api/admin/roles; GET /api/admin/permissions; POST /api/admin/roles; PATCH /api/admin/roles/:roleId; PUT /api/admin/roles/:roleId/permissions; PUT /api/admin/staff/:staffId/roles/:roleId; DELETE /api/admin/staff/:staffId/roles/:roleId",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.admin_membership.manage",
+      "display_name": "Manage protected Admin membership",
+      "description": "Use the separate protected workflow for Admin membership changes.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/staff"
+      ],
+      "ui_action": "Review or change protected Admin membership via separate approval",
+      "backend_operation": "Service operation: protected Admin lifecycle workflow with last-eligible-Admin guard",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "admin.audit_logs.read",
+      "display_name": "Read staff administration audit logs",
+      "description": "Read protected role and account events.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/audit-logs"
+      ],
+      "ui_action": "View authorized audit events",
+      "backend_operation": "GET /api/admin/audit-logs",
+      "depends_on": [],
+      "implementation": "planned_api",
+      "grant_policy": "admin_only",
+      "default_roles": []
+    },
+    {
+      "code": "cafe.pos_payments.record",
+      "display_name": "Record POS payment",
+      "description": "Record an approved initial tender against a server-priced walk-in checkout.",
+      "module": "cafe",
+      "classification": "operational",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/staff/cafe/pos"
+      ],
+      "ui_action": "Record approved tender against the walk-in checkout and calculate cash change",
+      "backend_operation": "POST /api/staff/cafe/pos/orders/:orderId/payment",
+      "depends_on": [
+        "cafe.orders.create_walk_in"
+      ],
+      "implementation": "policy_pending",
+      "grant_policy": "policy",
+      "default_roles": []
+    },
+    {
+      "code": "cafe.receipts.read",
+      "display_name": "View POS receipt",
+      "description": "Read an issued receipt limited to an authorized order.",
+      "module": "cafe",
+      "classification": "operational",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/staff/cafe/pos",
+        "/staff/cafe/history"
+      ],
+      "ui_action": "View the immutable receipt for an authorized order",
+      "backend_operation": "GET /api/staff/cafe/orders/:orderId/receipt",
+      "depends_on": [
+        "cafe.orders.read"
+      ],
+      "implementation": "policy_pending",
+      "grant_policy": "policy",
+      "default_roles": []
+    },
+    {
+      "code": "cafe.receipts.reprint",
+      "display_name": "Reprint POS receipt",
+      "description": "Produce an audited copy of an issued, immutable receipt.",
+      "module": "cafe",
+      "classification": "operational",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/staff/cafe/pos",
+        "/staff/cafe/history"
+      ],
+      "ui_action": "Request a reprint with an audit event",
+      "backend_operation": "POST /api/staff/cafe/orders/:orderId/receipt/reprints",
+      "depends_on": [
+        "cafe.receipts.read"
+      ],
+      "implementation": "policy_pending",
+      "grant_policy": "policy",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_orders.cancel",
+      "display_name": "Cancel Café order",
+      "description": "Record a protected exceptional cancellation and inventory disposition.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/orders"
+      ],
+      "ui_action": "Approve exceptional cancellation with reason and stock disposition",
+      "backend_operation": "POST /api/admin/cafe/orders/:orderId/cancel",
+      "depends_on": [],
+      "implementation": "policy_pending",
+      "grant_policy": "policy",
+      "default_roles": []
+    },
+    {
+      "code": "admin.cafe_refunds.refund",
+      "display_name": "Refund Café payment",
+      "description": "Authorize an audited refund against an original settled payment.",
+      "module": "admin",
+      "classification": "protected_admin",
+      "is_operationally_assignable": false,
+      "routes": [
+        "/admin/orders"
+      ],
+      "ui_action": "Approve and initiate a scoped refund against the original payment",
+      "backend_operation": "POST /api/admin/cafe/orders/:orderId/refunds",
+      "depends_on": [],
+      "implementation": "policy_pending",
+      "grant_policy": "policy",
+      "default_roles": []
+    }
+  ]
+}

@@ -2,8 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { connectTestDatabase } = require('./testDatabaseSafety');
-const bookingRepository = require('../src/repositories/bookingRepository');
-const bookingService = require('../src/services/bookingService');
+const bookingRepository = require('../src/modules/booking/repositories/bookingRepository');
+const bookingService = require('../src/modules/booking/services/bookingService');
 
 const TEST_NAME_PREFIX = 'fitpod_stage2_it_';
 const TEST_APPLICATION_NAME = 'fitpod-stage2-booking-it';

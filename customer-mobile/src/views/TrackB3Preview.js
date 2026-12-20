@@ -33,8 +33,6 @@ export function createPreviewAuth(scenario = 'Success') {
   return createNativeAndroidSocialAuth({
     platform: 'android',
     googleClientId: 'fixture.apps.googleusercontent.com',
-    facebookAppId: '1',
-    facebookClientToken: 'fixture-client-token',
     bridge: {
       providerAuthAllowed: () => true,
       async signInGoogle(nonce) {

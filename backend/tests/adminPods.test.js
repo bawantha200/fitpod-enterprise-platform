@@ -1,10 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { validationResult } = require('express-validator');
-const { createPodRepository } = require('../src/repositories/podRepository');
-const { createAdminPodService } = require('../src/services/adminPodService');
-const { createAdminPodController } = require('../src/controllers/adminPodController');
-const { validatePodId, validateCreatePod, validateUpdatePod, rejectUnsupportedFields } = require('../src/validators/adminPodValidators');
+const { createPodRepository } = require('../src/modules/booking/repositories/podRepository');
+const { createAdminPodService } = require('../src/modules/booking/services/adminPodService');
+const { createAdminPodController } = require('../src/modules/booking/controllers/adminPodController');
+const { validatePodId, validateCreatePod, validateUpdatePod, rejectUnsupportedFields } = require('../src/modules/booking/validators/adminPodValidators');
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const row = (overrides = {}) => ({
