@@ -274,7 +274,7 @@ const ServicesPage = () => {
               {content?.closingCta?.headingLine2 || 'WAITING.'}
             </h2>
 
-            <Link to="/customer/login" className={buttonPrimary}>
+            <Link to="/login" className={buttonPrimary}>
               {content?.closingCta?.buttonLabel || 'Book Your Pod'}
               <ArrowUpRight size={16} />
             </Link>

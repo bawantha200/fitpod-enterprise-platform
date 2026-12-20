@@ -21,7 +21,9 @@ const LoginPage = () => {
       authService.saveSession(session.token, session.user);
 
       const requestedPath = new URLSearchParams(location.search).get('next');
-      const nextPath = requestedPath?.startsWith('/') && !requestedPath.startsWith('//')
+      const nextPath = requestedPath?.startsWith('/') && !/[\\\p{Cc}]/u.test(requestedPath)
+        && !requestedPath.startsWith('//')
+        && !new URL(requestedPath, window.location.origin).pathname.startsWith('//')
         ? requestedPath
         : '/wallet';
       navigate(nextPath, { replace: true });

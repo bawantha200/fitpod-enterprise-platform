@@ -1,4 +1,4 @@
-import { Route } from 'react-router-dom';
+import { Navigate, Route, useLocation } from 'react-router-dom';
 import HomePage from '../customer/features/website/views/pages/HomePage';
 import AboutUsPage from '../customer/features/website/views/pages/AboutUsPage';
 import ServicesPage from '../customer/features/website/views/pages/ServicesPage';
@@ -11,6 +11,11 @@ import WalletPage from '../customer/features/wallet/views/pages/WalletPage';
 import LoginPage from '../customer/auth/LoginPage';
 import CustomerLayout from '../customer/layout/CustomerLayout';
 import { CustomerWebsiteContentBoundary } from '../customer/features/website/viewmodels/WebsiteContentProvider';
+
+function LegacyCustomerLogin() {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: '/login', search, hash }} replace />;
+}
 
 export function getCustomerRoutes() {
   return (
@@ -26,6 +31,7 @@ export function getCustomerRoutes() {
       <Route path="/cafe-order/*" element={<CafeCustomerRoutes />} />
       <Route path="/wallet" element={<WalletPage />} />
     </Route>
+    <Route path="/customer/login" element={<LegacyCustomerLogin />} />
     <Route path="/login" element={<LoginPage />} />
 
     </Route>

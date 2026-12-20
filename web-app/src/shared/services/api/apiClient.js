@@ -1,7 +1,7 @@
 import axios from 'axios';
 
-const configuredBaseUrl = import.meta.env.VITE_API_URL
-  || import.meta.env.VITE_API_BASE_URL
+const configuredBaseUrl = import.meta.env?.PROD ? '/api' : import.meta.env?.VITE_API_URL
+  || import.meta.env?.VITE_API_BASE_URL
   || 'http://localhost:5000/api';
 const normalizedBaseUrl = configuredBaseUrl.replace(/\/+$/, '');
 const apiBaseUrl = normalizedBaseUrl.endsWith('/api')

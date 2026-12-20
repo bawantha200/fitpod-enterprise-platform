@@ -254,21 +254,21 @@ export const customerPageWarnings = {
     concept: 'Confirm the company, facility, smart-access, and session claims before publication.',
     missionVision: 'Mission and vision statements require company approval. Both cards, their icons, and order are fixed.',
     cafePromotion: 'Cafe offerings require business confirmation. The CTA route stays fixed at /cafe.',
-    closingCta: 'The CTA route is application-controlled at /customer/login, which is not declared in App.jsx.',
+    closingCta: 'The CTA route is application-controlled at /login.',
   },
   'our-pod': {
     hero: 'Facility, equipment, and access claims require confirmation. This editor does not manage pod records.',
     stepInside: 'Verify that images and captions match current facilities.',
     equipmentFeatures: 'Marketing content only. Actual equipment inventory belongs to Pod Management.',
-    builtAroundYou: 'Facility, access, and cleaning-buffer claims require confirmation. CTA route remains /customer/login (currently undeclared).',
-    closingCta: 'CTA route remains /customer/login (currently undeclared); this editor does not alter booking behavior.',
+    builtAroundYou: 'Facility, access, and cleaning-buffer claims require confirmation. CTA route remains /login.',
+    closingCta: 'CTA route remains /login; this editor does not alter booking behavior.',
   },
   services: {
     hero: 'Technology and booking claims require business confirmation.',
     podRental: 'The fixed “60-minute” session policy is application-controlled; editable copy around it does not change booking policy.',
     connectedExperience: 'Secure-entry and booking claims require business confirmation.',
     bookingProcess: 'These are informational copy only. Session duration, buffer, booking rules, availability, and access behavior are controlled elsewhere.',
-    closingCta: 'CTA route remains /customer/login (currently undeclared).',
+    closingCta: 'CTA route remains /login.',
   },
   cafe: { hero: 'Cafe marketing copy only. Product examples, prices, availability, and ordering data are excluded.', menuIntroduction: 'The visible menu content is explicitly sample data and is not edited here.', cafeExperience: 'Marketing claims require business confirmation; the in-page menu scroll remains fixed.', closingCta: 'The in-page menu scroll action remains fixed.' },
   faq: { questions: 'Business review is required before publication. Filtering, category membership, item count, ordering, and accordion behavior remain fixed.', contactCta: 'The destination remains /contact.' },
@@ -279,9 +279,9 @@ export const customerPageWarnings = {
 };
 
 export const customerPageDestinations = {
-  about: { hero: '/our-pod', cafePromotion: '/cafe', closingCta: '/customer/login' },
-  'our-pod': { builtAroundYou: '/customer/login', closingCta: '/customer/login' },
-  services: { closingCta: '/customer/login' },
+  about: { hero: '/our-pod', cafePromotion: '/cafe', closingCta: '/login' },
+  'our-pod': { builtAroundYou: '/login', closingCta: '/login' },
+  services: { closingCta: '/login' },
   faq: { contactCta: '/contact' },
   contact: { faqCta: '/faq' },
   cafe: { cafeExperience: '#menu', closingCta: '#menu' },

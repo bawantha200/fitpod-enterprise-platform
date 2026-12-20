@@ -21,7 +21,8 @@ export function portalError(error) {
 }
 
 function apiRoot(configuredUrl, origin) {
-  const value = configuredUrl || '/api';
+  const value = import.meta.env?.PROD ? '/api'
+    : (configuredUrl ?? (import.meta.env?.VITE_API_URL || import.meta.env?.VITE_API_BASE_URL)) || '/api';
   if (typeof value !== 'string' || !/^(?:https?:\/\/|\/(?!\/))/i.test(value) || value.includes('\\')) {
     throw new PortalApiError('configuration');
   }
@@ -45,7 +46,7 @@ function retryTime(headers, now) {
 }
 
 export function createPortalTransport(portal, {
-  configuredUrl = import.meta.env?.VITE_API_URL || import.meta.env?.VITE_API_BASE_URL,
+  configuredUrl,
   origin = globalThis.location?.origin,
   adapter = 'fetch',
   persistentAdmin = false,

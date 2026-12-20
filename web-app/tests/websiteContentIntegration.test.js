@@ -161,7 +161,8 @@ test('customer pages retain existing default copy and fixed routes when no conte
   });
   const home = renderPage(pages[0], {});
   assert.match(home, /YOUR SPACE\./);
-  assert.match(home, /href="\/customer\/login"/);
+  assert.match(home, /href="\/login"/);
+  assert.doesNotMatch(home, /href="\/customer\/login"/);
   const cafe = renderPage(pages[4], {});
   assert.match(cafe, /Green Energy/);
   assert.match(cafe, /All Drinks/);
