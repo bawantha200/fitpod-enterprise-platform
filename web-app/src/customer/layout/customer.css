@@ -1,0 +1,153 @@
+@font-face {
+  font-family: 'Customer Inter';
+  src: url('/fonts/inter-latin.woff2') format('woff2');
+  font-weight: 400 900;
+  font-display: optional;
+}
+html[data-customer] { scrollbar-gutter: stable }
+.customer-login, .cp-wide { font-family: 'Customer Inter', sans-serif }
+.customer-login { min-height: 100svh }
+@media (pointer: coarse) {
+  .customer-login input { font-size: 16px }
+}
+.cp-money p[role=status] { min-height: clamp(36px,3.75vw,57px) }
+.cp-plan fieldset p[role=status] { min-height: 38px }
+.cp-grid #bookings p[role=status] { min-height: 113px }
+
+.customer-shell {
+  --rail: 224px;
+  --lime: #b6ff00;
+  --line: 1px solid #303030;
+  background: black;
+  color: white;
+  min-height: 100dvh;
+  overflow-wrap: anywhere;
+  color-scheme: dark;
+}
+.customer-shell.compact { --rail: 76px }
+.customer-shell button { cursor: pointer; border-radius: 8px }
+.cp-wide nav {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 20;
+  width: var(--rail);
+  background: #101010;
+  border-right: var(--line);
+  display: flex;
+  flex-direction: column;
+  padding: 0 12px 18px;
+  gap: 6px;
+  overflow: auto;
+}
+.cp-wide nav > * {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px;
+  border-radius: 8px;
+  color: #aaa;
+  font-size: 14px;
+  font-weight: 600;
+}
+.cp-wide nav > :last-child { margin-top: auto }
+.cp-wide nav > :hover, .cp-wide nav [aria-current] { background: #242a17; color: var(--lime) }
+.cp-wide nav .cp-brand {
+  gap: 0;
+  min-height: 76px;
+  font-size: 25px;
+  font-weight: 900;
+  letter-spacing: -.06em;
+  color: var(--lime);
+}
+
+.cp-body { margin-left: var(--rail) }
+.cp-bar {
+  height: 76px;
+  border-bottom: var(--line);
+  display: flex;
+  align-items: center;
+  padding: 0 4%;
+  gap: 20px;
+}
+.cp-bar > :is(button,a) { display: grid; place-items: center; min-width: 36px; min-height: 36px }
+
+.cp-bar .cp-avatar { border-radius: 50%; color: black; background: var(--lime); font-weight: 800 }
+.cp-content { max-width: 1280px; margin: auto; padding: 32px 4% 60px }
+.cp-home h1 { font-size: clamp(26px,3vw,38px); font-weight: 800; letter-spacing: -.045em; margin-bottom: 24px }
+.cp-home h1 span, .cp-card h2 svg, .cp-card :is(button,a) { color: var(--lime) }
+.cp-grid, .cp-summaries { display: grid; gap: 18px; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr) }
+.cp-summaries { margin-top: 18px; grid-template-columns: repeat(3,minmax(0,1fr)) }
+.cp-card {
+  padding: clamp(18px,2vw,28px);
+  background: #171717;
+  border: var(--line);
+  border-radius: 14px;
+  font-size: 14px;
+  min-width: 0;
+  color: white;
+}
+dialog.cp-card { width: min(380px,92vw); margin: auto }
+dialog.cp-card::backdrop { background: #000b }
+.cp-card :is(h2,a,button) { display: inline-flex; align-items: center; gap: 8px; font-weight: 600 }
+.cp-card h2 { display: flex; margin-bottom: 20px; font-size: 17px; letter-spacing: -.025em }
+.cp-card p, .cp-plan :is(label,legend) { color: #a0a0a0; font-size: 13px }
+.cp-card :is(a,button):hover { text-decoration: underline }
+.cp-plan { grid-row: span 2 }
+.cp-plan input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 6px 0 18px;
+  border-radius: 8px;
+  padding: 10px;
+  border: var(--line);
+  background: #202020;
+  color: white;
+}
+.cp-plan fieldset button { padding: 9px 11px; background: #202020; border: var(--line); color: white; font-size: 12px }
+.cp-plan fieldset { margin-bottom: 18px; min-width: 0 }
+.cp-plan legend { margin-bottom: 8px }
+.cp-plan button[aria-pressed=true] { background: var(--lime); color: black }
+.cp-clock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3%;
+  padding: 10px;
+  margin: 6px 0 16px;
+  background: #0c0c0c;
+  font-weight: 800;
+  font-size: 24px;
+  border-radius: 12px;
+}
+.cp-drum {
+  width: 26%;
+  max-width: 98px;
+  display: grid;
+  background: linear-gradient(#111,#303030 49%,#111 50%,#292929 52%,#111);
+  border-radius: 10px;
+  border: var(--line);
+}
+.cp-drum button { justify-content: center; min-height: 34px; color: #aaa }
+.cp-drum select { appearance: none; text-align: center; font-size: clamp(22px,3vw,36px); font-variant-numeric: tabular-nums; cursor: pointer }
+.cp-drum option { background: #202020; font-size: 16px }
+.cp-drum:last-child select { color: var(--lime) }
+.cp-money {
+  background: repeating-radial-gradient(circle at 110% 115%,transparent 0 15px,#0001 16px 17px),var(--lime);
+  color: black;
+  display: grid;
+  align-content: space-between;
+  gap: 16px;
+}
+.cp-money :is(a,p,button,h2 svg) { color: black }
+.cp-money strong { font-size: clamp(24px,2.5vw,38px); letter-spacing: -.05em }
+.cp-card.cp-money a { justify-self: start; background: black; color: white; padding: 10px 14px; border-radius: 8px }
+.portal-wallet :is(input,select) { min-width: 0; max-width: 100% }
+@media (min-width: 1024px) {
+  .cp-wide.compact nav span { display: none }
+}
+@media (max-width: 1023px) {
+  .customer-shell { --rail: 76px }
+  .cp-wide nav span, .cp-bar .cp-toggle { display: none }
+  .cp-summaries { grid-template-columns: repeat(2,minmax(0,1fr)) }
+}

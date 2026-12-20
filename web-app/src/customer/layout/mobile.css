@@ -1,0 +1,253 @@
+.cp-phone {
+  --bottom: calc(63px + env(safe-area-inset-bottom, 0px));
+  --pad: 20px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  font: 14px/1.4 system-ui, sans-serif;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+.cp-phone:has(.phone-wallet) { --pad: 24px }
+.cp-phone .cp-body { margin: auto; max-width: 580px }
+.cp-phone .cp-content { padding: 0 var(--pad) calc(30px + var(--bottom)) }
+.cp-phone .cp-summaries { grid-template-columns: minmax(0,1fr) }
+.cp-phone :is(a,button):active { opacity: .8 }
+.cp-phone svg { flex-shrink: 0 }
+.phone-header, .phone-tabs {
+  display: flex;
+  align-items: center;
+  background: black;
+}
+.phone-header { padding: 14px var(--pad) 22px; gap: 8px }
+.cp-phone:has(.phone-wallet) .phone-header { padding-bottom: 34px; gap: 12px }
+.phone-brand { font-size: 28px; font-weight: 800; letter-spacing: -.7px; margin-right: auto }
+.phone-brand span { color: var(--lime) }
+.phone-header > :not(.phone-brand) {
+  background: #171717;
+  border: var(--line);
+  box-shadow: 0 0 0 2px black inset;
+  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+.phone-header svg, .phone-tabs svg { width: 21px; height: 21px; stroke-width: 1.8 }
+.phone-tabs {
+  position: fixed;
+  inset: auto 0 0;
+  border-top: var(--line);
+  height: var(--bottom);
+  z-index: 30;
+  padding: 0 calc(4px + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(4px + env(safe-area-inset-left));
+}
+.phone-tabs > * {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  height: 62px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 10px;
+  color: white;
+}
+.phone-tabs :is([aria-current],[aria-pressed=true]) { font-weight: 600; color: var(--lime) }
+.phone-tabs span { border-radius: 50%; background: var(--lime); color: black; padding: 10px }
+.phone-tabs span svg { width: 24px; height: 24px; stroke-width: 2.4 }
+.phone-welcome, .phone-home h2, .phone-pod > div, .phone-price, .phone-wallet h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.phone-welcome { color: #a0a0a0; margin-bottom: 20px }
+.phone-welcome h1 { color: white; font-size: 22px; font-weight: 700; margin-top: 4px; line-height: 1.2 }
+.phone-welcome strong {
+  flex: none;
+  font-size: 8px;
+  letter-spacing: .4px;
+  color: var(--lime);
+  border: var(--line);
+  border-radius: 99px;
+  background: #171717;
+  padding: 8px 12px;
+}
+.phone-hero {
+  position: relative;
+  display: flex;
+  align-items: end;
+  background: #121212;
+  height: 155px;
+  margin-bottom: 20px;
+  padding: 20px;
+  border-radius: 16px;
+}
+.phone-hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .5; border-radius: inherit }
+.phone-hero strong { position: relative; max-width: 230px; font-size: 23px; font-weight: 800; line-height: 1.23 }
+.phone-hero strong::after { content: ''; display: block; width: 40px; height: 4px; border-radius: 10px; margin-top: 12px; background: var(--lime) }
+.phone-home h2, .phone-wallet h2 { font-size: 18px; font-weight: 700; line-height: 28px; margin-bottom: 16px }
+.phone-home :is(h2 svg,h2 a,.phone-help svg), .phone-pod strong, .phone-clock b, .phone-price b { color: var(--lime) }
+.phone-home h2 a { font-size: 10px; padding-block: 8px }
+.phone-home p { font-size: 12px; line-height: 16px; margin-top: 8px; color: #a0a0a0 }
+.phone-pod { margin-bottom: 24px }
+.phone-pod h2 { justify-content: start; margin: 0 }
+.phone-pod > div { margin-top: 12px; font-size: 10px; color: #999; text-align: right }
+.phone-pod strong { font-size: 16px; line-height: 24px; text-align: left }
+.phone-panel, .phone-snack { display: block; background: #171717; border: var(--line); border-radius: 16px; padding: 16px; margin-bottom: 28px }
+.phone-panel > button:not(.phone-pay), .phone-panel p button { color: var(--lime); min-height: 44px }
+.phone-panel h2 { margin-bottom: 20px }
+.phone-panel > button.phone-date { display: block; text-align: left; width: 100%; font-size: 12px; color: #a0a0a0 }
+.phone-date > span {
+  display: flex;
+  justify-content: space-between;
+  position: relative;
+  align-items: center;
+  background: #222;
+  color: white;
+  border: var(--line);
+  border-radius: 12px;
+  padding: 0 12px;
+  height: 48px;
+  margin-top: 8px;
+}
+.phone-date svg { color: #a0a0a0 }
+.phone-calendar {
+  display: grid;
+  grid-template-columns: repeat(7,minmax(0,1fr));
+  padding: clamp(5px,2vw,14px);
+  margin-top: 20px;
+  border: var(--line);
+  border-radius: 16px;
+  text-align: center;
+}
+.phone-calendar > div { display: flex; align-items: center; justify-content: space-between; grid-column: 1 / -1; margin-bottom: 20px }
+.phone-calendar > div button { color: var(--lime); background: #252525; width: 44px }
+.phone-calendar > span { color: #999; font-size: 10px; font-weight: 700; margin-bottom: 10px }
+.phone-calendar button { display: grid; place-items: center; font-size: 13px }
+.phone-calendar button span { display: grid; place-items: center; width: min(36px,100%); aspect-ratio: 1; border-radius: 50% }
+.phone-calendar button:disabled { color: #777 }
+.phone-calendar [aria-current] span { border: 1px solid var(--lime) }
+.phone-calendar [aria-pressed=true] span { background: var(--lime); color: black }
+.phone-clock { margin: 20px 0 16px; border-radius: 12px; background: black; padding: 12px 12px 0; font-size: 11px; font-weight: 600; color: #a0a6a9 }
+.phone-clock b { font-size: 14px }
+.phone-clock button { min-height: 44px; color: #f87171 }
+.phone-roller { flex: 1; min-width: 0; text-align: center; font-size: 10px; letter-spacing: 1.3px; font-weight: 700 }
+.phone-roller > div {
+  margin-top: 7px;
+  height: 147px;
+  background: linear-gradient(black,#161819 36%,#202324 49%,#141617 72%,black);
+  letter-spacing: normal;
+}
+.phone-roller [role=listbox] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  padding-block: 49px;
+  mask-image: linear-gradient(transparent,black 33%,black 67%,transparent);
+}
+.phone-roller [role=option] {
+  height: 49px;
+  line-height: 49px;
+  scroll-snap-align: center;
+  color: #d5d9dc;
+  cursor: pointer;
+  font-size: clamp(18px,6vw,24px);
+  font-variant-numeric: tabular-nums;
+  transform: perspective(680px) rotateX(34deg) scale(.94);
+}
+.phone-roller [aria-selected=true] { color: var(--lime); transform: none }
+.phone-roller small { font-size: 10px }
+.roller-empty { display: grid; place-items: center; padding-inline: 8px; font-size: 11px }
+.phone-types { display: flex; gap: 8px }
+.phone-types button { flex: 1; background: #222; border: var(--line); font-size: 12px; min-height: 44px; font-weight: 600 }
+.phone-types button[aria-pressed=true] { background: var(--lime); color: black }
+.phone-price { border-top: var(--line); margin-top: 20px; padding-top: 16px; font-size: 12px }
+.phone-price b { font-size: 18px }
+.phone-panel .phone-pay, .phone-wallet .phone-add, .phone-outline {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  background: #555;
+  color: black;
+  font-weight: 700;
+  margin-top: 20px;
+  border-radius: 12px;
+}
+.phone-panel .phone-pay { cursor: default }
+.phone-outline { min-height: 44px; font-size: 12px; background: transparent; color: var(--lime); border: 1px solid; border-radius: 8px; margin-top: 16px }
+.phone-snack { flex: 1; border-radius: 12px; padding: 12px; font-size: 12px; font-weight: 600 }
+.phone-snack span { display: grid; place-items: center; background: #252525; border-radius: 8px; height: 96px; color: var(--lime); margin-bottom: 12px }
+.phone-help { display: flex; align-items: center; gap: 12px }
+.phone-help > svg:first-child { background: #252525; border-radius: 50%; padding: 11px; width: 44px; height: 44px }
+.phone-wallet h1 { font-weight: 800; font-size: 32px; line-height: 1.2 }
+.phone-wallet > p { margin: 8px 0 24px; color: #9ca3af }
+.phone-balance { padding: 24px; background: var(--lime); border-radius: 24px; color: black }
+.phone-balance h2 { font-size: 12px; letter-spacing: 2px; line-height: 22px; margin-bottom: 24px }
+.phone-balance strong { font-size: clamp(28px,9vw,36px); display: block; font-weight: 800; line-height: 1.2 }
+.phone-balance strong.unavailable { font-size: clamp(18px,5vw,24px); line-height: clamp(33.6px,10.8vw,43.2px) }
+.phone-balance small { display: block; margin-top: 8px; color: #0009; font-weight: 500 }
+.phone-wallet > [role] { margin: 16px 0 0; font-size: 12px }
+.phone-wallet .phone-add { min-height: 56px; background: white; border-radius: 16px; font-size: 16px }
+.phone-wallet > h2 { margin-top: 28px; margin-bottom: 8px }
+.phone-wallet h2 button, .phone-wallet footer button { font-size: 14px; font-weight: 600; color: var(--lime); min-height: 44px }
+.phone-recent { padding: 16px; background: #111; border: 1px solid #262626; border-radius: 20px }
+.phone-recent > p { text-align: center; padding-block: 32px; color: #9ca3af }
+.phone-recent article { display: grid; grid-template-columns: 44px minmax(0,1fr) minmax(0,36%); gap: 8px; align-items: center }
+.phone-recent article + article { border-top: var(--line); margin-top: 16px; padding-top: 16px }
+.phone-recent svg { background: #222; padding: 12px; border-radius: 50%; width: 44px; height: 44px }
+.phone-recent .credit { color: var(--lime) }
+.phone-recent article > p { grid-column: 2 / -1 }
+.phone-recent article p, .phone-wallet footer { color: #90959e; font-size: 12px }
+.phone-wallet footer { text-align: center; margin-top: 20px }
+.money-sheet {
+  margin: auto auto 0;
+  background: #111;
+  color: white;
+  width: min(100%,580px);
+  max-width: 100%;
+  border-radius: 30px 30px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.money-sheet::backdrop { background: #000b }
+.money-sheet > div { padding: 20px }
+.money-sheet > div::before { content: ''; display: block; margin: auto auto 24px; width: 48px; height: 6px; background: #555; border-radius: 4px }
+.money-sheet section { padding: 0; border: 0; background: transparent }
+.money-sheet section > div:first-child > div:last-child { display: none }
+.money-sheet button[aria-label] { min-height: 44px; min-width: 44px; display: grid; place-items: center }
+.cp-phone :is(input,select) { font-size: 16px; min-width: 0; max-width: 100% }
+.customer-shell :is(.money-sheet,[role=dialog]) { max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain }
+.cp-phone:has(input:focus) .phone-tabs { display: none }
+@media (max-width: 359px) {
+  .phone-welcome strong { max-width: 98px; text-align: center }
+  .phone-wallet > h2 { font-size: 16px }
+  .phone-wallet h2 button { font-size: 12px }
+}
+@media (min-width: 768px) and (max-width: 960px) {
+  .cp-wide .cp-grid { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .cp-wide .cp-plan { grid-column: span 2; grid-row: auto }
+}
+
+.portal-wallet input[inputmode=numeric] { flex: 1; width: 0 }
+.portal-wallet :has(> input[inputmode=numeric]) > span { white-space: nowrap }
+.cp-phone :is(.phone-header,.phone-tabs,.phone-welcome) { overflow-wrap: normal }
+.phone-welcome > div { min-width: 0; overflow-wrap: anywhere }
+.cp-phone .phone-pod button { min-height: 44px; margin-block: -10px }
+.cp-phone :is([role=alert],.phone-panel) button { min-height: 44px }
+.cp-phone [role=dialog] { padding-bottom: calc(20px + env(safe-area-inset-bottom)) }
+.cp-phone :is(input,select) { scroll-margin-bottom: 100px }
+.cp-phone:has(.phone-wallet) .phone-header > :not(.phone-brand) { background: #1a1a1a; border-color: black }
+.cp-phone .phone-wallet section > div:has(> h2) { min-width: 0 }
+@media (prefers-reduced-motion: no-preference) {
+  .money-sheet[open] { animation: slide-money .18s ease-out }
+  @keyframes slide-money { from { transform: translateY(100%) } }
+}
+
+.phone-clock button[role=switch] { display: grid; place-items: center; width: 44px; color: #c3c7c9 }
+.phone-update { margin-bottom: 12px; border-radius: 12px }
+.phone-update small { display: block; font-size: 9px; letter-spacing: .45px; font-weight: 700; color: var(--lime); margin-bottom: 12px }
+.phone-update p { line-height: 20px }

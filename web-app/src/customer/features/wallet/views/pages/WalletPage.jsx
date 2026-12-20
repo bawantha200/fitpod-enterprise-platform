@@ -1,10 +1,10 @@
+import { useOutletContext } from 'react-router-dom';
+import WalletMobile from './WalletMobile';
 import { useMemo, useState } from 'react';
 import {
   AlertCircle, ArrowDownLeft, ArrowUpRight, CheckCircle2, Clock3, CreditCard,
   LoaderCircle, Plus, RefreshCw, Search, ShieldCheck, Wallet, X,
 } from 'lucide-react';
-import Header from '../../../../layout/Header';
-import Footer from '../../../../layout/Footer';
 import useWalletViewModel from '../../viewmodels/useWalletViewModel';
 
 const PAGE_SIZE = 10;
@@ -44,22 +44,8 @@ const WalletPage = () => {
 
   const formatDate = (value) => value ? new Date(value).toLocaleString('en-LK', { dateStyle: 'medium', timeStyle: 'short' }) : 'Date unavailable';
 
-  return (
-    <div className="min-h-screen bg-[#050605] text-white">
-      <Header />
-      <main className="min-h-screen bg-[radial-gradient(ellipse_at_50%_0%,rgba(182,255,0,0.055),transparent_38%)] px-4 pb-16 pt-[112px] sm:px-7 sm:pt-[124px] lg:px-10">
-        <div className="mx-auto max-w-[1180px]">
-          <header className="mb-8 flex flex-col gap-5 sm:mb-10 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-white/50"><Wallet size={13} className="text-[#B6FF00]" /> Customer wallet</div>
-              <h1 className="text-3xl font-extrabold tracking-[-0.04em] sm:text-4xl">Your wallet<span className="text-[#B6FF00]">.</span></h1>
-              <p className="mt-2 text-sm text-white/55 sm:text-base">Manage your FitPod balance and payment activity.</p>
-            </div>
-            <button type="button" onClick={loadWallet} disabled={isLoading} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-xl border border-white/10 bg-white/[0.035] px-4 text-sm font-semibold text-white/75 transition hover:border-[#B6FF00]/30 hover:text-white disabled:cursor-wait disabled:opacity-50 sm:self-auto">
-              <RefreshCw size={15} className={isLoading ? 'animate-spin' : ''} /> Refresh wallet
-            </button>
-          </header>
-
+  const { mobile, name } = useOutletContext();
+  const messages = <>
           {notice && <div role="status" className={`mb-6 flex items-start gap-3 rounded-2xl border px-4 py-3.5 text-sm ${noticeStyles[notice.type] || noticeStyles.info}`}>
             {notice.type === 'success' ? <CheckCircle2 size={18} className="mt-0.5 shrink-0" /> : <Clock3 size={18} className="mt-0.5 shrink-0" />}
             <p>{notice.text}</p>
@@ -73,37 +59,26 @@ const WalletPage = () => {
             <div className="flex items-center gap-3"><CheckCircle2 className="text-[#B6FF00]" /><div><h2 className="font-bold">Wallet topped up</h2><p className="text-xs text-white/50">PayHere payment confirmed</p></div></div>
             <div className="mt-5 grid gap-3 text-sm sm:grid-cols-3"><p><span className="block text-xs text-white/45">Amount added</span><strong className="mt-1 block text-[#B6FF00]">{formatPrice(receipt.amount)}</strong></p><p><span className="block text-xs text-white/45">New balance</span><strong className="mt-1 block">{formatPrice(receipt.newBalance)}</strong></p><p className="min-w-0"><span className="block text-xs text-white/45">Receipt reference</span><strong className="mt-1 block truncate">{receipt.orderId}</strong></p></div>
           </section>}
-
-          <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr] lg:gap-6">
-            <section className="relative min-h-[250px] overflow-hidden rounded-[28px] bg-[#B6FF00] p-6 text-black shadow-[0_18px_60px_rgba(182,255,0,0.08)] sm:p-8">
-              <div className="pointer-events-none absolute -right-14 -top-20 h-64 w-64 rounded-full border border-black/[0.08]" />
-              <div className="relative flex h-full flex-col justify-between gap-10">
-                <div className="flex items-center justify-between gap-4"><div><p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-black/55">Available balance</p><p className="mt-2 text-sm font-semibold text-black/65">LKR · FitPod wallet</p></div><div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-black/[0.08]"><Wallet size={23} strokeWidth={1.8} /></div></div>
-                <div><p className="text-xs font-bold text-black/50">WALLET TOTAL</p>
-                  {isLoading ? <div className="mt-3 h-11 w-48 animate-pulse rounded-lg bg-black/10" aria-label="Loading wallet balance" /> : <p className="mt-2 break-words text-[clamp(2rem,6vw,3.5rem)] font-black leading-none tracking-[-0.055em]">{formatPrice(balance)}</p>}
-                  <p className="mt-4 text-xs font-medium text-black/55">Your wallet is credited after PayHere confirms a payment.</p>
-                </div>
-              </div>
-            </section>
-
+  </>;
+  const topup = (
             <section className="rounded-[28px] border border-white/[0.09] bg-[#101210] p-5 sm:p-7">
-              <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-[#B6FF00]">Add funds</p><h2 className="mt-2 text-xl font-extrabold tracking-tight sm:text-2xl">Top up your wallet</h2></div><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#B6FF00]/10 text-[#B6FF00]"><Plus size={20} /></div></div>
-              <p className="mt-3 text-sm text-white/45">Choose an amount or enter a custom top-up.</p>
+              <div className="flex items-start justify-between gap-4">{mobile ? <h2 className="text-[25px] font-extrabold">Add Money</h2> : <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-[#B6FF00]">Add funds</p><h2 className="mt-2 text-xl font-extrabold tracking-tight sm:text-2xl">Top up your wallet</h2></div>}<div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#B6FF00]/10 text-[#B6FF00]"><Plus size={20} /></div></div>
+              <p className="mt-3 text-sm text-white/60">Choose an amount or enter a custom top-up.</p>
               <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">{presetAmounts.map((amount) => {
                 const selected = Number(amountText) === amount;
                 return <button key={amount} type="button" onClick={() => selectPreset(amount)} className={`min-h-11 rounded-xl border px-3 text-xs font-bold transition ${selected ? 'border-[#B6FF00]/70 bg-[#B6FF00]/10 text-[#B6FF00]' : 'border-white/[0.08] bg-white/[0.025] text-white/70 hover:border-white/20 hover:text-white'}`}>Rs. {amount.toLocaleString('en-LK')}</button>;
               })}</div>
               <label htmlFor="wallet-topup-amount" className="mb-2 mt-5 block text-xs font-bold text-white/60">Custom amount (LKR)</label>
-              <div className="flex min-h-12 items-center rounded-xl border border-white/10 bg-black/30 px-4 focus-within:border-[#B6FF00]/60"><span className="mr-3 text-sm font-bold text-white/40">Rs.</span><input id="wallet-topup-amount" type="text" inputMode="numeric" autoComplete="off" value={amountText} onChange={handleAmountChange} placeholder="Enter amount" className="w-full bg-transparent py-3 text-sm font-bold text-white outline-none placeholder:font-normal placeholder:text-white/25" /><span className="ml-3 text-[10px] font-bold tracking-widest text-white/35">LKR</span></div>
+              <div className="flex min-h-12 items-center rounded-xl border border-white/10 bg-black/30 px-4 focus-within:border-[#B6FF00]/60"><span className="mr-3 text-sm font-bold text-white/40">Rs.</span><input id="wallet-topup-amount" type="text" inputMode="numeric" autoComplete="off" value={amountText} onChange={handleAmountChange} placeholder="Enter amount" className="min-w-0 w-full bg-transparent py-3 text-sm font-bold text-white outline-none placeholder:font-normal placeholder:text-white/25" /><span className="ml-3 text-[10px] font-bold tracking-widest text-white/35">LKR</span></div>
               <p className="mt-2 text-[11px] text-white/35">Minimum Rs. 1 · Maximum Rs. 1,000,000</p>
               <button type="button" onClick={openPaymentReview} disabled={isSubmitting || isLoading || Number(amountText) <= 0} className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#B6FF00] px-5 py-3 text-sm font-extrabold text-black transition hover:bg-white disabled:cursor-not-allowed disabled:bg-[#B6FF00]/40"><CreditCard size={18} />Continue to review</button>
               <div className="mt-4 flex items-center justify-center gap-2 text-[11px] text-white/40"><ShieldCheck size={14} className="text-[#B6FF00]/80" />Secure checkout · Processed by PayHere</div>
             </section>
-          </div>
-
+  );
+  const history = (
           <section className="mt-6 overflow-hidden rounded-[28px] border border-white/[0.09] bg-[#101210]">
             <div className="flex flex-col gap-3 border-b border-white/[0.07] px-5 py-5 sm:px-7"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-white/40">Wallet activity</p><h2 className="mt-1 text-xl font-extrabold tracking-tight">Transaction history</h2></div><span className="rounded-full border border-white/10 px-3 py-1.5 text-xs font-semibold text-white/45">{transactions.length} latest · up to 100</span></div>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
                 <label className="relative sm:col-span-2 lg:col-span-1"><Search size={15} className="absolute left-3 top-3 text-white/35" /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search activity" aria-label="Search transactions" className="h-10 w-full rounded-lg border border-white/10 bg-black/30 pl-9 pr-3 text-xs outline-none focus:border-[#B6FF00]/60" /></label>
                 <select value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }} aria-label="Filter by transaction type" className="h-10 rounded-lg border border-white/10 bg-[#151515] px-3 text-xs text-white/75"><option value="all">All activity</option><option value="credit">Credits</option><option value="debit">Debits</option></select>
                 <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }} aria-label="Filter by status" className="h-10 rounded-lg border border-white/10 bg-[#151515] px-3 text-xs text-white/75"><option value="all">All statuses</option><option value="success">Successful</option><option value="pending">Pending</option><option value="failed">Failed</option></select>
@@ -112,6 +87,7 @@ const WalletPage = () => {
               </div>
             </div>
             {isLoading ? <div className="space-y-3 p-5 sm:p-7" aria-label="Loading transactions">{[0, 1, 2].map((item) => <div key={item} className="h-16 animate-pulse rounded-xl bg-white/[0.04]" />)}</div>
+              : error && balance === null ? <p className="p-5 text-sm text-white/60">Transaction history unavailable.</p>
               : pageItems.length === 0 ? <div className="px-5 py-12 text-center sm:px-7"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white/[0.04] text-white/40"><Wallet size={21} /></div><h3 className="mt-4 text-sm font-bold text-white/80">{transactions.length ? 'No matching transactions' : 'No transactions yet'}</h3><p className="mt-1 text-xs text-white/40">{transactions.length ? 'Change the filters or search terms.' : 'Your top-ups and wallet activity will appear here.'}</p></div>
               : <div className="divide-y divide-white/[0.06]">{pageItems.map((transaction) => {
                 const isCredit = transaction.type === 'credit';
@@ -123,10 +99,43 @@ const WalletPage = () => {
               })}</div>}
             {!isLoading && filteredTransactions.length > PAGE_SIZE && <div className="flex items-center justify-between border-t border-white/[0.07] px-5 py-4 text-xs sm:px-7"><span className="text-white/40">Page {page} of {pageCount}</span><div className="flex gap-2"><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)} className="rounded-lg border border-white/10 px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={page >= pageCount} onClick={() => setPage((value) => value + 1)} className="rounded-lg border border-white/10 px-3 py-2 disabled:opacity-40">Next</button></div></div>}
           </section>
+  );
+  return (
+    <div className="portal-wallet">
+      <main>
+        <div className="mx-auto max-w-[1180px]">
+          {mobile ? <WalletMobile {...{ name, balance, formatPrice, isLoading, messages, error, transactions,
+            formatDate, topup, history, isReviewing, loadWallet }} /> : <>
+          <header className="mb-8 flex flex-col gap-5 sm:mb-10 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-white/50"><Wallet size={13} className="text-[#B6FF00]" /> Customer wallet</div>
+              <h1 className="text-3xl font-extrabold tracking-[-0.04em] sm:text-4xl">Your wallet<span className="text-[#B6FF00]">.</span></h1>
+              <p className="mt-2 text-sm text-white/55 sm:text-base">Manage your FitPod balance and payment activity.</p>
+            </div>
+            <button type="button" onClick={loadWallet} disabled={isLoading} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-xl border border-white/10 bg-white/[0.035] px-4 text-sm font-semibold text-white/75 transition hover:border-[#B6FF00]/30 hover:text-white disabled:cursor-wait disabled:opacity-50 sm:self-auto">
+              <RefreshCw size={15} className={isLoading ? 'animate-spin' : ''} /> Refresh wallet
+            </button>
+          </header>
+          {messages}
+          <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr] lg:gap-6">
+            <section className="relative min-h-[250px] overflow-hidden rounded-[28px] bg-[#B6FF00] p-6 text-black shadow-[0_18px_60px_rgba(182,255,0,0.08)] sm:p-8">
+              <div className="pointer-events-none absolute -right-14 -top-20 h-64 w-64 rounded-full border border-black/[0.08]" />
+              <div className="relative flex h-full flex-col justify-between gap-10">
+                <div className="flex items-center justify-between gap-4"><div><p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-black/55">Available balance</p><p className="mt-2 text-sm font-semibold text-black/65">LKR · FitPod wallet</p></div><div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-black/[0.08]"><Wallet size={23} strokeWidth={1.8} /></div></div>
+                <div><p className="text-xs font-bold text-black/50">WALLET TOTAL</p>
+                  {isLoading ? <div className="mt-2 h-[clamp(2rem,6vw,3.5rem)] w-48 max-w-full animate-pulse rounded-lg bg-black/10" aria-label="Loading wallet balance" /> : <p className="mt-2 break-words text-[clamp(2rem,6vw,3.5rem)] font-black leading-none tracking-[-0.055em]">{balance === null ? 'Unavailable' : formatPrice(balance)}</p>}
+                  <p className="mt-4 text-xs font-medium text-black/55">Your wallet is credited after PayHere confirms a payment.</p>
+                </div>
+              </div>
+            </section>
+
+            {topup}
+          </div>
+          {history}
           <p className="mx-auto mt-5 max-w-2xl text-center text-[11px] leading-5 text-white/30">Wallet balance updates only after the payment notification is verified by FitPod.</p>
+          </>}
         </div>
       </main>
-      <Footer />
 
       {isReviewing && <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !isSubmitting) setIsReviewing(false); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="wallet-payment-review-title" className="w-full max-w-lg rounded-t-[28px] border border-white/10 bg-[#111111] p-5 shadow-2xl sm:rounded-[28px] sm:p-7">
