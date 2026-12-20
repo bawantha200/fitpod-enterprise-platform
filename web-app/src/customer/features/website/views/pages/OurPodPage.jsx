@@ -216,7 +216,7 @@ const OurPodPage = () => {
                 {content?.builtAroundYou?.description || 'Book the pod for yourself or select a group session with friends. Your private, air-conditioned environment is supported by smart digital access, with a cleaning and ventilation buffer between every session.'}
               </p>
 
-              <Link to="/customer/login" className={buttonOutline}>
+              <Link to="/login" className={buttonOutline}>
                 {content?.builtAroundYou?.ctaLabel || 'Book Your Pod'}
                 <ArrowUpRight size={16} />
               </Link>
@@ -239,7 +239,7 @@ const OurPodPage = () => {
               {content?.closingCta?.headingLine2 || 'SPACE YOURS.'}
             </h2>
 
-            <Link to="/customer/login" className={buttonPrimary}>
+            <Link to="/login" className={buttonPrimary}>
               {content?.closingCta?.buttonLabel || 'Book Your Pod'}
               <ArrowUpRight size={16} />
             </Link>

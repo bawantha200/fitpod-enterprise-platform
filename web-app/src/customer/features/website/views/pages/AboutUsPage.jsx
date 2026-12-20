@@ -314,7 +314,7 @@ const AboutUsPage = () => {
           </p>
 
           <a
-            href="/customer/login"
+            href="/login"
             className={`${buttonPrimary} mt-10`}
           >
             {content?.closingCta?.buttonLabel || 'Book Your Pod'}

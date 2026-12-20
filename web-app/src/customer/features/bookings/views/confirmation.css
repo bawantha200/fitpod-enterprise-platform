@@ -1,0 +1,46 @@
+.bc { font-size: 14px; min-height: 70svh }
+.bc header { font-size: clamp(26px,3vw,38px); letter-spacing: -.045em; font-weight: 800 }
+.bc-desktop { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.05fr); gap: clamp(24px,5vw,72px); align-items: center; margin: 6vh auto; max-width: 1000px }
+.bc-intro { display: flex; flex-direction: column; align-items: flex-start }
+.bc-check { width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center; color: black; background: var(--lime) }
+.bc-intro strong { margin-top: 20px; color: var(--lime); font-size: 9px; font-weight: 700; letter-spacing: 2px; border: 1px solid; border-radius: 24px; padding: 6px 12px }
+.bc h1 { margin-top: 12px; font-weight: 800; font-size: clamp(32px,3.3vw,52px); letter-spacing: -.045em; line-height: 1.2 }
+.bc-intro p, .bc-status p { margin-top: 8px; color: #a0a0a0; line-height: 20px; max-width: 380px }
+.bc-session { background: #171717; border: var(--line); border-radius: 16px; padding: clamp(16px,2.4vw,36px) }
+.bc-pod, .bc-session dt, .bc-actions > * { display: flex; align-items: center; gap: 8px }
+.bc-pod { gap: 12px; margin-bottom: 16px }
+.bc-pod span { display: grid; place-items: center; background: #303030; color: var(--lime); border-radius: 12px; width: 40px; height: 40px; flex-shrink: 0 }
+.bc-pod small { color: #a0a0a0; font-size: 9px; font-weight: 700; letter-spacing: 1px }
+.bc-pod h2 { font-weight: 700; font-size: 18px }
+.bc-ref { background: black; padding: 7px 12px; font-size: 11px; font-weight: 600; border-radius: 12px; color: #aaa; margin-bottom: 8px; width: fit-content }
+.bc-session dl > div, .bc-session footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 16px; border-bottom: var(--line) }
+.bc-session dt { color: #a0a0a0 }
+.bc-session dt svg { width: 15px; color: var(--lime) }
+.bc-session dd { text-align: right; font-weight: 600 }
+.bc-session footer { border: 0; padding-bottom: 0 }
+.bc-session footer b { font-size: 22px; color: var(--lime) }
+.bc-actions { display: grid; gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)); margin-top: 28px }
+.bc-actions > * { min-height: 48px; padding: 8px; justify-content: center; text-align: center; border-radius: 12px; font-weight: 700; border: var(--line) }
+.bc-actions .bc-main { background: var(--lime); color: #000; font-weight: 800; min-height: 56px; grid-column: 1/-1 }
+.bc-actions .bc-home { border: none; color: var(--lime) }
+.bc-actions .bc-home:last-child:nth-child(even) { grid-column: 1/-1 }
+.bc-actions button:disabled { color: #aaa; font-size: 12px; cursor: default }
+.bc-status, .bc-loading { max-width: 460px; margin: 8vh auto; text-align: center }
+.bc-status svg { margin: auto; color: var(--lime) }
+.bc-status h1 { font-size: 28px }
+.bc-status p { margin-inline: auto }
+.bc-loading { min-height: 360px; padding-top: 90px; color: #aaa }
+.cp-phone .bc header { border-bottom: var(--line); margin-inline: -20px; padding: 12px 20px; text-align: center; display: grid; grid-template-columns: 1fr auto 1fr; font-size: 14px; letter-spacing: normal }
+.cp-phone .bc header span { grid-column: 2 }
+.cp-phone .bc header a { justify-self: end; color: var(--lime); margin-block: -12px; display: flex; align-items: center }
+.cp-phone .bc-intro { align-items: center; text-align: center; padding: 25px 12px 28px }
+.cp-phone .bc h1 { font-size: 27px; letter-spacing: -.02em }
+.cp-phone .bc-session dl > div { font-size: 12px; padding-block: 10px }
+.cp-phone .bc-ref { font-size: 9px }
+.cp-phone .bc-pod h2 { font-size: 14px }
+.cp-phone .bc-session footer b { font-size: 20px }
+@media(max-width: 1080px) {
+  .bc-desktop { gap: 18px }
+  .bc-desktop h1 { font-size: 29px }
+  .bc-session dl { font-size: 12px }
+}

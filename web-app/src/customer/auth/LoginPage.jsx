@@ -18,12 +18,15 @@ const LoginPage = () => {
       const response = await authService.login(email.trim(), password);
       const session = response?.data;
       if (!session?.token || !session?.user) throw new Error('The server did not return a valid login session.');
+      if (session.user.userType !== 'CUSTOMER') throw new Error('Please sign in with a customer account.');
       authService.saveSession(session.token, session.user);
 
       const requestedPath = new URLSearchParams(location.search).get('next');
-      const nextPath = requestedPath?.startsWith('/') && !requestedPath.startsWith('//')
+      const nextPath = requestedPath?.startsWith('/') && !/[\\\p{Cc}]/u.test(requestedPath)
+        && !requestedPath.startsWith('//')
+        && !new URL(requestedPath, window.location.origin).pathname.startsWith('//')
         ? requestedPath
-        : '/wallet';
+        : '/customer/home';
       navigate(nextPath, { replace: true });
     } catch (loginError) {
       setError(loginError.response?.data?.message
@@ -35,14 +38,14 @@ const LoginPage = () => {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#050605] px-4 py-12 text-white">
+    <main className="customer-login flex min-h-screen items-center justify-center bg-[#050605] px-4 py-12 text-white">
       <section className="w-full max-w-md rounded-3xl border border-white/10 bg-[#111311] p-7 shadow-2xl sm:p-9">
         <Link to="/" className="text-2xl font-extrabold tracking-tight">
           <span className="text-[#B6FF00]">.</span>FitPod
         </Link>
         <p className="mt-8 text-xs font-bold uppercase tracking-[0.2em] text-[#B6FF00]">Customer account</p>
         <h1 className="mt-2 text-3xl font-extrabold">Sign in</h1>
-        <p className="mt-2 text-sm text-white/55">Sign in to view your wallet and make a top-up.</p>
+        <p className="mt-2 text-sm text-white/55">Sign in to access your customer portal.</p>
 
         <form className="mt-7 space-y-4" onSubmit={handleSubmit}>
           <label className="block text-sm font-semibold text-white/80" htmlFor="login-email">

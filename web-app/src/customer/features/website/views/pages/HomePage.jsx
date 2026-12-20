@@ -144,7 +144,7 @@ const HomePage = () => {
             </p>
 
             <div className="flex flex-wrap gap-4">
-              <a href="/customer/login" className={buttonPrimary}>
+              <a href="/login" className={buttonPrimary}>
                 {content?.hero?.primaryCtaLabel || 'Book Your Pod'} <ArrowUpRight size={18} />
               </a>
 
@@ -311,7 +311,7 @@ const HomePage = () => {
               })}
             </ul>
 
-            <a href="/customer/login" className={buttonOutline}>
+            <a href="/login" className={buttonOutline}>
               {content?.ourPod?.ctaLabel || 'Explore Our Pod'} <ArrowUpRight size={17} />
             </a>
           </div>
@@ -368,7 +368,7 @@ const HomePage = () => {
           {content?.closingCta?.headingLine2 || 'FITNESS PERSONAL?'}
         </h2>
 
-        <a href="/customer/login" className={buttonPrimary}>
+        <a href="/login" className={buttonPrimary}>
                 {content?.closingCta?.buttonLabel || 'Book Your First Session'} <ArrowUpRight size={18} />
         </a>
       </section>

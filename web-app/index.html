@@ -4,6 +4,34 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>html[data-customer], html[data-customer] body { background: #000 }</style>
+    <script>
+      // Set the viewport before the first media query, including direct links.
+      const viewport = document.querySelector('meta[name="viewport"]')
+      const defaultViewport = viewport.content
+      window.syncPortalDocument = () => {
+        const customer = /^\/(login|customer\/(login|home|invitations(\/[^/]+)?|booking\/new|bookings(\/[^/]+(\/(success|group))?)?)|wallet)\/?$/i.test(location.pathname)
+        document.documentElement.toggleAttribute('data-customer', customer)
+        const content = defaultViewport + (customer ? ', viewport-fit=cover, interactive-widget=resizes-content' : '')
+        if (viewport.content !== content) viewport.content = content
+
+        const id = customer ? 'customer-inter' : 'site-inter'
+        if (document.getElementById(id)) return
+        const link = document.createElement('link')
+        link.id = id
+        if (customer) {
+          link.rel = 'preload'
+          link.as = 'font'
+          link.crossOrigin = 'anonymous'
+          link.href = '/fonts/inter-latin.woff2'
+        } else {
+          link.rel = 'stylesheet'
+          link.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap'
+        }
+        document.head.append(link)
+      }
+      window.syncPortalDocument()
+    </script>
     <title>web-app</title>
   </head>
   <body>
