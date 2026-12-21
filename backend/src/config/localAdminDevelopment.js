@@ -8,7 +8,7 @@ function configureLocalAdminDevelopment({ https = false } = {}) {
   try {
     if (!createStaffAuthorizationConfig({})) throw new Error();
   } catch {
-    throw new Error('A valid dedicated STAFF_JWT_SIGNING_KEY is required in this terminal.');
+    throw new Error('A valid dedicated STAFF_JWT_SIGNING_KEY is required in the backend environment.');
   }
 
   Object.assign(process.env, {

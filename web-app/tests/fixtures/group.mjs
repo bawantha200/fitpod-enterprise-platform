@@ -125,6 +125,10 @@ export async function testGroups({width,send,until,evaluate,origin,directory,slo
   await check('.nb-grid .nb-cta:enabled');
   await click('.nb-grid .nb-cta');
   await check('.gb-friends button:enabled');
+  assert.deepEqual(await evaluate(`(() => {
+    const style = getComputedStyle(document.querySelector('.gb-setup .gb-primary:disabled'));
+    return [style.color, style.backgroundColor, style.opacity];
+  })()`), ['rgb(0, 0, 0)', 'rgb(136, 136, 136)', '1']);
   await evaluate(`(()=>{const input=document.querySelector('.gb-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Anik');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await until(()=>evaluate('document.querySelectorAll(".gb-friends button").length===1'),'friend search');
   await click('.gb-friends button:first-child');
@@ -192,9 +196,15 @@ export async function testGroups({width,send,until,evaluate,origin,directory,slo
   mode='settled';
   await click('.gb-refresh');
   await text('View confirmation');
+  await evaluate("document.querySelector('a.gb-primary').scrollIntoView({block:'center'})");
+  assert.deepEqual(await evaluate(`(() => {
+    const style = getComputedStyle(document.querySelector('a.gb-primary'));
+    return [style.color, style.backgroundColor];
+  })()`), ['rgb(0, 0, 0)', 'rgb(182, 255, 0)']);
   await shot('settled');
   await click('.gb-primary');
   await check('.bc-session');
+  assert.equal(await evaluate('location.pathname'), '/customer/bookings/'+id+'/success');
   await text('Your group is booked.');
   assert.equal(await evaluate('document.body.innerText.includes("View Access Pass")'),false);
   await shot('confirmation');

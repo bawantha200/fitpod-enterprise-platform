@@ -10,8 +10,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const operatorOrigin = 'https://localhost:5173';
-const staffHeaders = { Host: 'localhost:5173', Origin: operatorOrigin, 'X-FitPod-Operational-Staff': 'v1' };
+const webOrigin = 'https://localhost:5173';
+const staffHeaders = { Host: 'localhost:5173', Origin: webOrigin, 'X-FitPod-Operational-Staff': 'v1' };
 const auth = '/api/staff/auth/';
 const backend = path.resolve(__dirname, '../..');
 const web = path.resolve(backend, '../web-app');
@@ -38,8 +38,12 @@ function request(url, { method = 'GET', headers, body, ca } = {}) {
   });
 }
 
-async function launch(t, directory, pool, tlsPort, operator) {
-  const dotenv = operator ? 'FITPOD_LOCAL_STAFF_OPERATOR=true\n' : '';
+async function launch(t, directory, pool, tlsPort, staffEnabled) {
+  // Only the endpoint check sees this URL. The preload directs queries to loopback.
+  const script = await fs.readFile(path.join(backend, 'scripts/apply-auth-migrations.cjs'), 'utf8');
+  const endpoint = script.match(/const productionPooler = '([^']+)'/)[1];
+  const dotenv = 'DATABASE_URL=postgresql://127.0.0.1/postgres\n'
+    + (staffEnabled ? 'FITPOD_SHARED_STAFF_DATABASE_URL=postgresql://fitpod_fixture@' + endpoint + '/fitpod_db' : '');
   await fs.writeFile(path.join(directory, '.env'), dotenv);
   const { host, port, user, password, database } = pool.options;
   const child = spawn(process.execPath, ['--require', path.join(__dirname, 'staffLocalStartupPreload.cjs'),
@@ -73,7 +77,7 @@ async function launch(t, directory, pool, tlsPort, operator) {
     child.stdout.on('data', chunk => {
       output += chunk;
       const port = output.match(/FitPod Backend running on port (\d+)/)?.[1];
-      const mode = operator ? 'Shared Staff routes registered for the local operator.' : 'Shared Staff routes are disabled in ordinary development.';
+      const mode = staffEnabled ? 'Shared Staff routes registered.' : 'Shared Staff routes disabled.';
       if (port && output.includes(mode)) {
         clearTimeout(deadline);
         resolve(port);
@@ -131,8 +135,8 @@ async function verifyLocalStaffStartup(t, { pool, email, password, customerPassw
   }
   await ordinary.stop();
 
-  const operator = await launch(t, directory, pool, tlsPort, true);
-  const customerOrigin = 'http://127.0.0.1:' + operator.httpPort;
+  const staffServer = await launch(t, directory, pool, tlsPort, true);
+  const customerOrigin = 'http://127.0.0.1:' + staffServer.httpPort;
   const health = await request(customerOrigin + '/api/health');
   assert.equal(health.status, 200);
   assert.equal(JSON.parse(health.text).data.database_name, 'postgres');
@@ -166,7 +170,7 @@ async function verifyLocalStaffStartup(t, { pool, email, password, customerPassw
   });
   assert.equal(customer.status, 200);
   assert.ok(JSON.parse(customer.text).data.token);
-  await operator.stop();
+  await staffServer.stop();
 }
 
 module.exports = { verifyLocalStaffStartup };

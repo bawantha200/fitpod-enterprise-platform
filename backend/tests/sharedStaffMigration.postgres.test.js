@@ -171,9 +171,7 @@ test('shared schema forward, least privilege, compatibility, locking and activat
   const concurrentEdits=await Promise.all([1,2].map(()=>call('admin/roles/'+cafe.id,{method:'PATCH',token,body:edit})));
   assert.deepEqual(concurrentEdits.map(result=>result.status).sort(),[200,409]);
   assert.equal((await call(availabilityPath,{cookie:staff.cookie,method:'PATCH',body:{version:menu.data[0].version,isAvailable:true}})).status,403);
-  await t.test('the local Staff operator opt-in registers the HTTPS routes used by Vite', {
-    skip: process.platform !== 'win32',
-  }, async startup => {
+  await t.test('the backend environment enables HTTPS Staff routes through Vite', async startup => {
     await pool.query('CREATE ROLE neondb_owner NOLOGIN');
     await verifyLocalStaffStartup(startup, {
       pool, email: account.email, password, customerPassword: pass, menuItemId: menu.data[0].id,

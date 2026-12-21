@@ -3,7 +3,7 @@
 .gb h1 { font-size: clamp(26px,3vw,38px) }
 .gb h2 { font-size: 20px; margin-bottom: 14px }
 .gb h3 { font-size: 16px; margin-block: 12px }
-.gb b, .gb a:not(.gb-card), .gb button { color: var(--lime); font-weight: 700 }
+.gb b, .gb a:where(:not(.gb-card)), .gb button { color: var(--lime); font-weight: 700 }
 .gb p, .gb small { display: block; color: var(--muted); font-size: 12px; line-height: 1.6; margin-block: 5px }
 .gb a:not(.gb-card), .gb button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding-inline: 8px }
 .gb-head, .gb-person, .gb-tabs, .gb-search, .gb-tags { display: flex; gap: 12px; align-items: center }
@@ -17,7 +17,7 @@
 }
 .gb .gb-danger { border: 1px solid #f87171; color: #f87171 }
 .gb button:disabled { opacity: .5; cursor: default }
-.gb .gb-primary:disabled { background: #888 }
+.gb .gb-primary:disabled { color: black; background: #888; opacity: 1 }
 .gb-card, .gb-friends { background: #171717; padding: 20px; border: var(--line); border-radius: 16px; min-width: 0 }
 .gb-card + .gb-card { margin-top: 16px }
 .gb-cards .gb-card { margin: 0; min-height: 218px }
