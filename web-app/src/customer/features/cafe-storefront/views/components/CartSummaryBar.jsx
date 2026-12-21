@@ -5,7 +5,7 @@
  * The page only shows it when the cart is not empty.
  */
 import { ShoppingBag } from 'lucide-react';
-import { formatCurrency } from '../../../../shared/utils/cafeFormatters.js';
+import { formatCurrency } from '../../../../../shared/utils/cafeFormatters.js';
 
 export default function CartSummaryBar({ itemCount, total, onView }) {
   const itemsText = `${itemCount} ${itemCount === 1 ? 'item' : 'items'}`;
