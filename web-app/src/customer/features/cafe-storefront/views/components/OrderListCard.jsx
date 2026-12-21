@@ -4,7 +4,7 @@
  * ordered, pickup time and total. Clicking it opens the tracking page.
  */
 import { ORDER_STATUS_PILLS, formatOrderCode } from '../../models/customerOrder';
-import { formatPickup } from '../../../../shared/utils/cafeTime.js';
+import { formatPickup } from "../../../../../shared/utils/cafeTime.js";
 import { formatCurrency } from "../../../../../shared/utils/cafeFormatters.js";
 
 export default function OrderListCard({ order, onOpen }) {
