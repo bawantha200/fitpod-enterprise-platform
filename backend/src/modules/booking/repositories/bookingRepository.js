@@ -4,6 +4,7 @@ const groupWalletWorkflow = require('./groupWalletWorkflowRepository');
 const { toCents, toDecimal, splitGroupTotal } = require('../../../shared/money/groupBookingMoney');
 const crypto = require('crypto');
 const { hashPasscode, encryptPasscode, decryptPasscode } = require('../access/passcodeCrypto');
+const requireCanonicalPaymentEmail = require('../../payments/services/requireCanonicalPaymentEmail');
 
 // Get the active gym pod
 const getActivePod = async () => {
@@ -148,6 +149,13 @@ const createBookingHold = async ({
 
   try {
     await client.query('BEGIN');
+
+    const { rows: [customer] } = await client.query(
+      `SELECT u.email FROM customer_profiles cp JOIN users u ON u.id = cp.user_id
+       WHERE cp.id = $1 AND u.deleted_at IS NULL FOR SHARE OF u`,
+      [customerId]
+    );
+    requireCanonicalPaymentEmail(customer?.email);
 
     // Lock the pod row to prevent simultaneous booking conflicts
     const pod = await client.query(

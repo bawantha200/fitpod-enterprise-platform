@@ -57,14 +57,9 @@ const corsOptions = adminSessionCors(app.locals.adminPersistentSessions, createC
 app.use(cors(corsOptions));
 app.options(/.*/, cors(corsOptions));
 
-const directSocialPath = /^\/api\/auth\/(?:google(?:\/nonce|\/link)?|facebook(?:\/link)?)\/?$/i;
-app.post(/^\/api\/auth\/facebook(?:\/link)?\/?$/i, (req, res, next) => {
-  const secure = req.socket.encrypted === true || (req.secure && req.get("X-Forwarded-Proto") === "https");
-  if (process.env.DIRECT_SOCIAL_AUTH_ENABLED !== "true" || secure) return next();
-  return res.set("Cache-Control", "no-store").status(403).json({
-    success: false, message: "Facebook authentication requires HTTPS.", data: { code: "FACEBOOK_HTTPS_REQUIRED" },
-  });
-});
+const directSocial = createDirectSocialComposition(pool);
+
+const directSocialPath = /^\/api\/auth\/google(?:\/nonce|\/link)?\/?$/i;
 const directSocialLimiter = rateLimit({
   windowMs: 60_000,
   max: 10,
@@ -175,7 +170,7 @@ app.use("/api/friends", friendRoutes);
 
 app.use("/api/group-bookings", groupBookingRoutes);
 app.use("/api/pods", podRoutes);
-app.use("/api/auth", authLimiter, createAuthRouter(createDirectSocialComposition(pool)));
+app.use("/api/auth", authLimiter, createAuthRouter(directSocial));
 app.use("/api/website-contents", publicWebsiteContentRoutes);
 
 app.use("/api/banners", bannerRoutes);

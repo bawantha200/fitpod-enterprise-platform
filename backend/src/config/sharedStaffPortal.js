@@ -27,6 +27,33 @@ function unavailable(res) {
   return res.set('Cache-Control', 'no-store').status(503).json({ message: 'Staff operations are unavailable.' });
 }
 
+const databaseErrorCategories = new Map([
+  ['28P01', 'invalid-database-credentials'],
+  ['28000', 'invalid-database-authorization'],
+  ['3D000', 'database-missing'],
+  ['42501', 'insufficient-database-privilege'],
+  ['42703', 'database-column-missing'],
+  ['42704', 'database-object-missing'],
+  ['42P01', 'database-table-missing'],
+  ['53300', 'database-connection-limit'],
+  ['57014', 'database-query-cancelled'],
+  ['ECONNREFUSED', 'database-connection-refused'],
+  ['ECONNRESET', 'database-connection-reset'],
+  ['ENOTFOUND', 'database-dns-failed'],
+  ['ETIMEDOUT', 'database-connection-timed-out'],
+]);
+
+function runtimeGateFailure(state) {
+  if (!state) return 'activation-row-missing';
+  if (state.database !== 'fitpod_db') return 'database-mismatch';
+  if (state.branch !== branch) return 'branch-mismatch';
+  if (!state.runtime) return 'runtime-role-missing';
+  if (state.owner_member) return 'owner-role-membership';
+  if (state.bypass) return 'elevated-database-privilege';
+  if (state.applied !== 4) return 'migration-ledger-mismatch';
+  if (!state.expanded_authorization) return 'expanded-authorization-disabled';
+}
+
 function mountSharedStaffPortal(app, env = process.env, createPool = options => new Pool(options), { cafeOrderOperations } = {}) {
   if (env.FITPOD_SHARED_STAFF_API !== 'true' && env.FITPOD_SHARED_STAFF_MANAGEMENT !== 'true') return;
   const staffEnabled = env.FITPOD_SHARED_STAFF_API === 'true';
@@ -39,13 +66,23 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
   const pool = createPool({ ...auditedRuntimeOptions(env.FITPOD_SHARED_STAFF_DATABASE_URL), max: 5, query_timeout: 5500 });
   pool.on?.('error', () => console.warn('Staff runtime database connection unavailable.'));
 
-  function gate(check) {
+  function gate(name, checkFailure) {
+    function reject(res, reason, error) {
+      if (env.NODE_ENV === 'development') {
+        const category = databaseErrorCategories.get(error?.code);
+        console.warn('Shared Staff gate rejected.', { gate: name, reason, ...(category && { category }) });
+      }
+      return unavailable(res);
+    }
+
     return async (req, res, next) => {
-      if (!req.secure) return unavailable(res);
+      if (!req.secure) return reject(res, 'request-https-required');
       let db;
+      let errorReason = 'database-connect-failed';
       try {
         db = await pool.connect();
-        if (!db.connection.stream.authorized) return unavailable(res);
+        if (!db.connection?.stream?.authorized) return reject(res, 'database-tls-unverified');
+        errorReason = 'database-gate-query-failed';
         const { rows: [state] } = await db.query(
           "SELECT current_database() AS database,current_setting('neon.branch_id',true) AS branch,"
           + " pg_has_role(current_user,'fitpod_staff_runtime','USAGE') AS runtime,"
@@ -55,12 +92,10 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
           + " AND (migration_id,sha256) IN (('staff_portal_shared',$1),('staff_management_shared',$2),('staff_catalogue_shared',$3),('staff_cafe_order_rbac',$4))) AS applied,"
           + " staff_api,expanded_authorization,management_reads,expanded_writers FROM public.fitpod_staff_activation WHERE singleton",
           [manifest.portal.sha256, manifest.management.sha256, manifest.catalogue.sha256, manifest.cafeOrders.sha256]);
-        if (!state || state.database !== 'fitpod_db' || state.branch !== branch || !state.runtime
-            || state.owner_member || state.bypass || state.applied !== 4 || !state.expanded_authorization || !check(state)) {
-          return unavailable(res);
-        }
-      } catch {
-        return unavailable(res);
+        const failure = runtimeGateFailure(state) || checkFailure(state);
+        if (failure) return reject(res, failure);
+      } catch (error) {
+        return reject(res, errorReason, error);
       } finally {
         db?.release();
       }
@@ -68,15 +103,18 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
     };
   }
 
-  const authorizeWrite = gate(state => env.FITPOD_SHARED_STAFF_WRITERS === 'true' && state.expanded_writers);
+  const authorizeWrite = gate('write', state => {
+    if (env.FITPOD_SHARED_STAFF_WRITERS !== 'true') return 'writers-env-disabled';
+    if (!state.expanded_writers) return 'expanded-writers-disabled';
+  });
   const management = managementEnabled
     ? createStaffManagementRoutes({ pool, origin: adminOrigin, shared: true, authorizeWrite })
     : null;
-  app.use('/api/staff', gate(state => state.staff_api), createOperationalStaffRouter({
+  app.use('/api/staff', gate('staff-api', state => state.staff_api ? undefined : 'staff-api-disabled'), createOperationalStaffRouter({
     pool, origin: staffOrigin, shared: true, setup: management?.setup, cafeOrderOperations,
   }));
   if (management) {
-    const readGate = gate(state => state.management_reads);
+    const readGate = gate('management-read', state => state.management_reads ? undefined : 'management-reads-disabled');
     app.use('/api/admin', (req, res, next) => {
       if (!/^\/(?:staff|roles|permissions)(?:\/|$)/i.test(req.path)) return next();
       return readGate(req,res,() => management.admin(req,res,next));

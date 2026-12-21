@@ -1,7 +1,5 @@
 const NONCE_FORMAT = /^[A-Za-z0-9_-]{43}$/;
 const COMPACT_JWT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-const isClassicToken = token => typeof token === 'string' &&
-  /^[\x21-\x7e]{1,8192}$/.test(token) && !COMPACT_JWT.test(token);
 
 const messages = {
   ACCOUNT_LINKING_REQUIRED: ['Existing FitPod Account', 'Sign in using your existing FitPod method or contact support.'],
@@ -18,8 +16,6 @@ const messages = {
   PROVIDER_NOT_CONFIGURED: ['Sign-In Unavailable', 'This sign-in method is currently unavailable.'],
   CUSTOMER_PROVISIONING_UNAVAILABLE: ['Registration Unavailable', 'New social accounts cannot be created yet.'],
   UNSUPPORTED_PROVIDER_TOKEN: ['Sign-In Unavailable', 'This sign-in method is unavailable on this device.'],
-  PERMISSION_DENIED: ['Permission Required', 'Allow access to your public profile to sign in.'],
-  FACEBOOK_HTTPS_REQUIRED: ['Secure Connection Required', 'Connect to the FitPod API over HTTPS to continue with Facebook.'],
   NETWORK_ERROR: ['Connection Error', 'Check your connection and try again.'],
   RATE_LIMITED: ['Too Many Attempts', 'Wait a minute and try again.'],
 };
@@ -31,14 +27,9 @@ export class DirectSocialError extends Error {
   }
 }
 
-export function directSocialFeedback(provider, error) {
-  if (provider === 'facebook' && error?.code === 'ACCOUNT_LINKING_REQUIRED') {
-    return ['Existing FitPod Account', 'Sign in to your existing FitPod account, then link Facebook from Profile.'];
-  }
+export function directSocialFeedback(error) {
   if (error?.code === 'PROVIDER_PROFILE_INCOMPLETE') {
-    return provider === 'facebook'
-      ? ['Set Up FitPod First', 'Create a FitPod account or sign in to your existing one, then link Facebook from Profile.']
-      : ['Registration Unavailable', 'A verified Google email and profile name are required.'];
+    return ['Registration Unavailable', 'A verified Google email and profile name are required.'];
   }
   return typeof error?.code === 'string' && Object.hasOwn(messages, error.code) ? messages[error.code]
     : ['Sign-In Failed', 'FitPod could not complete sign-in. Try again.'];
@@ -58,26 +49,8 @@ export function createGoogleSdkAdapter(googleOneTap) {
   };
 }
 
-export function createFacebookSdkAdapter({ platform, loginManager, accessToken }) {
-  return async () => {
-    if (platform !== 'android' || typeof loginManager?.logInWithPermissions !== 'function' ||
-        typeof accessToken?.getCurrentAccessToken !== 'function') {
-      throw new DirectSocialError('UNSUPPORTED_PROVIDER_TOKEN');
-    }
-    const result = await loginManager.logInWithPermissions(['public_profile', 'email']);
-    if (result?.isCancelled === true) return { status: 'cancelled' };
-    if (result?.isCancelled !== false || result.declinedPermissions?.includes('public_profile')) {
-      throw new DirectSocialError('PERMISSION_DENIED');
-    }
-    // Email is optional for an existing mapping. Only read the classic AccessToken API.
-    const current = await accessToken.getCurrentAccessToken();
-    if (!isClassicToken(current?.accessToken)) throw new DirectSocialError('UNSUPPORTED_PROVIDER_TOKEN');
-    return { status: 'success', token: current.accessToken };
-  };
-}
-
-export function createIsolatedMobileAuth({ post, google, facebook, ensureProvider = () => {}, linking = false }) {
-  if ([post, google, facebook].some(dependency => typeof dependency !== 'function')) {
+export function createIsolatedMobileAuth({ post, google, ensureProvider = () => {}, linking = false }) {
+  if ([post, google].some(dependency => typeof dependency !== 'function')) {
     throw new TypeError('Isolated mobile authentication requires explicit transport and SDK adapters.');
   }
 
@@ -110,25 +83,18 @@ export function createIsolatedMobileAuth({ post, google, facebook, ensureProvide
     post,
     async signIn(provider, isCurrent) {
       if (!isCurrent()) return { status: 'cancelled' };
-      if (provider !== 'google' && provider !== 'facebook') throw new DirectSocialError('UNSUPPORTED_PROVIDER_TOKEN');
+      if (provider !== 'google') throw new DirectSocialError('UNSUPPORTED_PROVIDER_TOKEN');
       ensureProvider(provider);
-      let challenge;
-      if (provider === 'google') {
-        challenge = await exchange('/api/auth/google/nonce');
-        if (typeof challenge?.nonce !== 'string' || !NONCE_FORMAT.test(challenge.nonce) ||
-            typeof challenge?.nonceProof !== 'string' || !NONCE_FORMAT.test(challenge.nonceProof) ||
-            challenge.nonce === challenge.nonceProof) throw new DirectSocialError('EXCHANGE_FAILED');
-        if (!isCurrent()) return { status: 'cancelled' };
-      }
-      const result = await runProvider(provider === 'google' ? google : facebook, challenge?.nonce);
+      const challenge = await exchange('/api/auth/google/nonce');
+      if (typeof challenge?.nonce !== 'string' || !NONCE_FORMAT.test(challenge.nonce) ||
+          typeof challenge?.nonceProof !== 'string' || !NONCE_FORMAT.test(challenge.nonceProof) ||
+          challenge.nonce === challenge.nonceProof) throw new DirectSocialError('EXCHANGE_FAILED');
+      if (!isCurrent()) return { status: 'cancelled' };
+      const result = await runProvider(google, challenge.nonce);
       if (!isCurrent() || result?.status === 'cancelled') return { status: 'cancelled' };
-      const validCredential = provider === 'google'
-        ? typeof result?.token === 'string' && result.token.length <= 32768 && COMPACT_JWT.test(result.token)
-        : isClassicToken(result?.token);
+      const validCredential = typeof result?.token === 'string' && result.token.length <= 32768 && COMPACT_JWT.test(result.token);
       if (result?.status !== 'success' || !validCredential) throw new DirectSocialError('UNSUPPORTED_PROVIDER_TOKEN');
-      const body = provider === 'google'
-        ? { idToken: result.token, nonceProof: challenge.nonceProof }
-        : { accessToken: result.token };
+      const body = { idToken: result.token, nonceProof: challenge.nonceProof };
       const session = await exchange(`/api/auth/${provider}`, body);
       if (!isCurrent()) return { status: 'cancelled' };
       if (linking && session?.linked === true) return { status: 'linked' };
@@ -142,15 +108,14 @@ export function createIsolatedMobileAuth({ post, google, facebook, ensureProvide
 }
 
 // The caller supplies transport and public app identifiers. The native debug build
-// also has to opt in before it can initialize either provider.
+// also has to opt in before it can initialize the provider.
 export function createNativeAndroidSocialAuth({
-  post, platform, bridge, googleClientId, linking, ensureFacebookTransport,
+  post, platform, bridge, googleClientId, linking,
 }) {
   const resultCodes = {
     disabled: 'DIRECT_SOCIAL_AUTH_DISABLED',
     notConfigured: 'PROVIDER_NOT_CONFIGURED',
     unsupported: 'UNSUPPORTED_PROVIDER_TOKEN',
-    permissionDenied: 'PERMISSION_DENIED',
   };
 
   function unwrap(result, tokenField) {
@@ -164,10 +129,8 @@ export function createNativeAndroidSocialAuth({
   return createIsolatedMobileAuth({
     post,
     linking,
-    ensureProvider(provider) {
-      if (provider === 'facebook') ensureFacebookTransport?.();
-      const method = provider === 'google' ? 'signInGoogle' : 'signInFacebook';
-      if (platform !== 'android' || typeof bridge?.[method] !== 'function') {
+    ensureProvider() {
+      if (platform !== 'android' || typeof bridge?.signInGoogle !== 'function') {
         throw new DirectSocialError('UNSUPPORTED_PROVIDER_TOKEN');
       }
       try {
@@ -176,16 +139,12 @@ export function createNativeAndroidSocialAuth({
         if (error instanceof DirectSocialError) throw error;
         throw new DirectSocialError('SDK_FAILED');
       }
-      if (provider === 'google' &&
-          (typeof googleClientId !== 'string' || !/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(googleClientId))) {
+      if (typeof googleClientId !== 'string' || !/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(googleClientId)) {
         throw new DirectSocialError('PROVIDER_NOT_CONFIGURED');
       }
     },
     async google(nonce) {
       return unwrap(await bridge.signInGoogle(nonce, googleClientId), 'idToken');
-    },
-    async facebook() {
-      return unwrap(await bridge.signInFacebook(), 'accessToken');
     },
   });
 }

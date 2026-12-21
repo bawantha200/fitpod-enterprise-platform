@@ -13,7 +13,12 @@ function issueCustomerSession(user, profile, {
   );
   return {
     token,
-    user: { id: user.id, name: user.name, email: user.email, userType: user.user_type, profile },
+    user: { id: user.id, name: user.name, email: user.email, userType: user.user_type, profile,
+      ...(user.email_verification_status && {
+        pendingContactEmail: user.pending_contact_email ?? null,
+        emailVerificationStatus: user.email_verification_status,
+      }),
+    },
   };
 }
 

@@ -16,14 +16,11 @@ function createAuthRouter(directSocial = {}) {
 
   router.post("/google/nonce", createGoogleNonceHandler(directSocial));
   router.post("/google", createDirectSocialHandler("GOOGLE", directSocial));
-  router.post("/facebook", createDirectSocialHandler("FACEBOOK", directSocial));
-  for (const provider of ["google", "facebook"]) {
-    const link = createDirectSocialHandler(provider.toUpperCase(), directSocial, true);
-    router.post(`/${provider}/link`, (req, res, next) => {
-      if (!directSocial.isEnabled?.()) return link(req, res);
-      return customerAuth(req, res, next);
-    }, link);
-  }
+  const link = createDirectSocialHandler("GOOGLE", directSocial, true);
+  router.post("/google/link", (req, res, next) => {
+    if (!directSocial.isEnabled?.()) return link(req, res);
+    return customerAuth(req, res, next);
+  }, link);
   router.post("/logout", authController.logout);
   router.get("/me", authController.getMe);
   return router;

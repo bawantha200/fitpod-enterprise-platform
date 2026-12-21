@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const pool = require('../../../shared/db/db');
 const { hashPasscode, encryptPasscode } = require('../access/passcodeCrypto');
+const requireCanonicalPaymentEmail = require('../../payments/services/requireCanonicalPaymentEmail');
 
 const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
   const client = await pool.connect();
@@ -16,11 +17,12 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
          JOIN customer_profiles cp ON cp.id = b.customer_id
          JOIN users u ON u.id = cp.user_id
         WHERE b.id = $1 AND cp.user_id = $2 AND b.deleted_at IS NULL
-        FOR UPDATE OF b`,
+        FOR UPDATE OF b FOR SHARE OF u`,
       [bookingId, userId]
     );
     const booking = bookingResult.rows[0];
     if (!booking) throw Object.assign(new Error('Booking not found.'), { statusCode: 404 });
+    requireCanonicalPaymentEmail(booking.email);
     if (booking.booking_type === 'SHARED') {
       throw Object.assign(new Error('Group bookings do not support PayHere checkout.'), { statusCode: 409 });
     }

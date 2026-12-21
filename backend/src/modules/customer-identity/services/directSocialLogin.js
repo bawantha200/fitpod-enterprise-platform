@@ -67,11 +67,11 @@ function createDirectSocialLogin({
   const inFlight = new Set();
   const maxProviderVerifications = 16;
   return async (provider, credentials, link) => {
-    if (provider !== "GOOGLE" && provider !== "FACEBOOK") {
+    if (provider !== "GOOGLE") {
       throw new SocialAuthError(400, "UNSUPPORTED_PROVIDER", "Unsupported authentication provider.");
     }
-    const credential = readCredential(credentials, provider === "GOOGLE" ? "idToken" : "accessToken");
-    const nonceProof = provider === "GOOGLE" ? credentials.nonceProof : undefined;
+    const credential = readCredential(credentials, "idToken");
+    const nonceProof = credentials.nonceProof;
     const credentialHash = digest(credential);
     const attempt = { provider, nonceProof, credentialHash };
     const key = `${provider}:${credentialHash}`;
@@ -81,9 +81,7 @@ function createDirectSocialLogin({
     let identity;
     try {
       if (!await replayGuard.canVerify(attempt)) throw replayError();
-      identity = provider === "GOOGLE"
-        ? await verifier.verifyGoogle(credential)
-        : await verifier.verifyFacebook(credential);
+      identity = await verifier.verifyGoogle(credential);
     } finally {
       inFlight.delete(key);
     }
@@ -115,8 +113,7 @@ function createDirectSocialLogin({
             "Sign in with the existing FitPod method or contact support.");
         }
       }
-      if (provider !== "GOOGLE" || !email || !identity.displayName ||
-          identity.emailEvidence !== "google-authoritative") {
+      if (!email || !identity.displayName || identity.emailEvidence !== "google-authoritative") {
         throw new SocialAuthError(422, "PROVIDER_PROFILE_INCOMPLETE",
           "A provider-verified email and profile name are required to create a FitPod account.");
       }
