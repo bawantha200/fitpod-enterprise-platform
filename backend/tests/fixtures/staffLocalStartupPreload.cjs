@@ -1,7 +1,5 @@
 ﻿// Loaded only by the disposable --local-development child process.
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
-const childProcess = require('node:child_process');
 const { Pool } = require('pg');
 
 const fixture = JSON.parse(process.env.FITPOD_STARTUP_FIXTURE);
@@ -44,15 +42,3 @@ shared.mountSharedStaffPortal = (app, env) => mount(app, env, () => {
     finally { client.release(); }
   } };
 });
-
-const spawnSync = childProcess.spawnSync;
-childProcess.spawnSync = (file, args, options) => {
-  if (args.includes('-NonInteractive') && options.env?.FITPOD_CREDENTIAL_HELPER?.endsWith('staff-operator-credential.ps1')) {
-    const script = readFileSync(require.resolve('../../scripts/apply-auth-migrations.cjs'), 'utf8');
-    const endpoint = script.match(/const productionPooler = '([^']+)'/)[1];
-    // This synthetic value is used only by the endpoint check. The injected
-    // pool above routes every query to authenticated, loopback PostgreSQL.
-    return { status: 0, stdout: 'postgresql://fitpod_fixture:fixture@' + endpoint + '/fitpod_db' };
-  }
-  return spawnSync(file, args, options);
-};

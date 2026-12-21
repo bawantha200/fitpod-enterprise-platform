@@ -45,14 +45,14 @@ test('standard HTTPS development fails closed before database startup without a 
   assert.doesNotMatch(result.stdout, /FitPod Backend running/);
 });
 
-test('normal local development clears inherited Staff activation gates and credentials', () => {
-  const names = ['API', 'RBAC', 'MANAGEMENT', 'WRITERS', 'DATABASE_URL'].map(name => 'FITPOD_SHARED_STAFF_' + name);
+test('insecure local development closes inherited Staff gates', () => {
+  const names = ['API', 'RBAC', 'MANAGEMENT', 'WRITERS'].map(name => 'FITPOD_SHARED_STAFF_' + name);
   const previous = names.map(name => process.env[name]);
   try {
     names.forEach(name => { process.env[name] = 'inherited-fixture'; });
     const { configureLocalStaffDevelopment } = require('../src/config/localStaffDevelopment');
-    configureLocalStaffDevelopment({ operator: false });
-    assert.deepEqual(names.map(name => process.env[name]), ['false', 'false', 'false', 'false', undefined]);
+    configureLocalStaffDevelopment({ enabled: false });
+    assert.deepEqual(names.map(name => process.env[name]), ['false', 'false', 'false', 'false']);
   } finally {
     names.forEach((name, index) => {
       if (previous[index] === undefined) delete process.env[name];
@@ -121,6 +121,15 @@ test('default and Admin development share the normal server lifecycle', { skip: 
       const identity = await fetch(root + '/admin/auth/me', { headers: { Authorization: 'Bearer ' + data.accessToken } });
       assert.equal(identity.status, 200);
       assert.equal((await identity.json()).data.role, 'ADMIN');
+
+      // Invalid input reaches validation only after the Cafe Admin guard accepts the JWT.
+      const categories = root + '/cafe/admin/categories';
+      assert.equal((await fetch(categories)).status, 401);
+      const checked = await postLogin(categories, {
+        'Content-Type': 'application/json', Authorization: 'Bearer ' + data.accessToken,
+      }, '{}');
+      assert.equal(checked.status, 400);
+      assert.equal(JSON.parse(checked.text).message, 'Validation failed');
     } finally {
       await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       for (const task of tasks) {

@@ -941,6 +941,7 @@ try {
   async function staffLogin(path, name) {
     await navigate(path);
     await waitForText('Staff Portal sign-in');
+    await waitFor(() => evaluate('Boolean(document.getElementById("staff-password"))'), 'Staff login form unavailable');
     assert.equal(await evaluate('document.querySelector("main section img + span").textContent'), '.FitPod');
     assert.equal(await evaluate('Boolean(document.querySelector("#staff-preview-scenario"))'), false);
     assert.equal(await evaluate('document.querySelector("[name=password]").type'), 'password');

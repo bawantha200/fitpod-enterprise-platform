@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import process from 'node:process';
 import { readFileSync } from 'node:fs';
 import { Agent } from 'node:https';
@@ -12,7 +13,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
   const env = loadEnv(mode, process.cwd(), 'FITPOD_LOCAL_');
   if (env.FITPOD_LOCAL_ADMIN === 'false') return config;
 
-  const directory = process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'FitPod', 'local-https');
+  const directory = join(process.env.LOCALAPPDATA || homedir(), 'FitPod', 'local-https');
   const certPath = env.FITPOD_LOCAL_TLS_CERT || (directory && join(directory, 'localhost.pem'));
   const keyPath = env.FITPOD_LOCAL_TLS_KEY || (directory && join(directory, 'localhost-key.pem'));
   const caPath = env.FITPOD_LOCAL_TLS_CA || (directory && join(directory, 'ca.pem'));

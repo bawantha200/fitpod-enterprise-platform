@@ -25,7 +25,7 @@ The final-minute warning retains the existing UI and exact 15-minute policy. For
 
 Use the standard `npm run dev` from `backend` and `web-app`. The default development origin is `https://localhost:5173` for Customer, Admin and Staff. Follow the [team local development setup](../../backend/docs/staff-portal-phase-05-2-shared-preparation.md#team-local-development) to trust the workstation CA before starting. Use the approved development database since normal backend startup includes configured Booking workers.
 
-On Windows, run `npm run admin:setup-key` once from `backend` under the Windows account that starts development. The command stores a dedicated signing key protected by Windows DPAPI in the local user profile outside the repository. It keeps an existing key if run again. The Admin-enabled backend development command loads that key when `STAFF_JWT_SIGNING_KEY` is absent. If you use an approved secret source that injects `STAFF_JWT_SIGNING_KEY`, the injected key takes precedence. Non-Windows developers need an approved development secret source. Keep signing keys out of environment files.
+Set STAFF_JWT_SIGNING_KEY in the ignored backend/.env or inject it into the backend environment. Use an independent random key of at least 32 bytes encoded as unpadded base64url. See the [development setup](../../README.md#local-staff-access) for the Staff connection and HTTPS requirements.
 
 Open `https://localhost:5173/admin/login`. Vite preserves the browser Host on the same-origin API proxy and validates the loopback Express TLS server. Check web backend health at `https://localhost:5173/api/health`. Mobile startup remains `npx expo start` from `customer-mobile`, with its existing HTTP API on port 5000.
 
