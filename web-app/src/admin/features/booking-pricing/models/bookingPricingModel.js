@@ -1,8 +1,3 @@
-export const bookingPricingApiAvailable = false;
-const runtimeEnv = import.meta.env || {};
-export const bookingPricingDemoEnabled = runtimeEnv.DEV
-  && runtimeEnv.VITE_ADMIN_BOOKING_PRICING_DEMO === 'true';
-
 export const weekdays = [
   { value: 0, label: 'Sunday', shortLabel: 'Sun' },
   { value: 1, label: 'Monday', shortLabel: 'Mon' },
@@ -11,27 +6,6 @@ export const weekdays = [
   { value: 4, label: 'Thursday', shortLabel: 'Thu' },
   { value: 5, label: 'Friday', shortLabel: 'Fri' },
   { value: 6, label: 'Saturday', shortLabel: 'Sat' },
-];
-
-export const createDevelopmentPricingRules = () => [
-  {
-    id: 'demo-pricing-default', rule_name: 'Default Booking Price', start_time: null,
-    end_time: null, price_per_hour: '2000.00', is_default: true, is_active: true,
-    applicable_days: [0, 1, 2, 3, 4, 5, 6], created_at: '2026-11-23T15:39:26.011000Z',
-    updated_at: '2026-11-23T15:39:26.011000Z',
-  },
-  {
-    id: 'demo-pricing-weekday-evening', rule_name: 'Weekday Evening', start_time: '17:00',
-    end_time: '21:00', price_per_hour: '2500.00', is_default: false, is_active: true,
-    applicable_days: [1, 2, 3, 4, 5], created_at: '2026-11-24T08:00:00.000000Z',
-    updated_at: '2026-11-24T08:00:00.000000Z',
-  },
-  {
-    id: 'demo-pricing-weekend-morning', rule_name: 'Weekend Morning', start_time: '08:00',
-    end_time: '12:00', price_per_hour: '2250.50', is_default: false, is_active: false,
-    applicable_days: [0, 6], created_at: '2026-11-25T08:00:00.000000Z',
-    updated_at: '2026-11-25T08:00:00.000000Z',
-  },
 ];
 
 export const emptyPricingRuleForm = () => ({
@@ -121,41 +95,7 @@ export const summarizePricingRules = (rules) => ({
 
 export const formatPricingCount = (count, dataAvailable) => dataAvailable ? count : '—';
 
-export const addPricingRule = (rules, form, id = `demo-pricing-${Date.now()}`) => {
-  const timestamp = new Date().toISOString();
-  return [...rules, {
-    id, rule_name: form.rule_name.trim(), start_time: form.start_time, end_time: form.end_time,
-    price_per_hour: normalizePrice(form.price_per_hour), is_default: false, is_active: true,
-    applicable_days: [...form.applicable_days], created_at: timestamp, updated_at: timestamp,
-  }];
-};
-
-export const editPricingRule = (rules, id, form) => rules.map((rule) => {
-  if (rule.id !== id) return rule;
-  const timestamp = new Date().toISOString();
-  return {
-    ...rule,
-    rule_name: form.rule_name.trim(),
-    price_per_hour: normalizePrice(form.price_per_hour),
-    ...(rule.is_default ? {} : {
-      start_time: form.start_time,
-      end_time: form.end_time,
-      applicable_days: [...form.applicable_days],
-    }),
-    updated_at: timestamp,
-  };
-});
-
-export const setPricingRuleActive = (rules, id, isActive) => rules.map((rule) => (
-  rule.id === id && !rule.is_default ? { ...rule, is_active: isActive, updated_at: new Date().toISOString() } : rule
-));
-
 export const formatPrice = (price) => `LKR ${Number(price).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const formatApplicableDays = (days) => days.length === 7
   ? 'Every day'
   : weekdays.filter((day) => days.includes(day.value)).map((day) => day.shortLabel).join(', ');
-
-function normalizePrice(value) {
-  const [whole, fraction = ''] = value.trim().split('.');
-  return `${whole}.${fraction.padEnd(2, '0')}`;
-}

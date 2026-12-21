@@ -16,9 +16,13 @@ const failClosedAdminPricing = (req, res) => res.status(503).json({
 });
 
 // The caller must inject middleware that has already verified Admin identity.
-// This router is intentionally not mounted in app.js until that integration exists.
+// The caller injects the verified Admin middleware at the application boundary.
 const createAdminBookingPricingRouter = ({ verifiedAdminMiddleware, handlers = controller } = {}) => {
   const router = express.Router();
+  router.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    return next();
+  });
   router.use(typeof verifiedAdminMiddleware === 'function' ? verifiedAdminMiddleware : failClosedAdminPricing);
   router.get('/', handlers.list);
   router.get('/:id', validatePricingRuleId, validatePricingRequest, handlers.get);
