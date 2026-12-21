@@ -2,21 +2,22 @@ const isolation = require("./trackBIsolation.cjs");
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
 const { createHmac } = require("node:crypto");
+const { createRequire } = require("node:module");
 const { before, test } = require("node:test");
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
 const app = require("../src/app");
-const { createAuthRouter } = require("../src/routes/authRoutes");
-const customerAuth = require("../src/middleware/customerAuth");
+const { createAuthRouter } = require("../src/modules/customer-identity/routes/authRoutes");
+const customerAuth = require("../src/modules/customer-identity/middleware/customerAuth");
 const { developmentListener, tunnelAuthOnly } = require("../scripts/start-android-dev.cjs");
 const { readTestDatabase } = require("../scripts/android-dev-test-database.cjs");
-const { createDirectSocialIdentityVerifier } = require("../src/services/directSocialIdentityVerifier");
+const { createDirectSocialIdentityVerifier } = require("../src/modules/customer-identity/services/directSocialIdentityVerifier");
 const {
   createDirectSocialLogin, createInMemorySocialReplayGuard, createIsolatedDirectSocial,
-} = require("../src/services/directSocialLogin");
-const { createDirectSocialIdentityRepository } = require("../src/repositories/directSocialIdentityRepository");
+} = require("../src/modules/customer-identity/services/directSocialLogin");
+const { createDirectSocialIdentityRepository } = require("../src/modules/customer-identity/repositories/directSocialIdentityRepository");
 
 const epoch = 1_800_000_000;
 const now = () => epoch * 1000;
@@ -185,12 +186,16 @@ function repositoryFixture({ mapped = null, owners = [], canProvision = true } =
 
 test("isolation blocks application config, background jobs, raw pg and external transport", async () => {
   assert.equal(process.env.DATABASE_URL, undefined);
+  assert.equal(app.locals.sharedStaffPortalMounted, false);
   assert.throws(() => require("../src/server"), /Track B isolation blocked/);
   for (const dependency of ["dotenv", "node-cron", "pg"]) {
     assert.throws(() => require(dependency), /Track B isolation blocked/);
   }
+  const requireFromStaffPortal = createRequire(require.resolve("../src/config/sharedStaffPortal"));
+  const { Pool } = requireFromStaffPortal("pg");
+  assert.throws(() => new Pool(), /Track B isolation blocked/);
   assert.throws(() => process.loadEnvFile(), /Track B isolation blocked/);
-  assert.throws(() => require("../src/config/db").connect(), /Track B isolation blocked/);
+  assert.throws(() => require("../src/shared/db/db").connect(), /Track B isolation blocked/);
   assert.throws(() => require("node:net").connect({ host: "192.0.2.1", port: 5432 }), /Track B isolation blocked/);
   await assert.rejects(fetch("https://provider.example.test"), /Track B isolation blocked/);
 });
@@ -284,7 +289,7 @@ test("Facebook routes require TLS or HTTPS from an explicitly trusted reverse pr
 });
 
 test("shared replay adapter sends only digests and claims the challenge and credential in one statement", async () => {
-  const { createDirectSocialReplayRepository } = require("../src/repositories/directSocialReplayRepository");
+  const { createDirectSocialReplayRepository } = require("../src/modules/customer-identity/repositories/directSocialReplayRepository");
   const calls = [];
   const pool = { async query(sql, args) {
     calls.push({ sql, args });
@@ -305,7 +310,7 @@ test("shared replay adapter sends only digests and claims the challenge and cred
 });
 
 test("database options prevent URI parameters from overriding certificate validation", () => {
-  const { databasePoolOptions } = require("../src/config/databasePoolOptions");
+  const { databasePoolOptions } = require("../src/shared/db/databasePoolOptions");
   const options = databasePoolOptions("postgres://test:test@fixture.invalid/fitpod_db?sslmode=disable&sslrootcert=untrusted");
   assert.deepEqual(options.ssl, { rejectUnauthorized: true });
   assert.equal(new URL(options.connectionString).search, "");

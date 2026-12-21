@@ -317,13 +317,20 @@ test("booking, wallet and PayHere requests use the stored FitPod session after G
   await button(mobile.render(), "Continue with Google").onPress();
   const apiBase = "https://fitpod.example.invalid/api";
   let intercept;
-  compile("services/api/apiClient.js")({
+  const client = compile("services/api/apiClient.js")({
     "../../config/api": { API_BASE_URL: apiBase },
     "../authSessionService": mobile.session,
     axios: {
       create(config) {
         assert.equal(config.baseURL, apiBase);
-        return { interceptors: { request: { use(handler) { intercept = handler; } } } };
+        return {
+          interceptors: { request: { use(handler) { intercept = handler; } } },
+          async request(options) {
+            const request = await intercept(options);
+            const result = await fetchStub(config.baseURL + request.url, request);
+            return { status: result.status, data: await result.json() };
+          },
+        };
       },
     },
   });
@@ -339,18 +346,19 @@ test("booking, wallet and PayHere requests use the stored FitPod session after G
     return response({ orderId: "checkout-order" });
   };
   const dependencies = {
-    "../config/api": { API_BASE_URL: apiBase },
-    "./authSessionService": mobile.session,
+    "../features/payments/paymentRequest": compile("features/payments/paymentRequest.js")({
+      "../../services/api/apiClient": client,
+    }),
+    "../features/payments/payHereSdk": compile("features/payments/payHereSdk.js")({
+      "react-native": { NativeModules: { PayhereOfficial: {} } },
+      "@payhere/payhere-mobilesdk-reactnative": {
+        default: { startPayment(_order, completed) { completed("synthetic-payment"); } },
+      },
+    }),
   };
   const { getWalletBalance } = compile("services/walletService.js")(dependencies, fetchStub);
   assert.equal(await getWalletBalance(), 250);
-  const { startPayment } = compile("services/paymentService.js")({
-    ...dependencies,
-    "react-native": { NativeModules: { PayhereOfficial: {} } },
-    "@payhere/payhere-mobilesdk-reactnative": {
-      default: { startPayment(_order, completed) { completed("synthetic-payment"); } },
-    },
-  }, fetchStub);
+  const { startPayment } = compile("services/paymentService.js")(dependencies, fetchStub);
   assert.equal((await startPayment({ bookingId: "booking-1" })).status, "success");
   assert.deepEqual(requests, [
     `${apiBase}/wallet`,

@@ -4,28 +4,35 @@ const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit"); 
-const pool = require("./config/db");
+const pool = require("./shared/db/db");
 const { createCorsOptions } = require('./config/corsOptions');
-const { createStaffAuthorizationConfig } = require('./config/staffAuthorizationConfig');
-const { createAdminPersistentSessions, adminSessionCors } = require('./config/adminPersistentSessions');
+const { createStaffAuthorizationConfig } = require('./modules/staff/index');
+const { createAdminPersistentSessions, adminSessionCors } = require('./modules/staff/index');
+const { mountSharedStaffPortal } = require('./config/sharedStaffPortal');
 
-const { createAuthRouter } = require("./routes/authRoutes");
-const { createStaffAuthRouter } = require("./routes/staffAuthRoutes");
-const { createAdminBookingRouter } = require('./routes/adminBookingRoutes');
-const requireAdminAuth = require('./middleware/requireAdminAuth');
-const { createDirectSocialComposition } = require("./services/directSocialComposition");
-const walletRoutes = require("./routes/walletRoutes");
-const bookingRoutes = require("./routes/bookingRoutes");
-const cafeRoutes = require("./routes/cafeRoutes");
-const friendRoutes = require("./routes/friendRoutes");
-const groupBookingRoutes = require("./routes/groupBookingRoutes");
-const podRoutes = require("./routes/podRoutes");
-const { handleDirectSocialBodyError } = require("./controllers/directSocialController");
-const publicWebsiteContentRoutes = require("./routes/publicWebsiteContentRoutes").router;
-const bannerRoutes = require("./routes/bannerRoutes");
+const { createAuthRouter } = require("./modules/customer-identity/index");
+const { createStaffAuthRouter } = require("./modules/staff/index");
+const { createAdminBookingRouter } = require('./modules/booking-reporting/index');
+const { requireAdminAuth } = require('./modules/staff/index');
+const { createDirectSocialComposition } = require("./modules/customer-identity/index");
+const { createWalletRouter } = require("./modules/payments/index");
+const { processVerifiedBookingNotification } = require("./modules/booking");
+const { bookingRouter: bookingRoutes } = require("./modules/booking/index");
+const { cafeRouter: cafeRoutes } = require("./modules/cafe/index");
+const cafeOrderOperations = {
+  controller: require("./modules/cafe/controllers/cafeOrderController"),
+  validators: require("./modules/cafe/validators/cafeOrderValidators"),
+  validateRequest: require("./shared/http/validateRequest"),
+};
+const { friendRouter: friendRoutes } = require("./modules/customer-identity/index");
+const { groupBookingRouter: groupBookingRoutes } = require("./modules/booking/index");
+const { podRouter: podRoutes } = require("./modules/booking/index");
+const { handleDirectSocialBodyError } = require("./modules/customer-identity/index");
+const { publicWebsiteContentRouter: publicWebsiteContentRoutes } = require("./modules/website-content/index");
+const { bannerRouter: bannerRoutes } = require("./modules/website-content/index");
 
-const notFoundMiddleware = require("./middleware/notFoundMiddleware");
-const errorMiddleware = require("./middleware/errorMiddleware");
+const notFoundMiddleware = require("./shared/http/notFoundMiddleware");
+const errorMiddleware = require("./shared/http/errorMiddleware");
 
 const app = express();
 
@@ -108,6 +115,12 @@ const generalLimiter = rateLimit({
 
 // Staff login has a dedicated limiter and parser. Protected staff routes use the general limiter.
 app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adminPersistentSessions));
+try {
+  app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, { cafeOrderOperations }) === true;
+} catch {
+  app.locals.sharedStaffPortalMounted = false;
+  console.warn('Shared Staff APIs remain disabled because their configuration is invalid.');
+}
 
 // Parse CMS requests with a smaller limit before the global JSON parser.
 app.use("/api/admin/website-contents", express.json({ limit: "256kb" }));
@@ -154,7 +167,7 @@ app.get("/api/health", async (req, res, next) => {
 
 // API Routes
 app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth }));
-app.use("/api/wallet", walletRoutes);
+app.use("/api/wallet", createWalletRouter({ processBookingNotification: processVerifiedBookingNotification }));
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/cafe", cafeRoutes);
 app.use("/api/friends", friendRoutes);

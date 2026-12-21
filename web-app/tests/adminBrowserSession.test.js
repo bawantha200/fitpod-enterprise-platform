@@ -3,9 +3,9 @@ import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { setImmediate as settle } from 'node:timers/promises';
 import test from 'node:test';
-import { createAdminBrowserSession } from '../src/admin/models/adminBrowserSession.js';
-import { browserEnrollmentKey, createAdminBrowserCoordination } from '../src/admin/models/adminBrowserCoordination.js';
-import { createAdminAuthApi } from '../src/admin/models/adminAuthApi.js';
+import { createAdminBrowserSession } from '../src/admin/auth/adminBrowserSession.js';
+import { browserEnrollmentKey, createAdminBrowserCoordination } from '../src/admin/auth/adminBrowserCoordination.js';
+import { createAdminAuthApi } from '../src/admin/auth/adminAuthApi.js';
 import { createPortalTransport, PortalApiError } from '../src/shared/services/api/portalTransport.js';
 
 const user = { id: randomUUID(), name: 'Fixture Admin', email: 'fixture@example.test', employeeCode: null,

@@ -1,5 +1,5 @@
 const { Pool } = require("pg");
-const { databasePoolOptions } = require("../src/config/databasePoolOptions");
+const { databasePoolOptions } = require("../src/shared/db/databasePoolOptions");
 let stage = "verify-target";
 
 async function main() {

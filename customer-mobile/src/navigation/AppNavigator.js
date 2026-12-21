@@ -89,74 +89,72 @@ const BookingHistoryNavigator = () => (
 // ==========================================
 const MainTabs = () => {
   return (
-    <BookingStateProvider>
-      <Tab.Navigator
-        initialRouteName="Home"
-        tabBar={(props) => <Navbar {...props} />}
-        screenOptions={{
-          headerShown: false,
+    <Tab.Navigator
+      initialRouteName="Home"
+      tabBar={(props) => <Navbar {...props} />}
+      screenOptions={{
+        headerShown: false,
+      }}
+    >
+      <Tab.Screen name="Home" component={HomeScreen} />
+
+      <Tab.Screen
+        name="BookingHistory"
+        component={BookingHistoryNavigator}
+        options={{
+          popToTopOnBlur: true,
+          sceneStyle: darkContent,
         }}
-      >
-        <Tab.Screen name="Home" component={HomeScreen} />
+      />
 
-        <Tab.Screen
-          name="BookingHistory"
-          component={BookingHistoryNavigator}
-          options={{
-            popToTopOnBlur: true,
-            sceneStyle: darkContent,
-          }}
-        />
+      <Tab.Screen
+        name="Bookings"
+        component={BookingScreen}
+      />
 
-        <Tab.Screen
-          name="Bookings"
-          component={BookingScreen}
-        />
+      <Tab.Screen
+        name="GroupInvitation"
+        component={GroupInvitationScreen}
+        options={{
+          tabBarButton: () => null,
+          sceneStyle: darkContent,
+        }}
+      />
 
-        <Tab.Screen
-          name="GroupInvitation"
-          component={GroupInvitationScreen}
-          options={{
-            tabBarButton: () => null,
-            sceneStyle: darkContent,
-          }}
-        />
+      <Tab.Screen
+        name="Cafe"
+        component={CafeScreen}
+      />
 
-        <Tab.Screen
-          name="Cafe"
-          component={CafeScreen}
-        />
+      <Tab.Screen
+        name="Profile"
+        component={ProfileScreen}
+      />
 
-        <Tab.Screen
-          name="Profile"
-          component={ProfileScreen}
-        />
+      <Tab.Screen
+        name="Wallet"
+        component={WalletScreen}
+        options={{
+          tabBarButton: () => null,
+        }}
+      />
 
-        <Tab.Screen
-          name="Wallet"
-          component={WalletScreen}
-          options={{
-            tabBarButton: () => null,
-          }}
-        />
+      <Tab.Screen
+        name="BookingConfirmation"
+        component={BookingConfirmationScreen}
+        options={{
+          tabBarButton: () => null,
+        }}
+      />
 
-        <Tab.Screen
-          name="BookingConfirmation"
-          component={BookingConfirmationScreen}
-          options={{
-            tabBarButton: () => null,
-          }}
-        />
-
-        <Tab.Screen
-          name="PodDetails"
-          component={PodDetailsScreen}
-          options={{
-            tabBarButton: () => null,
-          }}
-        />
-      </Tab.Navigator>
-    </BookingStateProvider>
+      <Tab.Screen
+        name="PodDetails"
+        component={PodDetailsScreen}
+        options={{
+          tabBarButton: () => null,
+        }}
+      />
+    </Tab.Navigator>
   );
 };
 
@@ -168,7 +166,7 @@ const AppNavigator = () => {
 
   const isAuthenticated = status === 'authenticated';
 
-  return (
+  const stack = (
     <Stack.Navigator
       key={isAuthenticated ? 'authenticated' : 'anonymous'}
       initialRouteName={isAuthenticated ? 'MainTabs' : 'Login'}
@@ -238,28 +236,28 @@ const AppNavigator = () => {
             name="AccessPass"
             component={AccessPassScreen}
           />
-          
-          
+
+
           {/* Cafe screens that open on top of the tabs (no bottom nav bar) */}
-          <Stack.Screen 
-              name="CafeItemDetails" 
+          <Stack.Screen
+              name="CafeItemDetails"
               component={CafeItemDetailsScreen} />
-          <Stack.Screen 
-              name="CafeCart" 
+          <Stack.Screen
+              name="CafeCart"
               component={CafeCartScreen} />
-          <Stack.Screen 
-              name="CafeOrderTracking" 
+          <Stack.Screen
+              name="CafeOrderTracking"
               component={CafeOrderTrackingScreen} />
-          <Stack.Screen 
-              name="CafeReviewPayment" 
+          <Stack.Screen
+              name="CafeReviewPayment"
               component={CafeReviewPaymentScreen} />
           <Stack.Screen
               name="CafeOrderSuccess"
               component={CafeOrderSuccessScreen}
               options={{ gestureEnabled: false }}
-          />    
-          <Stack.Screen 
-              name="CafeOrders" 
+          />
+          <Stack.Screen
+              name="CafeOrders"
               component={CafeOrdersScreen} />
 
           {/* Wallet and Booking History */}
@@ -289,6 +287,8 @@ const AppNavigator = () => {
       )}
     </Stack.Navigator>
   );
+
+  return isAuthenticated ? <BookingStateProvider>{stack}</BookingStateProvider> : stack;
 };
 
 export default AppNavigator;

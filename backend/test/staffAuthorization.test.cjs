@@ -32,9 +32,9 @@ after(() => {
 });
 
 const jwt = require('jsonwebtoken');
-const requireAdminAuth = require('../src/middleware/requireAdminAuth');
-const requireCafeStaffAuth = require('../src/middleware/requireCafeStaffAuth');
-const { createStaffIdentityRepository } = require('../src/repositories/staffIdentityRepository');
+const requireAdminAuth = require('../src/modules/staff/middleware/requireAdminAuth');
+const requireCafeStaffAuth = require('../src/modules/staff/middleware/requireCafeStaffAuth');
+const { createStaffIdentityRepository } = require('../src/modules/staff/repositories/staffIdentityRepository');
 
 const NOW = 1_800_000_000;
 const ID = '11111111-1111-4111-8111-111111111111';

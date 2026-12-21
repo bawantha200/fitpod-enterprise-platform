@@ -1,7 +1,7 @@
 const { Pool } = require('pg');
 const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
-const { databasePoolOptions } = require('../src/config/databasePoolOptions');
+const { databasePoolOptions } = require('../src/shared/db/databasePoolOptions');
 
 const productionPooler = 'ep-misty-wind-aop7ebup-pooler.c-2.ap-southeast-1.aws.neon.tech';
 const database = 'fitpod_db';

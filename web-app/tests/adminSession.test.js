@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAdminAuthApi } from '../src/admin/models/adminAuthApi.js';
-import { DEFAULT_ADMIN_PATH, safeAdminReturnPath } from '../src/admin/models/adminReturnPath.js';
-import { createAdminSession } from '../src/admin/models/adminSession.js';
+import { createAdminAuthApi } from '../src/admin/auth/adminAuthApi.js';
+import { DEFAULT_ADMIN_PATH, safeAdminReturnPath } from '../src/admin/auth/adminReturnPath.js';
+import { createAdminSession } from '../src/admin/auth/adminSession.js';
 import { createPortalTransport, PortalApiError } from '../src/shared/services/api/portalTransport.js';
-import { cafeRoleForAdminUser } from '../src/cafe/admin/viewmodels/cafeAdminRole.js';
 
 const user = { id: '0ed01532-b67a-4800-abd4-7931893d4c77', userType: 'STAFF', role: 'ADMIN',
   name: 'Example Operator', email: 'operator@example.invalid', employeeCode: 'TEST-1' };
@@ -81,11 +80,14 @@ test('shared Admin session selects the Café namespace without exposing its in-m
   assert.equal(session.getSnapshot().status, 'signed-out');
 });
 
-test('Café Admin role mapping accepts only the shared Staff ADMIN identity', () => {
-  assert.equal(cafeRoleForAdminUser(user), 'admin');
-  assert.equal(cafeRoleForAdminUser({ ...user, role: 'CAFE_STAFF' }), null);
-  assert.equal(cafeRoleForAdminUser({ ...user, userType: 'CUSTOMER' }), null);
-  assert.equal(cafeRoleForAdminUser(null), null);
+test('the unified Admin session cannot enter protected routes with a non-Admin identity', async () => {
+  for (const identity of [{ ...user, role: 'CAFE_STAFF' }, { ...user, userType: 'CUSTOMER' }, null]) {
+    const api = createAdminAuthApi(async ({ path }) => response(path === '/auth/login' ? loginData : identity));
+    const session = createAdminSession(api, () => 20_000);
+    await assert.rejects(session.login(credentials), { kind: 'response' });
+    assert.equal(session.getSnapshot().status, 'signed-out');
+    assert.equal(session.getSnapshot().user, undefined);
+  }
 });
 
 test('login, identity and bodyless logout map the exact staff contract', async () => {
@@ -133,8 +135,13 @@ test('maps HTTP and network failures without disclosing diagnostics or credentia
 test('return paths allow internal Admin pages and reject traversal, external, Customer and login URLs', () => {
   assert.equal(safeAdminReturnPath('/admin/bookings?day=30#calendar'), '/admin/bookings?day=30#calendar');
   assert.equal(safeAdminReturnPath('/admin/users/nested'), '/admin/users/nested');
-  assert.equal(safeAdminReturnPath('/cafe-portal/admin/menu'), '/cafe-portal/admin/menu');
-  assert.equal(safeAdminReturnPath('/cafe-portal/admin/categories?sort=name'), '/cafe-portal/admin/categories?sort=name');
+  assert.equal(safeAdminReturnPath('/admin/cafe/menu'), '/admin/cafe/menu');
+  assert.equal(safeAdminReturnPath('/admin/reports/cafe'), '/admin/reports/cafe');
+  assert.equal(safeAdminReturnPath('/cafe-portal/admin'), '/admin/cafe/menu');
+  assert.equal(safeAdminReturnPath('/cafe-portal/admin/menu'), '/admin/cafe/menu');
+  assert.equal(safeAdminReturnPath('/cafe-portal/admin/categories?sort=name#categories'), '/admin/cafe/categories?sort=name#categories');
+  assert.equal(safeAdminReturnPath('/cafe-portal/admin/orders/'), '/admin/orders');
+  assert.equal(safeAdminReturnPath('/cafe-portal/admin/reports'), '/admin/reports/cafe');
   for (const path of ['https://untrusted.invalid/admin', '//untrusted.invalid', '/cafe', '/admin-cafe',
     '/admin/login?next=other', '/admin/LOGIN/', '/admin/../cafe', '/admin/%252e%252e/cafe', '/admin\\cafe', '/admin\n/cafe',
     '/cafe-portal/admin/../../admin', '/cafe-portal/admin/login', '/cafe-portal/admin/unknown', '//evil.invalid/cafe-portal/admin/menu']) {

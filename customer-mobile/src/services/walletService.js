@@ -1,33 +1,8 @@
-// src/services/walletService.js
-
-// paymentService.js eke use karana ekama backend URL eka
-import { API_BASE_URL as CONFIG_API_URL } from '../config/api';
-import { getStoredAuthToken } from './authSessionService';
-
-const API_BASE_URL = CONFIG_API_URL.replace(/\/api\/?$/, '');
+import { paymentRequest } from '../features/payments/paymentRequest';
 
 export const getWalletBalance = async () => {
-  const token = await getStoredAuthToken();
-  if (!token) throw new Error('Please log in to view your wallet.');
-
-  const response = await fetch(`${API_BASE_URL}/api/wallet`, {
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      'ngrok-skip-browser-warning': 'true', // ngrok nisa ona
-    },
+  const wallet = await paymentRequest('/wallet', {
+    sessionRequiredMessage: 'Please log in to view your wallet.',
   });
-
-  let json = null;
-  try {
-    json = await response.json();
-  } catch (e) {
-    // not JSON
-  }
-
-  if (!response.ok || !json?.success) {
-    throw new Error(json?.message || `Request failed (${response.status})`);
-  }
-
-  return Number(json.data.balance) || 0;
+  return Number(wallet.balance) || 0;
 };

@@ -1,10 +1,10 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const test = require('node:test');
-const pool = require('../src/config/db');
-const walletRepository = require('../src/repositories/walletRepository');
-const payhere = require('../src/services/payhereService');
-const walletController = require('../src/controllers/walletController');
+const pool = require('../src/shared/db/db');
+const walletRepository = require('../src/modules/payments/repositories/walletRepository');
+const payhere = require('../src/modules/payments/services/payhereService');
+const walletController = require('../src/modules/payments/controllers/walletController');
 
 const md5Upper = (value) => crypto.createHash('md5').update(String(value)).digest('hex').toUpperCase();
 const notification = (secret, orderId) => {

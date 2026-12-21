@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calendarDays, createAdminBookingApi, reservationQuery } from '../src/admin/models/adminBookingApi.js';
-import { defaultFilters } from '../src/admin/models/bookingQueries.js';
-import { formatMoney } from '../src/admin/models/bookingModel.js';
+import { calendarDays, createAdminBookingApi, reservationQuery } from '../src/admin/features/booking-management/services/adminBookingApi.js';
+import { defaultFilters } from '../src/admin/features/booking-management/models/bookingQueries.js';
+import { formatMoney } from '../src/admin/features/booking-management/models/bookingModel.js';
 
 test('server-side filters preserve Colombo dates and omit unused filters', () => {
   const beforeMidnight = Date.parse('2099-12-12T18:29:00Z');

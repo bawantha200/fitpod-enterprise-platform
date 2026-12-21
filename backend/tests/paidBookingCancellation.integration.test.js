@@ -3,9 +3,9 @@ const test = require('node:test');
 const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const { createTwoRoundSandbox, createSandboxApp } = require('./twoRoundSandbox');
-const { dispatchTwoRound } = require('../src/repositories/twoRoundGroupRepository');
-const { createCheckoutOrder, processNotification } = require('../src/repositories/bookingPayhereRepository');
-const { cancelPaidBooking } = require('../src/services/paidBookingCancellationService');
+const { dispatchTwoRound } = require('../src/modules/booking/repositories/twoRoundGroupRepository');
+const { createCheckoutOrder, processNotification } = require('../src/modules/booking/repositories/bookingPayhereRepository');
+const { cancelPaidBooking } = require('../src/modules/booking/services/paidBookingCancellationService');
 
 test('paid cancellation through the authenticated Booking API on isolated PostgreSQL', async (t) => {
   const sandbox = await createTwoRoundSandbox(randomUUID());
@@ -90,7 +90,7 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       const { rows: [confirmation] } = await db.query(
         'SELECT created_at FROM booking_passcodes WHERE booking_id = $1', [id]
       );
-      assert.equal(eligible.paid_cancellation.deadline, new Date(Date.parse(confirmation.created_at) + 3600000).toISOString());
+      assert.equal(eligible.paid_cancellation.deadline, new Date(confirmation.created_at.getTime() + 3600000).toISOString());
       assert.ok(Date.parse(eligible.paid_cancellation.server_now) < Date.parse(eligible.paid_cancellation.deadline));
       assert.equal(eligible.paid_cancellation.refund_processing, 'WALLET_CREDIT_ON_CONFIRM');
       assert.match(eligible.access_passcode, /^\d{6}$/);
@@ -98,6 +98,7 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       await cancel(id, participant, 404);
       await request(owner, `/bookings/${id}/cancel`, { body: {}, status: 409 });
       assert.equal((await availability()).slots.some((slot) => Date.parse(slot.startTime) === Date.parse(booking.start_time)), false);
+      assert.deepEqual(await accounting(id), before);
 
       const result = await cancel(id);
       assert.equal(result.already_cancelled, false);
@@ -108,7 +109,6 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       assert.equal((await state(id)).pass, 'REVOKED');
       assert.equal((await state(id)).cancelled_at.toISOString(), result.cancelled_at);
       assert.match((await state(id)).cancellation_reason, /Paid booking cancelled by customer/);
-      assert.deepEqual(await accounting(id), before);
       const cancelled = await details(id);
       assert.equal(cancelled.status, 'CANCELLED');
       assert.equal(cancelled.payment_status, 'COMPLETED');
@@ -165,7 +165,7 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
         created_at = clock_timestamp() - interval '61 minutes' WHERE id = $1`, [id]);
       const eligible = await details(id);
       assert.equal(eligible.paid_cancellation.deadline,
-        new Date(Date.parse(confirmation.created_at) + 3600000).toISOString());
+        new Date(confirmation.created_at.getTime() + 3600000).toISOString());
       assert.ok(Date.parse(eligible.paid_cancellation.deadline) > Date.parse(eligible.start_time));
       await db.query("UPDATE booking_passcodes SET created_at = clock_timestamp() - interval '61 minutes' WHERE booking_id = $1", [id]);
       await cancel(id, owner, 409);
@@ -235,7 +235,7 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       assert.equal((await callback(late.orderId, late.amount, 2)).outcome, 'late_payment_reconciliation_required');
       const cardPreview = (await details(id)).paid_cancellation;
       assert.equal(cardPreview.expected_refund.amount, Number(original.amount).toFixed(2));
-      assert.equal(cardPreview.deadline, new Date(Date.parse(cardConfirmation.created_at) + 3600000).toISOString());
+      assert.equal(cardPreview.deadline, new Date(cardConfirmation.created_at.getTime() + 3600000).toISOString());
       assert.ok(Date.parse(cardPreview.deadline) > Date.parse(soonSession.start_time));
       const result = await db.query(`UPDATE payments p SET paid_at = b.updated_at FROM bookings b
         WHERE b.id = p.booking_id AND p.merchant_order_id = $1 RETURNING p.id`, [late.orderId]);

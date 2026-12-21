@@ -1,0 +1,124 @@
+const { randomBytes, createHash } = require('node:crypto');
+const bcrypt = require('bcryptjs');
+const { createStaffPortalRepository } = require('../repositories/staffPortalRepository');
+const { createStaffRbacRepository } = require('../repositories/staffRbacRepository');
+const { createStaffMenuRepository } = require('../repositories/staffMenuRepository');
+
+const dummyHash = '$2b$10$STsWcB9fxGMPy5TbZ9xg8OYPUI4MI7daYIHWY3NHnapPDZ/yUALoy';
+const menuRead = 'cafe.menu.read';
+const categoryRead = 'cafe.categories.read';
+const availabilityWrite = 'cafe.menu.set_availability';
+const cafeOrderPermissions = new Set([
+  'cafe.orders.read',
+  'cafe.orders.create_walk_in',
+  'cafe.orders.accept',
+  'cafe.orders.reject',
+  'cafe.orders.prepare',
+  'cafe.orders.mark_ready',
+  'cafe.orders.complete',
+]);
+const digest = value => createHash('sha256').update(value, 'ascii').digest();
+const reply = (status, data) => ({ status, data });
+
+function createStaffPortalService(pool, { shared = false } = {}) {
+  let loginCount = 0;
+
+  async function transaction(work) {
+    const db = await pool.connect();
+    try {
+      await db.query("BEGIN; SET LOCAL lock_timeout = '3s'; SET LOCAL statement_timeout = '5s'");
+      const result = await work(db);
+      await db.query('COMMIT');
+      return result;
+    } catch (error) {
+      await db.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      db.release();
+    }
+  }
+
+  async function authorized(db, token, grants = [], lock = false) {
+    const session = await createStaffPortalRepository(db).current(digest(token), lock);
+    if (!session) return reply(401);
+    const access = await createStaffRbacRepository(db).findOperationalAccess(session.id);
+    if (!access) return reply(401);
+    // Keep protected capabilities excluded independently of catalogue metadata.
+    const permissions = access.permissions.filter(code => !code.startsWith('admin.'));
+    if (!grants.every(code => permissions.includes(code))) return reply(403);
+    return reply(200, { ...session, permissions });
+  }
+
+  return {
+    async login({ email, password }, previous) {
+      if (loginCount >= 4) return reply(429);
+      loginCount++;
+      try {
+        const account = await createStaffPortalRepository(pool, { shared }).credentials(email);
+        const hash = account?.password_hash;
+        const usable = /^\$2[aby]\$(?:0[4-9]|1[0-4])\$[./A-Za-z0-9]{53}$/.test(hash ?? '');
+        const matched = await bcrypt.compare(password, usable ? hash : dummyHash);
+        if (!usable || !matched) return reply(401);
+        const token = randomBytes(32).toString('base64url');
+        return await transaction(async db => {
+          const established = await createStaffPortalRepository(db, { shared }).establish(account, digest(token), previous ? digest(previous) : null);
+          if (!established) return reply(401);
+          const result = await authorized(db, token);
+          return result.status === 200 ? { ...result, token } : result;
+        });
+      } finally {
+        loginCount--;
+      }
+    },
+
+    identity(token) {
+      return authorized(pool, token);
+    },
+
+    activity(token) {
+      return transaction(async db => {
+        const repository = createStaffPortalRepository(db);
+        if (!await repository.current(digest(token), true) || !await repository.extend(digest(token))) return reply(401);
+        return authorized(db, token);
+      });
+    },
+
+    async logout(token) {
+      if (token) await createStaffPortalRepository(pool).revoke(digest(token));
+      return reply(204);
+    },
+
+    async items(token) {
+      const access = await authorized(pool, token, [menuRead]);
+      return access.status === 200 ? reply(200, await createStaffMenuRepository(pool).items()) : access;
+    },
+
+    async categories(token) {
+      const access = await authorized(pool, token, [categoryRead]);
+      return access.status === 200 ? reply(200, await createStaffMenuRepository(pool).categories()) : access;
+    },
+
+    authorizeCafeOrder(token, permission) {
+      if (permission !== undefined && !cafeOrderPermissions.has(permission)) return reply(403);
+      return authorized(pool, token, permission ? [permission] : []);
+    },
+
+    setAvailability(token, request) {
+      return transaction(async db => {
+        // Keep grant changes ordered with this sensitive write.
+        if (shared) {
+          await db.query('SELECT pg_advisory_xact_lock(46190,1)');
+          const { rows: [gate] } = await db.query('SELECT staff_api AND expanded_authorization AS allowed FROM public.fitpod_staff_activation WHERE singleton');
+          if (!gate?.allowed) return reply(503);
+        } else {
+          await db.query('LOCK TABLE public.roles, public.staff_roles, public.permissions, public.role_permissions IN SHARE MODE');
+        }
+        const access = await authorized(db, token, [menuRead, categoryRead, availabilityWrite], true);
+        if (access.status !== 200) return access;
+        return createStaffMenuRepository(db).setAvailability({ ...request, actor: access.data.id, shared });
+      });
+    },
+  };
+}
+
+module.exports = { createStaffPortalService };

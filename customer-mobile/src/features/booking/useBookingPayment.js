@@ -1,0 +1,372 @@
+import { useState, useCallback, useRef, useEffect } from 'react';
+import { AppState } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import usePaymentViewModel from '../../viewmodels/usePaymentViewModel';
+import { startBookingPayHerePayment } from '../../services/bookingPayhereService';
+import { getWalletBalance } from '../../services/walletService';
+import {
+  cancelBookingHold, getBookingPaymentStatus, getPaymentBooking, payBookingFromWallet,
+} from './bookingPaymentApi';
+import {
+  clearActiveBookingHold,
+  markBookingHoldExpired,
+  setActiveBookingHold,
+} from '../../services/bookingHoldService';
+
+export default function useBookingPayment({ navigation, route }) {
+  const {
+    booking,
+    paymentMethod,
+    totalPrice,
+    duration,
+    hourlyRate,
+    endTime,
+    formattedDate,
+    selectPaymentMethod: setMethod,
+  } = usePaymentViewModel(route?.params || {});
+
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const [loading, setLoading] = useState(false);
+  const [paymentMessage, setPaymentMessage] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+  const cancellingRef = useRef(false);
+  const bookingHold = route?.params?.bookingHold;
+  const bookingHoldId = bookingHold?.id;
+  const holdExpiresAtMs = new Date(bookingHold?.hold_expires_at).getTime();
+  const serverClockOffsetMs = useRef(
+    Number.isFinite(new Date(bookingHold?.server_now).getTime())
+      ? new Date(bookingHold.server_now).getTime() - (bookingHold.client_received_at || Date.now())
+      : 0
+  ).current;
+  const [remainingSeconds, setRemainingSeconds] = useState(() => (
+    Number.isFinite(holdExpiresAtMs)
+      ? Math.max(0, Math.ceil((holdExpiresAtMs - (Date.now() + serverClockOffsetMs)) / 1000))
+      : 0
+  ));
+  const remainingSecondsRef = useRef(remainingSeconds);
+  const [holdState, setHoldState] = useState(bookingHoldId ? 'active' : 'missing');
+  const [payHereOrderId, setPayHereOrderId] = useState(bookingHold?.payHereOrderId || null);
+  const expiryCheckRef = useRef(false);
+  const processingRef = useRef(false);
+  const holdCreatedAtMs = new Date(bookingHold?.created_at).getTime();
+  const holdDurationSeconds = Number.isFinite(holdCreatedAtMs) && Number.isFinite(holdExpiresAtMs)
+    ? Math.max(1, (holdExpiresAtMs - holdCreatedAtMs) / 1000)
+    : Math.max(1, remainingSeconds);
+
+  useEffect(() => {
+    if (bookingHold) setActiveBookingHold(bookingHold);
+  }, [bookingHold]);
+
+  // Wallet balance from backend
+  const [walletBalance, setWalletBalance] = useState(0);
+  const [balanceLoading, setBalanceLoading] = useState(true);
+
+  const loadBalance = useCallback(async () => {
+    try {
+      setBalanceLoading(true);
+      const balance = await getWalletBalance();
+      setWalletBalance(balance);
+    } catch (error) {
+      console.warn('Wallet balance error:', error.message);
+    } finally {
+      setBalanceLoading(false);
+    }
+  }, []);
+
+  // Refresh the balance whenever the payment screen regains focus.
+  useFocusEffect(
+    useCallback(() => {
+      loadBalance();
+    }, [loadBalance])
+  );
+
+  const hasSufficientBalance = walletBalance >= totalPrice;
+  const remainingBalance = walletBalance - totalPrice;
+
+  const canConfirmPayment =
+    holdState === 'active' && remainingSeconds > 0 && (paymentMethod === 'WALLET'
+      ? hasSufficientBalance && !balanceLoading
+      : true);
+
+  const refreshHoldCountdown = useCallback(() => {
+    const next = Number.isFinite(holdExpiresAtMs)
+      ? Math.max(0, Math.ceil((holdExpiresAtMs - (Date.now() + serverClockOffsetMs)) / 1000))
+      : 0;
+    setRemainingSeconds(next);
+    remainingSecondsRef.current = next;
+    return next;
+  }, [holdExpiresAtMs, serverClockOffsetMs]);
+
+  useEffect(() => {
+    refreshHoldCountdown();
+    const timer = setInterval(refreshHoldCountdown, 1000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshHoldCountdown();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [refreshHoldCountdown]);
+
+  const goToBookingConfirmation = useCallback((confirmedBooking, method) => {
+    if (!mounted.current || confirmedBooking?.payment_status !== 'COMPLETED') return false;
+    clearActiveBookingHold(bookingHoldId);
+    navigation.navigate('MainTabs', {
+      screen: 'BookingConfirmation',
+      params: {
+        booking: confirmedBooking,
+        paymentMethod: confirmedBooking.payment_method || method,
+        guestName: booking.guestName,
+      },
+    });
+    return true;
+  }, [bookingHoldId, booking.guestName, navigation]);
+
+  const verifyExpiredHold = useCallback(async () => {
+    if (expiryCheckRef.current || holdState !== 'active' || remainingSeconds > 0 || !bookingHoldId) return;
+    expiryCheckRef.current = true;
+    try {
+      if (payHereOrderId) {
+        const status = await getBookingPaymentStatus(bookingHoldId, payHereOrderId);
+        if (status === 'SUCCESS') {
+          const confirmed = await getPaymentBooking(bookingHoldId);
+          if (goToBookingConfirmation(confirmed, 'PAYHERE')) return;
+          markBookingHoldExpired(bookingHoldId);
+          setHoldState('expired');
+          setPaymentMessage('PayHere reported a successful payment after this reservation expired. The booking is not confirmed; the payment has been recorded for review.');
+          return;
+        }
+        if (status === 'PENDING') {
+          const current = await getPaymentBooking(bookingHoldId);
+          if (current?.payment_status === 'COMPLETED') {
+            goToBookingConfirmation(current, 'PAYHERE');
+            return;
+          }
+          markBookingHoldExpired(bookingHoldId);
+          setHoldState('payment_pending');
+          setPaymentMessage('PayHere is still verifying this transaction. The five-minute reservation has expired and the booking will not be confirmed unless the backend verifies a successful payment.');
+          return;
+        }
+      }
+      const current = await getPaymentBooking(bookingHoldId);
+      if (current?.payment_status === 'COMPLETED') {
+        goToBookingConfirmation(current, current.payment_method || paymentMethod);
+        return;
+      }
+      if (current?.status === 'PENDING' && new Date(current.hold_expires_at).getTime() > Date.now() + serverClockOffsetMs) {
+        refreshHoldCountdown();
+        return;
+      }
+      setHoldState('expired');
+      markBookingHoldExpired(bookingHoldId);
+      setPaymentMessage('This booking hold has expired. Return to booking and select an available time to continue.');
+    } catch (error) {
+      setPaymentMessage('We could not verify this booking hold. Please check your connection and try again before paying.');
+    } finally {
+      expiryCheckRef.current = false;
+    }
+  }, [bookingHoldId, holdState, remainingSeconds, payHereOrderId, paymentMethod, refreshHoldCountdown, serverClockOffsetMs, goToBookingConfirmation]);
+
+  useEffect(() => {
+    if (remainingSeconds === 0) verifyExpiredHold();
+  }, [remainingSeconds, verifyExpiredHold]);
+
+  useEffect(() => {
+    if (holdState !== 'payment_pending' || !payHereOrderId || !bookingHoldId) return undefined;
+    let active = true;
+    let checking = false;
+    const checkPendingPayHere = async () => {
+      if (!active || checking) return;
+      checking = true;
+      try {
+        const status = await getBookingPaymentStatus(bookingHoldId, payHereOrderId);
+        if (!active) return;
+        if (status === 'SUCCESS') {
+          const confirmed = await getPaymentBooking(bookingHoldId);
+          if (active && !goToBookingConfirmation(confirmed, 'PAYHERE')) {
+            markBookingHoldExpired(bookingHoldId);
+            setHoldState('expired');
+            setPaymentMessage('PayHere reported a successful payment after this reservation expired. The booking is not confirmed; the payment has been recorded for review.');
+          }
+        } else if (status === 'FAILED') {
+          if (remainingSecondsRef.current > 0) {
+            setHoldState('active');
+            setPaymentMessage('PayHere reported that payment failed. You can retry while the booking hold is valid.');
+          } else {
+            setHoldState('expired');
+            setPaymentMessage('The payment failed and the booking hold has expired. Select another available time to continue.');
+          }
+        }
+      } catch (error) {
+        // Keep the pending state until the backend can confirm a terminal result.
+      } finally {
+        checking = false;
+      }
+    };
+    checkPendingPayHere();
+    const timer = setInterval(checkPendingPayHere, 3000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [holdState, payHereOrderId, bookingHoldId, goToBookingConfirmation]);
+
+  const returnToBooking = () => navigation.navigate('MainTabs', { screen: 'Bookings' });
+
+  const cancelBooking = async () => {
+    if (cancellingRef.current || !bookingHoldId) return;
+    cancellingRef.current = true;
+    setCancelling(true);
+    try {
+      await cancelBookingHold(bookingHoldId);
+      if (!mounted.current) return;
+      clearActiveBookingHold(bookingHoldId);
+      setHoldState('cancelled');
+      navigation.goBack();
+    } catch (error) {
+      const expired = error.response?.status === 410;
+      if (expired) {
+        markBookingHoldExpired(bookingHoldId);
+        setHoldState('expired');
+      }
+      setPaymentMessage(error.response?.data?.message || error.message || 'This booking could not be cancelled.');
+    } finally {
+      cancellingRef.current = false;
+      setCancelling(false);
+    }
+  };
+
+  const getConfirmedBooking = async (bookingId, fallbackBooking, payment) => {
+    try {
+      const confirmedBooking = await getPaymentBooking(bookingId);
+      if (confirmedBooking?.payment_status === 'COMPLETED') return confirmedBooking;
+    } catch (error) {
+      // The successful wallet response is authoritative if refreshing details fails.
+    }
+    return {
+      ...fallbackBooking,
+      id: bookingId,
+      status: 'CONFIRMED',
+      pod_name: fallbackBooking?.pod_name || booking.selectedPod?.name,
+      payment_status: 'COMPLETED',
+      payment_method: payment?.paymentMethod || payment?.payment_method,
+      total_amount: fallbackBooking?.total_amount ?? payment?.amount,
+      access_passcode: payment?.passcode || fallbackBooking?.access_passcode,
+      passcode_mode: payment?.passcodeStatus || fallbackBooking?.passcode_mode,
+    };
+  };
+
+  const handleConfirmPayment = async () => {
+    if (processingRef.current) return;
+    if (!booking.selectedDate || !booking.selectedTime) {
+      setPaymentMessage('Booking details are missing. Go back and select a booking date and time.');
+      return;
+    }
+    if (holdState !== 'active' || remainingSeconds <= 0) {
+      await verifyExpiredHold();
+      return;
+    }
+    if (paymentMethod === 'WALLET' && !hasSufficientBalance) {
+      setPaymentMessage('Insufficient wallet balance. Top up your wallet or choose PayHere card payment.');
+      return;
+    }
+
+    processingRef.current = true;
+    setLoading(true);
+    setPaymentMessage(null);
+    let activeBooking = null;
+    try {
+      const bookingId = bookingHoldId;
+      activeBooking = bookingHold;
+
+      if (paymentMethod === 'WALLET') {
+        if (payHereOrderId) {
+          const status = await getBookingPaymentStatus(bookingId, payHereOrderId);
+          if (status === 'PENDING') {
+            setPaymentMessage('PayHere is still verifying a previous attempt. Wait for its result before choosing wallet payment.');
+            return;
+          }
+          if (status === 'SUCCESS') {
+            const confirmed = await getPaymentBooking(bookingId);
+            goToBookingConfirmation(confirmed, 'PAYHERE');
+            return;
+          }
+        }
+        const payment = await payBookingFromWallet(bookingId);
+        if (payment?.status !== 'COMPLETED') {
+          setPaymentMessage('Wallet payment was not confirmed. Your booking has not been marked as paid. You can retry while the hold is valid.');
+          return;
+        }
+        const confirmedBooking = await getConfirmedBooking(bookingId, activeBooking, payment);
+        if (!goToBookingConfirmation(confirmedBooking, 'WALLET')) {
+          setPaymentMessage('Payment could not be verified. Your booking is not confirmed yet. Please retry or check your booking history.');
+          return;
+        }
+        await loadBalance();
+        return;
+      }
+
+      const result = await startBookingPayHerePayment(bookingId, (order) => {
+        if (!mounted.current) return;
+        setPayHereOrderId(order.orderId);
+        setActiveBookingHold({ ...bookingHold, payHereOrderId: order.orderId });
+      });
+      if (result.status === 'cancelled') {
+        setPaymentMessage('Payment was cancelled. Your booking has not been paid. Retry payment while the booking hold is valid.');
+        return;
+      }
+      if (result.status === 'failed') {
+        setPaymentMessage('Payment failed. Your booking has not been marked as paid. You can retry while the hold is valid.');
+        return;
+      }
+      if (result.status === 'pending') {
+        setPaymentMessage('Payment is still being verified by PayHere. Your booking is not confirmed until the server reports completion. Check the status before retrying.');
+        return;
+      }
+      if (result.booking?.payment_status !== 'COMPLETED') {
+        if (result.status === 'success') {
+          markBookingHoldExpired(bookingId);
+          setHoldState('expired');
+          setPaymentMessage('PayHere reported a successful payment after this reservation expired. The booking is not confirmed; the payment has been recorded for review.');
+          return;
+        }
+        setPaymentMessage('Payment is not confirmed. The booking remains unpaid until the server verifies PayHere.');
+        return;
+      }
+      goToBookingConfirmation(result.booking, 'PAYHERE');
+    } catch (error) {
+      if (activeBooking?.id) {
+        try {
+          const confirmedBooking = await getPaymentBooking(activeBooking.id);
+          if (confirmedBooking?.payment_status === 'COMPLETED') {
+            goToBookingConfirmation(confirmedBooking, paymentMethod);
+            return;
+          }
+        } catch (verificationError) {
+          // Keep the customer on Payment when the server cannot verify completion.
+        }
+      }
+      setPaymentMessage(error.response?.data?.message || error.message || 'Payment failed. Retry while your booking hold is valid.');
+    } finally {
+      processingRef.current = false;
+      setLoading(false);
+    }
+  };
+
+  return {
+    booking, paymentMethod, totalPrice, duration, hourlyRate, endTime, formattedDate,
+    loading, paymentMessage, cancelling, bookingHoldId, remainingSeconds, holdState,
+    holdDurationSeconds, walletBalance, balanceLoading, hasSufficientBalance,
+    remainingBalance, canConfirmPayment, returnToBooking, cancelBooking, handleConfirmPayment,
+    selectPaymentMethod(method) {
+      setPaymentMessage(null);
+      setMethod(method);
+    },
+  };
+}

@@ -2,10 +2,10 @@ const { after, before, test } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
-const pool = require('../src/config/db');
-const cafeRoutes = require('../src/routes/cafeRoutes');
+const pool = require('../src/shared/db/db');
+const cafeRoutes = require('../src/modules/cafe/routes/cafeRoutes');
 const { NOW, ADMIN_ID, KEY, compact, identity } = require('./staffQualificationSupport.cjs');
-const { SUMMARY_SQL, TREND_SQL, HOUR_SQL, CATEGORY_SQL, TOP_ITEMS_SQL, SOURCE_SQL, ORDER_ROWS_SQL } = require('../src/repositories/cafeReportRepository');
+const { SUMMARY_SQL, TREND_SQL, HOUR_SQL, CATEGORY_SQL, TOP_ITEMS_SQL, SOURCE_SQL, ORDER_ROWS_SQL } = require('../src/modules/cafe/repositories/cafeReportRepository');
 
 const CATEGORY_ID = 'cafe0000-0000-4000-8000-000000000001';
 const originals = { query: pool.query };

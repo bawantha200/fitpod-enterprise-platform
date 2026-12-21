@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Text from '../components/AppText';
 
 import {
@@ -26,33 +26,19 @@ import {
 } from 'lucide-react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
-import apiClient from '../../services/api/apiClient';
 import useHomeViewModel from '../../viewmodels/useHomeViewModel';
 import useBookingViewModel from '../../viewmodels/useBookingViewModel';
 import CustomCalendar from '../components/CustomCalendar';
 import StealthTimePicker from '../components/StealthTimePicker';
 import useBookingFlow from '../../viewmodels/useBookingFlow';
 import { formatDuration } from '../../utils/formatDuration';
-import {
-  clearActiveBookingHold,
-  getActiveBookingHold,
-  hydrateActiveBookingHold,
-  markBookingHoldExpired,
-} from '../../services/bookingHoldService';
-
 const GREEN = '#B6FF00';
 const BACKGROUND = '#000000';
 const WHITE = '#FFFFFF';
 const MUTED = '#A0A0A0';
 
 const HomeScreen = ({ navigation }) => {
-  const [userName, setUserName] = useState('');
-  const [banner, setBanner] = useState(null);
-  const [nextBooking, setNextBooking] = useState(null);
-  const [bookingLoading, setBookingLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
-  const { connectionStatus, cafeItems, updates } = useHomeViewModel();
   const booking = useBookingViewModel();
   const {
     selectedPod,
@@ -72,108 +58,11 @@ const HomeScreen = ({ navigation }) => {
     formatTime,
     refreshAvailability,
   } = booking;
+  const {
+    connectionStatus, cafeItems, updates, userName, banner, nextBooking, bookingLoading, refreshing, onRefresh,
+  } = useHomeViewModel(refreshAvailability);
   const { activeHold, activeHoldSeconds, canContinue, creatingHold, continueToPayment, pickerProps } =
     useBookingFlow(navigation, booking, !bookingLoading);
-
-  const loadUser = async () => {
-    try {
-      const response = await apiClient.get('/auth/me');
-      setUserName(response.data.data.name || 'Customer');
-    } catch (error) {
-      console.log('Failed to load user:', error.message);
-    }
-  };
-
-  const loadBanner = async () => {
-    try {
-      const response = await apiClient.get('/banners/active');
-      setBanner(response.data.data);
-    } catch (error) {
-      console.log('Failed to load banner:', error.message);
-    }
-  };
-
-  const loadNextBooking = async () => {
-    try {
-      const response = await apiClient.get('/bookings/my');
-
-      const bookings = response.data?.data?.bookings || [];
-      const now = new Date();
-
-      const pendingHold = bookings.find((item) => (
-        item.status === 'PENDING'
-        && item.payment_status === 'PENDING'
-        && item.hold_expires_at
-        && new Date(item.hold_expires_at) > new Date(item.server_now)
-      ));
-      if (pendingHold) {
-        hydrateActiveBookingHold(pendingHold);
-      } else {
-        const localHold = getActiveBookingHold();
-        if (localHold) {
-          const backendHold = bookings.find((item) => item.id === localHold.id);
-          if (!backendHold || backendHold.status !== 'PENDING' || backendHold.payment_status !== 'PENDING') {
-            clearActiveBookingHold(localHold.id);
-          } else if (new Date(backendHold.hold_expires_at) <= new Date(backendHold.server_now)) {
-            markBookingHoldExpired(localHold.id);
-          }
-        }
-      }
-
-      const upcomingBookings = bookings
-        .filter((booking) => {
-          return (
-            booking.status === 'CONFIRMED' &&
-            booking.payment_status === 'COMPLETED' &&
-            new Date(booking.start_time) > now
-          );
-        })
-        .sort(
-          (a, b) =>
-            new Date(a.start_time) - new Date(b.start_time)
-        );
-
-      setNextBooking(upcomingBookings[0] || null);
-    } catch (error) {
-      console.log(
-        'Failed to load upcoming booking:',
-        error.response?.data || error.message
-      );
-      setNextBooking(null);
-    } finally {
-      setBookingLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadUser();
-  }, []);
-
-  useEffect(() => {
-    loadBanner();
-  }, []);
-
-  useEffect(() => {
-    loadNextBooking();
-  }, []);
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    try {
-      await Promise.all([
-        loadUser(),
-        loadBanner(),
-        loadNextBooking(),
-      ]);
-      if (refreshAvailability) {
-        refreshAvailability();
-      }
-    } catch (error) {
-      console.log('Failed to refresh HomeScreen:', error.message);
-    } finally {
-      setRefreshing(false);
-    }
-  };
 
   // Navigate between screens
   const goTo = (screenName) => {

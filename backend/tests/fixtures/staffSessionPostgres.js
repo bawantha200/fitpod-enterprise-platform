@@ -14,7 +14,7 @@ const prefix = 'fitpod-staff-session-test-';
 const run = (name, args) => promisify(execFile)(path.join(pgBin, name + (process.platform === 'win32' ? '.exe' : '')),
   args, { windowsHide: true, timeout: 35_000 });
 
-async function startFixtureDatabase(t) {
+async function startFixtureDatabase(t, { initialize = createStaffSessionFixtureSchema } = {}) {
   const tempRoot = await fs.realpath(os.tmpdir());
   const root = await fs.mkdtemp(path.join(tempRoot, prefix));
   const directory = path.join(root, 'data');
@@ -51,7 +51,7 @@ async function startFixtureDatabase(t) {
   assert.equal(await fs.realpath(actual.directory), await fs.realpath(directory));
   assert.equal(actual.address, '127.0.0.1');
   assert.equal(actual.db, 'postgres');
-  await createStaffSessionFixtureSchema(pool);
+  await initialize(pool);
   return pool;
 }
 

@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React from 'react';
 import Text from '../components/AppText';
 import {
   View,
@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   StatusBar,
   ActivityIndicator,
-  AppState,
   Alert,
 } from 'react-native';
 
@@ -14,7 +13,6 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
-import { useFocusEffect } from '@react-navigation/native';
 
 import {
   ArrowLeft,
@@ -26,15 +24,7 @@ import {
   XCircle,
 } from 'lucide-react-native';
 
-import usePaymentViewModel from '../../viewmodels/usePaymentViewModel';
-import { startBookingPayHerePayment } from '../../services/bookingPayhereService';
-import { getWalletBalance } from '../../services/walletService';
-import apiClient from '../../services/api/apiClient';
-import {
-  clearActiveBookingHold,
-  markBookingHoldExpired,
-  setActiveBookingHold,
-} from '../../services/bookingHoldService';
+import useBookingPayment from '../../features/booking/useBookingPayment';
 
 const GREEN = '#B6FF00';
 const WHITE = '#FFFFFF';
@@ -43,192 +33,12 @@ const GREY = '#999999';
 const PaymentScreen = ({ navigation, route }) => {
   const insets = useSafeAreaInsets();
   const {
-    booking,
-    paymentMethod,
-    totalPrice,
-    duration,
-    hourlyRate,
-    endTime,
-    formattedDate,
+    booking, paymentMethod, totalPrice, duration, hourlyRate, endTime, formattedDate,
+    loading, paymentMessage, cancelling, bookingHoldId, remainingSeconds, holdState,
+    holdDurationSeconds, walletBalance, balanceLoading, hasSufficientBalance,
+    remainingBalance, canConfirmPayment, returnToBooking, cancelBooking, handleConfirmPayment,
     selectPaymentMethod,
-  } = usePaymentViewModel(route?.params || {});
-
-  const [loading, setLoading] = useState(false);
-  const [paymentMessage, setPaymentMessage] = useState(null);
-  const [cancelling, setCancelling] = useState(false);
-  const cancellingRef = useRef(false);
-  const bookingHold = route?.params?.bookingHold;
-  const bookingHoldId = bookingHold?.id;
-  const holdExpiresAtMs = new Date(bookingHold?.hold_expires_at).getTime();
-  const serverClockOffsetMs = useRef(
-    Number.isFinite(new Date(bookingHold?.server_now).getTime())
-      ? new Date(bookingHold.server_now).getTime() - (bookingHold.client_received_at || Date.now())
-      : 0
-  ).current;
-  const [remainingSeconds, setRemainingSeconds] = useState(() => (
-    Number.isFinite(holdExpiresAtMs)
-      ? Math.max(0, Math.ceil((holdExpiresAtMs - (Date.now() + serverClockOffsetMs)) / 1000))
-      : 0
-  ));
-  const remainingSecondsRef = useRef(remainingSeconds);
-  const [holdState, setHoldState] = useState(bookingHoldId ? 'active' : 'missing');
-  const [payHereOrderId, setPayHereOrderId] = useState(bookingHold?.payHereOrderId || null);
-  const expiryCheckRef = useRef(false);
-  const processingRef = useRef(false);
-  const holdCreatedAtMs = new Date(bookingHold?.created_at).getTime();
-  const holdDurationSeconds = Number.isFinite(holdCreatedAtMs) && Number.isFinite(holdExpiresAtMs)
-    ? Math.max(1, (holdExpiresAtMs - holdCreatedAtMs) / 1000)
-    : Math.max(1, remainingSeconds);
-
-  useEffect(() => {
-    if (bookingHold) setActiveBookingHold(bookingHold);
-  }, [bookingHold]);
-
-  // Wallet balance from backend
-  const [walletBalance, setWalletBalance] = useState(0);
-  const [balanceLoading, setBalanceLoading] = useState(true);
-
-  const loadBalance = useCallback(async () => {
-    try {
-      setBalanceLoading(true);
-      const balance = await getWalletBalance();
-      setWalletBalance(balance);
-    } catch (error) {
-      console.warn('Wallet balance error:', error.message);
-    } finally {
-      setBalanceLoading(false);
-    }
-  }, []);
-
-  // Screen ekata enna hama welawema refresh wenawa
-  useFocusEffect(
-    useCallback(() => {
-      loadBalance();
-    }, [loadBalance])
-  );
-
-  const hasSufficientBalance = walletBalance >= totalPrice;
-  const remainingBalance = walletBalance - totalPrice;
-
-  const canConfirmPayment =
-    holdState === 'active' && remainingSeconds > 0 && (paymentMethod === 'WALLET'
-      ? hasSufficientBalance && !balanceLoading
-      : true);
-
-  const refreshHoldCountdown = useCallback(() => {
-    const next = Number.isFinite(holdExpiresAtMs)
-      ? Math.max(0, Math.ceil((holdExpiresAtMs - (Date.now() + serverClockOffsetMs)) / 1000))
-      : 0;
-    setRemainingSeconds(next);
-    remainingSecondsRef.current = next;
-    return next;
-  }, [holdExpiresAtMs, serverClockOffsetMs]);
-
-  useEffect(() => {
-    refreshHoldCountdown();
-    const timer = setInterval(refreshHoldCountdown, 1000);
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refreshHoldCountdown();
-    });
-    return () => {
-      clearInterval(timer);
-      subscription.remove();
-    };
-  }, [refreshHoldCountdown]);
-
-  const verifyExpiredHold = useCallback(async () => {
-    if (expiryCheckRef.current || holdState === 'expired' || remainingSeconds > 0 || !bookingHoldId) return;
-    expiryCheckRef.current = true;
-    try {
-      if (payHereOrderId) {
-        const paymentStatusResponse = await apiClient.get(
-          `/bookings/${encodeURIComponent(bookingHoldId)}/payhere-status`,
-          { params: { orderId: payHereOrderId } }
-        );
-        const status = paymentStatusResponse.data?.data?.status;
-        if (status === 'SUCCESS') {
-          const response = await apiClient.get(`/bookings/${encodeURIComponent(bookingHoldId)}`);
-          if (goToBookingConfirmation(response.data?.data, 'PAYHERE')) return;
-          markBookingHoldExpired(bookingHoldId);
-          setHoldState('expired');
-          setPaymentMessage('PayHere reported a successful payment after this reservation expired. The booking is not confirmed; the payment has been recorded for review.');
-          return;
-        }
-        if (status === 'PENDING') {
-          const bookingResponse = await apiClient.get(`/bookings/${encodeURIComponent(bookingHoldId)}`);
-          const current = bookingResponse.data?.data;
-          if (current?.payment_status === 'COMPLETED') {
-            goToBookingConfirmation(current, 'PAYHERE');
-            return;
-          }
-          markBookingHoldExpired(bookingHoldId);
-          setHoldState('payment_pending');
-          setPaymentMessage('PayHere is still verifying this transaction. The five-minute reservation has expired and the booking will not be confirmed unless the backend verifies a successful payment.');
-          return;
-        }
-      }
-      const response = await apiClient.get(`/bookings/${encodeURIComponent(bookingHoldId)}`);
-      const current = response.data?.data;
-      if (current?.payment_status === 'COMPLETED') {
-        goToBookingConfirmation(current, current.payment_method || paymentMethod);
-        return;
-      }
-      if (current?.status === 'PENDING' && new Date(current.hold_expires_at).getTime() > Date.now() + serverClockOffsetMs) {
-        refreshHoldCountdown();
-        return;
-      }
-      setHoldState('expired');
-      markBookingHoldExpired(bookingHoldId);
-      setPaymentMessage('This booking hold has expired. Return to booking and select an available time to continue.');
-    } catch (error) {
-      setPaymentMessage('We could not verify this booking hold. Please check your connection and try again before paying.');
-    } finally {
-      expiryCheckRef.current = false;
-    }
-  }, [bookingHoldId, holdState, remainingSeconds, payHereOrderId, paymentMethod, refreshHoldCountdown, serverClockOffsetMs]);
-
-  useEffect(() => {
-    if (remainingSeconds === 0) verifyExpiredHold();
-  }, [remainingSeconds, verifyExpiredHold]);
-
-  useEffect(() => {
-    if (holdState !== 'payment_pending' || !payHereOrderId || !bookingHoldId) return undefined;
-    let active = true;
-    const checkPendingPayHere = async () => {
-      try {
-        const statusResponse = await apiClient.get(
-          `/bookings/${encodeURIComponent(bookingHoldId)}/payhere-status`,
-          { params: { orderId: payHereOrderId } }
-        );
-        const status = statusResponse.data?.data?.status;
-        if (!active) return;
-        if (status === 'SUCCESS') {
-          const response = await apiClient.get(`/bookings/${encodeURIComponent(bookingHoldId)}`);
-          if (active && !goToBookingConfirmation(response.data?.data, 'PAYHERE')) {
-            markBookingHoldExpired(bookingHoldId);
-            setHoldState('expired');
-            setPaymentMessage('PayHere reported a successful payment after this reservation expired. The booking is not confirmed; the payment has been recorded for review.');
-          }
-        } else if (status === 'FAILED') {
-          if (remainingSecondsRef.current > 0) {
-            setHoldState('active');
-            setPaymentMessage('PayHere reported that payment failed. You can retry while the booking hold is valid.');
-          } else {
-            setHoldState('expired');
-            setPaymentMessage('The payment failed and the booking hold has expired. Select another available time to continue.');
-          }
-        }
-      } catch (error) {
-        // Keep the pending state until the backend can confirm a terminal result.
-      }
-    };
-    checkPendingPayHere();
-    const timer = setInterval(checkPendingPayHere, 3000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [holdState, payHereOrderId, bookingHoldId]);
+  } = useBookingPayment({ navigation, route });
 
   const podName =
     booking.selectedPod?.name || 'FitPod Private Fitness Pod';
@@ -237,46 +47,8 @@ const PaymentScreen = ({ navigation, route }) => {
 
   const selectedTime = booking.selectedTime || '--:--';
 
-  const goToBookingConfirmation = (confirmedBooking, method) => {
-    if (confirmedBooking?.payment_status !== 'COMPLETED') return false;
-    clearActiveBookingHold(bookingHoldId);
-    navigation.navigate('MainTabs', {
-      screen: 'BookingConfirmation',
-      params: {
-        booking: confirmedBooking,
-        paymentMethod: confirmedBooking.payment_method || method,
-        guestName: booking.guestName,
-      },
-    });
-    return true;
-  };
-
-  const returnToBooking = () => navigation.navigate('MainTabs', { screen: 'Bookings' });
-
-  const cancelBooking = async () => {
-    if (cancellingRef.current || !bookingHoldId) return;
-    cancellingRef.current = true;
-    setCancelling(true);
-    try {
-      await apiClient.post(`/bookings/${encodeURIComponent(bookingHoldId)}/cancel`);
-      clearActiveBookingHold(bookingHoldId);
-      setHoldState('cancelled');
-      navigation.goBack();
-    } catch (error) {
-      const expired = error.response?.status === 410;
-      if (expired) {
-        markBookingHoldExpired(bookingHoldId);
-        setHoldState('expired');
-      }
-      setPaymentMessage(error.response?.data?.message || error.message || 'This booking could not be cancelled.');
-    } finally {
-      cancellingRef.current = false;
-      setCancelling(false);
-    }
-  };
-
   const confirmCancelBooking = () => {
-    if (cancellingRef.current) return;
+    if (cancelling) return;
     Alert.alert(
       'Cancel booking',
       'Are you sure you want to cancel this booking?',
@@ -285,129 +57,6 @@ const PaymentScreen = ({ navigation, route }) => {
         { text: 'Yes, Cancel', style: 'destructive', onPress: cancelBooking },
       ]
     );
-  };
-
-  const getConfirmedBooking = async (bookingId, fallbackBooking, payment) => {
-    try {
-      const response = await apiClient.get(`/bookings/${encodeURIComponent(bookingId)}`);
-      const confirmedBooking = response.data?.data;
-      if (confirmedBooking?.payment_status === 'COMPLETED') return confirmedBooking;
-    } catch (error) {
-      // The successful wallet response is authoritative if refreshing details fails.
-    }
-    return {
-      ...fallbackBooking,
-      id: bookingId,
-      status: 'CONFIRMED',
-      pod_name: fallbackBooking?.pod_name || booking.selectedPod?.name,
-      payment_status: 'COMPLETED',
-      payment_method: payment?.paymentMethod || payment?.payment_method,
-      total_amount: fallbackBooking?.total_amount ?? payment?.amount,
-      access_passcode: payment?.passcode || fallbackBooking?.access_passcode,
-      passcode_mode: payment?.passcodeStatus || fallbackBooking?.passcode_mode,
-    };
-  };
-
-  const handleConfirmPayment = async () => {
-    if (processingRef.current) return;
-    if (!booking.selectedDate || !booking.selectedTime) {
-      setPaymentMessage('Booking details are missing. Go back and select a booking date and time.');
-      return;
-    }
-    if (holdState !== 'active' || remainingSeconds <= 0) {
-      await verifyExpiredHold();
-      return;
-    }
-    if (paymentMethod === 'WALLET' && !hasSufficientBalance) {
-      setPaymentMessage('Insufficient wallet balance. Top up your wallet or choose PayHere card payment.');
-      return;
-    }
-
-    processingRef.current = true;
-    setLoading(true);
-    setPaymentMessage(null);
-    let activeBooking = null;
-    try {
-      const bookingId = bookingHoldId;
-      activeBooking = bookingHold;
-
-      if (paymentMethod === 'WALLET') {
-        if (payHereOrderId) {
-          const statusResponse = await apiClient.get(
-            `/bookings/${encodeURIComponent(bookingId)}/payhere-status`,
-            { params: { orderId: payHereOrderId } }
-          );
-          const status = statusResponse.data?.data?.status;
-          if (status === 'PENDING') {
-            setPaymentMessage('PayHere is still verifying a previous attempt. Wait for its result before choosing wallet payment.');
-            return;
-          }
-          if (status === 'SUCCESS') {
-            const response = await apiClient.get(`/bookings/${encodeURIComponent(bookingId)}`);
-            goToBookingConfirmation(response.data?.data, 'PAYHERE');
-            return;
-          }
-        }
-        const paymentResponse = await apiClient.post(`/bookings/${encodeURIComponent(bookingId)}/pay-wallet`);
-        const payment = paymentResponse.data?.data;
-        if (payment?.status !== 'COMPLETED') {
-          setPaymentMessage('Wallet payment was not confirmed. Your booking has not been marked as paid. You can retry while the hold is valid.');
-          return;
-        }
-        const confirmedBooking = await getConfirmedBooking(bookingId, activeBooking, payment);
-        if (!goToBookingConfirmation(confirmedBooking, 'WALLET')) {
-          setPaymentMessage('Payment could not be verified. Your booking is not confirmed yet. Please retry or check your booking history.');
-          return;
-        }
-        await loadBalance();
-        return;
-      }
-
-      const result = await startBookingPayHerePayment(bookingId, (order) => {
-        setPayHereOrderId(order.orderId);
-        setActiveBookingHold({ ...bookingHold, payHereOrderId: order.orderId });
-      });
-      if (result.status === 'cancelled') {
-        setPaymentMessage('Payment was cancelled. Your booking has not been paid. Retry payment while the booking hold is valid.');
-        return;
-      }
-      if (result.status === 'failed') {
-        setPaymentMessage('Payment failed. Your booking has not been marked as paid. You can retry while the hold is valid.');
-        return;
-      }
-      if (result.status === 'pending') {
-        setPaymentMessage('Payment is still being verified by PayHere. Your booking is not confirmed until the server reports completion. Check the status before retrying.');
-        return;
-      }
-      if (result.booking?.payment_status !== 'COMPLETED') {
-        if (result.status === 'success') {
-          markBookingHoldExpired(bookingId);
-          setHoldState('expired');
-          setPaymentMessage('PayHere reported a successful payment after this reservation expired. The booking is not confirmed; the payment has been recorded for review.');
-          return;
-        }
-        setPaymentMessage('Payment is not confirmed. The booking remains unpaid until the server verifies PayHere.');
-        return;
-      }
-      goToBookingConfirmation(result.booking, 'PAYHERE');
-    } catch (error) {
-      if (activeBooking?.id) {
-        try {
-          const response = await apiClient.get(`/bookings/${encodeURIComponent(activeBooking.id)}`);
-          const confirmedBooking = response.data?.data;
-          if (confirmedBooking?.payment_status === 'COMPLETED') {
-            goToBookingConfirmation(confirmedBooking, paymentMethod);
-            return;
-          }
-        } catch (verificationError) {
-          // Keep the customer on Payment when the server cannot verify completion.
-        }
-      }
-      setPaymentMessage(error.response?.data?.message || error.message || 'Payment failed. Retry while your booking hold is valid.');
-    } finally {
-      processingRef.current = false;
-      setLoading(false);
-    }
   };
 
   return (
@@ -603,7 +252,6 @@ const PaymentScreen = ({ navigation, route }) => {
                   : 'border-[#303030] bg-[#151515]'
               }`}
               onPress={() => {
-                setPaymentMessage(null);
                 selectPaymentMethod('PAYHERE');
               }}
               activeOpacity={0.8}
@@ -643,7 +291,6 @@ const PaymentScreen = ({ navigation, route }) => {
                   : 'border-[#303030] bg-[#151515]'
               }`}
               onPress={() => {
-                setPaymentMessage(null);
                 selectPaymentMethod('WALLET');
               }}
               activeOpacity={0.8}

@@ -2,6 +2,13 @@ import apiClient from './api/apiClient';
 
 let activeBookingHold = null;
 let expiredBookingHold = null;
+let sessionGeneration = 0;
+
+export function resetBookingHolds() {
+  sessionGeneration += 1;
+  activeBookingHold = null;
+  expiredBookingHold = null;
+}
 
 const getServerClockOffset = (hold) => {
   const serverNow = new Date(hold?.server_now).getTime();
@@ -86,7 +93,9 @@ export const consumeExpiredBookingHold = () => {
 export const validateActiveBookingHold = async () => {
   const hold = getActiveBookingHold();
   if (!hold) return { booking: null, expired: true };
+  const generation = sessionGeneration;
   const response = await apiClient.get(`/bookings/${encodeURIComponent(hold.id)}`);
+  if (generation !== sessionGeneration) return { booking: null, expired: true };
   const current = response.data?.data;
   const expiry = new Date(current?.hold_expires_at).getTime();
   if (current?.status !== 'PENDING' || current?.payment_status !== 'PENDING'
@@ -106,12 +115,14 @@ export const validateActiveBookingHold = async () => {
 };
 
 export const createBookingHold = async (bookingParams) => {
+  const generation = sessionGeneration;
   const response = await apiClient.post('/bookings', {
     bookingType: bookingParams.bookingType?.toLowerCase() === 'group' ? 'SHARED' : 'SOLO',
     startTime: bookingParams.startTime,
     podId: bookingParams.selectedPodId,
     durationId: bookingParams.durationId,
   });
+  if (generation !== sessionGeneration) throw new Error('Booking session ended.');
   const booking = response.data?.data?.booking;
   if (!booking?.id || !booking?.hold_expires_at) {
     throw new Error('The booking hold could not be confirmed. Please try again.');

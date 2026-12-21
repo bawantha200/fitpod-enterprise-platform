@@ -4,7 +4,7 @@ import {
   addPricingRule, createDevelopmentPricingRules, editPricingRule,
   filterPricingRules, formatPricingCount, setPricingRuleActive, summarizePricingRules,
   toPricingRuleForm, validatePrice, validatePricingRule,
-} from '../src/admin/models/bookingPricingModel.js';
+} from '../src/admin/features/booking-pricing/models/bookingPricingModel.js';
 
 const validSpecial = (overrides = {}) => ({
   rule_name: 'Late Evening', price_per_hour: '2750.50', applicable_days: [1, 2],

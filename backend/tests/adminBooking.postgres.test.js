@@ -12,10 +12,10 @@ const { Client } = require('pg');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { createStaffSessionFixtureSchema } = require('./fixtures/staffSessionPostgres');
-const { createAdminBookingRepository } = require('../src/repositories/adminBookingRepository');
-const { createAdminBookingService } = require('../src/services/adminBookingService');
-const { getAvailabilityData } = require('../src/repositories/bookingRepository');
-const { getBookingAvailability } = require('../src/services/bookingService');
+const { createAdminBookingRepository } = require('../src/modules/booking-reporting/repositories/adminBookingRepository');
+const { createAdminBookingService } = require('../src/modules/booking-reporting/services/adminBookingService');
+const { getAvailabilityData } = require('../src/modules/booking/repositories/bookingRepository');
+const { getBookingAvailability } = require('../src/modules/booking/services/bookingService');
 
 const pgBin = process.env.FITPOD_ADMIN_BOOKING_PG_BIN;
 const exec = promisify(execFile);
@@ -166,7 +166,7 @@ async function startReportingApp(t, client) {
   };
   const previous = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
   const appPath = require.resolve('../src/app');
-  const databasePath = require.resolve('../src/config/db');
+  const databasePath = require.resolve('../src/shared/db/db');
   const cachedApp = require.cache[appPath];
   const cachedDatabase = require.cache[databasePath];
   const reporting = { queries: 0, fail: false };

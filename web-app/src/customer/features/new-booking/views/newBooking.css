@@ -1,0 +1,82 @@
+.nb { font-size: 14px; --gap: 20px }
+.nb h1, .nb-intro strong { font-weight: 800 }
+.nb h2, .nb-row, .nb-top, .nb-summary dl > div, .nb-dialog h2 {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.nb h2 { font-size: 18px; font-weight: 700; margin-bottom: 14px }
+.nb h2 svg, .nb b, .nb small, .nb-dialog small, .nb-history { color: var(--lime) }
+.nb p, .nb-summary dt { color: #a0a0a0; font-size: 12px; line-height: 1.55 }
+.nb button, .nb select { min-height: 44px }
+.nb button:disabled { color: #888; cursor: default }
+.nb button[aria-pressed=true], .customer-shell .nb-cta {
+  color: #080a05; background: var(--lime); font-weight: 750;
+}
+.customer-shell .nb-cta {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 48px; border-radius: 12px; width: 100%; margin-top: 16px;
+}
+.nb .nb-cta:disabled { color: #999; background: #303030 }
+.nb-top { margin-bottom: 24px }
+.nb-top h1 { font-size: clamp(26px,3vw,38px); letter-spacing: -.045em }
+.nb-top ol { display: flex; gap: 20px; font-size: 12px; font-weight: 600; color: #999 }
+.nb-top [aria-current] { color: var(--lime) }
+.nb-grid, .nb-grid > div, .nb-grid aside { display: grid; gap: var(--gap); align-items: start; min-width: 0 }
+.nb-grid { grid-template-columns: repeat(2,minmax(0,1fr)) }
+.nb-grid aside { grid-column: 1 / -1 }
+.nb-grid section { min-width: 0 }
+.nb-card, .cp-wide .nb-grid > div {
+  background: #171717; border: var(--line); border-radius: 16px; padding: 16px;
+}
+.cp-wide .nb-grid > div { padding: clamp(14px,1.5vw,24px) }
+.cp-wide .nb-grid > div .nb-card { background: #101010 }
+.nb-pod .nb-card { min-height: 113px }
+.nb-pod strong { font-size: 16px }
+.nb-pod p { margin: 6px 0 }
+.nb-pod select { width: 100%; background: #222; border-radius: 8px; padding: 6px; font-weight: 700 }
+.nb-pod small { font-weight: 650 }
+.nb .phone-calendar { margin: 0; background: #101010; grid-auto-rows: auto }
+.nb .phone-calendar > div { margin-bottom: 14px }
+.nb .phone-calendar button[aria-pressed=true] { background: transparent }
+.nb .phone-calendar [aria-pressed=true] span { color: black }
+.nb-picked { display: grid; gap: 6px; margin-top: 16px; background: #222; border-radius: 12px; padding: 12px }
+.nb-picked small, .nb-dialog small { font-weight: 750; font-size: 10px; letter-spacing: 1px }
+.nb-row b { margin-left: auto }
+.nb .phone-clock { margin: 0 0 10px; border: var(--line) }
+.nb .phone-types button { display: flex; align-items: center; justify-content: center; gap: 5px }
+.nb-length, .nb-slots { display: grid; grid-template-columns: repeat(auto-fit,minmax(70px,1fr)); gap: 6px }
+.nb-length { grid-auto-rows: 44px; min-height: 44px }
+.nb-length button, .nb-slots button { background: #252525; font-size: 12px; font-weight: 600 }
+.nb-slots { position: relative; max-height: 194px; overflow-y: auto; margin: 14px 0; scrollbar-gutter: stable }
+.nb-slots button:disabled { text-decoration: line-through; background: #191919 }
+.nb-timeline { padding: 12px; border-left: 3px solid var(--lime); background: #222 }
+.nb-availability { min-height: 186px }
+.nb-availability[aria-busy=true] { min-height: 448px }
+.nb-availability [role=status] { padding-block: 22px }
+.nb-availability h2 { margin-bottom: 4px }
+.nb-availability h2 button { width: 44px; display: grid; place-items: center }
+.nb-summary dl > div { min-height: 34px }
+.nb-summary dd { text-align: right; font-size: 13px; font-weight: 600 }
+.nb-total { margin: 12px 0; padding-top: 14px; border-top: var(--line) }
+.nb-total dd, .bk .nb-dialog > h2 { color: var(--lime); font-size: 20px; font-weight: 800 }
+.nb-total dt { color: white; font-weight: 700 }
+.nb-history { text-align: center; line-height: 44px; font-weight: 600 }
+.nb-dialog > button { width: 100%; margin-top: 8px }
+.nb-dialog > h2 { justify-content: start; font-size: 32px; font-variant-numeric: tabular-nums }
+.bk .nb-dialog h2.nb-warning { color: #ffb020 }
+.nb-dialog .nb-summary h2 { justify-content: start }
+.nb [role=alert], .nb-pod button, .nb aside button:not(.nb-cta) { color: #fca5a5 }
+.cp-phone .nb-grid { grid-template-columns: minmax(0,1fr) }
+.cp-phone .nb { --gap: 24px }
+.cp-phone .nb-intro { margin-block: 20px 24px }
+.nb-intro strong { font-size: 27px }
+.nb-intro p { font-size: 14px; margin-top: 8px }
+.nb .bk-head { top: env(safe-area-inset-top,0px) }
+@media (min-width: 1240px) {
+  .nb-grid { grid-template-columns: minmax(0,1.12fr) minmax(0,1.22fr) minmax(0,1fr) }
+  .nb-grid aside { grid-column: auto; position: sticky; top: 20px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nb .phone-roller [role=option] { transition: transform .12s, color .12s }
+  .nb-dialog { animation: nb-enter .16s ease-out }
+  @keyframes nb-enter { from { transform: translateY(8px); opacity: .5 } }
+}

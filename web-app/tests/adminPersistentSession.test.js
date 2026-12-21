@@ -3,10 +3,10 @@ import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { setImmediate as settle } from 'node:timers/promises';
 import test from 'node:test';
-import { createAdminAuthApi } from '../src/admin/models/adminAuthApi.js';
-import { createAdminPersistentSession, createAdminSessionClock } from '../src/admin/models/adminPersistentSession.js';
-import { createAdminTabSession, tabStorageKey } from '../src/admin/models/adminTabSession.js';
-import { trackAdminForegroundActivity } from '../src/admin/viewmodels/adminActivityTracker.js';
+import { createAdminAuthApi } from '../src/admin/auth/adminAuthApi.js';
+import { createAdminPersistentSession, createAdminSessionClock } from '../src/admin/auth/adminPersistentSession.js';
+import { createAdminTabSession, tabStorageKey } from '../src/admin/auth/adminTabSession.js';
+import { trackAdminForegroundActivity } from '../src/admin/auth/adminActivityTracker.js';
 import { createPortalTransport, PortalApiError } from '../src/shared/services/api/portalTransport.js';
 
 const user = { id: randomUUID(), name: 'Fixture Admin', email: 'admin@example.test', role: 'ADMIN', userType: 'STAFF', employeeCode: null };

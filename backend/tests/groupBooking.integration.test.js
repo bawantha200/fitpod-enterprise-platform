@@ -164,15 +164,15 @@ const withFixture = async (run) => {
     // Import the existing implementation after the test-only DB guard. Its
     // non-injected lifecycle methods use the shared pool object; route that
     // object to the guarded test pool for the duration of this fixture.
-    db = require('../src/config/db');
+    db = require('../src/shared/db/db');
     originalQuery = db.query;
     originalConnect = db.connect;
     db.query = (...args) => pool.query(...args);
     db.connect = (...args) => pool.connect(...args);
 
-    const bookingRepository = require('../src/repositories/bookingRepository');
-    const bookingService = require('../src/services/bookingService');
-    const groupBookingService = require('../src/services/groupBookingService');
+    const bookingRepository = require('../src/modules/booking/repositories/bookingRepository');
+    const bookingService = require('../src/modules/booking/services/bookingService');
+    const groupBookingService = require('../src/modules/booking/services/groupBookingService');
     const context = await getContext(pool, bookingRepository);
     return await run({ pool, pods, context, bookingRepository, bookingService, groupBookingService });
   } finally {

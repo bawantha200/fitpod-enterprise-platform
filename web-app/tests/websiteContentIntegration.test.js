@@ -8,7 +8,7 @@ import { createServer } from 'vite';
 import {
   contentTargetDefinitions,
   createInitialContentForTarget,
-} from '../src/admin/models/pageSettingsModel.js';
+} from '../src/admin/features/page-settings/models/pageSettingsModel.js';
 import { resolve } from 'node:path';
 import process from 'node:process';
 
@@ -19,16 +19,20 @@ let pages;
 
 before(async () => {
   vite = await createServer({
+    mode: 'test',
     configFile: resolve(process.cwd(), 'vite.config.js'),
     appType: 'custom',
     server: { middlewareMode: true },
   });
-  ({ WebsiteContentProvider } = await vite.ssrLoadModule('/src/customer/viewmodels/WebsiteContentProvider.jsx'));
-  ({ createWebsiteContentApi: apiFactory } = await vite.ssrLoadModule('/src/customer/models/websiteContentApi.js'));
+  ({ WebsiteContentProvider } = await vite.ssrLoadModule('/src/customer/features/website/viewmodels/WebsiteContentProvider.jsx'));
+  ({ createWebsiteContentApi: apiFactory } = await vite.ssrLoadModule('/src/customer/features/website/services/websiteContentApi.js'));
   pages = await Promise.all([
     'HomePage', 'AboutUsPage', 'OurPodPage', 'ServicesPage',
     'CafePage', 'FAQPage', 'ContactUsPage',
-  ].map(async (name) => (await vite.ssrLoadModule(`/src/customer/views/pages/${name}.jsx`)).default));
+  ].map(async (name) => {
+    const feature = name === 'CafePage' ? 'cafe-storefront' : 'website';
+    return (await vite.ssrLoadModule('/src/customer/features/' + feature + '/views/pages/' + name + '.jsx')).default;
+  }));
 });
 
 after(async () => {
@@ -157,7 +161,8 @@ test('customer pages retain existing default copy and fixed routes when no conte
   });
   const home = renderPage(pages[0], {});
   assert.match(home, /YOUR SPACE\./);
-  assert.match(home, /href="\/customer\/login"/);
+  assert.match(home, /href="\/login"/);
+  assert.doesNotMatch(home, /href="\/customer\/login"/);
   const cafe = renderPage(pages[4], {});
   assert.match(cafe, /Green Energy/);
   assert.match(cafe, /All Drinks/);
@@ -170,7 +175,7 @@ test('customer pages retain existing default copy and fixed routes when no conte
 });
 
 test('all nine frontend and backend CMS defaults stay consistent and free of mojibake', () => {
-  const backendDefaults = JSON.parse(readFileSync(resolve(process.cwd(), '../backend/src/content/websiteContentDefaults.json'), 'utf8'));
+  const backendDefaults = JSON.parse(readFileSync(resolve(process.cwd(), '../backend/src/modules/website-content/content/websiteContentDefaults.json'), 'utf8'));
   const frontendDefaults = Object.fromEntries(contentTargetDefinitions.map(({ id }) => [id, createInitialContentForTarget(id)]));
   const mojibake = /\u00e2(?:\u20ac[\u2122\u201d\u201c]|\u2020[\u201c\u201d])|\u00c3.|\u00ef\u00bf\u00bd|\ufffd/;
 

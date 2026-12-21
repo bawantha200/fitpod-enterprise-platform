@@ -1,6 +1,6 @@
-const { createStaffAuthorizationConfig } = require('./staffAuthorizationConfig');
+const { createStaffAuthorizationConfig } = require('../modules/staff/index');
 
-function configureLocalAdminDevelopment() {
+function configureLocalAdminDevelopment({ https = false } = {}) {
   if (process.env.NODE_ENV === 'production') {
     throw new Error('The localhost Admin launcher cannot run in production mode.');
   }
@@ -15,7 +15,7 @@ function configureLocalAdminDevelopment() {
     NODE_ENV: 'development',
     ADMIN_PERSISTENT_SESSIONS_ENABLED: 'true',
     ADMIN_PERSISTENT_SESSION_PROTOCOL: 'browser-v1',
-    ADMIN_SESSION_ORIGIN: 'http://localhost:5173',
+    ADMIN_SESSION_ORIGIN: https ? 'https://localhost:5173' : 'http://localhost:5173',
   });
 }
 

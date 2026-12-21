@@ -1,5 +1,5 @@
 const { createTwoRoundSandbox, createSandboxApp } = require('../tests/twoRoundSandbox');
-const { dispatchTwoRound } = require('../src/repositories/twoRoundGroupRepository');
+const { dispatchTwoRound } = require('../src/modules/booking/repositories/twoRoundGroupRepository');
 
 async function main() {
   const args = process.argv.slice(2);

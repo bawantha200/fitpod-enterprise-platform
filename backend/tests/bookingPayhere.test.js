@@ -1,9 +1,9 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const pool = require('../src/config/db');
-const bookingPayhereRepository = require('../src/repositories/bookingPayhereRepository');
-const bookingPayhereService = require('../src/services/bookingPayhereService');
-const payhereService = require('../src/services/payhereService');
+const pool = require('../src/shared/db/db');
+const bookingPayhereRepository = require('../src/modules/booking/repositories/bookingPayhereRepository');
+const bookingPayhereService = require('../src/modules/booking/services/bookingPayhereService');
+const payhereService = require('../src/modules/payments/services/payhereService');
 const crypto = require('crypto');
 
 const bookingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

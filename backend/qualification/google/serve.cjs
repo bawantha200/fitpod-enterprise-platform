@@ -8,7 +8,7 @@ for (const name of Object.keys(process.env)) {
   }
 }
 process.loadEnvFile = block;
-const blocked = new Set(["app.js", "server.js", "config/db.js", "routes/authRoutes.js"]
+const blocked = new Set(["app.js", "server.js", "shared/db/db.js", "modules/customer-identity/routes/authRoutes.js"]
   .map(path => require.resolve(`../../src/${path}`)));
 if (Object.keys(require.cache).some(path => blocked.has(path))) block();
 const load = Module._load;

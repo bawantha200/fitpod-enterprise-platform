@@ -1,10 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { debitGroupBookingWallets, getBalance, getTransactions, markTopupPaid } = require('../src/repositories/walletRepository');
-const pool = require('../src/config/db');
-const { splitGroupTotal, toCents } = require('../src/utils/groupBookingMoney');
-const { getFriendWalletEligibility } = require('../src/services/groupBookingService');
-const { advanceGroupDeadline, recordGroupResponse } = require('../src/repositories/groupWalletWorkflowRepository');
+const { debitGroupBookingWallets, getBalance, getTransactions, markTopupPaid } = require('../src/modules/payments/repositories/walletRepository');
+const pool = require('../src/shared/db/db');
+const { splitGroupTotal, toCents } = require('../src/shared/money/groupBookingMoney');
+const { getFriendWalletEligibility } = require('../src/modules/booking/services/groupBookingService');
+const { advanceGroupDeadline, recordGroupResponse } = require('../src/modules/booking/repositories/groupWalletWorkflowRepository');
 
 const group = {
   bookingId: 'booking-a',

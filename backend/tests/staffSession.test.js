@@ -5,7 +5,7 @@ const test = require('node:test');
 const jwt = require('jsonwebtoken');
 
 const appPath = require.resolve('../src/app');
-const dbPath = require.resolve('../src/config/db');
+const dbPath = require.resolve('../src/shared/db/db');
 const key = randomBytes(32);
 const customerKey = randomBytes(32).toString('hex');
 const admin = { id: randomUUID(), name: 'Admin Fixture', email: 'admin@example.invalid', user_type: 'STAFF', role: 'ADMIN', employee_code: 'ADMIN-01' };

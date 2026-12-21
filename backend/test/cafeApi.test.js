@@ -2,10 +2,10 @@ const { after, before, test } = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const express = require("express");
-const pool = require("../src/config/db");
-const cafeRepository = require("../src/repositories/cafeRepository");
-const cafeService = require("../src/services/cafeService");
-const cafeRoutes = require("../src/routes/cafeRoutes");
+const pool = require("../src/shared/db/db");
+const cafeRepository = require("../src/modules/cafe/repositories/cafeRepository");
+const cafeService = require("../src/modules/cafe/services/cafeService");
+const cafeRoutes = require("../src/modules/cafe/routes/cafeRoutes");
 const { NOW, KEY, compact, identity } = require("./staffQualificationSupport.cjs");
 
 const adminToken = compact();
@@ -256,4 +256,30 @@ test("category deletion refuses to remove a category referenced by menu items", 
   t.after(() => { cafeRepository.deleteCategory = originalDelete; });
   cafeRepository.deleteCategory = async () => ({ referenced: true });
   await assert.rejects(cafeService.deleteCategory("cat-1"), (error) => error.statusCode === 409);
+});
+
+test("category deletion checks historical order snapshots before issuing DELETE", async (t) => {
+  const originalConnect = pool.connect;
+  const statements = [];
+  t.after(() => { pool.connect = originalConnect; });
+  pool.connect = async () => ({
+    async query(sql) {
+      const statement = String(sql);
+      statements.push(statement);
+      if (statement.startsWith("SELECT id FROM cafe_categories")) {
+        return { rowCount: 1, rows: [{ id: "cat-1" }] };
+      }
+      if (statement.startsWith("SELECT 1 FROM cafe_items")) return { rowCount: 0, rows: [] };
+      if (statement.startsWith("SELECT 1 FROM public.order_items")) {
+        return { rowCount: 1, rows: [{ one: 1 }] };
+      }
+      return { rowCount: 0, rows: [] };
+    },
+    release() {},
+  });
+
+  const result = await cafeRepository.deleteCategory("cat-1");
+  assert.deepEqual(result, { referenced: true });
+  assert.ok(statements.some((statement) => statement.startsWith("SELECT 1 FROM public.order_items")));
+  assert.equal(statements.some((statement) => statement.startsWith("DELETE FROM cafe_categories")), false);
 });

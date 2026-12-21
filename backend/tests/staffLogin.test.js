@@ -4,12 +4,12 @@ const { once } = require('node:events');
 const test = require('node:test');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const requireAdminAuth = require('../src/middleware/requireAdminAuth');
-const requireCafeStaffAuth = require('../src/middleware/requireCafeStaffAuth');
-const { createStaffLoginService } = require('../src/services/staffLoginService');
+const requireAdminAuth = require('../src/modules/staff/middleware/requireAdminAuth');
+const requireCafeStaffAuth = require('../src/modules/staff/middleware/requireCafeStaffAuth');
+const { createStaffLoginService } = require('../src/modules/staff/services/staffLoginService');
 
 const appPath = require.resolve('../src/app');
-const dbPath = require.resolve('../src/config/db');
+const dbPath = require.resolve('../src/shared/db/db');
 const key = randomBytes(32);
 const customerKey = randomBytes(32).toString('hex');
 const password = 'staff-password-fixture';
@@ -64,7 +64,7 @@ async function startApp(t, options = {}) {
   require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: pool };
   delete require.cache[appPath];
   const app = require(appPath);
-  const customerGuard = require('../src/middleware/requireCustomerAuth');
+  const customerGuard = require('../src/modules/customer-identity/middleware/requireCustomerAuth');
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(async () => {

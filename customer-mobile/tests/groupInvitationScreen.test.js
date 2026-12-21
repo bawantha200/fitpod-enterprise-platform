@@ -1,23 +1,7 @@
 const assert = require('node:assert/strict');
-const path = require('node:path');
 const test = require('node:test');
 const { createElement, Fragment } = require('react');
-const { transformFileSync } = require('@babel/core');
-
-// Render the real JSX and view model with native hosts and HTTP stubbed.
-function loadComponent(file, modules) {
-  const filename = path.resolve(__dirname, '../src', file);
-  const { code } = transformFileSync(filename, {
-    configFile: false, babelrc: false,
-    plugins: ['@babel/plugin-transform-react-jsx', '@babel/plugin-transform-modules-commonjs'],
-  });
-  const result = { exports: {} };
-  new Function('require', 'module', 'exports', code)((id) => {
-    if (Object.hasOwn(modules, id)) return modules[id];
-    return require(id.startsWith('.') ? path.resolve(path.dirname(filename), id) : id);
-  }, result, result.exports);
-  return result.exports;
-}
+const { load: loadComponent } = require('./helpers/groupBookingApiRender');
 
 const hosts = new Proxy({}, { get: (_, name) => name });
 const tick = () => new Promise(setImmediate);
@@ -287,10 +271,23 @@ test('authenticated tabs open Profile and keep the correct active tab on invitat
   for (const name of ['Login', 'Registration', 'Home', 'Booking', 'PodDetails', 'GroupInvitation', 'GroupInvitationsList',
     'GroupInvitationDetails', 'Payment', 'BookingConfirmation', 'Wallet', 'ReviewPayment', 'PaymentSuccess',
     'AccessPass', 'MyBookings', 'BookingDetails', 'UnavailableTab', 'Profile', 'LinkProvider', 'Friends',
-    'WalletHistory']) modules[`../views/screens/${name}Screen`] = name;
+    'WalletHistory', 'Cafe', 'CafeCart', 'CafeOrderTracking', 'CafeReviewPayment',
+    'CafeOrderSuccess', 'CafeItemDetails', 'CafeOrders']) modules[`../views/screens/${name}Screen`] = name;
   const { default: AppNavigator } = loadComponent('navigation/AppNavigator.js', modules);
   const root = AppNavigator();
-  const tabs = find(root, (node) => node.props?.name === 'MainTabs').props.component().props.children;
+  assert.equal(root.type, 'BookingStateProvider');
+  const tabs = find(root, (node) => node.props?.name === 'MainTabs').props.component();
+  assert.equal(tabs.type, 'Tabs');
+  for (const [alias, tab] of [['Booking', 'Bookings'], ['PodDetials', 'PodDetails']]) {
+    const screen = find(root, (node) => node.props?.name === alias);
+    assert.ok(screen);
+    assert.equal(screen.props.component, find(tabs, (node) => node.props?.name === tab).props.component);
+  }
+  modules['../viewmodels/AuthSessionProvider'].useAuthSession = () => ({ status: 'anonymous' });
+  const guest = AppNavigator();
+  assert.equal(guest.type, 'Stack');
+  assert.equal(find(guest, (node) => node.props?.name === 'Booking'), undefined);
+  assert.ok(find(guest, (node) => node.props?.name === 'Login'));
   const history = find(tabs, (node) => node.props?.name === 'BookingHistory').props.component();
   assert.deepEqual(tabs.props.children.filter((node) => node.props.name === 'Profile').map((node) => node.props.component), ['Profile']);
   assert.equal(find(root, (node) => node.props?.name === 'Profile'), undefined);
@@ -336,10 +333,10 @@ test('Home and New Booking pass the full selection into invitations, and Individ
   }).default;
   const params = { selectedPodId: 'pod-a', selectedDateKey: '2026-12-05', durationId: 'duration-a', startTime: time, totalPrice: 100 };
   const booking = { ...params, startOptions: [], isSelectedSlotCurrent: () => true, getPaymentNavigationParams: () => params };
-  for (const name of ['Home', 'Bookings']) {
+  for (const name of ['Home', 'Bookings', 'Booking']) {
     const calls = [];
     const root = { navigate: (...args) => calls.push(args) };
-    const navigation = { getState: () => ({ routes: [{ name }], index: 0 }), getParent: () => root, navigate: (...args) => calls.push(args) };
+    const navigation = { getState: () => ({ routes: [{ name }], index: 0 }), getParent: () => name === 'Booking' ? undefined : root, navigate: (...args) => calls.push(args) };
     await flow(navigation, { ...booking, bookingType: 'Group' }, true).continueToPayment();
     assert.deepEqual(calls.pop(), ['GroupInvitation', { ...params, returnTo: name }]);
     await flow(navigation, { ...booking, bookingType: 'Individual' }, true).continueToPayment();

@@ -1,0 +1,183 @@
+.bk {
+  --surface: #171717;
+  --muted: #a0a0a0;
+  --red: #f87171;
+  color: white;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.bk :is(button,a):active { opacity: .82 }
+.bk button { min-height: 44px; font-weight: 600 }
+.bk button:disabled { opacity: .55; cursor: default }
+.bk :focus-visible { outline: 2px solid var(--lime); outline-offset: 2px }
+.bk p, .bk small { color: var(--muted); font-weight: 400 }
+.bk h1 { font-size: clamp(28px,3vw,38px); font-weight: 800; letter-spacing: -.045em }
+.bk h2 { font-size: 20px; font-weight: 750 }
+.bk h3 { font-size: 16px; font-weight: 700 }
+.bk .lime, .bk [data-status]:is([data-status=CONFIRMED],[data-status=UPCOMING],[data-status=PAID],[data-status=ACTIVE]) { color: var(--lime) }
+.bk [data-status=COMPLETED] { color: #4ade80 }
+.bk :is([data-status=PENDING],.bk-progress strong,.bk-demo) { color: #fb923c }
+.bk [data-status=PARTIAL] { color: #facc15 }
+.bk :is([data-status=CANCELLED],[data-status=EXPIRED],[data-status=FAILED],[role=alert]) { color: var(--red) }
+.bk-heading, .bk-head, .bk-results, .bk-details header, .bk-pass > div:first-child {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.bk-heading { margin-bottom: 26px }
+.bk-heading button, .bk-invites, .bk-keep, .bk-danger, .bk-primary, .bk-details h3 {
+  display: flex; align-items: center; justify-content: center; gap: 9px;
+}
+.bk-heading button, .bk-keep, .bk-danger, .bk-primary { padding: 0 16px; border: var(--line); border-radius: 10px }
+.bk-results .bk-invites { color: var(--lime); width: auto; display: flex; margin-left: auto }
+.bk-summary, .bk-card, .bk-empty, .bk-details section, .bk-filters > :is(button,div) {
+  background: var(--surface); border: var(--line); border-radius: 14px;
+}
+.bk-summary, .bk-stats { display: grid; grid-template-columns: 1fr 3fr; text-align: center; align-items: center }
+.bk-summary { padding: 18px 8px; margin: 12px 0 24px; min-height: 112px }
+.bk-stats { grid-template-columns: repeat(3,minmax(0,1fr)) }
+.bk-stats > div { border-left: var(--line) }
+.bk-summary span { color: var(--muted); font-size: 13px }
+.bk-summary b { display: block; font-size: 28px; font-variant-numeric: tabular-nums }
+.bk-filters { display: grid; grid-template-columns: 1fr 1fr 1.65fr; gap: 12px }
+.bk-filters > :is(button,div), .bk-filters > div > button { display: flex; align-items: center; gap: 8px; text-align: left; min-width: 0 }
+.bk-filters > button, .bk-filters > div > button { padding: 8px 14px; font-size: 13px }
+.bk-filters > div > button:first-child { flex: 1 }
+.bk-filters small { display: block }
+.bk-filters svg { width: 16px; flex-shrink: 0 }
+.bk-filters > button > svg:last-child, .bk-filters > div > button > svg:last-child { margin-left: auto; color: var(--muted) }
+.bk-results { font-size: 13px; color: var(--muted); min-height: 48px; font-weight: 600 }
+.bk-card {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.5fr) minmax(104px,.42fr) 18px;
+  grid-template-areas: "identity session status arrow" "created session status arrow" "progress progress progress progress";
+  padding: 20px 22px 16px;
+  column-gap: 18px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.bk-card:is(:hover,:focus-visible), .bk-filters > button:hover { border-color: #b6ff0077 }
+.bk-card p, .bk-card small { font-size: 12px }
+.bk-identity { display: flex; align-items: flex-start; gap: 12px; grid-area: identity }
+.bk-identity h3 { line-height: 1.35 }
+.bk-icon { display: grid; place-items: center; background: #b6ff001a; width: 40px; height: 40px; border-radius: 10px; color: var(--lime); flex-shrink: 0 }
+.bk-icon svg { width: 20px }
+.bk-status { grid-area: status; display: grid; gap: 5px; justify-items: end; text-align: right; font-size: 12px; font-weight: 600 }
+.cp-wide .bk-status strong { border: 1px solid currentColor; padding: 4px 10px; border-radius: 22px }
+.bk-time { grid-area: session; display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.bk-time > div:first-child { flex: 1 0 116px }
+.bk-time > div:last-child { text-align: right; margin-left: auto }
+.bk-time > span { padding: 4px 8px; background: #222; border-radius: 6px; font-size: 12px; font-weight: 600 }
+.bk-time b { font-size: 17px }
+.bk-progress { grid-area: progress; margin-top: 8px; font-size: 12px }
+.bk-created { grid-area: created; margin-top: 6px }
+.bk-arrow { grid-area: arrow; color: var(--muted) }
+.bk-empty { display: grid; justify-items: center; text-align: center; gap: 10px; padding: 36px 16px }
+.bk-skeleton { min-height: 348px; background: repeating-linear-gradient(#171717 0 106px,transparent 106px 118px); border-radius: 14px; padding: 22px; color: var(--muted) }
+body:has(.bk[open]) { overflow-y: hidden }
+dialog.bk { color: white; background: var(--surface); border: var(--line); overscroll-behavior: contain; max-height: 92dvh }
+dialog.bk::backdrop { background: #000b }
+dialog.bk-popup { width: min(440px,92vw); border-radius: 16px; margin: auto }
+.bk-popup > div { padding: 20px }
+.bk-popup h2 { margin-bottom: 14px }
+.bk-popup p { margin: 8px 0; font-size: 13px }
+.bk-popup label { display: grid; margin: 8px 0 }
+.bk-popup input { padding: 10px; border: var(--line); width: 100%; background: #222; border-radius: 8px }
+.bk-choice { font-size: 13px; display: flex; width: 100%; gap: 10px; align-items: center; padding: 8px 12px }
+.bk-choice:is(:hover,[aria-pressed=true]) { background: #222; color: var(--lime) }
+.bk-modes { display: flex; gap: 8px; margin: 10px 0 }
+.bk-modes button { flex: 1; background: #222 }
+.bk .bk-primary, .bk-modes [aria-pressed=true] { background: var(--lime); color: black }
+dialog.bk-drawer {
+  scrollbar-gutter: stable;
+  margin: 0 0 0 auto; width: min(490px,92vw); max-height: 100dvh;
+  height: 100dvh; background: #090909; padding: 0 22px 24px;
+}
+.bk-details header { position: sticky; top: 0; padding: 12px 0; background: #090909; z-index: 1 }
+.bk-details header button, .bk-head button, .bk-results button { width: 44px; display: grid; place-items: center }
+.bk-details section { padding: 16px; margin-bottom: 16px; border-radius: 16px }
+.bk-details h3 { justify-content: start }
+.bk-details h3 svg { color: var(--lime); width: 18px }
+.bk-details p { margin: 10px 0; font-size: 12px }
+.bk-details dl > div { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; margin-top: 12px }
+.bk-details dt { color: var(--muted); max-width: 42% }
+.bk-details dd { flex: 1; text-align: right; font-weight: 500 }
+.bk-details .bk-pass { padding: 20px; border-radius: 18px }
+.bk-pass > div:first-child { font-size: 11px; color: var(--lime); font-weight: 700; margin-bottom: 12px }
+.bk-pass [data-status] { font-size: 10px; background: black; border: 1px solid; border-radius: 18px; padding: 5px 9px; color: var(--muted) }
+.bk-pass p:first-of-type { border-bottom: var(--line); padding-bottom: 12px }
+.bk-unavailable, .bk-demo { text-align: center; padding-block: 10px }
+.bk-reveal, .bk-digits { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 10px; color: var(--muted) }
+.bk-reveal button { display: flex; align-items: center; gap: 4px; color: white; padding: 0 8px; border: var(--line) }
+.bk-digits { margin-top: 12px }
+.bk-digits b { flex: 1; max-width: 40px; font-size: 24px; background: black; text-align: center; line-height: 48px; color: var(--lime); border-radius: 8px }
+.bk-countdown { display: block; font-size: 24px; margin: 8px 0; font-variant-numeric: tabular-nums }
+.bk-keep, .bk-danger { width: 100%; min-height: 44px; margin-top: 12px }
+.bk-danger { color: #fca5a5; border-color: var(--red) }
+.bk-danger.solid { background: var(--red); color: black }
+.bk-policy { border-radius: 12px; border: var(--line); padding: 12px; margin-top: 14px; background: #202020 }
+@media (max-width: 1199px) {
+  .cp-wide .bk-card { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 112px 16px; gap: 6px 12px }
+  .cp-wide .bk-time > div:last-child { flex-basis: 100%; text-align: left }
+}
+.bk-head { background: black; position: sticky; top: 0; padding: 14px 20px; min-height: 73px; border-bottom: var(--line); margin-inline: -20px; z-index: 2 }
+.bk-head > :is(span,a,button) { width: 52px }
+.bk-head a { font-weight: 800; text-align: right; letter-spacing: -.35px }
+.bk-head h1 { font-size: 22px; line-height: 1.2; letter-spacing: -.55px; text-align: center }
+.cp-phone .bk-details { margin-top: 20px }
+.cp-phone .bk-summary {
+  grid-template-columns: 82px minmax(0,1fr) 48px; gap: 4px; min-height: 110px; margin-block: 12px;
+  padding: 8px 6px; border-radius: 16px; background: radial-gradient(ellipse, #1d2117, #171717 70%);
+}
+.bk-disc { position: relative; display: grid; place-items: center; height: 82px }
+.bk-disc svg { position: absolute; width: 100% }
+.bk-disc strong { position: relative; display: grid; place-content: center; background: #111; width: 40px; height: 40px; border-radius: 50%; font-size: 18px; line-height: 20px }
+.bk-disc small { font-size: 6px; line-height: 8px }
+.bk-motto { grid-column: 2; grid-row: 1; color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .3px }
+.bk-motto strong { display: block; font-size: 15px; color: white; margin-top: 4px; letter-spacing: normal }
+.bk-cable { overflow: clip; height: 82px; width: 42px; border: 4px solid #383b3b; border-radius: 6px; background: linear-gradient(90deg,#111 23%,#777 24% 26%,#111 27% 74%,#777 75% 77%,#111 78%); position: relative }
+.bk-cable i { position: absolute; bottom: 5px; inset-inline: 3px; height: 20px; background: repeating-linear-gradient(#484b4b 0 4px,#181919 4px 5px); border-bottom: 2px solid var(--lime) }
+.bk-cable i::before { content: ''; position: absolute; bottom: 100%; left: 50%; width: 1px; height: 55px; background: #888 }
+.cp-phone .bk-stats { grid-column: 2; grid-row: 2 }
+.bk-disc, .bk-cable { grid-row: span 2 }
+.cp-phone .bk-stats > div { display: flex; flex-direction: column-reverse; border: 0 }
+.cp-phone .bk-stats span { font-size: 9px }
+.cp-phone .bk-stats b { font-size: 14px }
+.cp-phone .bk-filters { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px }
+.cp-phone .bk-filters > div { grid-column: span 2 }
+.cp-phone .bk-filters > button, .cp-phone .bk-filters > div > button { font-size: 12px; padding: 6px 12px }
+.cp-phone .bk-results { font-size: 12px }
+.cp-phone .bk-card {
+  grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "identity status" "session session" "progress progress" "created arrow";
+  column-gap: 8px; padding: 10px 12px; border-radius: 16px; margin-bottom: 8px;
+}
+.cp-phone .bk-identity { gap: 8px }
+.cp-phone .bk-icon { width: 30px; height: 30px; border-radius: 8px }
+.cp-phone .bk-icon svg { width: 16px }
+.cp-phone .bk-card h3, .cp-phone .bk-time b { font-size: 14px }
+.cp-phone .bk-card :is(p,small), .cp-phone .bk-status, .cp-phone .bk-time > span { font-size: 11px }
+.cp-phone .bk-identity small { display: none }
+.cp-phone .bk-status { gap: 1px; max-width: 76px }
+.cp-phone .bk-time { font-size: 12px; margin-top: 8px; gap: 4px 8px }
+.cp-phone .bk-arrow { justify-self: end }
+.cp-phone .bk-created { grid-column: 1 / -1; padding-right: 18px; grid-row: 4 }
+@media (max-width: 380px) {
+  .cp-phone .bk-stats { grid-column: 1 / -1; grid-row: 2 }
+  .bk-disc, .bk-cable { grid-row: 1 }
+  .cp-phone .bk-summary { grid-template-columns: 76px minmax(0,1fr) 45px }
+  .bk-head h1 { font-size: 19px }
+  .cp-phone .bk-time > div:first-child { flex: 1 1 108px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bk-disc svg { animation: bk-rotate 18s linear infinite }
+  .bk-cable i { animation: bk-lift 1.5s ease-in-out infinite alternate }
+  @keyframes bk-rotate { to { transform: rotate(360deg) } }
+  @keyframes bk-lift { to { transform: translateY(-16px) } }
+}
+
+.bk-filters .bk-choice > svg:first-child { flex-shrink: 0 }
+.cp-phone .bk-filters > button small { display: none }
+.cp-phone .bk-details section:not(.bk-pass) h3 { font-size: 14px }
+.cp-phone .bk-details section:not(.bk-pass) dl > div { padding-block: 12px; border-bottom: var(--line); margin: 0; font-size: 12px }
+.bk-qr { width: 132px; height: 132px; margin: 16px auto; display: grid; place-content: center; justify-items: center; gap: 7px; border-radius: 12px; background: white; color: black; font-size: 9px; font-weight: bold }
+.bk-popup button[aria-pressed=true] svg { flex-shrink: 0 }
+.cp-phone .bk-skeleton { min-height: 500px }
+.bk-list[hidden] { display: none }

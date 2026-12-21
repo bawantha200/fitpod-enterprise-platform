@@ -1,26 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import apiClient from '../services/api/apiClient';
+import { reconcileHomeBookings } from '../features/booking/reconcileHomeBookings';
 
-const HOURLY_RATE = 2000;
-const CLEANING_MINUTES = 15;
-const SLOT_INTERVAL = 75;
-const OPEN_HOUR = 4;
-
-const formatDate = (date) =>
-  date.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-
-const formatTime = (date) =>
-  date.toLocaleTimeString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  });
-
-const useHomeViewModel = () => {
+const useHomeViewModel = (refreshAvailability) => {
+  const [userName, setUserName] = useState('');
+  const [banner, setBanner] = useState(null);
+  const [nextBooking, setNextBooking] = useState(null);
+  const [bookingLoading, setBookingLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState('Checking...');
 
   useEffect(() => {
@@ -39,7 +26,71 @@ const useHomeViewModel = () => {
     checkBackend();
   }, []);
 
+  const loadUser = async () => {
+    try {
+      const response = await apiClient.get('/auth/me');
+      setUserName(response.data.data.name || 'Customer');
+    } catch (error) {
+      console.log('Failed to load user:', error.message);
+    }
+  };
+
+  const loadBanner = async () => {
+    try {
+      const response = await apiClient.get('/banners/active');
+      setBanner(response.data.data);
+    } catch (error) {
+      console.log('Failed to load banner:', error.message);
+    }
+  };
+
+  const bookingRequest = useRef(0);
+  const loadNextBooking = async () => {
+    const request = ++bookingRequest.current;
+    try {
+      const response = await apiClient.get('/bookings/my');
+
+      if (request !== bookingRequest.current) return;
+      const bookings = response.data?.data?.bookings || [];
+      setNextBooking(reconcileHomeBookings(bookings));
+    } catch (error) {
+      console.log(
+        'Failed to load upcoming booking:',
+        error.message
+      );
+      if (request === bookingRequest.current) setNextBooking(null);
+    } finally {
+      if (request === bookingRequest.current) setBookingLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadUser();
+    loadBanner();
+    loadNextBooking();
+    return () => { bookingRequest.current += 1; };
+  }, []);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        loadUser(),
+        loadBanner(),
+        loadNextBooking(),
+      ]);
+      if (refreshAvailability) {
+        refreshAvailability();
+      }
+    } catch (error) {
+      console.log('Failed to refresh HomeScreen:', error.message);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return {
+    userName, banner, nextBooking, bookingLoading, refreshing, onRefresh,
     connectionStatus,
     cafeItems: [
       { id: '1', name: 'Protein Smoothie', price: 'Rs. 650', emoji: 'ðŸ¥¤' },

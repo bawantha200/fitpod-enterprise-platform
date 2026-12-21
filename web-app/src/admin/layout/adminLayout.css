@@ -1,0 +1,36 @@
+@import '../../shared/components/portalScrollbar.css';
+
+body:has(.admin-shell) {
+  min-width: 0;
+}
+
+.admin-sidebar-menu {
+  --admin-workspace-row: 2.75rem;
+  --admin-workspace-heading: 1.25rem;
+}
+
+@media (min-width: 80rem) {
+  .admin-sidebar-menu {
+    --admin-workspace-row: 2.375rem;
+  }
+}
+
+.admin-workspace-section {
+  /* Four rows, three row gaps, and the heading. Reserve room for the common list on shorter screens. */
+  flex: 0 0 min(calc(4 * var(--admin-workspace-row) + 0.75rem + var(--admin-workspace-heading)), max(50%, calc(100% - 5.5rem)));
+}
+
+.admin-sidebar-rail .admin-sidebar-menu {
+  --admin-workspace-heading: 0rem;
+}
+
+.admin-workspace-nav > a {
+  height: var(--admin-workspace-row);
+}
+
+.admin-workspace-nav > a > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
