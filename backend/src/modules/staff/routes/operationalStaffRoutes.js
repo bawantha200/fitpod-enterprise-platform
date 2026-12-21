@@ -63,6 +63,9 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
     if (authenticated && !token) return error(res, 401);
     try {
       const result = await work(req, token);
+      if (res.locals.cafeOrdersUnavailable && Array.isArray(result.data?.permissions)) {
+        result.data.permissions = result.data.permissions.filter(code => !code.startsWith('cafe.orders.'));
+      }
       if (result.token) res.cookie(cookie, result.token, { ...cookieOptions, maxAge: 12 * 60 * 60 * 1000 });
       if (result.status === 204) {
         res.clearCookie(cookie, cookieOptions);
@@ -80,6 +83,7 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
       throw new TypeError('Café order operations require controllers, validators, and validateRequest.');
     }
 
+    router.use('/cafe/orders', (_req, res, next) => res.locals.cafeOrdersUnavailable ? error(res, 503) : next());
     const authorizeCafeOrder = (permissionForRequest) => async (req, res, next) => {
       const token = tokenFromRequest(req);
       if (!token) return error(res, 401);
@@ -123,7 +127,7 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
     router.patch('/cafe/orders/:orderId/status',
       authorizeCafeOrder(undefined),
       json, validators.updateStatusValidators, validateRequest,
-      authorizeCafeOrder((req) => statusPermission[req.body.status] ?? 'cafe.orders.cancel'),
+      authorizeCafeOrder((req) => statusPermission[req.body.status] ?? null),
       runCafeController(controller.updateStaffStatus));
   }
 

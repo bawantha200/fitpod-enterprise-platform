@@ -89,15 +89,29 @@ async function launch(t, directory, pool, tlsPort, staffEnabled) {
   return { httpPort, stop };
 }
 
+async function verifyCoreOnly(t, pool) {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fitpod-staff-core-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true, maxRetries: 5 }));
+  const ca = await certificate(directory);
+  const port = await freePort();
+  const child = await launch(t, directory, pool, port, true);
+  try {
+    const get = path => request('https://127.0.0.1:' + port + '/api/' + path, { ca, headers: staffHeaders });
+    for (const path of ['staff/auth/me','admin/staff','admin/roles','admin/permissions']) {
+      assert.equal((await get(path)).status, 401, path);
+    }
+    assert.equal((await get('staff/cafe/orders')).status, 503);
+    assert.equal((await get('staff/cafe/orders/walk-in')).status, 503);
+  } finally { await child.stop(); }
+}
+
 async function verifyLocalStaffStartup(t, { pool, email, password, customerPassword, menuItemId }) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fitpod-staff-startup-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true, maxRetries: 5 }));
+  const ca = await certificate(directory);
   const cert = path.join(directory, 'cert.pem');
   const key = path.join(directory, 'key.pem');
-  execFileSync(process.env.FITPOD_TEST_OPENSSL || 'openssl', ['req', '-x509', '-newkey', 'rsa:2048',
-    '-nodes', '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1',
-    '-keyout', key, '-out', cert], { stdio: 'ignore', windowsHide: true });
-  const ca = await fs.readFile(cert);
+
   const tlsPort = await freePort();
   const names = ['FITPOD_LOCAL_TLS_CERT', 'FITPOD_LOCAL_TLS_KEY', 'FITPOD_LOCAL_TLS_CA', 'FITPOD_LOCAL_API_TLS_PORT', 'FITPOD_LOCAL_ADMIN'];
   const previous = names.map(name => process.env[name]);
@@ -156,6 +170,10 @@ async function verifyLocalStaffStartup(t, { pool, email, password, customerPassw
     assert.equal(result.status, 200, action);
     assert.equal(JSON.parse(result.text).data.id, JSON.parse(login.text).data.id, action);
   }
+  await staffServer.stop();
+  const restarted = await launch(t, directory, pool, tlsPort, true);
+  assert.equal((await call(origin + auth + 'me', { cookie })).status, 200);
+  assert.equal((await call(origin + '/api/staff/cafe/orders')).status, 401);
   assert.equal((await call(origin + '/api/staff/cafe/menu', { cookie })).status, 200);
   assert.equal((await call(origin + '/api/staff/cafe/menu/' + menuItemId + '/availability', {
     method: 'PATCH', cookie, body: { isAvailable: true, version: 'fixture' },
@@ -165,12 +183,21 @@ async function verifyLocalStaffStartup(t, { pool, email, password, customerPassw
   })).status, 403);
   assert.equal((await call(origin + auth + 'logout', { method: 'POST', cookie })).status, 204);
   assert.equal((await call(origin + auth + 'me', { cookie })).status, 401);
-  const customer = await call(customerOrigin + '/api/auth/login', {
+  const customer = await call('http://127.0.0.1:' + restarted.httpPort + '/api/auth/login', {
     method: 'POST', headers: {}, body: { email: 'phase05-customer@fixture.invalid', password: customerPassword },
   });
   assert.equal(customer.status, 200);
   assert.ok(JSON.parse(customer.text).data.token);
-  await staffServer.stop();
+  await restarted.stop();
 }
 
-module.exports = { verifyLocalStaffStartup };
+async function certificate(directory) {
+  const cert = path.join(directory, 'cert.pem');
+  const key = path.join(directory, 'key.pem');
+  execFileSync(process.env.FITPOD_TEST_OPENSSL || 'openssl', ['req', '-x509', '-newkey', 'rsa:2048',
+    '-nodes', '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1',
+    '-keyout', key, '-out', cert], { stdio: 'ignore', windowsHide: true });
+  return fs.readFile(cert);
+}
+
+module.exports = { verifyLocalStaffStartup, verifyCoreOnly };
