@@ -49,15 +49,15 @@ export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {order.status === ORDER_STATUS.PENDING && onAccept && onReject && (
-          <>
-            <button type="button" className={cafeTheme.buttonPrimary} disabled={isBusy} onClick={() => onAccept(order)}>
-              Accept
-            </button>
-            <button type="button" className={cafeTheme.buttonDanger} disabled={isBusy} onClick={() => onReject(order)}>
-              Reject
-            </button>
-          </>
+        {order.status === ORDER_STATUS.PENDING && onAccept && (
+          <button type="button" className={cafeTheme.buttonPrimary} disabled={isBusy} onClick={() => onAccept(order)}>
+            Accept
+          </button>
+        )}
+        {order.status === ORDER_STATUS.PENDING && onReject && (
+          <button type="button" className={cafeTheme.buttonDanger} disabled={isBusy} onClick={() => onReject(order)}>
+            Reject
+          </button>
         )}
         {forwardStep && onAdvance && (!canAdvance || canAdvance(order)) && (
           <button type="button" className={cafeTheme.buttonPrimary} disabled={isBusy} onClick={() => onAdvance(order)}>

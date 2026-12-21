@@ -1,3 +1,4 @@
+const { isOperational } = require('./staffManagementPolicy');
 const { randomBytes, createHash } = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const { createStaffPortalRepository } = require('../repositories/staffPortalRepository');
@@ -44,7 +45,7 @@ function createStaffPortalService(pool, { shared = false } = {}) {
     const access = await createStaffRbacRepository(db).findOperationalAccess(session.id);
     if (!access) return reply(401);
     // Keep protected capabilities excluded independently of catalogue metadata.
-    const permissions = access.permissions.filter(code => !code.startsWith('admin.'));
+    const permissions = access.permissions.filter(isOperational);
     if (!grants.every(code => permissions.includes(code))) return reply(403);
     return reply(200, { ...session, permissions });
   }

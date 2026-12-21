@@ -131,6 +131,9 @@ async function createOrder({ customerId = null, staffId = null, guestName = null
       return sum + units * BigInt(line.quantity);
     }, 0n);
     const whole = totalUnits / scaleFactor;
+    if (whole >= 100000000n) {
+      throw Object.assign(new Error('Order total exceeds the supported amount.'), { statusCode: 400 });
+    }
     const fraction = scale ? String(totalUnits % scaleFactor).padStart(scale, '0').replace(/0+$/, '') : '';
     const totalAmount = fraction ? `${whole}.${fraction}` : String(whole);
     const orderId = randomUUID();

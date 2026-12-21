@@ -4,7 +4,11 @@ const pool = require('../../../shared/db/db');
 // values stay numeric until the response boundary; cost columns are not read.
 const REPORT_CTES = `
   WITH report_lines AS (
-    SELECT o.id, o.order_number, o.created_at, o.order_type, o.status,
+    SELECT o.id, o.order_number, o.created_at,
+           date_trunc($5::text, o.created_at AT TIME ZONE $6::text) AS local_bucket,
+           EXTRACT(HOUR FROM o.created_at AT TIME ZONE $6::text)::integer AS local_hour,
+           CASE o.order_type WHEN 'PRE_ORDER' THEN 'mobile' WHEN 'WALK_IN' THEN 'walk_in' END AS order_type,
+           lower(o.status) AS status,
            COALESCE(o.guest_name, u.name, 'Customer') AS customer_name,
            COALESCE(oi.item_name, i.name) AS item_name,
            COALESCE(oi.category_id, i.category_id) AS category_id,
@@ -15,18 +19,20 @@ const REPORT_CTES = `
       JOIN public.order_items oi ON oi.order_id = o.id
       LEFT JOIN public.cafe_items i ON i.id = oi.item_id
       LEFT JOIN public.cafe_categories c ON c.id = COALESCE(oi.category_id, i.category_id)
-      LEFT JOIN public.users u ON u.id = o.customer_id
+      LEFT JOIN public.customer_profiles cp ON cp.id = o.customer_id
+      LEFT JOIN public.users u ON u.id = cp.user_id
      WHERE o.created_at >= $1::timestamptz
        AND o.created_at < $2::timestamptz
        AND ($3::uuid IS NULL OR COALESCE(oi.category_id, i.category_id) = $3::uuid)
-       AND ($4::text IS NULL OR o.order_type = $4::text)
+       AND ($4::text IS NULL OR o.order_type = CASE $4::text
+         WHEN 'mobile' THEN 'PRE_ORDER' WHEN 'walk_in' THEN 'WALK_IN' END)
   ), report_orders AS (
-    SELECT id, order_number, created_at, order_type, status, customer_name,
+    SELECT id, order_number, created_at, local_bucket, local_hour, order_type, status, customer_name,
            SUM(quantity * unit_price)::numeric AS amount,
            SUM(quantity)::integer AS quantity,
            STRING_AGG(quantity::text || ' x ' || item_name, ', ' ORDER BY item_name) AS items_text
       FROM report_lines
-     GROUP BY id, order_number, created_at, order_type, status, customer_name
+     GROUP BY id, order_number, created_at, local_bucket, local_hour, order_type, status, customer_name
   )`;
 
 const SUMMARY_SQL = `${REPORT_CTES}
@@ -46,18 +52,18 @@ const SUMMARY_SQL = `${REPORT_CTES}
     FROM report_orders`;
 
 const TREND_SQL = `${REPORT_CTES}
-  SELECT TO_CHAR(date_trunc($5::text, created_at AT TIME ZONE $6::text), 'YYYY-MM-DD HH24:MI:SS') AS bucket_start,
+  SELECT TO_CHAR(local_bucket, 'YYYY-MM-DD HH24:MI:SS') AS bucket_start,
          COALESCE(SUM(amount) FILTER (WHERE status = 'completed'), 0)::numeric AS sales,
          COUNT(*)::integer AS orders
     FROM report_orders
-   GROUP BY date_trunc($5::text, created_at AT TIME ZONE $6::text)
-   ORDER BY date_trunc($5::text, created_at AT TIME ZONE $6::text)`;
+   GROUP BY local_bucket
+   ORDER BY local_bucket`;
 
 const HOUR_SQL = `${REPORT_CTES}
-  SELECT EXTRACT(HOUR FROM created_at AT TIME ZONE $6::text)::integer AS hour,
+  SELECT local_hour AS hour,
          COUNT(*)::integer AS orders
     FROM report_orders
-   GROUP BY EXTRACT(HOUR FROM created_at AT TIME ZONE $6::text)
+   GROUP BY local_hour
    ORDER BY hour`;
 
 const CATEGORY_SQL = `${REPORT_CTES}
