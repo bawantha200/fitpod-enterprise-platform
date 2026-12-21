@@ -31,6 +31,7 @@ function RuleForm({ state, active, dialogRef, nameRef, saveButtonRef, onEscape }
     <section ref={dialogRef} tabIndex={-1} inert={!active} role="dialog" aria-modal={active ? 'true' : undefined} aria-labelledby="pricing-form-title" className="max-h-[94vh] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-adm-line bg-adm-card p-4 text-white sm:rounded-xl sm:p-6">
       <div className="flex items-start justify-between gap-4"><div><h2 id="pricing-form-title" className="text-lg font-semibold">{editing ? 'Edit pricing rule' : 'Add pricing rule'}</h2><p className="mt-1 text-xs text-adm-muted">{isDefault ? 'Default rule changes apply to all seven days.' : 'Special rules use FitPod local time (Asia/Colombo).'}</p></div><button type="button" onClick={state.closeForm} aria-label="Close form" className="rounded-lg border border-adm-line bg-adm-chip p-2 hover:border-adm-lime"><X size={17} /></button></div>
       {isDefault && <div className="mt-4 rounded-lg border border-adm-lime/30 bg-adm-lime/5 p-3 text-xs text-adm-muted"><ShieldCheck size={15} className="mr-2 inline text-adm-lime" />The active full-week default is protected. Only its name and hourly price can be edited.</div>}
+      {state.formError && <div role="alert" className="mt-4 rounded-lg border border-adm-red/40 bg-adm-red-bg p-3 text-sm text-adm-red">{state.formError}{state.formError.includes('Refresh and review') && <button type="button" onClick={async () => { if (await state.refreshRules()) state.closeForm(); }} className="ml-2 font-semibold underline">Discard edits and reload rule</button>}</div>}
       <div className="mt-5 space-y-4">
         <label className={labelClass}>Rule name
           <input ref={nameRef} id="pricing-rule-name" maxLength={100} value={state.form.rule_name} onChange={(event) => state.updateForm('rule_name', event.target.value)} className={inputClass} aria-invalid={Boolean(errors.rule_name)} aria-describedby={described('rule_name')} />
@@ -64,24 +65,24 @@ function RuleForm({ state, active, dialogRef, nameRef, saveButtonRef, onEscape }
         </div>}
       </div>
       <div className="mt-6 flex flex-col-reverse gap-2 border-t border-adm-line pt-4 sm:flex-row sm:justify-end">
-        <button type="button" onClick={state.closeForm} className="rounded-lg border border-adm-line bg-adm-chip px-4 py-3 text-sm font-semibold hover:border-neutral-500">Cancel</button>
-        <button ref={saveButtonRef} type="button" disabled={Boolean(state.saveConfirmation)} onClick={state.requestSaveConfirmation} className="rounded-lg bg-adm-lime px-4 py-3 text-sm font-bold text-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60">Save pricing rule</button>
+        <button type="button" disabled={state.isMutating} onClick={state.closeForm} className="rounded-lg border border-adm-line bg-adm-chip px-4 py-3 text-sm font-semibold hover:border-neutral-500 disabled:opacity-60">Cancel</button>
+        <button ref={saveButtonRef} type="button" disabled={Boolean(state.saveConfirmation) || state.isMutating} onClick={state.requestSaveConfirmation} className="rounded-lg bg-adm-lime px-4 py-3 text-sm font-bold text-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60">Save pricing rule</button>
       </div>
     </section>
   </div>;
 }
 
-function PricingConfirmation({ title, message, onCancel, onConfirm, dialogRef, cancelRef, onEscape }) {
+function PricingConfirmation({ title, message, onCancel, onConfirm, dialogRef, cancelRef, onEscape, isBusy }) {
   useBookingPricingDialog({
     active: true, dialogRef, initialFocusRef: cancelRef, onEscape,
   });
   return <div className="fixed inset-0 z-50 grid place-items-center bg-black/75 p-4" role="presentation">
     <section ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="pricing-confirmation-title" aria-describedby="pricing-confirmation-message" className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-5 text-white">
       <h2 id="pricing-confirmation-title" className="text-lg font-semibold">{title}</h2>
-      <p id="pricing-confirmation-message" className="mt-2 text-sm text-adm-muted">{message} Changes remain in browser memory only.</p>
+      <p id="pricing-confirmation-message" className="mt-2 text-sm text-adm-muted">{message}</p>
       <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <button ref={cancelRef} type="button" onClick={onCancel} className="rounded-lg border border-adm-line bg-adm-chip px-4 py-2.5 text-sm">Cancel</button>
-        <button type="button" onClick={onConfirm} className="rounded-lg bg-adm-lime px-4 py-2.5 text-sm font-bold text-black">Confirm</button>
+        <button ref={cancelRef} type="button" disabled={isBusy} onClick={onCancel} className="rounded-lg border border-adm-line bg-adm-chip px-4 py-2.5 text-sm disabled:opacity-60">Cancel</button>
+        <button type="button" disabled={isBusy} onClick={onConfirm} className="rounded-lg bg-adm-lime px-4 py-2.5 text-sm font-bold text-black disabled:opacity-60">{isBusy ? 'Saving…' : 'Confirm'}</button>
       </div>
     </section>
   </div>;
@@ -107,8 +108,8 @@ export default function BookingPricesPage() {
   const openAdd = (event) => { formTriggerRef.current = event.currentTarget; state.openAddForm(); setFormOpen(true); };
   const openEdit = (rule, event) => { formTriggerRef.current = event.currentTarget; state.openEditForm(rule); setFormOpen(true); };
   const closeForm = () => { state.closeForm(); setFormOpen(false); };
-  const confirmSave = () => {
-    if (state.confirmSave()) {
+  const confirmSave = async () => {
+    if (await state.confirmSave()) {
       setFormOpen(false);
       requestAnimationFrame(() => formTriggerRef.current?.focus());
     }
@@ -118,21 +119,22 @@ export default function BookingPricesPage() {
     requestAnimationFrame(() => saveButtonRef.current?.focus());
   };
   const closeActivation = () => state.cancelActivationChange();
-  const confirmActivation = () => { state.confirmActivationChange(); };
+  const confirmActivation = () => { void state.confirmActivationChange(); };
   const modalState = { ...state, closeForm };
 
   return <div className="min-w-0 space-y-5 text-white">
     <header className="flex flex-wrap items-center justify-between gap-4">
-      <div className="min-w-0"><h1 className="text-2xl font-bold sm:text-3xl">Booking Prices</h1><p className="mt-1 text-sm text-adm-muted">Review and manage the hourly rates used for FitPod bookings.</p>{state.demoMode && <span className="mt-3 inline-flex rounded-full border border-amber-700/60 bg-amber-950/40 px-3 py-1 text-xs font-semibold text-amber-200">Development Demo Data · synthetic pricing rules only</span>}</div>
-      <button type="button" onClick={openAdd} disabled={!state.demoMode} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-adm-lime px-4 py-3 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"><Plus size={17} />Add Pricing Rule</button>
+      <div className="min-w-0"><h1 className="text-2xl font-bold sm:text-3xl">Booking Prices</h1><p className="mt-1 text-sm text-adm-muted">Review and manage the hourly rates used for FitPod bookings.</p></div>
+      <button type="button" onClick={openAdd} disabled={state.loadStatus !== 'ready' || state.isMutating} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-adm-lime px-4 py-3 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"><Plus size={17} />Add Pricing Rule</button>
     </header>
 
-    {!state.demoMode && <div role="alert" className="rounded-lg border border-amber-700/50 bg-amber-950/30 p-4 text-sm text-amber-200">{state.error}</div>}
-    {state.demoMode && <div className="flex items-start gap-3 rounded-xl border border-adm-line bg-adm-card p-4"><ShieldCheck size={18} className="mt-0.5 shrink-0 text-adm-lime" aria-hidden="true" /><div><p className="text-sm font-semibold">Local preview only</p><p className="mt-1 text-xs leading-5 text-adm-muted">These are synthetic development records based on the confirmed default configuration. Changes stay in browser memory and are never sent to the database or uploaded later.</p></div></div>}
+    <div className="rounded-xl border border-adm-line bg-adm-card px-4 py-3 text-xs text-adm-muted">Pricing changes affect newly priced bookings only. Existing bookings, pending payments, and active holds keep their previously calculated prices.</div>
+    {state.loadStatus === 'error' && <div role="alert" className="rounded-lg border border-adm-red/40 bg-adm-red-bg p-4 text-sm text-adm-red">{state.loadError}<button type="button" onClick={state.retry} className="ml-3 font-semibold underline">Retry</button></div>}
+    {state.refreshError && <div role="alert" className="rounded-lg border border-adm-red/40 bg-adm-red-bg p-4 text-sm text-adm-red">{state.refreshError}<button type="button" onClick={state.retry} className="ml-3 font-semibold underline">Retry</button></div>}
     {state.notice && <div role="status" className="rounded-lg border border-adm-green/40 bg-adm-green-bg p-3 text-sm text-adm-green">{state.notice}</div>}
 
     <section aria-label="Pricing summary" className="grid min-w-0 grid-cols-2 gap-3 xl:grid-cols-4">
-      <SummaryCard label="Default hourly price" value={state.statistics.defaultPrice ? formatPrice(state.statistics.defaultPrice) : '—'} note="Full-week fallback rate" icon={CircleDollarSign} />
+      <SummaryCard label="Default hourly price" value={state.integrationAvailable && state.statistics.defaultPrice ? formatPrice(state.statistics.defaultPrice) : '—'} note="Full-week fallback rate" icon={CircleDollarSign} />
       <SummaryCard label="Total pricing rules" value={formatPricingCount(state.statistics.total, state.integrationAvailable)} note="All default and special rules" icon={SlidersHorizontal} />
       <SummaryCard label="Active rules" value={formatPricingCount(state.statistics.active, state.integrationAvailable)} note="Available to future calculations" icon={Check} />
       <SummaryCard label="Inactive rules" value={formatPricingCount(state.statistics.inactive, state.integrationAvailable)} note="Saved, not currently applied" icon={Clock3} />
@@ -148,9 +150,12 @@ export default function BookingPricesPage() {
     </section>
 
     <section className="min-w-0 rounded-xl border border-adm-line bg-adm-card p-3 sm:p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-base font-semibold">Pricing rules</h2><p className="mt-1 text-xs text-adm-muted">Times are interpreted in Asia/Colombo.</p></div><span className="text-xs text-adm-muted">{state.filteredRules.length} shown · {state.rules.length} total</span></div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-base font-semibold">Pricing rules</h2><p className="mt-1 text-xs text-adm-muted">Times are interpreted in Asia/Colombo.</p></div><span className="text-xs text-adm-muted">{state.integrationAvailable ? `${state.filteredRules.length} shown · ${state.rules.length} total` : '—'}</span></div>
+      {state.loadStatus === 'loading' && <p role="status" className="py-10 text-center text-sm text-adm-muted">Loading pricing rules…</p>}
+      {state.loadStatus === 'refreshing' && <p role="status" className="mb-3 text-xs text-adm-muted">Refreshing pricing rules…</p>}
+      {state.loadStatus === 'ready' && state.rules.length === 0 && <p className="py-10 text-center text-sm text-adm-muted">No pricing rules are available.</p>}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[860px] text-left text-xs">
+        {state.loadStatus === 'ready' && state.rules.length > 0 && <table className="w-full min-w-[860px] text-left text-xs">
           <thead className="bg-adm-chip text-[10px] uppercase tracking-wide text-adm-muted"><tr><th className="rounded-l-lg px-3 py-3">Rule name</th><th className="px-3 py-3">Type</th><th className="px-3 py-3">Applicable days</th><th className="px-3 py-3">Time period</th><th className="px-3 py-3">Hourly price</th><th className="px-3 py-3">Status</th><th className="rounded-r-lg px-3 py-3">Actions</th></tr></thead>
           <tbody>{state.filteredRules.map((rule) => <tr key={rule.id} className="border-b border-adm-line last:border-0">
             <td className="max-w-56 px-3 py-4"><p className="break-words font-semibold text-white">{rule.rule_name}</p>{rule.is_default && <p className="mt-1 inline-flex items-center gap-1 text-[10px] text-adm-muted"><LockKeyhole size={11} aria-hidden="true" />Protected full-week default</p>}</td>
@@ -159,15 +164,15 @@ export default function BookingPricesPage() {
             <td className="whitespace-nowrap px-3 py-4 text-adm-muted">{rule.is_default ? 'All day' : `${rule.start_time} – ${rule.end_time}`}</td>
             <td className="whitespace-nowrap px-3 py-4 font-semibold text-white">{formatPrice(rule.price_per_hour)}<span className="ml-1 text-[10px] font-normal text-adm-muted">/ hr</span></td>
             <td className="px-3 py-4"><StatusPill tone={rule.is_active ? 'green' : 'grey'}>{rule.is_active ? 'Active' : 'Inactive'}</StatusPill></td>
-            <td className="px-3 py-4"><div className="flex items-center gap-3"><button type="button" onClick={(event) => openEdit(rule, event)} disabled={!state.demoMode} className="font-semibold text-adm-lime hover:underline disabled:opacity-40">Edit</button>{!rule.is_default && <button type="button" role="switch" aria-checked={rule.is_active} aria-label={`${rule.is_active ? 'Deactivate' : 'Activate'} ${rule.rule_name}`} onClick={() => state.requestActivationChange(rule)} disabled={!state.demoMode} className="inline-flex min-h-11 items-center gap-2 rounded-md text-xs font-semibold text-adm-muted hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-adm-lime disabled:cursor-not-allowed disabled:opacity-40"><span aria-hidden="true" className={`flex h-5 w-9 items-center rounded-full border px-0.5 transition ${rule.is_active ? 'justify-end border-adm-lime bg-adm-lime/20' : 'justify-start border-adm-line bg-adm-chip'}`}><span className={`h-3.5 w-3.5 rounded-full ${rule.is_active ? 'bg-adm-lime' : 'bg-adm-muted'}`} /></span>{rule.is_active ? 'Deactivate' : 'Activate'}</button>}</div></td>
+            <td className="px-3 py-4"><div className="flex items-center gap-3"><button type="button" onClick={(event) => openEdit(rule, event)} disabled={state.isMutating} className="font-semibold text-adm-lime hover:underline disabled:opacity-40">Edit</button>{!rule.is_default && <button type="button" role="switch" aria-checked={rule.is_active} aria-label={`${rule.is_active ? 'Deactivate' : 'Activate'} ${rule.rule_name}`} onClick={() => state.requestActivationChange(rule)} disabled={state.isMutating} className="inline-flex min-h-11 items-center gap-2 rounded-md text-xs font-semibold text-adm-muted hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-adm-lime disabled:cursor-not-allowed disabled:opacity-40"><span aria-hidden="true" className={`flex h-5 w-9 items-center rounded-full border px-0.5 transition ${rule.is_active ? 'justify-end border-adm-lime bg-adm-lime/20' : 'justify-start border-adm-line bg-adm-chip'}`}><span className={`h-3.5 w-3.5 rounded-full ${rule.is_active ? 'bg-adm-lime' : 'bg-adm-muted'}`} /></span>{rule.is_active ? 'Deactivate' : 'Activate'}</button>}</div></td>
           </tr>)}</tbody>
-        </table>
-        {state.filteredRules.length === 0 && <div className="py-10 text-center"><p className="text-sm text-adm-muted">{state.rules.length ? 'No pricing rules match these filters.' : 'No pricing data is available.'}</p>{state.rules.length > 0 && <button type="button" onClick={state.clearFilters} className="mt-2 text-xs font-semibold text-adm-lime hover:underline">Clear filters</button>}</div>}
+        </table>}
+        {state.loadStatus === 'ready' && state.rules.length > 0 && state.filteredRules.length === 0 && <div className="py-10 text-center"><p className="text-sm text-adm-muted">No pricing rules match these filters.</p><button type="button" onClick={state.clearFilters} className="mt-2 text-xs font-semibold text-adm-lime hover:underline">Clear filters</button></div>}
       </div>
-      <p className="mt-3 text-[10px] text-adm-muted">Rule changes in this development preview are temporary. No deletion action is available.</p>
+      <p className="mt-3 text-[10px] text-adm-muted">No deletion action is available.</p>
     </section>
 
-    {formOpen && <RuleForm
+    {formOpen && state.formSessionReady && <RuleForm
       state={modalState}
       active={!state.saveConfirmation}
       dialogRef={formDialogRef}
@@ -175,7 +180,7 @@ export default function BookingPricesPage() {
       saveButtonRef={saveButtonRef}
       onEscape={closeForm}
     />}
-    {state.saveConfirmation && <PricingConfirmation
+    {state.formSessionReady && state.saveConfirmation && <PricingConfirmation
       title={state.saveConfirmation === 'add' ? 'Add Pricing Rule?' : 'Update Pricing Rule?'}
       message={state.saveConfirmation === 'add' ? 'Are you sure you want to create this pricing rule?' : 'Are you sure you want to save these pricing changes?'}
       onCancel={cancelSaveConfirmation}
@@ -183,7 +188,8 @@ export default function BookingPricesPage() {
       dialogRef={formConfirmationRef}
       cancelRef={formConfirmationCancelRef}
       onEscape={cancelSaveConfirmation}
+      isBusy={state.isMutating}
     />}
-    {state.activationTarget && <div className="fixed inset-0 z-50 grid place-items-center bg-black/75 p-4" role="presentation"><section ref={activationDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="pricing-activation-title" aria-describedby="pricing-activation-message" className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-5"><h2 id="pricing-activation-title" className="text-lg font-semibold">{state.activationTarget.is_active ? 'Deactivate' : 'Activate'} pricing rule?</h2><p id="pricing-activation-message" className="mt-2 text-sm text-adm-muted">{state.activationTarget.is_active ? 'This rule will stop applying to future pricing calculations.' : 'This rule will be used for matching days and times. The preview checks for overlaps before allowing activation.'} Changes remain in browser memory only.</p><p className="mt-3 break-words text-sm font-semibold">{state.activationTarget.rule_name}</p>{state.activationError && <p role="alert" className="mt-3 rounded-lg border border-adm-red/40 bg-adm-red-bg p-3 text-xs text-adm-red">{state.activationError}</p>}<div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button ref={activationCancelRef} type="button" onClick={closeActivation} className="rounded-lg border border-adm-line bg-adm-chip px-4 py-2.5 text-sm">Cancel</button><button type="button" onClick={confirmActivation} className="rounded-lg bg-adm-lime px-4 py-2.5 text-sm font-bold text-black">Confirm</button></div></section></div>}
+    {state.activationTarget && <div className="fixed inset-0 z-50 grid place-items-center bg-black/75 p-4" role="presentation"><section ref={activationDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="pricing-activation-title" aria-describedby="pricing-activation-message" className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-5"><h2 id="pricing-activation-title" className="text-lg font-semibold">{state.activationTarget.is_active ? 'Deactivate' : 'Activate'} pricing rule?</h2><p id="pricing-activation-message" className="mt-2 text-sm text-adm-muted">{state.activationTarget.is_active ? 'This rule will stop applying to newly priced bookings.' : 'This rule will be used for matching days and times. The backend checks for overlaps before allowing activation.'}</p><p className="mt-3 break-words text-sm font-semibold">{state.activationTarget.rule_name}</p>{state.activationError && <p role="alert" className="mt-3 rounded-lg border border-adm-red/40 bg-adm-red-bg p-3 text-xs text-adm-red">{state.activationError}{state.activationError.includes('Refresh and review') && <button type="button" onClick={async () => { if (await state.refreshRules()) state.cancelActivationChange(); }} className="ml-2 font-semibold underline">Reload latest rules</button>}</p>}<div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button ref={activationCancelRef} type="button" disabled={state.isMutating} onClick={closeActivation} className="rounded-lg border border-adm-line bg-adm-chip px-4 py-2.5 text-sm disabled:opacity-60">Cancel</button><button type="button" disabled={state.isMutating} onClick={confirmActivation} className="rounded-lg bg-adm-lime px-4 py-2.5 text-sm font-bold text-black disabled:opacity-60">{state.isMutating ? 'Saving…' : 'Confirm'}</button></div></section></div>}
   </div>;
 }

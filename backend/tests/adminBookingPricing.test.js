@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { randomBytes, randomUUID } = require('node:crypto');
+const { once } = require('node:events');
+const jwt = require('jsonwebtoken');
 const { validationResult } = require('express-validator');
 
 process.env.DATABASE_URL = 'postgres://pricing_test:fake@127.0.0.1:1/fitpod_test';
@@ -25,6 +28,7 @@ const {
   isValidConcurrencyTimestamp,
 } = require('../src/modules/booking/validators/adminBookingPricingValidators');
 const { failClosedAdminPricing, createAdminBookingPricingRouter } = require('../src/modules/booking/routes/adminBookingPricingRoutes');
+const bookingModule = require('../src/modules/booking');
 
 const DEFAULT_ID = '11111111-1111-4111-8111-111111111111';
 const SPECIAL_ID = '22222222-2222-4222-8222-222222222222';
@@ -476,5 +480,54 @@ test('router fails closed without injected verified Admin middleware', () => {
   failClosedAdminPricing({}, response);
   assert.equal(response.statusCode, 503);
   assert.equal(response.body.code, 'ADMIN_AUTH_UNAVAILABLE');
-  assert.doesNotMatch(require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/app.js'), 'utf8'), /adminBookingPricingRoutes/);
+  assert.equal(bookingModule.createAdminBookingPricingRouter, createAdminBookingPricingRouter);
+  const appSource = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/app.js'), 'utf8');
+  assert.match(appSource, /createAdminBookingPricingRouter\(\{\s*verifiedAdminMiddleware:\s*requireAdminAuth\s*\}\)/);
+  assert.match(appSource, /app\.use\(['"]\/api\/admin\/booking-pricing['"]/);
+});
+
+test('mounted pricing API rejects anonymous, Customer, and non-Admin Staff requests without database access', async (t) => {
+  const appPath = require.resolve('../src/app');
+  const previousApp = require.cache[appPath];
+  const previousEnv = Object.fromEntries(['JWT_SECRET', 'STAFF_JWT_SIGNING_KEY'].map((key) => [key, process.env[key]]));
+  t.after(() => {
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    if (previousApp) require.cache[appPath] = previousApp;
+    else delete require.cache[appPath];
+  });
+
+  const signingKey = randomBytes(32);
+  process.env.STAFF_JWT_SIGNING_KEY = signingKey.toString('base64url');
+  process.env.JWT_SECRET = randomBytes(32).toString('hex');
+  delete require.cache[appPath];
+  const app = require(appPath);
+  app.locals.adminPersistentSessions = undefined;
+  app.locals.staffAuthorization = {
+    signingKey,
+    revocationRepository: { isRevoked: async () => false },
+    identityRepository: { findEligibleStaff: async (id) => ({ id, user_type: 'STAFF', role: 'CAFE_STAFF' }) },
+  };
+
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const url = `http://127.0.0.1:${server.address().port}/api/admin/booking-pricing`;
+  const customerToken = jwt.sign({ userId: randomUUID() }, process.env.JWT_SECRET, { expiresIn: 60 });
+  const unauthorizedStaffToken = jwt.sign({
+    userId: randomUUID(), userType: 'STAFF', role: 'ADMIN', purpose: 'staff-access',
+  }, signingKey, { algorithm: 'HS256', issuer: 'fitpod', audience: 'fitpod-admin', jwtid: randomUUID(), expiresIn: 60 });
+
+  for (const [headers, expectedStatus] of [
+    [{}, 401],
+    [{ Authorization: `Bearer ${customerToken}` }, 401],
+    [{ Authorization: `Bearer ${unauthorizedStaffToken}` }, 403],
+  ]) {
+    const response = await fetch(url, { headers });
+    assert.equal(response.status, expectedStatus);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    await response.text();
+  }
 });
