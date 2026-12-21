@@ -27,7 +27,7 @@ function unavailable(res) {
   return res.set('Cache-Control', 'no-store').status(503).json({ message: 'Staff operations are unavailable.' });
 }
 
-function mountSharedStaffPortal(app, env = process.env, createPool = options => new Pool(options)) {
+function mountSharedStaffPortal(app, env = process.env, createPool = options => new Pool(options), { cafeOrderOperations } = {}) {
   if (env.FITPOD_SHARED_STAFF_API !== 'true' && env.FITPOD_SHARED_STAFF_MANAGEMENT !== 'true') return;
   const staffEnabled = env.FITPOD_SHARED_STAFF_API === 'true';
   const managementEnabled = env.FITPOD_SHARED_STAFF_MANAGEMENT === 'true';
@@ -52,11 +52,11 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
           + " pg_has_role(current_user, 'neondb_owner', 'MEMBER') AS owner_member,"
           + " EXISTS(SELECT FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolbypassrls)) AS bypass,"
           + " (SELECT count(*)::int FROM public.fitpod_staff_schema_history WHERE rolled_back_at IS NULL"
-          + " AND (migration_id,sha256) IN (('staff_portal_shared',$1),('staff_management_shared',$2),('staff_catalogue_shared',$3))) AS applied,"
+          + " AND (migration_id,sha256) IN (('staff_portal_shared',$1),('staff_management_shared',$2),('staff_catalogue_shared',$3),('staff_cafe_order_rbac',$4))) AS applied,"
           + " staff_api,expanded_authorization,management_reads,expanded_writers FROM public.fitpod_staff_activation WHERE singleton",
-          [manifest.portal.sha256, manifest.management.sha256, manifest.catalogue.sha256]);
+          [manifest.portal.sha256, manifest.management.sha256, manifest.catalogue.sha256, manifest.cafeOrders.sha256]);
         if (!state || state.database !== 'fitpod_db' || state.branch !== branch || !state.runtime
-            || state.owner_member || state.bypass || state.applied !== 3 || !state.expanded_authorization || !check(state)) {
+            || state.owner_member || state.bypass || state.applied !== 4 || !state.expanded_authorization || !check(state)) {
           return unavailable(res);
         }
       } catch {
@@ -73,7 +73,7 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
     ? createStaffManagementRoutes({ pool, origin: adminOrigin, shared: true, authorizeWrite })
     : null;
   app.use('/api/staff', gate(state => state.staff_api), createOperationalStaffRouter({
-    pool, origin: staffOrigin, shared: true, setup: management?.setup,
+    pool, origin: staffOrigin, shared: true, setup: management?.setup, cafeOrderOperations,
   }));
   if (management) {
     const readGate = gate(state => state.management_reads);

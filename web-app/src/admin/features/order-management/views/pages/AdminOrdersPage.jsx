@@ -21,7 +21,7 @@ export default function AdminOrdersPage() {
   const vm = useAllOrdersViewModel();
 
   const summaryCards = [
-    { label: 'All orders', value: vm.summary.total },
+    { label: 'Orders on page', value: vm.summary.total },
     { label: 'In progress', value: vm.summary.inProgress },
     { label: 'Completed', value: vm.summary.completed },
     { label: 'Rejected or cancelled', value: vm.summary.notFulfilled },
@@ -42,7 +42,9 @@ export default function AdminOrdersPage() {
 
       {/* Summary numbers */}
       {!vm.isLoading && !vm.loadError && (
-        <dl aria-label="Order summary" className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <>
+        <p className={`${cafeTheme.muted} mt-5`}>Counts and text search apply to the currently loaded page.</p>
+        <dl aria-label="Current page order summary" className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {summaryCards.map((card) => (
             <div key={card.label} className={`${cafeTheme.card} p-4`}>
               <dt className="text-xs text-[#a0a0a0]">{card.label}</dt>
@@ -50,6 +52,7 @@ export default function AdminOrdersPage() {
             </div>
           ))}
         </dl>
+        </>
       )}
 
       {/* Search and filters */}
@@ -88,6 +91,10 @@ export default function AdminOrdersPage() {
           />
         ))}
       </div>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <label className="text-xs text-[#a0a0a0]">From date<input aria-label="From date" type="date" value={vm.fromDate} onChange={(event) => vm.setFromDate(event.target.value)} className={`${cafeTheme.input} mt-1`} /></label>
+        <label className="text-xs text-[#a0a0a0]">To date<input aria-label="To date" type="date" value={vm.toDate} onChange={(event) => vm.setToDate(event.target.value)} className={`${cafeTheme.input} mt-1`} /></label>
+      </div>
 
       {/* Results */}
       <div className="mt-6">
@@ -114,7 +121,7 @@ export default function AdminOrdersPage() {
         ) : (
           <>
             <p className={`${cafeTheme.muted} mb-3`} aria-live="polite">
-              Showing {vm.visibleOrders.length} of {vm.totalCount} orders
+              Showing {vm.visibleOrders.length} orders on this page
             </p>
             <OrdersTable
               orders={vm.visibleOrders}
@@ -123,11 +130,16 @@ export default function AdminOrdersPage() {
               getDate={(order) => order.createdAt}
               onViewDetails={vm.openDetails}
             />
+            <div className="mt-4 flex items-center justify-between">
+              <button type="button" className={cafeTheme.buttonGhost} onClick={vm.previousPage} disabled={!vm.hasPreviousPage || vm.isLoading}>Previous</button>
+              <span className={cafeTheme.muted}>Page {Math.floor(vm.offset / 100) + 1}</span>
+              <button type="button" className={cafeTheme.buttonGhost} onClick={vm.nextPage} disabled={!vm.hasNextPage || vm.isLoading}>Next</button>
+            </div>
           </>
         )}
       </div>
 
-      {vm.selectedOrder && <OrderDetailsPanel order={vm.selectedOrder} onClose={vm.closeDetails} />}
+      {vm.hasSelectedOrder && <OrderDetailsPanel order={vm.selectedOrder} onClose={vm.closeDetails} isLoading={vm.detailsLoading} error={vm.detailsError} onRetry={vm.reloadDetails} />}
     </section>
   );
 }

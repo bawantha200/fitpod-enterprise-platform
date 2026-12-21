@@ -27,16 +27,16 @@ function createRandom(seed) {
 
 // How popular each drink is (higher = ordered more often). Prices match the menu.
 const DRINKS = [
-  { menuItemId: 'm1', name: 'Green Energy', unitPrice: 650, categoryId: 'c2', weight: 1.5 },
-  { menuItemId: 'm2', name: 'Orange Boost', unitPrice: 550, categoryId: 'c1', weight: 1.3 },
-  { menuItemId: 'm3', name: 'Berry Power', unitPrice: 700, categoryId: 'c2', weight: 1.4 },
-  { menuItemId: 'm4', name: 'Watermelon Splash', unitPrice: 480, categoryId: 'c1', weight: 0.9 },
-  { menuItemId: 'm5', name: 'Pineapple Mint', unitPrice: 520, categoryId: 'c1', weight: 0.8 },
-  { menuItemId: 'm6', name: 'Banana Oat', unitPrice: 680, categoryId: 'c2', weight: 1.0 },
-  { menuItemId: 'm7', name: 'Mango Protein', unitPrice: 750, categoryId: 'c2', weight: 1.1 },
-  { menuItemId: 'm8', name: 'Ginger Immunity Shot', unitPrice: 350, categoryId: 'c3', weight: 0.7 },
-  { menuItemId: 'm9', name: 'Iced Green Tea', unitPrice: 400, categoryId: 'c3', weight: 0.9 },
-  { menuItemId: 'm10', name: 'Coconut Water', unitPrice: 380, categoryId: 'c3', weight: 0.8 },
+  { menuItemId: 'm1', name: 'Protein smoothie', unitPrice: 650, categoryId: 'c1', weight: 1.5 },
+  { menuItemId: 'm2', name: 'Energy bowl', unitPrice: 900, categoryId: 'c2', weight: 1.3 },
+  { menuItemId: 'm3', name: 'Berry Power', unitPrice: 700, categoryId: 'c1', weight: 1.4 },
+  { menuItemId: 'm4', name: 'Acai bowl', unitPrice: 950, categoryId: 'c2', weight: 0.9 },
+  { menuItemId: 'm5', name: 'Peanut butter bowl', unitPrice: 850, categoryId: 'c2', weight: 0.8 },
+  { menuItemId: 'm6', name: 'Banana Oat', unitPrice: 680, categoryId: 'c1', weight: 1.0 },
+  { menuItemId: 'm7', name: 'Mango Protein', unitPrice: 750, categoryId: 'c1', weight: 1.1 },
+  { menuItemId: 'm8', name: 'Iced cold brew', unitPrice: 450, categoryId: 'c3', weight: 0.7 },
+  { menuItemId: 'm9', name: 'Iced latte', unitPrice: 550, categoryId: 'c3', weight: 0.9 },
+  { menuItemId: 'm10', name: 'Americano', unitPrice: 400, categoryId: 'c3', weight: 0.8 },
 ];
 
 // How busy each hour is, from 6am to 9pm (morning, lunch and evening peaks).

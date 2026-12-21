@@ -1,7 +1,7 @@
 /**
  * cafeCategory.js  (Model layer)
  * ------------------------------------------------------------------
- * The rules for a menu category (e.g. "Fresh Juices"), written once
+ * The rules for a menu category (e.g. "Smoothies"), written once
  * and used by BOTH the Admin form and the service.
  *
  * Category shape: { id, name }

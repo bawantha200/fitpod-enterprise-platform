@@ -10,28 +10,28 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { TRACKING_POLL_MS } from '../constants/cafeConfig';
-import { canCustomerCancel } from '../models/cafeOrder';
-import cafeOrderService from '../services/cafeOrderService';
+import cafeOrderApi from '../services/cafeOrderApi';
+import { ACTIVE_STATUSES } from '../models/cafeOrder';
 
 export default function useCafeOrderTrackingViewModel(orderId) {
   const [order, setOrder] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [isCancelling, setIsCancelling] = useState(false);
-  const [cancelError, setCancelError] = useState('');
+  const [reloadCount, setReloadCount] = useState(0);
 
   // Load the order, then keep asking for news while it is still active.
   useEffect(() => {
     let cancelled = false; // ignore answers that arrive after the screen was closed
     let timer = null;
+    setIsLoading(true);
 
     const load = async () => {
       try {
-        const loaded = await cafeOrderService.getOrder(orderId);
+        const loaded = await cafeOrderApi.getCustomerOrder(orderId);
         if (cancelled) return;
         setOrder(loaded);
         setLoadError('');
-        if (cafeOrderService.isActive(loaded)) timer = setTimeout(load, TRACKING_POLL_MS);
+        if (ACTIVE_STATUSES.includes(loaded.status)) timer = setTimeout(load, TRACKING_POLL_MS);
       } catch (error) {
         if (!cancelled) setLoadError(error.message || 'Could not load your order.');
       } finally {
@@ -44,30 +44,15 @@ export default function useCafeOrderTrackingViewModel(orderId) {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [orderId]);
+  }, [orderId, reloadCount]);
 
-  /** Cancels the order. Returns true if it worked. */
-  const cancelOrder = useCallback(async () => {
-    setIsCancelling(true);
-    setCancelError('');
-    try {
-      setOrder(await cafeOrderService.cancelOrder(orderId));
-      return true;
-    } catch (error) {
-      setCancelError(error.message || 'Could not cancel the order.');
-      return false;
-    } finally {
-      setIsCancelling(false);
-    }
-  }, [orderId]);
+  const reload = useCallback(() => setReloadCount((count) => count + 1), []);
 
   return {
     order,
     isLoading,
     loadError,
-    isCancelling,
-    cancelError,
-    canCancel: !!order && canCustomerCancel(order),
-    cancelOrder,
+    reload,
+    canCancel: false,
   };
 }

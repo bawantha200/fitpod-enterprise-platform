@@ -2,9 +2,9 @@
  * CafeCartScreen.js  (View)
  * ------------------------------------------------------------------
  * "Your cart" and checkout in one screen (Figma: "Cafe cart and order
- * summary"): change quantities, optionally link the order to your pod
- * booking, choose the pickup time and how to pay, then go on to the
- * Review & Pay screen, where the order is paid for and placed.
+ * summary"): change quantities, optionally use a pod booking start time
+ * for pickup, choose a pickup time and payment-method context, then confirm
+ * the order. Payment is handled separately.
  * Covers Update Order Items, Calculate Order Total, Select Pickup Time,
  * Select Payment Method (the payment itself is on the next screen).
  * All logic is in useCafeCheckoutViewModel - this file only draws.
@@ -105,18 +105,18 @@ const CafeCartScreen = ({ navigation }) => {
               activeOpacity={0.85}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: vm.usePreorder }}
-              accessibilityLabel="Pre-order for my pod booking"
+              accessibilityLabel="Use my pod booking start time for pickup"
             >
               <View className={`w-6 h-6 rounded-md border-2 items-center justify-center ${vm.usePreorder ? 'bg-[#B6FF00] border-[#B6FF00]' : 'border-[#A0A0A0]'}`}>
                 {vm.usePreorder && <Check size={16} color={COLORS.BACKGROUND} strokeWidth={3} />}
               </View>
               <View className="flex-1 ml-3">
-                <Text className="text-white text-sm font-semibold">Pre-order for my pod booking</Text>
+                <Text className="text-white text-sm font-semibold">Use my pod booking time for pickup</Text>
                 <Text className="text-[#A0A0A0] text-[11px] mt-1">
-                  {vm.usePreorder ? 'Selected · Ready when your session starts' : 'Optional · Not selected'}
+                  {vm.usePreorder ? 'Selected · Pickup at your session start' : 'Optional · Not selected'}
                 </Text>
                 <Text className="text-[#777777] text-[11px] mt-3">
-                  {vm.booking.id} · {vm.booking.label}
+                  Uses the booking start as pickup time. The booking is not linked to this order.
                 </Text>
               </View>
             </TouchableOpacity>

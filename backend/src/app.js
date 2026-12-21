@@ -19,6 +19,11 @@ const { createWalletRouter } = require("./modules/payments/index");
 const { processVerifiedBookingNotification } = require("./modules/booking");
 const { bookingRouter: bookingRoutes } = require("./modules/booking/index");
 const { cafeRouter: cafeRoutes } = require("./modules/cafe/index");
+const cafeOrderOperations = {
+  controller: require("./modules/cafe/controllers/cafeOrderController"),
+  validators: require("./modules/cafe/validators/cafeOrderValidators"),
+  validateRequest: require("./shared/http/validateRequest"),
+};
 const { friendRouter: friendRoutes } = require("./modules/customer-identity/index");
 const { groupBookingRouter: groupBookingRoutes } = require("./modules/booking/index");
 const { podRouter: podRoutes } = require("./modules/booking/index");
@@ -111,7 +116,7 @@ const generalLimiter = rateLimit({
 // Staff login has a dedicated limiter and parser. Protected staff routes use the general limiter.
 app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adminPersistentSessions));
 try {
-  app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app) === true;
+  app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, { cafeOrderOperations }) === true;
 } catch {
   app.locals.sharedStaffPortalMounted = false;
   console.warn('Shared Staff APIs remain disabled because their configuration is invalid.');

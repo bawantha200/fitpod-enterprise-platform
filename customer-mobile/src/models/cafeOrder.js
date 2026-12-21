@@ -13,8 +13,8 @@
  *   status,                        // one of ORDER_STATUS
  *   rejectionReason,
  *   pickupAt,                      // ISO date: when the customer will collect it
- *   bookingId,                     // pod booking this order is linked to, or null
- *   paymentMethod, paymentStatus,  // see below
+ *   paymentMethod,                 // selected method context; payment is separate
+ *   paymentStatus,                 // mock-only; the Café order API does not return this
  *   statusHistory: [{ status, at, note }]
  * }
  * ------------------------------------------------------------------
@@ -46,8 +46,8 @@ export const PAYMENT_STATUS = { PAID: 'paid', REFUNDED: 'refunded' };
 
 export const MAX_NOTE_LENGTH = 200;
 
-/** A customer may cancel only while the cafe has not accepted the order yet. */
-export const canCustomerCancel = (order) => order.status === ORDER_STATUS.PENDING;
+/** Customer cancellation stays unavailable until payment/refund coordination is agreed. */
+export const canCustomerCancel = () => false;
 
 /** How far along the three-step tracker an order is (0 = Received ... 3 = all done). */
 const STAGE = {
