@@ -28,11 +28,10 @@ before(async () => {
   ({ createWebsiteContentApi: apiFactory } = await vite.ssrLoadModule('/src/customer/features/website/services/websiteContentApi.js'));
   pages = await Promise.all([
     'HomePage', 'AboutUsPage', 'OurPodPage', 'ServicesPage',
-    'CafeMenuPage', 'FAQPage', 'ContactUsPage',
+    'CafePage', 'FAQPage', 'ContactUsPage',
   ].map(async (name) => {
-    const feature = name === 'CafeMenuPage' ? 'cafe-storefront' : 'website';
-    const module = await vite.ssrLoadModule('/src/customer/features/' + feature + '/views/pages/' + name + '.jsx');
-    return name === 'CafeMenuPage' ? module.CafeMarketingIntroduction : module.default;
+    const feature = name === 'CafePage' ? 'cafe-storefront' : 'website';
+    return (await vite.ssrLoadModule('/src/customer/features/' + feature + '/views/pages/' + name + '.jsx')).default;
   }));
 });
 
@@ -173,21 +172,16 @@ test('customer pages retain existing default copy and fixed routes when no conte
   pages.forEach((Page, index) => {
     const html = renderPage(Page, {});
     assert.match(html, fallbackMarkers[index]);
-    if (index !== 4) assert.match(html, /href="\/our-pod"/);
+    assert.match(html, /href="\/our-pod"/);
     assert.doesNotMatch(html, /admin\/website-contents|draft_content/);
   });
   const home = renderPage(pages[0], {});
   assert.match(home, /YOUR SPACE\./);
   assert.match(home, /href="\/login"/);
   assert.doesNotMatch(home, /href="\/customer\/login"/);
-  const cafeMenuSource = readFileSync(resolve(process.cwd(), 'src/customer/features/cafe-storefront/views/pages/CafeMenuPage.jsx'), 'utf8');
-  const cafeRedirectSource = readFileSync(resolve(process.cwd(), 'src/customer/features/cafe-storefront/views/pages/CafePage.jsx'), 'utf8');
-  assert.match(cafeMenuSource, /useCafeCart/);
-  assert.match(cafeMenuSource, /CafeItemCard/);
-  assert.match(cafeMenuSource, /useWebsiteContent\('cafe'\)/);
-  assert.match(cafeMenuSource, /experience\.paragraphOne/);
-  assert.match(cafeMenuSource, /closing\.buttonLabel/);
-  assert.match(cafeRedirectSource, /Navigate to="\/cafe-order"/);
+  const cafe = renderPage(pages[4], {});
+  assert.match(cafe, /Green Energy/);
+  assert.match(cafe, /All Drinks/);
   const faq = renderPage(pages[5], {});
   assert.match(faq, /All questions/);
   assert.match(faq, /How does private pod booking work\?/);
