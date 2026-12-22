@@ -150,7 +150,7 @@ export default function RecipesPage() {
 
   return (
     <div>
-      <PageHeader eyebrow="Inventory" title="Recipes" subtitle="Manage local recipes and ingredient quantities per serving."
+      <PageHeader eyebrow="Inventory" title="Recipes" subtitle="Review ingredients and quantities per serving."
         actions={canCreate && <Button variant="primary" icon={Plus} disabled={editing} onClick={() => {
           setCreating(true);
           setEditing(true);

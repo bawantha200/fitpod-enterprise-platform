@@ -1,29 +1,56 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { staffRequest } from '../../../auth/staffApi';
+import { Button } from '../views/components/ui';
 import { useStaffSession } from '../../../auth/staffSessionContext';
-import { emptyInventory, inventoryKey, loadLocalInventory } from '../models/localInventory';
-import InventoryProvider from './InventoryProvider';
+import { emptyInventory } from '../models/localInventory';
+import { stockState } from '../models/inventoryHelpers';
 import InventoryContext from './InventoryContext';
 
-function LocalInventory({ session, children }) {
-  const key = inventoryKey(session.id);
-  const [initial] = useState(() => {
-    try {
-      return loadLocalInventory(key);
-    } catch {
-      return null;
-    }
-  });
-  if (!initial) return <p role="alert">Unable to read local inventory. Check browser storage and reload. Your saved data has not been overwritten.</p>;
-  const can = code => session.permissions.includes('inventory.' + code);
-  return <InventoryProvider initial={initial} storageKey={key} actor={session.name} can={can}>{children}</InventoryProvider>;
+function SampleInventory({ page, session, children }) {
+  const [sample, setSample] = useState(null);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    staffRequest('/inventory/samples/' + page, { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setSample(data); })
+      .catch(err => {
+        if (!controller.signal.aborted) setError(err.status === 403
+          ? 'Your Staff account does not have access to this inventory.'
+          : 'Could not load inventory.');
+      });
+    return () => controller.abort();
+  }, [page, revision]);
+  if (error) return <p role="alert">{error} <Button onClick={() => { setError(''); setRevision(n => n + 1); }}>Retry</Button></p>;
+  if (!sample) return <p role="status">Loading inventory…</p>;
+  return <SampleRecords sample={sample} session={session}>{children}</SampleRecords>;
 }
 
-export default function StaffInventoryProvider({ children }) {
+export function SampleRecords({ sample, session, children }) {
+  const value = {
+    ...emptyInventory(), ...sample, available: true, actions: {},
+    allowExport: sample.allowExport === true && session.permissions.includes('operations.inventory_reports.read'),
+    alerts: sample.materials.filter(m => stockState(m) !== 'ok').map(material => ({
+      id: material.id, kind: 'stock', state: stockState(material), material, acknowledged: false,
+    })),
+    activeMaterials: sample.materials,
+    categories: [...new Set(sample.materials.map(m => m.category))],
+    units: [...new Set(sample.materials.map(m => m.unit))],
+    can: code => code.endsWith('.read') && session.permissions.includes('inventory.' + code),
+  };
+  return <InventoryContext.Provider value={value}>
+    {children}
+  </InventoryContext.Provider>;
+}
+
+export default function StaffInventoryProvider({ children, page }) {
   const { session } = useStaffSession();
-  if (session?.id) return <LocalInventory key={session.id} session={session}>{children}</LocalInventory>;
+  if (session?.id && page) {
+    return <SampleInventory key={session.id + page} page={page} session={session}>{children}</SampleInventory>;
+  }
   return (
     <InventoryContext.Provider value={{ ...emptyInventory(), available: false, activeMaterials: [], alerts: [], actions: {}, can: () => false }}>
-      <p role="status">Inventory is offline. Sign in to access your local inventory.</p>
+      <p role="status">Inventory is offline. Sign in to access inventory.</p>
       {children}
     </InventoryContext.Provider>
   );

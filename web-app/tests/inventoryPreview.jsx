@@ -23,7 +23,7 @@ const pages = staffFeatures.filter(f => f.group === 'inventory');
 function Workspace() {
   const data = useInventory();
   const value = {
-    ...data, available: true, can: () => true, allowAdjustment: true, allowMetadata: true,
+    ...data, available: true, can: () => true, allowAdjustment: true, allowMetadata: true, allowExport: true,
     menuItems: data.menuItems.map(item => ({ ...item, sellingPrice: item.price, categoryName: item.categoryName ?? item.category })),
   };
   return <InventoryContext.Provider value={value}>

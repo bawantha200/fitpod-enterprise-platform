@@ -52,7 +52,7 @@ export default function StockPage() {
 
   return (
     <div>
-      <PageHeader eyebrow="Inventory" title="Stock & movements" subtitle="Current levels, every change to them, and manual adjustments." />
+      <PageHeader eyebrow="Inventory" title="Stock & movements" subtitle="Review stock levels, deliveries, wastage and Café order deductions." />
       <div className="mb-4"><Segmented label="Stock views" value={tab} onChange={setTab} options={[{ value: 'levels', label: 'Current stock' }, { value: 'movements', label: 'Movement history' }, { value: 'orders', label: 'Café orders' }]} /></div>
 
       {tab === 'levels' && (
