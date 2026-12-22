@@ -1,23 +1,8 @@
-/**
- * useIncomingOrdersViewModel.js  (ViewModel layer)
- * ------------------------------------------------------------------
- * All the LOGIC of the Incoming Orders page lives here, so the page
- * file only has to draw things:
- *   - loads the orders from the service
- *   - filter tabs and their counts
- *   - accept / reject / move-forward actions
- *   - which order's details or reject dialog is open
- * ------------------------------------------------------------------
- */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ACTIVE_STATUSES,
-  FORWARD_STEPS,
-  ORDER_STATUS,
-  ORDER_STATUS_LABELS,
-} from '../../../../shared/models/cafe/cafeOrder';
+import cafeOrderApi from '../services/cafeStaffOrderApi.js';
+import { useStaffSession } from '../../../auth/staffSessionContext.js';
+import { ACTIVE_STATUSES, FORWARD_STEPS, ORDER_STATUS, ORDER_STATUS_LABELS } from '../../../../shared/models/cafe/cafeOrder.js';
 
-/** Filter tabs shown above the orders. */
 export const ORDER_FILTERS = [
   { key: 'all', label: 'All active', statuses: ACTIVE_STATUSES },
   { key: 'pending', label: 'New', statuses: [ORDER_STATUS.PENDING] },
@@ -26,65 +11,66 @@ export const ORDER_FILTERS = [
   { key: 'ready', label: 'Ready', statuses: [ORDER_STATUS.READY] },
 ];
 
-export default function useIncomingOrdersViewModel(orderService) {
+const permissionForStatus = {
+  [ORDER_STATUS.PREPARING]: 'cafe.orders.prepare',
+  [ORDER_STATUS.READY]: 'cafe.orders.mark_ready',
+  [ORDER_STATUS.COMPLETED]: 'cafe.orders.complete',
+};
+
+export default function useIncomingOrdersViewModel() {
+  const { session, restore } = useStaffSession();
+  const permissions = session?.permissions ?? [];
+  const hasPermission = (permission) => permissions.includes(permission);
+  const available = hasPermission('cafe.orders.read');
   const [orders, setOrders] = useState([]);
-  const [isLoading, setIsLoading] = useState(Boolean(orderService));
+  const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
   const [busyOrderId, setBusyOrderId] = useState(null);
   const [activeFilter, setActiveFilter] = useState('all');
   const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState('');
   const [rejectingOrderId, setRejectingOrderId] = useState(null);
 
-  // ---- Loading -------------------------------------------------
-  // First load when the page opens.
-  useEffect(() => {
-    if (!orderService) return;
-    let cancelled = false; // ignore the answer if the page was closed meanwhile
-    orderService
-      .getIncomingOrders()
-      .then((data) => {
-        if (!cancelled) setOrders(data);
-      })
-      .catch((error) => {
-        if (!cancelled) setLoadError(error.message || 'Could not load the orders.');
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [orderService]);
-
-  // Used by the Refresh / Try again buttons.
   const reload = useCallback(async () => {
-    if (!orderService) return;
+    if (!available) { setIsLoading(false); return; }
     setIsLoading(true);
     setLoadError('');
     try {
-      setOrders(await orderService.getIncomingOrders());
+      setOrders(await cafeOrderApi.listStaffOrders({ bucket: 'incoming', limit: 200, offset: 0 }));
     } catch (error) {
       setLoadError(error.message || 'Could not load the orders.');
+      if ([401, 403].includes(error.status)) void restore();
     } finally {
       setIsLoading(false);
     }
-  }, [orderService]);
+  }, [available, restore]);
+  useEffect(() => {
+    if (!available) return undefined;
+    let cancelled = false;
+    cafeOrderApi.listStaffOrders({ bucket: 'incoming', limit: 200, offset: 0 })
+      .then((data) => { if (!cancelled) setOrders(data); })
+      .catch((error) => {
+        if (cancelled) return;
+        setLoadError(error.message || 'Could not load the orders.');
+        if ([401, 403].includes(error.status)) void restore();
+      })
+      .finally(() => { if (!cancelled) setIsLoading(false); });
+    return () => { cancelled = true; };
+  }, [available, restore]);
 
-  // ---- Actions -------------------------------------------------
-  /** Puts an updated order into the list (or removes it if it is no longer "incoming"). */
   const applyUpdatedOrder = (updated) => {
-    setOrders((previous) =>
-      ACTIVE_STATUSES.includes(updated.status)
-        ? previous.map((o) => (o.id === updated.id ? updated : o))
-        : previous.filter((o) => o.id !== updated.id)
-    );
+    setSelectedOrder((selected) => selected?.id === updated.id ? updated : selected);
+    setOrders((previous) => ACTIVE_STATUSES.includes(updated.status)
+      ? previous.map((order) => order.id === updated.id ? updated : order)
+      : previous.filter((order) => order.id !== updated.id));
   };
 
-  /** Runs one service call with busy / error / success-message handling. */
-  const runAction = async (orderId, serviceCall, successMessage) => {
-    if (!orderService) return false;
+  const runAction = async (orderId, permission, serviceCall, successMessage) => {
+    if (!available || !hasPermission(permission)) return false;
     setBusyOrderId(orderId);
     setActionError('');
     setNotice('');
@@ -94,90 +80,83 @@ export default function useIncomingOrdersViewModel(orderService) {
       return true;
     } catch (error) {
       setActionError(error.message || 'Something went wrong. Please try again.');
+      if ([401, 403].includes(error.status)) void restore();
       return false;
     } finally {
       setBusyOrderId(null);
     }
   };
 
-  const acceptOrder = (order) =>
-    runAction(order.id, () => orderService.acceptOrder(order.id), `Order #${order.orderNumber} accepted.`);
+  const acceptOrder = hasPermission('cafe.orders.accept') ? (order) => runAction(
+    order.id, 'cafe.orders.accept', () => cafeOrderApi.updateStaffOrderStatus(order.id, ORDER_STATUS.ACCEPTED),
+    `Order #${order.orderNumber} accepted.`
+  ) : undefined;
 
-  /** Moves an accepted order to its next step (preparing, ready, completed). */
+  const canAdvanceOrder = (order) => Boolean(permissionForStatus[FORWARD_STEPS[order?.status]?.to]
+    && hasPermission(permissionForStatus[FORWARD_STEPS[order.status].to]));
   const advanceOrder = (order) => {
     const step = FORWARD_STEPS[order.status];
-    if (!step) return Promise.resolve(false);
-    return runAction(
-      order.id,
-      () => orderService.updateOrderStatus(order.id, step.to),
-      `Order #${order.orderNumber} marked as ${ORDER_STATUS_LABELS[step.to].toLowerCase()}.`
-    );
+    const permission = permissionForStatus[step?.to];
+    if (!step || !permission || !hasPermission(permission)) return Promise.resolve(false);
+    return runAction(order.id, permission, () => cafeOrderApi.updateStaffOrderStatus(order.id, step.to),
+      `Order #${order.orderNumber} marked as ${ORDER_STATUS_LABELS[step.to].toLowerCase()}.`);
   };
 
-  // Reject is two steps: open the dialog, then confirm with a reason.
-  const startReject = (order) => {
+  const startReject = hasPermission('cafe.orders.reject') ? (order) => {
     setActionError('');
     setRejectingOrderId(order.id);
-  };
+  } : undefined;
   const cancelReject = useCallback(() => {
     setRejectingOrderId(null);
     setActionError('');
   }, []);
   const confirmReject = async (reason) => {
-    const order = orders.find((o) => o.id === rejectingOrderId);
-    if (!order) return false;
-    const ok = await runAction(
-      order.id,
-      () => orderService.rejectOrder(order.id, reason),
-      `Order #${order.orderNumber} rejected.`
-    );
+    const order = orders.find((item) => item.id === rejectingOrderId);
+    if (!order || !hasPermission('cafe.orders.reject')) return false;
+    const ok = await runAction(order.id, 'cafe.orders.reject',
+      () => cafeOrderApi.updateStaffOrderStatus(order.id, ORDER_STATUS.REJECTED, reason),
+      `Order #${order.orderNumber} rejected.`);
     if (ok) setRejectingOrderId(null);
     return ok;
   };
 
-  // Details panel
-  const openDetails = (order) => setSelectedOrderId(order.id);
-  const closeDetails = useCallback(() => setSelectedOrderId(null), []);
+  const openDetails = async (order) => {
+    setSelectedOrderId(order.id);
+    setSelectedOrder(null);
+    setDetailsLoading(true);
+    setDetailsError('');
+    try { setSelectedOrder(await cafeOrderApi.getStaffOrder(order.id)); }
+    catch (error) {
+      setDetailsError(error.message || 'Could not load order details.');
+      if ([401, 403].includes(error.status)) void restore();
+    } finally { setDetailsLoading(false); }
+  };
+  const closeDetails = useCallback(() => { setSelectedOrderId(null); setSelectedOrder(null); }, []);
+  const reloadDetails = useCallback(async () => {
+    if (!selectedOrderId) return;
+    setDetailsLoading(true);
+    setDetailsError('');
+    try { setSelectedOrder(await cafeOrderApi.getStaffOrder(selectedOrderId)); }
+    catch (error) {
+      setDetailsError(error.message || 'Could not load order details.');
+      if ([401, 403].includes(error.status)) void restore();
+    } finally { setDetailsLoading(false); }
+  }, [restore, selectedOrderId]);
 
-  // ---- Values the page displays -------------------------------
-  const filters = useMemo(
-    () =>
-      ORDER_FILTERS.map((filter) => ({
-        key: filter.key,
-        label: filter.label,
-        count: orders.filter((o) => filter.statuses.includes(o.status)).length,
-      })),
-    [orders]
-  );
-
+  const filters = useMemo(() => ORDER_FILTERS.map((filter) => ({
+    key: filter.key,
+    label: filter.label,
+    count: orders.filter((order) => filter.statuses.includes(order.status)).length,
+  })), [orders]);
   const visibleOrders = useMemo(() => {
-    const filter = ORDER_FILTERS.find((f) => f.key === activeFilter) ?? ORDER_FILTERS[0];
-    return orders.filter((o) => filter.statuses.includes(o.status));
-  }, [orders, activeFilter]);
+    const filter = ORDER_FILTERS.find((item) => item.key === activeFilter) ?? ORDER_FILTERS[0];
+    return orders.filter((order) => filter.statuses.includes(order.status));
+  }, [activeFilter, orders]);
 
   return {
-    // data
-    visibleOrders,
-    filters,
-    activeFilter,
-    selectedOrder: orders.find((o) => o.id === selectedOrderId) ?? null,
-    rejectingOrder: orders.find((o) => o.id === rejectingOrderId) ?? null,
-    // state
-    available: Boolean(orderService),
-    isLoading,
-    loadError,
-    actionError,
-    notice,
-    busyOrderId,
-    // actions
-    setActiveFilter,
-    reload,
-    acceptOrder,
-    advanceOrder,
-    startReject,
-    cancelReject,
-    confirmReject,
-    openDetails,
-    closeDetails,
+    visibleOrders, filters, activeFilter, selectedOrder, hasSelectedOrder: Boolean(selectedOrderId),
+    detailsLoading, detailsError, reloadDetails, rejectingOrder: orders.find((item) => item.id === rejectingOrderId) ?? null,
+    available, isLoading: available && isLoading, loadError, actionError, notice, busyOrderId, setActiveFilter, reload,
+    acceptOrder, startReject, advanceOrder, canAdvanceOrder, confirmReject, cancelReject, openDetails, closeDetails,
   };
 }

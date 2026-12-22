@@ -49,11 +49,13 @@ const normalizeCategoryInput = (input, current = {}) => {
   const has = (key) => Object.prototype.hasOwnProperty.call(input, key);
   const name = has("name") ? cleanText(input.name) : current.name;
   if (!name || typeof name !== "string") throw serviceError("Category name is required.");
+  if ([...name].length > 100) throw serviceError("Category name cannot exceed 100 characters.");
   const description = has("description") ? (input.description == null ? null : cleanText(input.description)) : current.description ?? null;
   const sortOrder = has("sortOrder") ? Number(input.sortOrder) : current.sortOrder ?? current.sort_order ?? 0;
   const isActive = has("isActive") ? input.isActive : (current.isActive ?? current.is_active ?? true);
   if (description !== null && typeof description !== "string") throw serviceError("Category description must be a string or null.");
   if (!Number.isInteger(sortOrder)) throw serviceError("sortOrder must be an integer.");
+  if (sortOrder < -2147483648 || sortOrder > 2147483647) throw serviceError("sortOrder exceeds the database integer range.");
   if (typeof isActive !== "boolean") throw serviceError("isActive must be a boolean.");
   return { name, description, isActive, sortOrder };
 };
@@ -68,11 +70,15 @@ const normalizeItemInput = async (input, current = null, { requireActiveCategory
   const merged = { ...(current || {}), ...input };
   const name = cleanText(merged.name);
   if (typeof name !== "string" || !name) throw serviceError("Item name is required.");
+  if ([...name].length > 150) throw serviceError("Item name cannot exceed 150 characters.");
   const categoryId = merged.categoryId ?? merged.category_id;
   if (!categoryId) throw serviceError("A categoryId is required.");
   const category = await categoryExists(categoryId, requireActiveCategory);
   const sellingPrice = Number(merged.sellingPrice ?? merged.selling_price);
   if (!Number.isFinite(sellingPrice) || sellingPrice <= 0) throw serviceError("sellingPrice must be greater than zero.");
+  if (sellingPrice > 99999999.99 || Number(sellingPrice.toFixed(2)) !== sellingPrice) {
+    throw serviceError("sellingPrice must fit eight whole digits and two decimal places.");
+  }
   const description = merged.description == null ? null : cleanText(merged.description);
   if (description !== null && typeof description !== "string") throw serviceError("Description must be a string or null.");
   const isAvailable = merged.isAvailable ?? merged.is_available ?? true;
@@ -118,7 +124,7 @@ const updateCategory = async (id, input) => {
 const deleteCategory = async (id) => {
   const result = await cafeRepository.deleteCategory(id);
   if (result.notFound) throw serviceError("Category not found.", 404);
-  if (result.referenced) throw serviceError("This category cannot be deleted while menu items reference it. Deactivate it instead.", 409);
+  if (result.referenced) throw serviceError("Menu items or order history reference this category. Deactivate it instead.", 409);
   return { id, deleted: true };
 };
 

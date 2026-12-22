@@ -11,6 +11,10 @@
     "path": "migrations/20261221_staff_catalogue_shared.sql",
     "sha256": "d96d964f27682d365da2cf5fce5c0d2ffbaae30fcaf96ab94560f20e76c76f0f"
   },
+  "cafeOrders": {
+    "path": "migrations/20261222_staff_cafe_order_rbac.sql",
+    "sha256": "923eeffd446c8f75ad506849bfee287e1dc325cb67feb40289135f3095b3f7d3"
+  },
   "portal-rollback": {
     "path": "rollbacks/20261219_staff_portal_shared.sql",
     "sha256": "701f2ded7ae86ee522ec9765da813bedeb9685c28e1cd5f43b0b147923db670b"
@@ -22,5 +26,9 @@
   "catalogue-rollback": {
     "path": "rollbacks/20261221_staff_catalogue_shared.sql",
     "sha256": "edc7d37f97218cba9166ce897754f9384b2a8001ef41a254adaaeaabfdee776b"
+  },
+  "cafeOrdersRollback": {
+    "path": "rollbacks/20261222_staff_cafe_order_rbac.sql",
+    "sha256": "9041f0f82c7c3b2ddf6dbb86f37753ed5ab4612ba3ed3205eb2782109dad2705"
   }
 }

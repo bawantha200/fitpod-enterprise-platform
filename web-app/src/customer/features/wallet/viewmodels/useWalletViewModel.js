@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getWallet, listWalletTransactions, getWalletTopup, createWalletTopup } from '../services/walletService';
+import { walletBalance, getWallet, listWalletTransactions, getWalletTopup, createWalletTopup } from '../services/walletService';
 
 const PRESET_AMOUNTS = [500, 1000, 2000, 5000, 10000];
 const MIN_TOPUP = 1;
@@ -27,7 +27,7 @@ const clearPaymentQuery = () => {
 };
 
 const useWalletViewModel = () => {
-  const [balance, setBalance] = useState(0);
+  const [balance, setBalance] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [amountText, setAmountText] = useState('2000');
   const [isLoading, setIsLoading] = useState(true);
@@ -49,7 +49,7 @@ const useWalletViewModel = () => {
 
       const wallet = getData(walletResponse);
       const transactionData = getData(transactionsResponse);
-      setBalance(Number(wallet?.balance || 0));
+      setBalance(walletBalance(wallet));
       setTransactions(transactionData?.transactions || []);
     } catch (loadError) {
       setError(getErrorMessage(loadError));
@@ -80,7 +80,6 @@ const useWalletViewModel = () => {
           type: 'info',
           text: 'Checkout was cancelled. Your wallet has not been charged.',
         });
-        loadWallet();
       }, 0);
       return undefined;
     }

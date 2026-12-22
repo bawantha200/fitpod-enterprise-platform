@@ -113,7 +113,7 @@ export default function StaffOrderHistoryPage() {
         )}
       </div>
 
-      {vm.selectedOrder && <OrderDetailsPanel order={vm.selectedOrder} onClose={vm.closeDetails} />}
+      {vm.hasSelectedOrder && <OrderDetailsPanel order={vm.selectedOrder} onClose={vm.closeDetails} isLoading={vm.detailsLoading} error={vm.detailsError} onRetry={vm.reloadDetails} />}
     </section>
   );
 }

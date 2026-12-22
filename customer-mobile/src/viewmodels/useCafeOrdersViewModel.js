@@ -8,7 +8,8 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { TRACKING_POLL_MS } from '../constants/cafeConfig';
-import cafeOrderService from '../services/cafeOrderService';
+import cafeOrderApi from '../services/cafeOrderApi';
+import { ACTIVE_STATUSES } from '../models/cafeOrder';
 
 export default function useCafeOrdersViewModel() {
   const [orders, setOrders] = useState([]);
@@ -22,11 +23,11 @@ export default function useCafeOrdersViewModel() {
 
     const load = async () => {
       try {
-        const loaded = await cafeOrderService.getMyOrders();
+        const loaded = await cafeOrderApi.getCustomerOrders();
         if (cancelled) return;
         setOrders(loaded);
         setLoadError('');
-        if (loaded.some((order) => cafeOrderService.isActive(order))) timer = setTimeout(load, TRACKING_POLL_MS);
+        if (loaded.some((order) => ACTIVE_STATUSES.includes(order.status))) timer = setTimeout(load, TRACKING_POLL_MS);
       } catch (error) {
         if (!cancelled) setLoadError(error.message || 'Could not load your orders.');
       } finally {
@@ -47,8 +48,8 @@ export default function useCafeOrdersViewModel() {
     setReloadCount((count) => count + 1);
   }, []);
 
-  const active = useMemo(() => orders.filter((order) => cafeOrderService.isActive(order)), [orders]);
-  const past = useMemo(() => orders.filter((order) => !cafeOrderService.isActive(order)), [orders]);
+  const active = useMemo(() => orders.filter((order) => ACTIVE_STATUSES.includes(order.status)), [orders]);
+  const past = useMemo(() => orders.filter((order) => !ACTIVE_STATUSES.includes(order.status)), [orders]);
 
   return { active, past, isLoading, loadError, hasOrders: orders.length > 0, reload };
 }

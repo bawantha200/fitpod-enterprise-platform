@@ -7,22 +7,19 @@ const { join } = require('node:path');
 const express = require('express');
 const localDevelopment = require.main === module && process.argv.includes('--local-development');
 const secureDevelopment = localDevelopment && process.env.FITPOD_LOCAL_ADMIN !== 'false';
-const localOperator = secureDevelopment && process.env.FITPOD_LOCAL_STAFF_OPERATOR === 'true';
+const localStaff = secureDevelopment && Boolean(process.env.FITPOD_SHARED_STAFF_DATABASE_URL);
 const pauseLocalJobs = localDevelopment && (process.env.FITPOD_LOCAL_PAUSE_JOBS === 'true'
-  || (localOperator && process.env.FITPOD_LOCAL_PAUSE_JOBS !== 'false'));
+  || (localStaff && process.env.FITPOD_LOCAL_PAUSE_JOBS !== 'false'));
 let localTls;
 let localApiPort;
 
 if (localDevelopment) {
   try {
     if (secureDevelopment) {
-      if (process.env.NODE_ENV !== 'production' && process.env.STAFF_JWT_SIGNING_KEY === undefined) {
-        const { readLocalAdminSigningKey } = require('./config/localAdminSigningKey');
-        process.env.STAFF_JWT_SIGNING_KEY = readLocalAdminSigningKey();
-      }
       const { configureLocalAdminDevelopment } = require('./config/localAdminDevelopment');
       configureLocalAdminDevelopment({ https: true });
-      const directory = process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'FitPod', 'local-https');
+      if (!process.env.DATABASE_URL?.trim()) throw new Error('DATABASE_URL is required.');
+      const directory = join(process.env.LOCALAPPDATA || require('node:os').homedir(), 'FitPod', 'local-https');
       const certPath = process.env.FITPOD_LOCAL_TLS_CERT || (directory && join(directory, 'localhost.pem'));
       const keyPath = process.env.FITPOD_LOCAL_TLS_KEY || (directory && join(directory, 'localhost-key.pem'));
       if (!certPath || !keyPath) throw new Error('Configure the FitPod local HTTPS certificate and key before starting Express.');
@@ -34,7 +31,7 @@ if (localDevelopment) {
       }
     }
     const { configureLocalStaffDevelopment } = require('./config/localStaffDevelopment');
-    configureLocalStaffDevelopment({ operator: localOperator, origin: process.env.ADMIN_SESSION_ORIGIN });
+    configureLocalStaffDevelopment({ enabled: localStaff, origin: process.env.ADMIN_SESSION_ORIGIN });
   } catch (error) {
     console.error(error.message);
     process.exit(1);
@@ -86,8 +83,8 @@ async function reconcileBookings() {
 }
 
 async function startServer(port = PORT, host) {
-  if (localOperator && !app.locals.sharedStaffPortalMounted) {
-    throw new Error('Staff operator startup requires the shared Staff routes to be registered.');
+  if (localStaff && !app.locals.sharedStaffPortalMounted) {
+    throw new Error('Check FITPOD_SHARED_STAFF_DATABASE_URL and the approved Staff runtime role.');
   }
   const groupBooking = await prepareGroupBookingRuntime(pool);
   app.locals.groupBooking = groupBooking;
@@ -133,7 +130,7 @@ async function startServer(port = PORT, host) {
 if (require.main === module) {
   startServer().then(() => {
     if (secureDevelopment) console.log(`Customer mobile HTTP is retained. Secure web API is on 127.0.0.1:${localApiPort} for ${process.env.ADMIN_SESSION_ORIGIN}.`);
-    if (localDevelopment) console.log(localOperator ? 'Shared Staff routes registered for the local operator.' : 'Shared Staff routes are disabled in ordinary development.');
+    if (localDevelopment) console.log(localStaff ? 'Shared Staff routes registered.' : 'Shared Staff routes disabled. Secure development and FITPOD_SHARED_STAFF_DATABASE_URL are required.');
   }).catch(async (error) => {
     console.error('Backend startup failed.', error.code || error.message);
     await pool.end();

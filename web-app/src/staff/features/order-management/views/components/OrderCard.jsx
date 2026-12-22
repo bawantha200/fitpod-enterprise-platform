@@ -12,7 +12,7 @@ import { cafeTheme } from '../../../../../shared/constants/cafeTheme';
 import { FORWARD_STEPS, ORDER_SOURCE_LABELS, ORDER_STATUS } from '../../../../../shared/models/cafe/cafeOrder';
 import { formatCurrency, formatTimeAgo } from '../../../../../shared/utils/cafeFormatters';
 
-export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance, onViewDetails }) {
+export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance, canAdvance, onViewDetails }) {
   const forwardStep = FORWARD_STEPS[order.status];
 
   return (
@@ -49,17 +49,17 @@ export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {order.status === ORDER_STATUS.PENDING && onAccept && onReject && (
-          <>
-            <button type="button" className={cafeTheme.buttonPrimary} disabled={isBusy} onClick={() => onAccept(order)}>
-              Accept
-            </button>
-            <button type="button" className={cafeTheme.buttonDanger} disabled={isBusy} onClick={() => onReject(order)}>
-              Reject
-            </button>
-          </>
+        {order.status === ORDER_STATUS.PENDING && onAccept && (
+          <button type="button" className={cafeTheme.buttonPrimary} disabled={isBusy} onClick={() => onAccept(order)}>
+            Accept
+          </button>
         )}
-        {forwardStep && onAdvance && (
+        {order.status === ORDER_STATUS.PENDING && onReject && (
+          <button type="button" className={cafeTheme.buttonDanger} disabled={isBusy} onClick={() => onReject(order)}>
+            Reject
+          </button>
+        )}
+        {forwardStep && onAdvance && (!canAdvance || canAdvance(order)) && (
           <button type="button" className={cafeTheme.buttonPrimary} disabled={isBusy} onClick={() => onAdvance(order)}>
             {forwardStep.label}
           </button>

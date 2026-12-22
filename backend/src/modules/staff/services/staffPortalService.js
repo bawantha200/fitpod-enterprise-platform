@@ -1,3 +1,4 @@
+const { isOperational } = require('./staffManagementPolicy');
 const { randomBytes, createHash } = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const { createStaffPortalRepository } = require('../repositories/staffPortalRepository');
@@ -8,6 +9,15 @@ const dummyHash = '$2b$10$STsWcB9fxGMPy5TbZ9xg8OYPUI4MI7daYIHWY3NHnapPDZ/yUALoy'
 const menuRead = 'cafe.menu.read';
 const categoryRead = 'cafe.categories.read';
 const availabilityWrite = 'cafe.menu.set_availability';
+const cafeOrderPermissions = new Set([
+  'cafe.orders.read',
+  'cafe.orders.create_walk_in',
+  'cafe.orders.accept',
+  'cafe.orders.reject',
+  'cafe.orders.prepare',
+  'cafe.orders.mark_ready',
+  'cafe.orders.complete',
+]);
 const digest = value => createHash('sha256').update(value, 'ascii').digest();
 const reply = (status, data) => ({ status, data });
 
@@ -35,7 +45,7 @@ function createStaffPortalService(pool, { shared = false } = {}) {
     const access = await createStaffRbacRepository(db).findOperationalAccess(session.id);
     if (!access) return reply(401);
     // Keep protected capabilities excluded independently of catalogue metadata.
-    const permissions = access.permissions.filter(code => !code.startsWith('admin.'));
+    const permissions = access.permissions.filter(isOperational);
     if (!grants.every(code => permissions.includes(code))) return reply(403);
     return reply(200, { ...session, permissions });
   }
@@ -87,6 +97,11 @@ function createStaffPortalService(pool, { shared = false } = {}) {
     async categories(token) {
       const access = await authorized(pool, token, [categoryRead]);
       return access.status === 200 ? reply(200, await createStaffMenuRepository(pool).categories()) : access;
+    },
+
+    authorizeCafeOrder(token, permission) {
+      if (permission !== undefined && !cafeOrderPermissions.has(permission)) return reply(403);
+      return authorized(pool, token, permission ? [permission] : []);
     },
 
     setAvailability(token, request) {

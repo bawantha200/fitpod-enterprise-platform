@@ -1,23 +1,30 @@
-import { createContext, useContext, useState } from 'react';
-import { changeCartQuantity } from '../models/cart.js';
-
-export const CafeCartContext = createContext(null);
-
-export function useCafeCartState() {
-  const [lines, setLines] = useState([]);
-  const changeQuantity = (item, delta) => setLines((current) => changeCartQuantity(current, item, delta));
-  return {
-    lines,
-    changeQuantity,
-    quantityOf: (id) => lines.find(({ item }) => item.id === id)?.quantity ?? 0,
-    addItem: (item, quantity) => { if (quantity > 0) changeQuantity(item, quantity); },
-    itemCount: lines.reduce((total, line) => total + line.quantity, 0),
-    subtotal: lines.reduce((total, { item, quantity }) => total + item.price * quantity, 0),
-  };
-}
+/**
+ * useCafeCart.js  (ViewModel layer)
+ * ------------------------------------------------------------------
+ * Lets any page read and change the cart:
+ *   const { lines, itemCount, total, addItem, ... } = useCafeCart();
+ * The page redraws by itself whenever the cart changes.
+ * ------------------------------------------------------------------
+ */
+import { useMemo, useSyncExternalStore } from 'react';
+import { calculateCartTotal, countCartItems } from '../models/cafeCart';
+import { cafeCartStore } from '../store/cafeCartStore';
 
 export default function useCafeCart() {
-  const cart = useContext(CafeCartContext);
-  if (!cart) throw new Error('useCafeCart must be used inside the Customer Café ordering route.');
-  return cart;
+  const lines = useSyncExternalStore(cafeCartStore.subscribe, cafeCartStore.getSnapshot);
+
+  return useMemo(
+    () => ({
+      lines,
+      itemCount: countCartItems(lines),
+      total: calculateCartTotal(lines),
+      /** How many of an item are in the cart (0 if none). */
+      quantityOf: (menuItemId) => lines.find((line) => line.menuItemId === menuItemId)?.quantity ?? 0,
+      addItem: cafeCartStore.addItem,
+      changeQuantity: cafeCartStore.changeQuantity,
+      removeItem: cafeCartStore.removeItem,
+      clear: cafeCartStore.clear,
+    }),
+    [lines]
+  );
 }

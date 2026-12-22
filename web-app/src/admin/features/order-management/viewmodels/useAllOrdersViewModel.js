@@ -1,127 +1,111 @@
-/**
- * useAllOrdersViewModel.js  (ViewModel layer)
- * ------------------------------------------------------------------
- * All the LOGIC of the Admin "All Orders" page (view-only):
- *   - loads every order, newest first
- *   - the summary numbers at the top
- *   - status filter, order-type filter and search
- *   - which order's details panel is open
- * The page file only draws what this hook returns.
- * ------------------------------------------------------------------
- */
+/** Admin order list state backed by the authenticated Café order API. */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import cafeOrderService from '../../../../shared/services/cafe/cafeOrderService';
+import useCafeOrderApi from '../../cafe-management/viewmodels/useCafeOrderApi.js';
 import {
   ACTIVE_STATUSES,
   ORDER_STATUS,
   ORDER_STATUS_LABELS,
   orderMatchesSearch,
-} from '../../../../shared/models/cafe/cafeOrder';
-import { ORDER_SOURCE_FILTERS } from '../../../../shared/models/cafe/cafeOrderFilters';
+} from '../../../../shared/models/cafe/cafeOrder.js';
+import { ORDER_SOURCE_FILTERS } from '../../../../shared/models/cafe/cafeOrderFilters.js';
 
-/** "All statuses" plus one filter per status (New, Accepted, ... Cancelled). */
 export const ORDER_STATUS_FILTERS = [
   { key: 'all', label: 'All statuses', status: null },
   ...Object.values(ORDER_STATUS).map((status) => ({ key: status, label: ORDER_STATUS_LABELS[status], status })),
 ];
 
+const PAGE_SIZE = 100;
+const dateStart = (date) => date ? new Date(`${date}T00:00:00`).toISOString() : undefined;
+const dateEndExclusive = (date) => {
+  if (!date) return undefined;
+  const end = new Date(`${date}T00:00:00`);
+  end.setDate(end.getDate() + 1);
+  return end.toISOString();
+};
+
 export default function useAllOrdersViewModel() {
-  const [orders, setOrders] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const api = useCafeOrderApi();
   const [statusFilterKey, setStatusFilterKey] = useState('all');
   const [sourceFilterKey, setSourceFilterKey] = useState('all');
   const [searchText, setSearchText] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [reloadCount, setReloadCount] = useState(0);
+  const requestKey = JSON.stringify([statusFilterKey, sourceFilterKey, fromDate, toDate, offset, reloadCount]);
+  const [result, setResult] = useState({ key: null, orders: [], error: '', hasNextPage: false });
   const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState('');
 
-  // ---- Loading -------------------------------------------------
   useEffect(() => {
-    let cancelled = false; // ignore the answer if the page was closed meanwhile
-    cafeOrderService
-      .getAllOrders()
-      .then((data) => {
-        if (!cancelled) setOrders(data);
+    const controller = new AbortController();
+    const sourceFilter = ORDER_SOURCE_FILTERS.find((filter) => filter.key === sourceFilterKey);
+    api.listAdminOrders({
+      status: statusFilterKey === 'all' ? undefined : statusFilterKey,
+      orderType: sourceFilter?.source || undefined,
+      from: dateStart(fromDate),
+      to: dateEndExclusive(toDate),
+      limit: PAGE_SIZE + 1,
+      offset,
+    }, controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setResult({ key: requestKey, orders: loaded.slice(0, PAGE_SIZE), hasNextPage: loaded.length > PAGE_SIZE, error: '' });
       })
       .catch((error) => {
-        if (!cancelled) setLoadError(error.message || 'Could not load the orders.');
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoading(false);
+        if (!controller.signal.aborted) setResult({ key: requestKey, orders: [], hasNextPage: false, error: error.message || 'Could not load the orders.' });
       });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [api, statusFilterKey, sourceFilterKey, fromDate, toDate, offset, reloadCount, requestKey]);
 
-  // Used by the Refresh / Try again buttons.
-  const reload = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError('');
-    try {
-      setOrders(await cafeOrderService.getAllOrders());
-    } catch (error) {
-      setLoadError(error.message || 'Could not load the orders.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  // ---- Filters -------------------------------------------------
-  const hasActiveFilters = statusFilterKey !== 'all' || sourceFilterKey !== 'all' || searchText.trim() !== '';
-
+  const isCurrentResult = result.key === requestKey;
+  const orders = useMemo(() => (isCurrentResult ? result.orders : []), [isCurrentResult, result.orders]);
+  const isLoading = !isCurrentResult;
+  const loadError = isCurrentResult ? result.error : '';
+  const hasNextPage = isCurrentResult && result.hasNextPage;
+  const reload = useCallback(() => setReloadCount((value) => value + 1), []);
+  const changeFilter = (setter) => (value) => { setter(value); setOffset(0); };
   const resetFilters = () => {
-    setStatusFilterKey('all');
-    setSourceFilterKey('all');
-    setSearchText('');
+    setStatusFilterKey('all'); setSourceFilterKey('all'); setSearchText('');
+    setFromDate(''); setToDate(''); setOffset(0);
+  };
+  const hasActiveFilters = statusFilterKey !== 'all' || sourceFilterKey !== 'all'
+    || searchText.trim() !== '' || fromDate !== '' || toDate !== '';
+  const visibleOrders = useMemo(() => orders.filter((order) => orderMatchesSearch(order, searchText)), [orders, searchText]);
+  const summary = useMemo(() => ({
+    total: orders.length,
+    inProgress: orders.filter((order) => ACTIVE_STATUSES.includes(order.status)).length,
+    completed: orders.filter((order) => order.status === ORDER_STATUS.COMPLETED).length,
+    notFulfilled: orders.filter((order) => order.status === ORDER_STATUS.REJECTED || order.status === ORDER_STATUS.CANCELLED).length,
+  }), [orders]);
+
+  const openDetails = async (order) => {
+    setSelectedOrderId(order.id); setSelectedOrder(null); setDetailsLoading(true); setDetailsError('');
+    try { setSelectedOrder(await api.getAdminOrder(order.id)); }
+    catch (error) { setDetailsError(error.message || 'Could not load order details.'); }
+    finally { setDetailsLoading(false); }
+  };
+  const closeDetails = useCallback(() => { setSelectedOrderId(null); setSelectedOrder(null); }, []);
+  const reloadDetails = async () => {
+    if (!selectedOrderId) return;
+    setDetailsLoading(true); setDetailsError('');
+    try { setSelectedOrder(await api.getAdminOrder(selectedOrderId)); }
+    catch (error) { setDetailsError(error.message || 'Could not load order details.'); }
+    finally { setDetailsLoading(false); }
   };
 
-  const visibleOrders = useMemo(() => {
-    const statusFilter = ORDER_STATUS_FILTERS.find((f) => f.key === statusFilterKey) ?? ORDER_STATUS_FILTERS[0];
-    const sourceFilter = ORDER_SOURCE_FILTERS.find((f) => f.key === sourceFilterKey) ?? ORDER_SOURCE_FILTERS[0];
-
-    return orders.filter(
-      (order) =>
-        (statusFilter.status === null || order.status === statusFilter.status) &&
-        (sourceFilter.source === null || order.source === sourceFilter.source) &&
-        orderMatchesSearch(order, searchText)
-    );
-  }, [orders, statusFilterKey, sourceFilterKey, searchText]);
-
-  // The four numbers at the top (always over ALL orders, not the filtered ones).
-  const summary = useMemo(
-    () => ({
-      total: orders.length,
-      inProgress: orders.filter((o) => ACTIVE_STATUSES.includes(o.status)).length,
-      completed: orders.filter((o) => o.status === ORDER_STATUS.COMPLETED).length,
-      notFulfilled: orders.filter((o) => o.status === ORDER_STATUS.REJECTED || o.status === ORDER_STATUS.CANCELLED).length,
-    }),
-    [orders]
-  );
-
-  // ---- Details panel -------------------------------------------
-  const openDetails = (order) => setSelectedOrderId(order.id);
-  const closeDetails = useCallback(() => setSelectedOrderId(null), []);
-
   return {
-    // data
-    visibleOrders,
-    summary,
-    totalCount: orders.length,
-    selectedOrder: orders.find((o) => o.id === selectedOrderId) ?? null,
-    // state
-    isLoading,
-    loadError,
-    statusFilterKey,
-    sourceFilterKey,
-    searchText,
+    visibleOrders, summary, totalCount: orders.length, selectedOrder, hasSelectedOrder: !!selectedOrderId,
+    isLoading, loadError, detailsLoading, detailsError, reloadDetails,
+    statusFilterKey, sourceFilterKey, searchText, fromDate, toDate, offset,
+    hasNextPage, hasPreviousPage: offset > 0,
     hasActiveFilters,
-    // actions
-    setStatusFilterKey,
-    setSourceFilterKey,
-    setSearchText,
-    resetFilters,
-    reload,
-    openDetails,
-    closeDetails,
+    setStatusFilterKey: changeFilter(setStatusFilterKey),
+    setSourceFilterKey: changeFilter(setSourceFilterKey),
+    setSearchText, setFromDate: changeFilter(setFromDate), setToDate: changeFilter(setToDate),
+    nextPage: () => setOffset((value) => value + PAGE_SIZE),
+    previousPage: () => setOffset((value) => Math.max(0, value - PAGE_SIZE)),
+    resetFilters, reload, openDetails, closeDetails,
   };
 }

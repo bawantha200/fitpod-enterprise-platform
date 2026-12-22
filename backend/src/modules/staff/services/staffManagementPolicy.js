@@ -7,9 +7,18 @@ class ManagementError extends Error {
 }
 const reject = (status, message) => { throw new ManagementError(status, message); };
 
+const seen = new Set();
 const catalogue = proposal.permissions.map(item => {
-  const implemented = ['cafe.menu.read', 'cafe.categories.read', 'cafe.menu.set_availability'].includes(item.code);
-  const assignable = item.classification === 'operational' && item.is_operationally_assignable && item.grant_policy === 'standard';
+  if (!/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/.test(item.code)
+      || seen.has(item.code) || item.module !== item.code.split('.')[0]) {
+    throw new Error('Invalid or duplicate Staff permission registration.');
+  }
+  seen.add(item.code);
+  const implemented = ['cafe.menu.read', 'cafe.categories.read', 'cafe.menu.set_availability',
+    'cafe.orders.read', 'cafe.orders.create_walk_in', 'cafe.orders.accept', 'cafe.orders.reject',
+    'cafe.orders.prepare', 'cafe.orders.mark_ready', 'cafe.orders.complete'].includes(item.code);
+  const assignable = item.classification === 'operational' && item.is_operationally_assignable === true
+    && item.grant_policy === 'standard' && !item.code.startsWith('admin.');
   const classification = item.classification === 'protected_admin' ? 'protected'
     : item.classification === 'retired' ? 'retired'
       : assignable ? (implemented ? 'implemented' : 'reserved') : 'policy_pending';
@@ -17,6 +26,9 @@ const catalogue = proposal.permissions.map(item => {
     module: item.module, resource: item.code.split('.')[1], classification, assignable,
     defaults: assignable ? item.default_roles : [] };
 });
+
+const operationalCodes = new Set(catalogue.filter(item => item.assignable).map(item => item.code));
+const isOperational = code => !code.startsWith('admin.') && operationalCodes.has(code);
 
 function bodyWith(body, keys) {
   if (!body || Array.isArray(body) || typeof body !== 'object'
@@ -61,7 +73,7 @@ function roleIds(values) {
 
 function permissionCodes(values) {
   if (!Array.isArray(values) || values.length > catalogue.length || new Set(values).size !== values.length
-    || !values.every(code => catalogue.some(item => item.code === code && item.assignable))) {
+    || !values.every(code => typeof code === 'string' && isOperational(code))) {
     reject(400, 'Only approved operational permissions may be selected.');
   }
   return values;
@@ -78,4 +90,4 @@ function setupFields(body) {
   return { code: body.code, password };
 }
 
-module.exports = { ManagementError, reject, catalogue, bodyWith, text, profileFields, createAccountFields, roleIds, permissionCodes, setupFields };
+module.exports = { ManagementError, reject, catalogue, isOperational, bodyWith, text, profileFields, createAccountFields, roleIds, permissionCodes, setupFields };

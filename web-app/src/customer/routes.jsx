@@ -1,4 +1,8 @@
-import { Navigate, Route, useLocation } from 'react-router-dom';
+import Dashboard from './features/group-booking/views/Dashboard';
+import Invitations from './features/group-booking/views/Invitations';
+import BookingConfirmation from './features/bookings/views/BookingConfirmation';
+import NewBooking from './features/new-booking/views/NewBooking';
+import { Route } from 'react-router-dom';
 import HomePage from '../customer/features/website/views/pages/HomePage';
 import AboutUsPage from '../customer/features/website/views/pages/AboutUsPage';
 import ServicesPage from '../customer/features/website/views/pages/ServicesPage';
@@ -9,31 +13,40 @@ import CafePage from '../customer/features/cafe-storefront/views/pages/CafePage'
 import CafeCustomerRoutes from '../customer/features/cafe-storefront/routes';
 import WalletPage from '../customer/features/wallet/views/pages/WalletPage';
 import LoginPage from '../customer/auth/LoginPage';
+import WebsiteLayout from './layout/WebsiteLayout';
+import BookingsPage from './features/bookings/views/BookingsPage';
+import CustomerHome from './features/home/views/pages/CustomerHome';
 import CustomerLayout from '../customer/layout/CustomerLayout';
 import { CustomerWebsiteContentBoundary } from '../customer/features/website/viewmodels/WebsiteContentProvider';
-
-function LegacyCustomerLogin() {
-  const { search, hash } = useLocation();
-  return <Navigate to={{ pathname: '/login', search, hash }} replace />;
-}
+import LegacyCustomerLogin from './auth/LegacyCustomerLogin';
 
 export function getCustomerRoutes() {
   return (
-    <Route element={<CustomerLayout />}>
-    <Route element={<CustomerWebsiteContentBoundary />}>
-      <Route path="/" element={<HomePage />} />
-      <Route path="/about" element={<AboutUsPage />} />
-      <Route path="/services" element={<ServicesPage />} />
-      <Route path="/our-pod" element={<OurPodPage />} />
-      <Route path="/contact" element={<ContactUsPage />} />
-      <Route path="/faq" element={<FAQPage />} />
-      <Route path="/cafe" element={<CafePage />} />
-      <Route path="/cafe-order/*" element={<CafeCustomerRoutes />} />
-      <Route path="/wallet" element={<WalletPage />} />
-    </Route>
-    <Route path="/customer/login" element={<LegacyCustomerLogin />} />
-    <Route path="/login" element={<LoginPage />} />
-
-    </Route>
+    <>
+      <Route element={<WebsiteLayout />}>
+        <Route element={<CustomerWebsiteContentBoundary />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/about" element={<AboutUsPage />} />
+          <Route path="/services" element={<ServicesPage />} />
+          <Route path="/our-pod" element={<OurPodPage />} />
+          <Route path="/contact" element={<ContactUsPage />} />
+          <Route path="/faq" element={<FAQPage />} />
+          <Route path="/cafe" element={<CafePage />} />
+          <Route path="/cafe-order/*" element={<CafeCustomerRoutes />} />
+        </Route>
+        <Route path="/customer/login" element={<LegacyCustomerLogin />} />
+        <Route path="/login" element={<LoginPage />} />
+      </Route>
+      <Route element={<CustomerLayout />}>
+        <Route path="/customer/booking/new" element={<NewBooking />} />
+        <Route path="/customer/home" element={<CustomerHome />} />
+        <Route path="/customer/invitations" element={<Invitations />} />
+        <Route path="/customer/invitations/:invitationId" element={<Dashboard />} />
+        <Route path="/customer/bookings/:bookingId/group" element={<Dashboard />} />
+        <Route path="/customer/bookings/:bookingId/success" element={<BookingConfirmation />} />
+        <Route path="/customer/bookings/:bookingId?" element={<BookingsPage />} />
+        <Route path="/wallet" element={<WalletPage />} />
+      </Route>
+    </>
   );
 }

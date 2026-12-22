@@ -27,7 +27,7 @@ function unavailable(res) {
   return res.set('Cache-Control', 'no-store').status(503).json({ message: 'Staff operations are unavailable.' });
 }
 
-function mountSharedStaffPortal(app, env = process.env, createPool = options => new Pool(options)) {
+function mountSharedStaffPortal(app, env = process.env, createPool = options => new Pool(options), { cafeOrderOperations } = {}) {
   if (env.FITPOD_SHARED_STAFF_API !== 'true' && env.FITPOD_SHARED_STAFF_MANAGEMENT !== 'true') return;
   const staffEnabled = env.FITPOD_SHARED_STAFF_API === 'true';
   const managementEnabled = env.FITPOD_SHARED_STAFF_MANAGEMENT === 'true';
@@ -38,6 +38,13 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
   const adminOrigin = managementEnabled ? httpsOrigin(env.FITPOD_SHARED_STAFF_ADMIN_ORIGIN) : staffOrigin;
   const pool = createPool({ ...auditedRuntimeOptions(env.FITPOD_SHARED_STAFF_DATABASE_URL), max: 5, query_timeout: 5500 });
   pool.on?.('error', () => console.warn('Staff runtime database connection unavailable.'));
+
+  const warned = new Set();
+  function report(message) {
+    if (warned.has(message)) return;
+    warned.add(message);
+    console.warn('Staff readiness: ' + message);
+  }
 
   function gate(check) {
     return async (req, res, next) => {
@@ -53,13 +60,31 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
           + " EXISTS(SELECT FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolbypassrls)) AS bypass,"
           + " (SELECT count(*)::int FROM public.fitpod_staff_schema_history WHERE rolled_back_at IS NULL"
           + " AND (migration_id,sha256) IN (('staff_portal_shared',$1),('staff_management_shared',$2),('staff_catalogue_shared',$3))) AS applied,"
+          + " (SELECT CASE WHEN sha256<>$4 THEN 'invalid' WHEN rolled_back_at IS NULL THEN 'active'"
+          + " WHEN rollback_sha256=$5 THEN 'rolled_back' ELSE 'invalid' END FROM public.fitpod_staff_schema_history"
+          + " WHERE migration_id='staff_cafe_order_rbac') AS orders,"
+          + " (SELECT count(*)::int FROM public.permissions WHERE code IN ('cafe.orders.accept','cafe.orders.reject')) AS registered,"
+          + " (SELECT count(*)::int FROM public.permissions WHERE code IN ('cafe.orders.accept','cafe.orders.reject')"
+          + " AND module='cafe' AND is_active AND deactivated_at IS NULL AND is_operationally_assignable) AS usable,"
           + " staff_api,expanded_authorization,management_reads,expanded_writers FROM public.fitpod_staff_activation WHERE singleton",
-          [manifest.portal.sha256, manifest.management.sha256, manifest.catalogue.sha256]);
+          [manifest.portal.sha256, manifest.management.sha256, manifest.catalogue.sha256, manifest.cafeOrders.sha256, manifest.cafeOrdersRollback.sha256]);
         if (!state || state.database !== 'fitpod_db' || state.branch !== branch || !state.runtime
             || state.owner_member || state.bypass || state.applied !== 3 || !state.expanded_authorization || !check(state)) {
+          report('Check the three core migration hashes, target, runtime grants and activation flags.');
           return unavailable(res);
         }
+        // Only an intact baseline or a verified rollback can run without the order extension.
+        const ready = state.orders === 'active' && state.registered === 2 && state.usable === 2;
+        if (!ready) {
+          if ((state.orders !== null && state.orders !== 'rolled_back') || state.registered !== 0) {
+            report('Check the Cafe order migration checksum and permission registration for drift.');
+            return unavailable(res);
+          }
+          report('Cafe orders disabled. Verify the approved staff_cafe_order_rbac migration.');
+          res.locals.cafeOrdersUnavailable = true;
+        }
       } catch {
+        report('Check the restricted database connection, TLS and readiness query privileges.');
         return unavailable(res);
       } finally {
         db?.release();
@@ -73,7 +98,7 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
     ? createStaffManagementRoutes({ pool, origin: adminOrigin, shared: true, authorizeWrite })
     : null;
   app.use('/api/staff', gate(state => state.staff_api), createOperationalStaffRouter({
-    pool, origin: staffOrigin, shared: true, setup: management?.setup,
+    pool, origin: staffOrigin, shared: true, setup: management?.setup, cafeOrderOperations,
   }));
   if (management) {
     const readGate = gate(state => state.management_reads);

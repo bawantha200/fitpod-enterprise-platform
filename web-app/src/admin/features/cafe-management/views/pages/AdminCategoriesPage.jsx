@@ -23,8 +23,8 @@ export default function AdminCategoriesPage() {
     <section className="min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-white md:text-3xl">Categories</h1>
-          <p className={`${cafeTheme.muted} mt-1`}>Group menu items, for example Fresh Juices and Smoothies.</p>
+          <h1 className={cafeTheme.title}>Categories</h1>
+          <p className={`${cafeTheme.muted} mt-1`}>Group menu items, for example Smoothies and Bowls.</p>
         </div>
         <div className="flex gap-2">
           <button type="button" className={cafeTheme.buttonGhost} onClick={vm.reload} disabled={vm.isLoading}>

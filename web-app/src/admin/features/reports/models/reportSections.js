@@ -7,8 +7,8 @@
  * it, so both files always contain the same things.
  * ------------------------------------------------------------------
  */
-import { formatSortableDateTime } from './dateUtils';
-import { formatCurrency } from '../../../../shared/utils/cafeFormatters';
+import { formatSortableDateTime } from './dateUtils.js';
+import { formatCurrency } from '../../../../shared/utils/cafeFormatters.js';
 
 /** Long reports list only the latest orders (the CSV has every order). */
 export const MAX_DOCUMENT_ORDER_ROWS = 500;
@@ -83,7 +83,7 @@ export function describeReport(report) {
     },
     {
       key: 'source',
-      title: 'Mobile and walk-in orders',
+      title: 'Online and walk-in orders',
       description: 'All orders placed in this period.',
       kind: 'bars',
       color: 'green',
@@ -121,6 +121,7 @@ export function describeReport(report) {
       { label: 'Sales', value: formatCurrency(summary.sales), hint: 'Completed orders only' },
       { label: 'Orders placed', value: String(summary.ordersPlaced) },
       { label: 'Completed orders', value: String(summary.completedOrders) },
+      { label: 'Pending orders', value: String(summary.pendingOrders ?? 0) },
       { label: 'Average order value', value: formatCurrency(summary.averageOrderValue) },
       { label: 'Pending sales', value: formatCurrency(summary.pendingSales), hint: 'Orders still in progress' },
       { label: 'In progress', value: String(summary.inProgressOrders) },

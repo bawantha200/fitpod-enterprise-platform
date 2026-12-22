@@ -21,11 +21,19 @@ import {
   MAX_QUANTITY_PER_ITEM,
   ORDER_SOURCE,
   ORDER_STATUS,
+  PAYMENT_METHODS,
+  PAYMENT_STATUS,
   calculateOrderTotal,
   canTransition,
   getLastUpdated,
 } from '../../models/cafe/cafeOrder';
 import { findMenuItemById } from './cafeMenuService';
+import { DEMO_CUSTOMER } from '../../constants/demoCustomer.js';
+import { MIN_PICKUP_LEAD_MINUTES } from '../../constants/cafeSettings.js';
+import { isWithinCafeHours } from '../../models/cafe/pickupSlots.js';
+import cafeBookingService from './cafeBookingService';
+import cafePaymentService from './cafePaymentService';
+import cafeWalletService from './cafeWalletService';
 
 const FAKE_DELAY_MS = 300;
 
@@ -50,6 +58,21 @@ function applyStatus(order, newStatus, note = '') {
   }
   order.status = newStatus;
   order.statusHistory.push({ status: newStatus, at: new Date().toISOString(), note });
+}
+
+/** The next order number (one running number for walk-in and online orders). */
+const nextOrderNumber = () => orders.reduce((max, o) => Math.max(max, Number(o.orderNumber)), 1000) + 1;
+
+/**
+ * Marks a paid order as "refunded" RIGHT NOW, in the same step as its new
+ * status (so nobody can ever see "cancelled but still paid"), and returns
+ * how much must go back to the customer's wallet (0 if nothing). The money
+ * itself is moved by the caller straight afterwards.
+ */
+function markRefunded(order) {
+  if (order.paymentStatus !== PAYMENT_STATUS.PAID) return 0;
+  order.paymentStatus = PAYMENT_STATUS.REFUNDED;
+  return order.paymentMethod === PAYMENT_METHODS.WALLET ? order.total : 0;
 }
 
 const cafeOrderService = {
@@ -116,7 +139,7 @@ const cafeOrderService = {
     });
 
     const now = new Date().toISOString();
-    const nextNumber = orders.reduce((max, o) => Math.max(max, Number(o.orderNumber)), 1000) + 1;
+    const nextNumber = nextOrderNumber();
     const order = {
       id: `o${nextNumber}`,
       orderNumber: String(nextNumber),
@@ -137,6 +160,116 @@ const cafeOrderService = {
     return copy(order);
   },
 
+  /**
+   * A CUSTOMER places an order online (website or mobile app).
+   *   lines         - [{ menuItemId, quantity }] (prices are ignored on purpose)
+   *   pickupAt      - ISO date of the pickup time
+   *   paymentMethod - 'wallet' | 'online' (card)
+   *   note          - optional message for the kitchen
+   *   bookingId     - optional pod booking this order is linked to
+   * The service takes the prices from the menu, works out the total and takes
+   * the payment BEFORE the order is created. The order then appears in the
+   * staff "Incoming Orders" as "New".
+   */
+  async placeCustomerOrder({ lines, pickupAt, paymentMethod, note = '', bookingId = null }) {
+    await wait();
+
+    // 1. Check everything.
+    if (!Array.isArray(lines) || lines.length === 0) throw new Error('Your cart is empty.');
+    if (new Set(lines.map((l) => l.menuItemId)).size !== lines.length) throw new Error('Each item can only appear once in an order.');
+    if (!Object.values(PAYMENT_METHODS).includes(paymentMethod)) throw new Error('Choose how you want to pay.');
+    const cleanNote = (note ?? '').trim();
+    if (cleanNote.length > MAX_NOTE_LENGTH) throw new Error(`Your note can be at most ${MAX_NOTE_LENGTH} characters.`);
+
+    const items = lines.map(({ menuItemId, quantity }) => {
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY_PER_ITEM) {
+        throw new Error(`Each quantity must be a whole number from 1 to ${MAX_QUANTITY_PER_ITEM}.`);
+      }
+      const menuItem = findMenuItemById(menuItemId);
+      if (!menuItem) throw new Error('One of the items is no longer on the menu.');
+      if (!menuItem.isAvailable) throw new Error(`${menuItem.name} is currently unavailable. Please remove it from your cart.`);
+      return {
+        menuItemId,
+        name: menuItem.name,
+        unitPrice: menuItem.price,
+        categoryId: menuItem.categoryId,
+        emoji: menuItem.emoji ?? null,
+        imageUrl: menuItem.imageUrl ?? null,
+        quantity,
+      };
+    });
+
+    const now = new Date();
+    const pickup = new Date(pickupAt);
+    if (Number.isNaN(pickup.getTime())) throw new Error('Choose a pickup time.');
+    if (pickup.getTime() < now.getTime() + (MIN_PICKUP_LEAD_MINUTES - 1) * 60 * 1000) {
+      throw new Error('That pickup time is too soon or has passed. Please choose a later time.');
+    }
+    if (!isWithinCafeHours(pickup)) throw new Error('The cafe is closed at that time. Please choose another pickup time.');
+
+    if (bookingId && !(await cafeBookingService.findBooking(bookingId))) throw new Error('That pod booking could not be found.');
+
+    // 2. Take the payment (nothing is created if this fails).
+    const total = calculateOrderTotal(items);
+    if (paymentMethod === PAYMENT_METHODS.WALLET) await cafeWalletService.charge(total);
+    if (paymentMethod === PAYMENT_METHODS.ONLINE) await cafePaymentService.payOnline(total); // throws if declined or cancelled
+
+    // 3. Create the order.
+    const placedAt = now.toISOString();
+    const number = nextOrderNumber();
+    const order = {
+      id: `o${number}`,
+      orderNumber: String(number),
+      source: ORDER_SOURCE.MOBILE,
+      customerId: DEMO_CUSTOMER.id,
+      customerName: DEMO_CUSTOMER.fullName,
+      items,
+      notes: cleanNote,
+      total,
+      status: ORDER_STATUS.PENDING,
+      rejectionReason: '',
+      pickupAt: pickup.toISOString(),
+      bookingId,
+      paymentMethod,
+      paymentStatus: PAYMENT_STATUS.PAID, // the payment above worked, otherwise we would not be here
+      createdAt: placedAt,
+      statusHistory: [{ status: ORDER_STATUS.PENDING, at: placedAt, note: 'Order placed online' }],
+    };
+    orders.push(order);
+    return copy(order);
+  },
+
+  /** One of the logged-in customer's orders (the tracking page). */
+  async getCustomerOrder(orderId) {
+    await wait();
+    const order = orders.find((o) => o.id === orderId && o.customerId === DEMO_CUSTOMER.id);
+    if (!order) throw new Error('This order could not be found.');
+    return copy(order);
+  },
+
+  /** All of the logged-in customer's orders, newest first ("My orders"). */
+  async getCustomerOrders() {
+    await wait();
+    const mine = orders
+      .filter((o) => o.customerId === DEMO_CUSTOMER.id)
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    return copy(mine);
+  },
+
+  /** The customer cancels their order. Only allowed while the cafe has not accepted it. Paid orders are refunded. */
+  async cancelCustomerOrder(orderId) {
+    await wait();
+    const order = orders.find((o) => o.id === orderId && o.customerId === DEMO_CUSTOMER.id);
+    if (!order) throw new Error('This order could not be found.');
+    if (order.status !== ORDER_STATUS.PENDING) {
+      throw new Error('The cafe has already started on this order, so it can no longer be cancelled here. Please ask the cafe staff.');
+    }
+    applyStatus(order, ORDER_STATUS.CANCELLED, 'Cancelled by the customer');
+    const walletRefund = markRefunded(order); // status and payment change together
+    if (walletRefund > 0) await cafeWalletService.refund(walletRefund);
+    return copy(order);
+  },
+
   /** Staff accepts a new order. */
   async acceptOrder(orderId) {
     await wait();
@@ -153,6 +286,8 @@ const cafeOrderService = {
     const order = findOrder(orderId);
     applyStatus(order, ORDER_STATUS.REJECTED, cleanReason);
     order.rejectionReason = cleanReason;
+    const walletRefund = markRefunded(order); // a customer who already paid gets the money back
+    if (walletRefund > 0) await cafeWalletService.refund(walletRefund);
     return copy(order);
   },
 
@@ -167,6 +302,8 @@ const cafeOrderService = {
   /** For automated tests only: puts the fake data back to its start. */
   resetMockData() {
     orders = createMockOrders();
+    cafeWalletService.resetMockData();
+    cafePaymentService.resetMockData();
   },
 };
 

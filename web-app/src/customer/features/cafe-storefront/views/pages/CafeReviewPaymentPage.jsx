@@ -1,0 +1,107 @@
+/**
+ * CafeReviewPaymentPage.jsx  (View)
+ * ------------------------------------------------------------------
+ * Reviews and confirms a Module 04 order. Payment-method selection is
+ * passed as context; payment is handled separately.
+ * ------------------------------------------------------------------
+ */
+import { Navigate, useNavigate } from 'react-router-dom';
+import BackLink from '../components/BackLink';
+import useCafeReviewPaymentViewModel from '../../viewmodels/useCafeReviewPaymentViewModel';
+import { CAFE_ORDER_PATHS } from '../../constants/cafeCustomerConfig';
+import { PAYMENT_METHOD_LABELS } from '../../../../../shared/models/cafe/cafeOrder.js';
+import { formatPickup } from '../../../../../shared/utils/cafeTime.js';
+import { formatCurrency } from '../../../../../shared/utils/cafeFormatters.js';
+
+/** One "label ..... value" row of the details card. */
+function DetailRow({ label, value, valueClass = '' }) {
+  return (
+    <div className="flex items-start justify-between py-1.5 text-sm">
+      <dt className="text-[#a0a0a0]">{label}</dt>
+      <dd className={`ml-4 flex-1 text-right font-semibold ${valueClass}`}>{value}</dd>
+    </div>
+  );
+}
+
+export default function CafeReviewPaymentPage() {
+  const navigate = useNavigate();
+  const vm = useCafeReviewPaymentViewModel();
+
+  // Opened without the choices from the cart (for example after a reload): go back to the cart.
+  if (!vm.hasDraft || vm.lines.length === 0) return <Navigate to={CAFE_ORDER_PATHS.cart} replace />;
+
+  const handleConfirm = async () => {
+    const order = await vm.confirmOrder();
+    if (order) navigate(CAFE_ORDER_PATHS.success(order.id), { replace: true });
+  };
+
+  return (
+    <section className="mx-auto max-w-xl">
+      <BackLink to={CAFE_ORDER_PATHS.cart}>Back to cart</BackLink>
+      <h1 className="text-3xl font-extrabold tracking-tight">Review order</h1>
+      <p className="mb-6 mt-2 text-sm text-[#a0a0a0]">Confirm your order details. Payment is handled separately.</p>
+
+      {/* Amount */}
+      <div className="rounded-[24px] bg-[#b6ff00] p-6 text-black">
+        <p className="text-xs font-extrabold tracking-[2px] text-black/60">ESTIMATED ORDER TOTAL</p>
+        <p className="mt-4 text-[38px] font-extrabold leading-none">{formatCurrency(vm.total)}</p>
+        <p className="mt-2 text-xs font-medium text-black/60">
+          {vm.itemCount} {vm.itemCount === 1 ? 'item' : 'items'} · FitPod Cafe
+        </p>
+      </div>
+
+      {/* Details */}
+      <div className="mt-6 rounded-[22px] border border-[#292929] bg-[#111111] p-5">
+        <h2 className="mb-4 text-lg font-bold">Order details</h2>
+
+        <ul>
+          {vm.lines.map((line) => (
+            <li key={line.menuItemId} className="flex items-center justify-between py-1.5 text-sm">
+              <span className="mr-3 flex-1 text-[#a0a0a0]">
+                {line.quantity} × {line.name}
+              </span>
+              <span className="font-semibold">{formatCurrency(line.unitPrice * line.quantity)}</span>
+            </li>
+          ))}
+        </ul>
+
+        <div className="my-4 h-px bg-[#292929]" />
+
+        <dl>
+          <DetailRow label="Pickup" value={vm.pickupAt ? formatPickup(vm.pickupAt) : '-'} />
+          <DetailRow label="Payment method" value={PAYMENT_METHOD_LABELS[vm.paymentMethod] ?? '-'} />
+          {vm.note.trim() !== '' && <DetailRow label="Note" value={vm.note.trim()} />}
+        </dl>
+
+        <div className="my-4 h-px bg-[#292929]" />
+
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-bold">Estimated total</span>
+          <span className="text-base font-extrabold text-[#b6ff00]">{formatCurrency(vm.total)}</span>
+        </div>
+      </div>
+
+      {/* Problems and notices */}
+      {vm.error !== '' && (
+        <div className="mt-5">
+          <p role="alert" className="text-sm text-[#ff6b6b]">
+            {vm.error}
+          </p>
+          <button type="button" onClick={() => navigate(CAFE_ORDER_PATHS.cart)} className="mt-3 h-11 w-full rounded-lg border border-[#303030] text-xs font-bold">
+            Back to cart
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={handleConfirm}
+        disabled={!vm.canConfirm}
+        aria-label={vm.isSubmitting ? 'Submitting order' : 'Confirm order'}
+        className="mt-8 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#b6ff00] py-4 text-base font-extrabold text-black transition hover:bg-[#c8ff3d] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b6ff00]"
+      >
+        {vm.isSubmitting ? 'Submitting...' : 'Confirm order'}
+      </button>
+      <p className="mt-3 text-center text-[11px] text-[#777777]">Your order will be created as pending. No payment is taken here.</p>
+    </section>
+  );
+}

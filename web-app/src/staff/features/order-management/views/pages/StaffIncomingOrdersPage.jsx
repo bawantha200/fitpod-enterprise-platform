@@ -90,6 +90,7 @@ export default function StaffIncomingOrdersPage() {
                 onAccept={vm.available ? vm.acceptOrder : undefined}
                 onReject={vm.available ? vm.startReject : undefined}
                 onAdvance={vm.available ? vm.advanceOrder : undefined}
+                canAdvance={vm.canAdvanceOrder}
                 onViewDetails={vm.openDetails}
               />
             ))}
@@ -97,7 +98,7 @@ export default function StaffIncomingOrdersPage() {
         )}
       </div>
 
-      {vm.selectedOrder && <OrderDetailsPanel order={vm.selectedOrder} onClose={vm.closeDetails} />}
+      {vm.hasSelectedOrder && <OrderDetailsPanel order={vm.selectedOrder} onClose={vm.closeDetails} isLoading={vm.detailsLoading} error={vm.detailsError} onRetry={vm.reloadDetails} />}
       {vm.rejectingOrder && (
         <RejectOrderDialog
           order={vm.rejectingOrder}

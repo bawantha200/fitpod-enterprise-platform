@@ -1,7 +1,7 @@
 /**
  * CafeOrderSuccessScreen.js  (View)
  * ------------------------------------------------------------------
- * Shown after an order was paid for: a tick, a
+ * Shown after the backend creates a pending order: a tick, a
  * receipt, and two buttons - track the order, or go back to the menu.
  * It receives the new order from the review screen (route.params.order).
  * Styled like the wallet "Wallet topped up" screen. The Android back
@@ -16,8 +16,7 @@ import { Check } from 'lucide-react-native';
 
 import Text from '../components/AppText';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
-import { DEV_PAYMENT_SIMULATION } from '../../constants/cafeConfig';
-import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../models/cafeOrder';
+import { PAYMENT_METHOD_LABELS } from '../../models/cafeOrder';
 import { formatPickup } from '../../models/cafeTime';
 
 const ReceiptRow = ({ label, value, valueColor = COLORS.WHITE }) => (
@@ -28,6 +27,11 @@ const ReceiptRow = ({ label, value, valueColor = COLORS.WHITE }) => (
     </Text>
   </View>
 );
+
+const STATUS_LABELS = {
+  pending: 'Received', accepted: 'Accepted', preparing: 'Preparing', ready: 'Ready',
+  completed: 'Completed', rejected: 'Rejected', cancelled: 'Cancelled',
+};
 
 const CafeOrderSuccessScreen = ({ navigation, route }) => {
   const order = route?.params?.order;
@@ -44,7 +48,7 @@ const CafeOrderSuccessScreen = ({ navigation, route }) => {
     });
   };
 
-  // Android back button -> menu (not back into the payment)
+  // Android back button -> menu (not back to the submitted order form)
   useFocusEffect(
     useCallback(() => {
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -83,15 +87,15 @@ const CafeOrderSuccessScreen = ({ navigation, route }) => {
         </View>
 
         <Text className="text-center text-[28px] font-extrabold text-white" accessibilityRole="header">
-          Payment successful!
+          Order received
         </Text>
         <Text className="mt-3 text-center text-sm text-[#A0A0A0]">
-          Your order is with the FitPod Cafe now.
+          Your order has been received. Payment is handled separately.
         </Text>
 
         {/* Receipt */}
         <View className="mt-9 w-full rounded-[24px] border border-[#292929] bg-[#111111] p-6">
-          <Text className="text-center text-xs font-extrabold tracking-[2px] text-[#A0A0A0]">AMOUNT PAID</Text>
+          <Text className="text-center text-xs font-extrabold tracking-[2px] text-[#A0A0A0]">ORDER TOTAL</Text>
           <Text className="mt-4 text-center text-[36px] font-extrabold" style={{ color: COLORS.GREEN }}>
             {formatPrice(order.total)}
           </Text>
@@ -99,9 +103,9 @@ const CafeOrderSuccessScreen = ({ navigation, route }) => {
           <View className="my-6 h-px bg-[#292929]" />
 
           <ReceiptRow label="Order" value={order.orderNumber} />
-          <ReceiptRow label="Payment" value={PAYMENT_METHOD_LABELS[order.paymentMethod]} />
-          <ReceiptRow label="Status" value="Successful" valueColor={COLORS.GREEN} />
-          <ReceiptRow label="Pickup" value={formatPickup(order.pickupAt)} />
+          <ReceiptRow label="Selected payment method" value={PAYMENT_METHOD_LABELS[order.paymentMethod] || order.paymentMethod || 'Not selected'} />
+          <ReceiptRow label="Order status" value={STATUS_LABELS[order.status] || order.status} valueColor={COLORS.GREEN} />
+          {order.pickupAt && <ReceiptRow label="Pickup" value={formatPickup(order.pickupAt)} />}
         </View>
       </ScrollView>
 
@@ -113,9 +117,6 @@ const CafeOrderSuccessScreen = ({ navigation, route }) => {
         <TouchableOpacity className="mt-3 items-center justify-center rounded-2xl border border-[#303030] py-4" onPress={goToMenu} activeOpacity={0.85} accessibilityRole="button">
           <Text className="text-base font-bold text-white">Back to menu</Text>
         </TouchableOpacity>
-        {DEV_PAYMENT_SIMULATION && order.paymentMethod === PAYMENT_METHODS.ONLINE && (
-          <Text className="mt-3 text-center text-[11px] text-[#777777]">Demo receipt · For interaction preview only</Text>
-        )}
       </View>
     </SafeAreaView>
   );

@@ -28,7 +28,15 @@ function hasFields(body, ...fields) {
     && Object.keys(body).length === fields.length && fields.every(field => Object.hasOwn(body, field));
 }
 
-function createOperationalStaffRouter({ pool, origin, setup, shared = false }) {
+const statusPermission = Object.freeze({
+  accepted: 'cafe.orders.accept',
+  rejected: 'cafe.orders.reject',
+  preparing: 'cafe.orders.prepare',
+  ready: 'cafe.orders.mark_ready',
+  completed: 'cafe.orders.complete',
+});
+
+function createOperationalStaffRouter({ pool, origin, setup, shared = false, cafeOrderOperations }) {
   const parsed = new URL(origin);
   if (origin !== parsed.origin || (shared ? parsed.protocol !== 'https:'
     : process.env.NODE_ENV === 'production' || parsed.hostname !== 'localhost')) {
@@ -55,6 +63,9 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false }) {
     if (authenticated && !token) return error(res, 401);
     try {
       const result = await work(req, token);
+      if (res.locals.cafeOrdersUnavailable && Array.isArray(result.data?.permissions)) {
+        result.data.permissions = result.data.permissions.filter(code => !code.startsWith('cafe.orders.'));
+      }
       if (result.token) res.cookie(cookie, result.token, { ...cookieOptions, maxAge: 12 * 60 * 60 * 1000 });
       if (result.status === 204) {
         res.clearCookie(cookie, cookieOptions);
@@ -65,6 +76,60 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false }) {
       return error(res, 503);
     }
   };
+
+  if (cafeOrderOperations) {
+    const { controller, validators, validateRequest } = cafeOrderOperations;
+    if (!controller || !validators || typeof validateRequest !== 'function') {
+      throw new TypeError('Café order operations require controllers, validators, and validateRequest.');
+    }
+
+    router.use('/cafe/orders', (_req, res, next) => res.locals.cafeOrdersUnavailable ? error(res, 503) : next());
+    const authorizeCafeOrder = (permissionForRequest) => async (req, res, next) => {
+      const token = tokenFromRequest(req);
+      if (!token) return error(res, 401);
+      const permission = typeof permissionForRequest === 'function'
+        ? permissionForRequest(req)
+        : permissionForRequest;
+      try {
+        const access = await service.authorizeCafeOrder(token, permission);
+        if (access.status !== 200) return error(res, access.status);
+        req.user = access.data;
+        return next();
+      } catch {
+        return error(res, 503);
+      }
+    };
+
+    const runCafeController = (handler) => async (req, res) => {
+      const sendFailure = (failure) => {
+        const status = [400, 403, 404, 409].includes(failure?.statusCode) ? failure.statusCode : 503;
+        return res.status(status).json({
+          success: false,
+          message: status === 503 ? messages[503] : failure.message,
+        });
+      };
+      try {
+        await handler(req, res, sendFailure);
+      } catch (failure) {
+        return sendFailure(failure);
+      }
+    };
+
+    router.get('/cafe/orders',
+      authorizeCafeOrder('cafe.orders.read'),
+      validators.staffListValidators, validateRequest, runCafeController(controller.listStaffOrders));
+    router.get('/cafe/orders/:orderId',
+      authorizeCafeOrder('cafe.orders.read'),
+      validators.orderIdValidator, validateRequest, runCafeController(controller.getStaffOrder));
+    router.post('/cafe/orders/walk-in',
+      authorizeCafeOrder('cafe.orders.create_walk_in'),
+      json, validators.walkInOrderValidators, validateRequest, runCafeController(controller.createWalkInOrder));
+    router.patch('/cafe/orders/:orderId/status',
+      authorizeCafeOrder(undefined),
+      json, validators.updateStatusValidators, validateRequest,
+      authorizeCafeOrder((req) => statusPermission[req.body.status] ?? null),
+      runCafeController(controller.updateStaffStatus));
+  }
 
   router.post('/auth/login', rateLimit({ windowMs: 60_000, limit: 12, handler: (_req, res) => error(res, 429) }), json,
     handle((req, token) => {

@@ -47,7 +47,7 @@ export default function RolesPermissionsPage() {
 
   function open(next) {
     setError('');
-    setPermissions(role?.permissions ?? []);
+    setPermissions(next === 'edit' ? role.permissions : []);
     setMode(next);
   }
 
@@ -60,8 +60,15 @@ export default function RolesPermissionsPage() {
       if (mode === 'deactivate') {
         await api('/roles/' + selected + '/deactivate',{method:'POST',data:{version:role.version,reason:data.get('reason')}});
       } else {
-        const payload = { name:data.get('name'),description:data.get('description'),
-          permissions:permissions.filter(code => catalogue.data.some(item => item.code === code && item.assignable)) };
+        const payload = { name:data.get('name'),description:data.get('description') };
+        const changed = mode === 'create' || permissions.length !== role.permissions.length
+          || permissions.some(code => !role.permissions.includes(code));
+        if (changed) {
+          if (permissions.some(code => !catalogue.data.some(item => item.code === code && item.assignable))) {
+            throw new Error('This role has permissions outside the editable catalogue. Reload and review its grants.');
+          }
+          payload.permissions = permissions;
+        }
         if (mode === 'create') {
           const created = await api('/roles',{method:'POST',data:{...payload,code:data.get('code')}});
           setSelected(created.id);

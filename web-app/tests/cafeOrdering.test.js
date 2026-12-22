@@ -4,29 +4,31 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createRoutesFromElements, matchRoutes, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { createServer } from 'vite';
-import { changeCartQuantity } from '../src/customer/features/cafe-storefront/models/cart.js';
+import { addToLines, changeLineQuantity } from '../src/customer/features/cafe-storefront/models/cafeCart.js';
 import { MAX_QUANTITY_PER_ITEM } from '../src/shared/models/cafeOrderLimits.js';
 import { staffFeatures } from '../src/staff/staffMenu.js';
 
 test('cart quantities stay within the order limit and reaching zero removes the line', () => {
   const item = { id: 'smoothie', isAvailable: true, price: 650 };
   const empty = [];
-  const full = changeCartQuantity(empty, item, MAX_QUANTITY_PER_ITEM + 1);
+  const full = addToLines(empty, item, MAX_QUANTITY_PER_ITEM + 1);
   assert.deepEqual(empty, []);
-  assert.deepEqual(full, [{ item, quantity: MAX_QUANTITY_PER_ITEM }]);
-  assert.equal(changeCartQuantity(full, item, 1), full);
-  const reduced = changeCartQuantity(full, item, -1);
-  assert.deepEqual(reduced, [{ item, quantity: MAX_QUANTITY_PER_ITEM - 1 }]);
-  assert.deepEqual(changeCartQuantity(reduced, item, -MAX_QUANTITY_PER_ITEM), []);
+  const line = { menuItemId: item.id, name: item.name, unitPrice: item.price, categoryId: undefined,
+    emoji: null, imageUrl: null, description: '', sizeMl: undefined };
+  assert.deepEqual(full, [{ ...line, quantity: MAX_QUANTITY_PER_ITEM }]);
+  assert.equal(changeLineQuantity(full, item.id, 1), full);
+  const reduced = changeLineQuantity(full, item.id, -1);
+  assert.deepEqual(reduced, [{ ...line, quantity: MAX_QUANTITY_PER_ITEM - 1 }]);
+  assert.deepEqual(changeLineQuantity(reduced, item.id, -MAX_QUANTITY_PER_ITEM), []);
 });
 
 test('cart blocks unavailable items and invalid quantities', () => {
   const empty = [];
   const unavailable = { id: 'iced-tea', isAvailable: false, price: 500 };
-  assert.equal(changeCartQuantity(empty, unavailable, 1), empty);
-  assert.equal(changeCartQuantity(empty, { ...unavailable, isAvailable: true }, 1.5), empty);
-  const existing = [{ item: unavailable, quantity: 1 }];
-  assert.deepEqual(changeCartQuantity(existing, unavailable, -1), []);
+  assert.equal(addToLines(empty, unavailable, 1), empty);
+  assert.equal(addToLines(empty, { ...unavailable, isAvailable: true }, 1.5), empty);
+  const existing = [{ menuItemId: unavailable.id, quantity: 1 }];
+  assert.deepEqual(changeLineQuantity(existing, unavailable.id, -1), []);
 });
 
 test('the real route table preserves wallet precedence and separates Staff, Admin and Inventory boundaries', async (t) => {
@@ -35,8 +37,12 @@ test('the real route table preserves wallet precedence and separates Staff, Admi
   const { getAppRouteElements } = await vite.ssrLoadModule('/src/routing/routeElements.jsx');
   const routes = createRoutesFromElements(getAppRouteElements());
   const elements = (url) => matchRoutes(routes, url).flatMap(({ route }) => route.element ? [route.element.type.name] : []);
-  assert.deepEqual(elements('/wallet'), ['CustomerLayout', 'CustomerWebsiteContentBoundary', 'WalletPage']);
-  assert.deepEqual(elements('/cafe-order/cart'), ['CustomerLayout', 'CustomerWebsiteContentBoundary', 'CafeCustomerRoutes']);
+  assert.deepEqual(elements('/wallet'), ['CustomerLayout', 'WalletPage']);
+  assert.deepEqual(elements('/customer/bookings'), ['CustomerLayout', 'BookingsPage']);
+  assert.deepEqual(elements('/customer/bookings/example'), ['CustomerLayout', 'BookingsPage']);
+  assert.deepEqual(elements('/customer/home'), ['CustomerLayout', 'CustomerHome']);
+  assert.deepEqual(elements('/'), ['WebsiteLayout', 'CustomerWebsiteContentBoundary', 'HomePage']);
+  assert.deepEqual(elements('/cafe-order/cart'), ['WebsiteLayout', 'CustomerWebsiteContentBoundary', 'CafeCustomerRoutes']);
   assert.deepEqual(elements('/cafe-portal/staff/orders'), ['StaffRedirect']);
   assert.deepEqual(elements('/cafe-portal/admin/menu'), ['AdminSessionProvider', 'RequireAdminSession', 'LegacyCafeAdminRedirect']);
   assert.deepEqual(elements('/admin/bookings'), ['AdminSessionProvider', 'RequireAdminSession', 'AdminLayout', 'BookingManagementPage']);

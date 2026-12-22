@@ -8,7 +8,6 @@
     "test:track-b42": "node --require ./test/trackBIsolation.cjs ./test/trackB42.test.cjs",
     "start:track-b42": "node ./qualification/google/serve.cjs",
     "dev": "nodemon src/server.js --local-development",
-    "admin:setup-key": "node src/config/localAdminSigningKey.js",
     "start": "node src/server.js"
   },
   "keywords": [],

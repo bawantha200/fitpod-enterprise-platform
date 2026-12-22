@@ -1,7 +1,8 @@
+import { bookingFixture, checkCustomerBookings } from './fixtures/customerBookings.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { writeFile, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -69,6 +70,9 @@ async function mockApi(req, res, next) {
   calls.push({ path, method: req.method, authorization: req.headers.authorization, body: Buffer.concat(chunks).toString() });
   let status = 404;
   let data;
+  if (path.startsWith('/api/bookings/') || path.startsWith('/api/group-bookings/')) {
+    return bookingFixture(req, res, path);
+  }
   if (path === '/api/admin/auth/login') {
     status = loginStatus;
     data = { accessToken: token, tokenType: 'Bearer', expiresIn: 900, user };
@@ -94,7 +98,7 @@ async function mockApi(req, res, next) {
     data = menuItems;
   } else if (path === '/api/auth/login' && req.method === 'POST') {
     status = 200;
-    data = { token: 'customer-wallet-fixture', user: { name: 'Fixture Customer', role: 'customer' } };
+    data = { token: 'customer-wallet-fixture', user: { name: 'Fixture Customer', userType: 'CUSTOMER' } };
   } else if (path === '/api/wallet' && req.headers.authorization === 'Bearer customer-wallet-fixture') {
     status = 200;
     data = { balance: 3500 };
@@ -337,7 +341,7 @@ try {
         label.textContent.includes(choice)).querySelector('input[type=checkbox]').click();
       form.requestSubmit();
     })()`);
-    const grants = ['cafe.categories.read','cafe.menu.read','cafe.menu.set_availability','inventory.stock.read'];
+    const grants = ['cafe.categories.read','cafe.menu.read','cafe.menu.set_availability','inventory.stock.read','cafe.orders.accept','cafe.orders.reject'];
     await navigate('/admin/roles');
     await waitForText('Sign In to Admin Portal');
     await submit(evaluate, staffFixture.emails.admin, staffFixture.password);
@@ -391,6 +395,13 @@ try {
     await waitForText('Edit role and grants');
     await clickText('Edit role and grants');
     await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] form"))'), 'Role edit form did not open');
+    await form({ description: 'Metadata only' });
+    await waitFor(() => evaluate('!document.querySelector("dialog[open] form") && document.querySelector("dialog")?.innerText.includes("Metadata only")'), 'Metadata update did not finish');
+    await clickText('Edit role and grants');
+    await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] form"))'), 'Role edit form did not reopen');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog form label')].filter(label =>
+      label.querySelector('input[type=checkbox]:checked')).map(label =>
+      ${JSON.stringify(grants)}.find(code => label.textContent.includes(code))).sort()`), [...grants].sort());
     await form({},grants.slice(0,3));
     await waitFor(() => evaluate('!document.querySelector("dialog[open] form") && [...document.querySelectorAll("dialog button")].some(button => button.textContent === "Edit role and grants")'), 'Role update did not finish');
     await staffPage('location.reload(); true');
@@ -792,6 +803,10 @@ try {
     assert.ok(!JSON.stringify(diagnostics).includes(password));
     console.log('Chrome + disposable PostgreSQL verification passed at ' + widths.join(', ') + 'px for login, Booking and session warning.');
   } else {
+  if (staffFixture && process.argv.includes('--staff-only')) {
+    await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+    await checkStaff();
+  } else {
   await navigate('/admin/users/nested');
   await waitForText('Sign In to Admin Portal');
   assert.equal(await evaluate('location.pathname'), '/admin/login');
@@ -876,7 +891,7 @@ try {
   await waitForText('Your cart is empty');
 
   await navigate('/login');
-  await waitForText('Sign in to view your wallet');
+  await waitForText('Sign in to access your customer portal');
   await evaluate(`(() => {
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     for (const [id, value] of [['login-email', 'customer@example.invalid'], ['login-password', 'customer fixture']]) {
@@ -886,14 +901,63 @@ try {
     }
     document.querySelector('form').requestSubmit();
   })()`);
+  await waitForText('Welcome back, Fixture');
+  await waitForText('3,500');
+  await assertWidths();
+  await evaluate('document.querySelector("a[href=\\"/wallet\\"]").click()');
   await waitForText('Your wallet');
   await waitForText('3,500');
   await waitForText('Transaction history');
+  await assertWidths();
 
+  // Check the phone presentation itself in addition to document width.
+  async function phoneCheck(view) {
+    for (const width of [320, 360, 375, 390, 414, 430]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: true });
+      await waitFor(() => evaluate('Boolean(document.querySelector(".phone-tabs"))'), 'Missing mobile navigation');
+      assert.deepEqual(await evaluate('Array.from(document.querySelector(".phone-tabs").children, node => node.ariaLabel || node.textContent)'),
+        ['Home', 'Bookings', 'Create booking', 'Cafe', 'Profile']);
+      assert.equal(await evaluate('document.documentElement.scrollWidth'), width);
+      assert.equal(await evaluate('document.querySelector(".phone-tabs").getBoundingClientRect().bottom'), 844);
+      assert.equal(await evaluate('document.querySelector(".cp-bar") === null'), true);
+      if (process.env.FITPOD_CUSTOMER_EVIDENCE && width === 390) {
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        await writeFile(join(process.env.FITPOD_CUSTOMER_EVIDENCE, view + '-fixture.png'), Buffer.from(data, 'base64'));
+      }
+    }
+  }
+  await phoneCheck('wallet');
+  await evaluate('document.querySelector(".phone-add").click()');
+  await waitForText('Continue to review');
+  await evaluate('document.querySelector(".money-sheet section > button").click()');
+  await waitForText('Confirm payment');
+  await evaluate('document.querySelector("[aria-label=\\"Close review\\"]").click()');
+  await waitFor(() => evaluate('Boolean(document.querySelector(".money-sheet[open]"))'), 'Missing amount sheet');
+  await evaluate('document.querySelector(".money-sheet").close()');
+  await evaluate('document.querySelector(".phone-tabs a").click()');
+  await waitForText('Book Your Pod');
+  await phoneCheck('home');
+  await evaluate('document.querySelector(".phone-date").click()');
+  await waitFor(() => evaluate('Boolean(document.querySelector(".phone-calendar"))'), 'Missing inline calendar');
+  await evaluate('document.querySelector(".phone-calendar [aria-current]").click()');
+  assert.equal(await evaluate('document.querySelector(".phone-calendar")'), null);
+  await evaluate('document.querySelector(".phone-roller [aria-selected=true]").nextElementSibling.click()');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await waitForText('Quick booking');
+  assert.equal(await evaluate('document.querySelector("select[aria-label=Minutes]").value'), '15');
+
+  await checkCustomerBookings({ send, evaluate, waitFor, waitForText, navigate, calls });
+
+  await checkStaff();
+  await checkUnifiedAdmin();
+  }
+
+  async function checkStaff() {
   const staffNav = () => evaluate(`Array.from(document.querySelectorAll('nav[aria-label="Staff navigation"] a'), link => link.getAttribute('href'))`);
   async function staffLogin(path, name) {
     await navigate(path);
     await waitForText('Staff Portal sign-in');
+    await waitFor(() => evaluate('Boolean(document.getElementById("staff-password"))'), 'Staff login form unavailable');
     assert.equal(await evaluate('document.querySelector("main section img + span").textContent'), '.FitPod');
     assert.equal(await evaluate('Boolean(document.querySelector("#staff-preview-scenario"))'), false);
     assert.equal(await evaluate('document.querySelector("[name=password]").type'), 'password');
@@ -918,6 +982,7 @@ try {
     await waitForText('Staff access denied');
     await clickText('Logout');
     await waitForText('Staff Portal sign-in');
+    await waitFor(() => evaluate('Boolean(document.getElementById("staff-password"))'), 'Staff sign-out did not finish');
 
     verificationStage = 'checking Staff combined grants and menu availability';
     await staffLogin('/cafe-portal/staff/walk-in?source=legacy#menu', 'combined');
@@ -974,6 +1039,7 @@ try {
     await clickText('Logout');
     await waitForText('Staff Portal sign-in');
     await waitFor(() => peer('document.body?.innerText.includes("Staff Portal sign-in")'), 'Staff logout did not propagate');
+    await waitFor(() => evaluate('Boolean(document.getElementById("staff-password"))'), 'Staff sign-out did not finish');
     await send('Target.closeTarget', { targetId });
     await staffLogin('/staff/dashboard', 'empty');
     await waitForText('No operational access');
@@ -987,6 +1053,9 @@ try {
     assert.equal(await evaluate('document.querySelector("main section img + span").textContent'), '.FitPod');
     assert.equal(await evaluate('Boolean(document.querySelector("#staff-preview-scenario"))'), false);
   }
+  }
+
+  async function checkUnifiedAdmin() {
   verificationStage = 'checking unified Admin routes and sidebar';
   await navigate('/admin/orders');
   await waitForText('Sign In to Admin Portal');
@@ -1250,6 +1319,7 @@ try {
   await waitForText('Sign In to Admin Portal');
   assert.equal(calls.filter(call => call.path === '/api/admin/auth/logout').length, logoutsBeforeRail + 1);
   console.log('Mocked Chrome verification passed for Admin workspaces, Booking, Customer, Café and Inventory routes at ' + widths.join(', ') + 'px.');
+  }
   }
 } catch (error) {
   verificationError = error;

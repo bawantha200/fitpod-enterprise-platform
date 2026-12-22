@@ -11,18 +11,19 @@
  * ------------------------------------------------------------------
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import cafeMenuService from '../../../../shared/services/cafe/cafeMenuService';
-import cafeReportService from '../services/cafeReportService';
-import { PERIOD_TYPES, resolvePeriod } from '../models/cafeReport';
-import { ORDER_SOURCE_FILTERS } from '../../../../shared/models/cafe/cafeOrderFilters';
-import { addDays, parseDateInput, toDateInputValue } from '../models/dateUtils';
-import { exportReportCsv } from '../services/reportCsv';
-import { exportReportPdf } from '../services/reportPdf';
-import { exportReportDocx } from '../services/reportDocx';
+import useCafeAdminApi from '../../cafe-management/viewmodels/useCafeAdminApi.js';
+import { PERIOD_TYPES, resolvePeriod } from '../models/cafeReport.js';
+import { ORDER_SOURCE_FILTERS } from '../../../../shared/models/cafe/cafeOrderFilters.js';
+import { addDays, parseDateInput, toDateInputValue } from '../models/dateUtils.js';
+import { exportReportCsv } from '../services/reportCsv.js';
+import { exportReportPdf } from '../services/reportPdf.js';
+import { exportReportDocx } from '../services/reportDocx.js';
 
 export const ALL_CATEGORIES = 'all';
 
 export default function useReportsViewModel() {
+  const api = useCafeAdminApi();
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   // "Today" is fixed when the page opens.
   const [today] = useState(() => new Date());
 
@@ -48,8 +49,7 @@ export default function useReportsViewModel() {
   // The category list for the filter drop-down.
   useEffect(() => {
     let cancelled = false;
-    cafeMenuService
-      .getCategories()
+    api.getCategories()
       .then((data) => {
         if (!cancelled) setCategories(data);
       })
@@ -59,7 +59,7 @@ export default function useReportsViewModel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [api]);
 
   // The exact period (or an error message such as "end before start").
   const period = useMemo(
@@ -74,15 +74,16 @@ export default function useReportsViewModel() {
     return {
       period,
       filters: { categoryId: categoryId === ALL_CATEGORIES ? null : categoryId, source: sourceFilter.source },
+      timeZone,
     };
-  }, [period, categoryId, sourceKey]);
+  }, [period, categoryId, sourceKey, timeZone]);
   const requestKey = request ? `${JSON.stringify(request)}#${reloadCount}` : null;
 
   // Load the report whenever the request changes.
   useEffect(() => {
     if (!request) return undefined;
     let cancelled = false; // ignore an old answer if the admin already changed the filters
-    cafeReportService
+    api
       .getReport(request)
       .then((report) => {
         if (!cancelled) setLoaded({ key: requestKey, report, error: '' });
@@ -93,7 +94,7 @@ export default function useReportsViewModel() {
     return () => {
       cancelled = true;
     };
-  }, [request, requestKey]);
+  }, [api, request, requestKey]);
 
   const isCurrent = requestKey !== null && loaded.key === requestKey;
   const isLoading = requestKey !== null && !isCurrent;
