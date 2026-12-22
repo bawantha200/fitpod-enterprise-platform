@@ -54,7 +54,7 @@ test('the real route table preserves wallet precedence and separates Staff, Admi
   assert.deepEqual(elements('/staff/login'), ['StaffSessionProvider', 'StaffLoginPage']);
   const headings = [
     'Café Overview', 'Menu &amp; Availability', 'Live Orders', 'Point of Sale (POS)', 'Order History', 'Café Reports',
-    'Know what&#x27;s on the shelf.', 'Raw materials', 'Recipes', 'Purchases', 'Stock &amp; movements', 'Wastage', 'Alerts &amp; expiry', 'Inventory Reports',
+    'Inventory overview', 'Raw materials', 'Recipes', 'Purchases', 'Stock &amp; movements', 'Wastage', 'Stock alerts', 'Inventory Reports',
   ];
   const sessionProvider = matchRoutes(routes, '/staff/login')[0].route.element;
   for (const feature of staffFeatures) {

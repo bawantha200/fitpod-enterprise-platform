@@ -1,48 +1,47 @@
 import { useMemo } from 'react';
 import useInventory from './useInventory';
-import { useProfitAnalysis } from './useProfitAnalysis';
-import { daysUntil, dayOffset, fmtDateFull, fmtNum, stockState } from '../models/inventoryHelpers';
+import { fmtDateFull, fmtNum, stockState } from '../models/inventoryHelpers';
 
 export const REPORT_TYPES = [
   { key: 'stock', label: 'Stock summary', dated: false },
   { key: 'purchases', label: 'Purchases', dated: true },
   { key: 'wastage', label: 'Wastage', dated: true },
   { key: 'movements', label: 'Stock movements', dated: true },
-  { key: 'profit', label: 'Profit by item', dated: true },
+  { key: 'consumption', label: 'Ingredient consumption', dated: true },
+  { key: 'low', label: 'Low stock', dated: false },
 ];
 
 const STATE_LABEL = { out: 'Out of stock', low: 'Low', ok: 'In stock' };
 
 // Builds columns + rows for the selected report. Rows are plain strings so the
 // on-screen table and the CSV export always match.
-export default function useReports(type, days) {
+export default function useReports(type, from, to, materialId) {
   const inv = useInventory();
-  const profit = useProfitAnalysis(days);
   const { materials, purchases, wastage, movements } = inv;
 
   return useMemo(() => {
-    const from = dayOffset(-(days - 1));
+    const matches = id => !materialId || id === materialId;
+    const included = row => row.date >= from && row.date <= to;
     const name = (id) => materials.find((m) => m.id === id)?.name ?? 'Unknown';
     const unit = (id) => materials.find((m) => m.id === id)?.unit ?? '';
 
-    if (type === 'stock') {
-      const rows = materials.filter((m) => m.active).map((m) => ({
+    if (type === 'stock' || type === 'low') {
+      const rows = materials.filter((m) => m.active && matches(m.id) && (type !== 'low' || stockState(m) !== 'ok')).map((m) => ({
         code: m.code, name: m.name, category: m.category,
         stock: `${fmtNum(m.stock)} ${m.unit}`, min: `${fmtNum(m.minStock)} ${m.unit}`,
         value: Math.round(m.stock * m.unitCost), status: STATE_LABEL[stockState(m)],
-        expiry: m.expiry ? `${fmtDateFull(m.expiry)} (${daysUntil(m.expiry)}d)` : '—',
       }));
       return {
         columns: [
           { key: 'code', header: 'Code' }, { key: 'name', header: 'Material' }, { key: 'category', header: 'Category' },
           { key: 'stock', header: 'In stock' }, { key: 'min', header: 'Minimum' }, { key: 'value', header: 'Stock value (LKR)' },
-          { key: 'status', header: 'Status' }, { key: 'expiry', header: 'Expiry' },
+          { key: 'status', header: 'Status' },
         ],
         rows, total: { label: 'Total stock value', value: rows.reduce((s, r) => s + r.value, 0) },
       };
     }
     if (type === 'purchases') {
-      const rows = purchases.filter((p) => p.date >= from).map((p) => ({
+      const rows = purchases.filter((p) => included(p) && p.lines.some(l => matches(l.materialId))).map((p) => ({
         ref: p.id, date: fmtDateFull(p.date), supplier: p.supplier, invoice: p.invoice || '—',
         items: p.lines.map((l) => name(l.materialId)).join(', '), total: Math.round(p.total),
       }));
@@ -55,7 +54,7 @@ export default function useReports(type, days) {
       };
     }
     if (type === 'wastage') {
-      const rows = wastage.filter((w) => w.date >= from).map((w) => ({
+      const rows = wastage.filter((w) => included(w) && matches(w.materialId)).map((w) => ({
         id: w.id, date: fmtDateFull(w.date), material: name(w.materialId), qty: `${fmtNum(w.qty)} ${unit(w.materialId)}`,
         reason: w.reason, note: w.note || '—', cost: Math.round(w.cost),
       }));
@@ -68,7 +67,7 @@ export default function useReports(type, days) {
       };
     }
     if (type === 'movements') {
-      const rows = movements.filter((m) => m.date >= from).map((m) => ({
+      const rows = movements.filter((m) => included(m) && matches(m.materialId)).map((m) => ({
         id: m.id, when: `${fmtDateFull(m.date)} ${m.time}`, material: name(m.materialId), type: m.type,
         change: `${m.qty > 0 ? '+' : ''}${fmtNum(m.qty)} ${unit(m.materialId)}`, ref: m.ref, by: m.by,
       }));
@@ -80,17 +79,16 @@ export default function useReports(type, days) {
         rows, total: null,
       };
     }
-    const rows = profit.items.map((i) => ({
-      name: i.name, category: i.category, units: i.units, revenue: Math.round(i.revenue),
-      cogs: Math.round(i.cogs), profit: Math.round(i.profit), margin: `${i.margin.toFixed(1)}%`,
-    }));
+    const totals = new Map();
+    for (const movement of movements) {
+      if (movement.type !== 'order' || !included(movement) || !matches(movement.materialId) || movement.qty >= 0) continue;
+      const id = movement.materialId;
+      totals.set(id, (totals.get(id) || 0) - movement.qty);
+    }
     return {
-      columns: [
-        { key: 'name', header: 'Menu item' }, { key: 'category', header: 'Category' }, { key: 'units', header: 'Units sold' },
-        { key: 'revenue', header: 'Revenue (LKR)' }, { key: 'cogs', header: 'Ingredient cost (LKR)' },
-        { key: 'profit', header: 'Gross profit (LKR)' }, { key: 'margin', header: 'Margin' },
-      ],
-      rows, total: { label: 'Total gross profit', value: Math.round(profit.gross) },
+      columns: [{key:'material', header:'Ingredient'}, {key:'qty', header:'Consumed'}, {key:'unit', header:'Unit'}],
+      rows: Array.from(totals, ([id,qty]) => ({material:name(id), qty:fmtNum(qty), unit:unit(id)})),
+      total: null,
     };
-  }, [type, days, materials, purchases, wastage, movements, profit]);
+  }, [type, from, to, materialId, materials, purchases, wastage, movements]);
 }

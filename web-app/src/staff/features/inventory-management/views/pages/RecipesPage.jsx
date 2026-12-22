@@ -1,31 +1,62 @@
 import { useState } from 'react';
 import { Calculator, Pencil, Plus, Trash2 } from 'lucide-react';
+import { MaterialForm } from './RawMaterialsPage';
 import useInventory from '../../viewmodels/useInventory';
-import { useStaffCafeCatalogue } from '../../../cafe-management/useStaffCafeCatalogue';
-import { fmtLKR, fmtNum, fmtPct, recipeCost, sum } from '../../models/inventoryHelpers';
+import { fmtNum } from '../../models/inventoryHelpers';
 import { Badge, Button, Callout, Card, ConfirmDialog, EmptyState, IconButton, PageHeader, Table, inputCls } from '../components/ui';
 
-const marginTone = (m) => (m >= 60 ? 'green' : m >= 40 ? 'amber' : 'red');
 
-function RecipeEditor({ itemId, initial, onCancel }) {
-  const { materials, actions, available } = useInventory();
+function RecipeEditor({ item, initial, onCancel, onSaved }) {
+  const { materials, actions, available, can, menuItems } = useInventory();
+  const [name, setName] = useState(item?.name ?? '');
+  const [addingMaterial, setAddingMaterial] = useState(false);
+  const duplicate = menuItems.some(entry => entry.id !== item?.id &&
+    entry.name.trim().toLowerCase() === name.trim().toLowerCase());
   const [rows, setRows] = useState(initial.length ? initial.map((r) => ({ ...r })) : [{ materialId: '', qty: '' }]);
   const [tried, setTried] = useState(false);
   const upd = (i, k, v) => setRows(rows.map((r, idx) => (idx === i ? { ...r, [k]: v } : r)));
   const dup = (r, i) => r.materialId && rows.findIndex((x) => x.materialId === r.materialId) !== i;
-  const bad = (r, i) => !r.materialId || !(Number(r.qty) > 0) || dup(r, i);
+  const validQty = value => /^\d{1,9}(?:\.\d{1,3})?$/.test(String(value)) && Number(value) > 0;
+  const bad = (r, i) => !materials.some(m => m.id === r.materialId && m.active) || !validQty(r.qty) || dup(r, i);
   const unitOf = (id) => materials.find((m) => m.id === id)?.unit ?? '';
   const mats = materials.filter((m) => m.active || rows.some((r) => r.materialId === m.id));
 
-  const save = () => {
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState('');
+  const save = async () => {
     setTried(true);
-    if (!rows.length || rows.some(bad)) return;
-    actions.saveRecipe(itemId, rows);
-    onCancel();
+    if (!name.trim() || duplicate || !rows.length || rows.some(bad)) return;
+    if (saving || !available) return;
+    setSaving(true);
+    setFailure('');
+    try {
+      const id = await actions.saveRecipe(item?.id, rows, name);
+      onSaved(id);
+    } catch {
+      setFailure('Recipe could not be saved locally. Check browser storage and your Staff permissions.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <div>
+    <fieldset disabled={saving} className="min-w-0">
+      <legend className="mb-3 text-sm font-semibold">Recipe details</legend>
+      <label className="mb-4 block text-xs text-adm-muted">Recipe name
+        <input className={inputCls} value={name} maxLength={150} readOnly={Boolean(item && !item.local)}
+          onChange={event => setName(event.target.value)} placeholder="e.g. Banana oat smoothie" />
+      </label>
+      {(duplicate || (tried && !name.trim())) && <p role="alert" className="mb-3 text-xs text-adm-red">
+        {duplicate ? 'This name is already in use. Select the existing recipe to edit it.' : 'Enter a recipe name.'}
+      </p>}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold">Ingredients per serving</h4>
+        {can('materials.create') && <Button size="sm" icon={Plus} onClick={() => setAddingMaterial(true)}>Add raw material</Button>}
+      </div>
+      {addingMaterial && <MaterialForm onClose={() => setAddingMaterial(false)} />}
+      {!mats.length && <p className="mb-3 text-sm text-adm-orange">{can('materials.create')
+        ? 'Add your first raw material, then select it below.' : 'An active raw material is needed. Ask a material manager to add one.'}</p>}
+      {failure && <p role="alert" className="mb-3 text-sm text-adm-red">{failure}</p>}
       <div className="space-y-2">
         {rows.map((r, i) => (
           <div key={i} className="flex flex-wrap items-start gap-2">
@@ -34,6 +65,7 @@ function RecipeEditor({ itemId, initial, onCancel }) {
                 <option value="">Choose ingredient</option>
                 {mats.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
+              {r.materialId && !materials.some(m => m.id === r.materialId && m.active) && <p className="text-xs text-adm-red">Choose an active ingredient.</p>}
               {tried && dup(r, i) && <p className="mt-1 text-[11px] text-adm-red">Already added</p>}
             </div>
             <div className="w-32">
@@ -41,7 +73,7 @@ function RecipeEditor({ itemId, initial, onCancel }) {
                 <input aria-label="Quantity" type="number" min="0" step="any" className={`${inputCls} pr-10`} value={r.qty} onChange={(e) => upd(i, 'qty', e.target.value)} placeholder="Qty" />
                 <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-adm-muted">{unitOf(r.materialId)}</span>
               </div>
-              {tried && r.materialId && !(Number(r.qty) > 0) && <p className="mt-1 text-[11px] text-adm-red">Enter a quantity</p>}
+              {tried && r.materialId && !validQty(r.qty) && <p className="mt-1 text-[11px] text-adm-red">Use a positive quantity with up to three decimal places.</p>}
             </div>
             <IconButton label="Remove ingredient" icon={Trash2} tone="danger" onClick={() => setRows(rows.filter((_, idx) => idx !== i))} />
           </div>
@@ -50,19 +82,20 @@ function RecipeEditor({ itemId, initial, onCancel }) {
       {tried && !rows.length && <p className="mt-2 text-[11px] text-adm-red">Add at least one ingredient</p>}
       {tried && rows.some((r) => !r.materialId) && <p className="mt-2 text-[11px] text-adm-red">Choose an ingredient for every row</p>}
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button icon={Plus} onClick={() => setRows([...rows, { materialId: '', qty: '' }])}>Add ingredient</Button>
+        <Button icon={Plus} disabled={rows.length >= 50} onClick={() => setRows([...rows, { materialId: '', qty: '' }])}>Add ingredient</Button>
         <span className="flex-1" />
         <Button onClick={onCancel}>Cancel</Button>
-        <Button variant="primary" disabled={!available} onClick={save}>Save recipe</Button>
+        <Button variant="primary" disabled={!available} onClick={save}>{saving ? 'Saving…' : initial.length ? 'Update recipe' : 'Save recipe'}</Button>
       </div>
-    </div>
+    </fieldset>
   );
 }
 
 function Requirements({ recipe }) {
   const { materials } = useInventory();
   const [servings, setServings] = useState('10');
-  const n = Math.max(0, Number(servings) || 0);
+  const n = Number(servings);
+  const valid = Number.isSafeInteger(n) && n > 0;
   const lines = recipe.map((r) => {
     const m = materials.find((x) => x.id === r.materialId);
     const need = r.qty * n;
@@ -78,7 +111,7 @@ function Requirements({ recipe }) {
         </label>
         <Badge tone={max > 0 ? 'green' : 'red'}>Stock covers {fmtNum(max, 0)} serving{max === 1 ? '' : 's'}</Badge>
       </div>
-      <Table
+      {!valid ? <p role="alert" className="text-adm-red">Enter a positive whole number of servings.</p> : <Table
         rowKey="id"
         columns={[
           { key: 'name', header: 'Ingredient' },
@@ -87,53 +120,56 @@ function Requirements({ recipe }) {
           { key: 'ok', header: 'Check', render: (l) => (l.short > 0 ? <Badge tone="red">Short by {fmtNum(l.short)} {l.unit}</Badge> : <Badge tone="green">Enough</Badge>) },
         ]}
         rows={lines}
-      />
+      />}
     </Card>
   );
 }
 
 export default function RecipesPage() {
-  const { recipes, materials, actions, available } = useInventory();
-  const catalogue = useStaffCafeCatalogue({ categories: false });
-  const menuItems = catalogue.items;
+  const { recipes, materials, actions, available, can, menuItems: inventoryMenu } = useInventory();
+  const [query, setQuery] = useState('');
+  const menuItems = inventoryMenu.filter(i => i.name.toLowerCase().includes(query.trim().toLowerCase()));
   const [selection, setSelection] = useState(null);
   const [editing, setEditing] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [confirm, setConfirm] = useState(false);
 
   const item = menuItems.find((i) => i.id === selection) ?? menuItems[0];
   const selId = item?.id;
   const recipe = recipes[selId];
-  const cost = recipeCost(recipe, materials);
-  const profit = (item?.sellingPrice ?? 0) - cost;
-  const margin = item?.sellingPrice ? (profit / item.sellingPrice) * 100 : 0;
+  const canCreate = can('recipes.create') && available;
+  const closeEditor = () => { setCreating(false); setEditing(false); };
+  const saved = id => { setQuery(''); setSelection(id); closeEditor(); };
   const pick = (id) => { setSelection(id); setEditing(false); };
 
-  const lines = (recipe || []).map((r) => {
+  const incomplete = recipe && (!recipe.length || recipe.some(r => !(r.qty > 0) || !materials.some(m => m.id === r.materialId && m.active)));
+  const lines = (incomplete ? [] : recipe || []).map((r) => {
     const m = materials.find((x) => x.id === r.materialId);
-    return { id: r.materialId, name: m.name, qty: r.qty, unit: m.unit, unitCost: m.unitCost, line: r.qty * m.unitCost };
+    return { id: r.materialId, name: m.name, qty: r.qty, unit: m.unit };
   });
 
   return (
     <div>
-      <PageHeader eyebrow="Inventory" title="Recipes" subtitle="Review the ingredients and quantities associated with each Café menu item." />
+      <PageHeader eyebrow="Inventory" title="Recipes" subtitle="Manage local recipes and ingredient quantities per serving."
+        actions={canCreate && <Button variant="primary" icon={Plus} disabled={editing} onClick={() => {
+          setCreating(true);
+          setEditing(true);
+        }}>Add recipe</Button>} />
       <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
-        <Card flush className="self-start overflow-hidden" title="Cafe menu" subtitle="Managed in Cafe & Orders">
-          {catalogue.loading && <p role="status" className="p-4 text-sm text-adm-muted">Loading the catalogue...</p>}
-          {catalogue.loadError && <div className="p-4"><p role="alert">{catalogue.loadError}</p><Button onClick={catalogue.reload}>Retry</Button></div>}
-          {!catalogue.canReadItems && <EmptyState title="Menu access required" hint="Viewing the Café catalogue requires the menu read permission." />}
-          {catalogue.canReadItems && !catalogue.loading && !catalogue.loadError && !menuItems.length && <EmptyState title="The Café catalogue has no items." />}
+        <Card flush className="self-start overflow-hidden" title="Recipe list" subtitle="Select a recipe to view or edit">
+          <div className="p-3"><input disabled={editing} aria-label="Search recipes" placeholder="Search recipes" className={inputCls} value={query} onChange={e => { setQuery(e.target.value); setEditing(false); setConfirm(false); }} /></div>
+          {!menuItems.length && <EmptyState title={query ? 'No matching recipes.' : 'No recipes yet.'} />}
           <ul>
             {menuItems.map((i) => {
               const r = recipes[i.id];
-              const mg = r ? ((i.sellingPrice - recipeCost(r, materials)) / i.sellingPrice) * 100 : null;
               return (
                 <li key={i.id} className="border-t border-adm-line">
-                  <button type="button" onClick={() => pick(i.id)} aria-current={i.id === selId} className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[#1c1c1c] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-adm-lime ${i.id === selId ? 'bg-[#1c1c1c]' : ''}`}>
+                  <button type="button" disabled={editing} onClick={() => pick(i.id)} aria-current={i.id === selId} className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[#1c1c1c] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-adm-lime ${i.id === selId ? 'bg-[#1c1c1c]' : ''}`}>
                     <span className="min-w-0">
                       <span className={`block truncate text-[13px] font-semibold ${i.id === selId ? 'text-adm-lime' : ''}`}>{i.name}</span>
-                      <span className="text-[11px] text-adm-muted">{i.categoryName} · {fmtLKR(i.sellingPrice)}</span>
+                      <span className="text-[11px] text-adm-muted">{i.categoryName}</span>
                     </span>
-                    {r ? <Badge tone={marginTone(mg)}>{fmtPct(mg)}</Badge> : <Badge>{available ? 'No recipe' : 'Recipe data unavailable'}</Badge>}
+                    {r?.length ? <Badge tone="green">{r.length} ingredients</Badge> : <Badge>{available ? 'No recipe' : 'Recipe data unavailable'}</Badge>}
                   </button>
                 </li>
               );
@@ -142,50 +178,44 @@ export default function RecipesPage() {
         </Card>
 
         <div className="min-w-0 space-y-4">
-          {item ? <Card
-            title={item.name} subtitle={`${item.categoryName} · selling price ${fmtLKR(item.sellingPrice)}`}
+          {creating ? <Card title="Add recipe" subtitle="Saved in this browser only">
+            <RecipeEditor initial={[]} onCancel={closeEditor} onSaved={saved} />
+          </Card> : item ? <Card
+            title={item.name} subtitle={item.categoryName}
             action={
-              !editing && (
+              !editing && (recipe ? can('recipes.update') : canCreate) && (
                 <div className="flex gap-2">
                   <Button size="sm" icon={recipe ? Pencil : Plus} variant={recipe ? 'ghost' : 'primary'} onClick={() => setEditing(true)}>{recipe ? 'Edit recipe' : 'Create recipe'}</Button>
-                  {recipe && <Button size="sm" variant="danger" icon={Trash2} disabled={!available} onClick={() => setConfirm(true)}>Remove</Button>}
+                  {recipe && actions.removeRecipe && <Button size="sm" variant="danger" icon={Trash2} disabled={!available} onClick={() => setConfirm(true)}>Remove</Button>}
                 </div>
               )
             }
           >
             {editing ? (
-              <RecipeEditor key={selId} itemId={selId} initial={recipe || []} onCancel={() => setEditing(false)} />
-            ) : recipe ? (
+              <RecipeEditor key={selId} item={item} initial={recipe || []} onCancel={closeEditor} onSaved={saved} />
+            ) : incomplete ? <Callout title="Incomplete recipe">Review inactive or missing ingredients and quantities before calculating servings.</Callout> : recipe ? (
               <>
-                <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {[['Ingredient cost', fmtLKR(cost, 2)], ['Selling price', fmtLKR(item.sellingPrice)], ['Profit per serving', fmtLKR(profit, 2)], ['Gross margin', fmtPct(margin)]].map(([k, v]) => (
-                    <div key={k} className="rounded-lg bg-adm-chip p-3"><p className="text-[11px] text-adm-muted">{k}</p><p className="mt-0.5 text-sm font-bold">{v}</p></div>
-                  ))}
-                </div>
-                {margin < 40 && <div className="mb-4"><Callout tone="amber" title="Low margin">Ingredients take {fmtPct((cost / item.sellingPrice) * 100)} of the price. Review the price or portion sizes.</Callout></div>}
                 <div className="-mx-4 border-t border-adm-line">
                   <Table
                     rowKey="id"
                     columns={[
                       { key: 'name', header: 'Ingredient' },
-                      { key: 'qty', header: 'Quantity', align: 'right', render: (l) => `${fmtNum(l.qty)} ${l.unit}` },
-                      { key: 'unitCost', header: 'Unit cost', align: 'right', render: (l) => fmtLKR(l.unitCost, 2) },
-                      { key: 'line', header: 'Cost', align: 'right', render: (l) => fmtLKR(l.line, 2) },
-                      { key: 'share', header: 'Share', align: 'right', render: (l) => fmtPct((l.line / sum(lines, (x) => x.line)) * 100) },
+                      { key: 'qty', header: 'Quantity', align: 'right', render: (l) => `${fmtNum(l.qty, 3)} ${l.unit}` },
                     ]}
                     rows={lines}
                   />
                 </div>
               </>
             ) : (
-              <EmptyState title={available ? "No recipe yet" : "Recipe data unavailable"} hint="You can open the recipe editor. Saving requires the inventory API." action={<Button variant="primary" icon={Plus} onClick={() => setEditing(true)}>Create recipe</Button>} />
+              <EmptyState title="No recipe yet" hint={!can('recipes.create') ? 'Recipe creation requires Staff permission.' :
+                !materials.some(m => m.active) ? 'An active raw material is required before adding a recipe.' : 'Choose Create recipe to add ingredients per serving.'} />
             )}
-          </Card> : <Card title="Recipe details"><EmptyState title="Select a menu item" hint="Recipe data will appear here when inventory is connected." /></Card>}
-          {recipe && !editing && <Requirements recipe={recipe} />}
+          </Card> : <Card title="Recipe details"><EmptyState title="No recipe selected" hint={canCreate ? 'Use Add recipe to enter a name and ingredients.' : 'Select a recipe from the list.'} /></Card>}
+          {recipe && can('stock.read') && !incomplete && !editing && <Requirements recipe={recipe} />}
         </div>
       </div>
 
-      {item && confirm && <ConfirmDialog disabled={!available} danger title={`Remove recipe for ${item.name}?`} confirmLabel="Remove recipe" message="Future orders of this item will no longer deduct ingredients, and its cost will not be calculated." onConfirm={() => actions.removeRecipe(selId)} onClose={() => setConfirm(false)} />}
+      {item && confirm && <ConfirmDialog disabled={!available} danger title={`Remove recipe for ${item.name}?`} confirmLabel="Remove recipe" message="This will remove the saved local recipe and its ingredient list." onConfirm={() => actions.removeRecipe(selId)} onClose={() => setConfirm(false)} />}
     </div>
   );
 }

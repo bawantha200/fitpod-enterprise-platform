@@ -27,7 +27,7 @@ function WastageForm({ presetId, onClose }) {
             <option value="">Choose material</option>{activeMaterials.map((x) => <option key={x.id} value={x.id}>{x.name} ({fmtNum(x.stock)} {x.unit})</option>)}
           </select>
         </Field>
-        <Field label={`Quantity wasted${m ? ` (${m.unit})` : ''}`} error={tried ? errs.qty : ''}>
+        <Field label={`Quantity wasted${m ? ` (${m.unit})` : ''}`} error={tried || f.qty ? errs.qty : ''}>
           <input type="number" min="0" step="any" className={inputCls} value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} />
         </Field>
         <Field label="Reason"><select className={inputCls} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })}>{WASTAGE_REASONS.map((r) => <option key={r}>{r}</option>)}</select></Field>
@@ -40,7 +40,7 @@ function WastageForm({ presetId, onClose }) {
 
 export default function WastagePage() {
   const loc = useLocation();
-  const { wastage, materials, available } = useInventory();
+  const { wastage, materials, available, can } = useInventory();
   const [form, setForm] = useState(() => (loc.state?.open ? { id: loc.state.materialId } : null));
   const [reason, setReason] = useState('All');
   const nameOf = (id) => materials.find((m) => m.id === id);
@@ -54,7 +54,7 @@ export default function WastagePage() {
 
   return (
     <div>
-      <PageHeader eyebrow="Inventory" title="Wastage" subtitle="Track discarded ingredients so you can see what waste costs." actions={<Button variant="primary" icon={Plus} onClick={() => setForm({})}>Record wastage</Button>} />
+      <PageHeader eyebrow="Inventory" title="Wastage" subtitle="Track discarded ingredients so you can see what waste costs." actions={can('waste.record') && <Button variant="primary" icon={Plus} onClick={() => setForm({})}>Record wastage</Button>} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Waste cost · 30 days" value={available ? fmtLKR(sum(month, (w) => w.cost)) : '—'} note={available ? `${month.length} entries` : undefined} tone="muted" />
         <StatCard label="Most common reason" value={reasons[0]?.label ?? '—'} note={reasons[0] ? fmtLKR(reasons[0].value) : ''} tone="muted" />
@@ -66,7 +66,8 @@ export default function WastagePage() {
           <Table
             rows={rows} empty={available ? 'No wastage recorded.' : 'Wastage history is unavailable.'}
             columns={[
-              { key: 'd', header: 'Date', render: (w) => fmtDateFull(w.date) },
+              { key: 'd', header: 'Date & time', render: w => [fmtDateFull(w.date), w.time].filter(Boolean).join(' · ') },
+              { key: 'by', header: 'Recorded by', render: w => w.by || '—' },
               { key: 'm', header: 'Material', render: (w) => <div><p className="font-semibold">{nameOf(w.materialId)?.name}</p>{w.note && <p className="text-[11px] text-adm-muted">{w.note}</p>}</div> },
               { key: 'q', header: 'Quantity', align: 'right', render: (w) => `${fmtNum(w.qty)} ${nameOf(w.materialId)?.unit}` },
               { key: 'r', header: 'Reason', render: (w) => <Badge tone={w.reason === 'Expired' ? 'red' : 'amber'}>{w.reason}</Badge> },
@@ -76,7 +77,7 @@ export default function WastagePage() {
         </Card>
         <Card title="Cost by reason" subtitle="Last 30 days"><HBarList items={reasons} format={fmtLKR} empty={available ? 'No wastage in this period' : 'Wastage costs are unavailable'} /></Card>
       </div>
-      {form && <WastageForm presetId={form.id} onClose={() => setForm(null)} />}
+      {can('waste.record') && form && <WastageForm presetId={form.id} onClose={() => setForm(null)} />}
     </div>
   );
 }

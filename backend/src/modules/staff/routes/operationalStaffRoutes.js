@@ -144,6 +144,9 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
   router.post('/auth/refresh', handle((_req, token) => service.identity(token)));
   router.post('/auth/activity', handle((_req, token) => service.activity(token)));
   router.post('/auth/logout', handle((_req, token) => service.logout(token), { authenticated: false }));
+  router.get('/inventory/recipes', handle((_req, token) => service.recipes(token)));
+  router.post('/inventory/recipes', express.json({ limit: '8kb', inflate: false }),
+    handle((req, token) => service.createRecipe(token, req.body)));
   router.get('/cafe/menu', handle((_req, token) => service.items(token)));
   router.get('/cafe/categories', handle((_req, token) => service.categories(token)));
   router.patch('/cafe/menu/:itemId/availability', json, handle((req, token) => {
