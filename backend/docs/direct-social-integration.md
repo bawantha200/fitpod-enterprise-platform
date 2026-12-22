@@ -6,6 +6,12 @@ The legacy Better Auth service, mobile client, and Google session-exchange route
 
 New customers receive a zero-balance wallet in the same transaction as their account and profile. The mobile booking, wallet, and payment requests use the same stored FitPod session as sign-in.
 
+## Customer web
+
+Set `VITE_GOOGLE_CLIENT_ID` and backend `GOOGLE_WEB_CLIENT_ID` to the same public Web OAuth client ID. Configure the site's JavaScript origin in Google Cloud. The Google Identity Services popup returns an ID token to the JavaScript callback and uses neither a redirect URI nor a client secret. Serve `/api` on the same origin and preserve the original host and HTTPS scheme at the backend.
+
+For local qualification, use `backend/scripts/start-web-google-test.cjs` with `DIRECT_SOCIAL_AUTH_ENABLED=true` and the approved `TEST_DATABASE_URL` and `TEST_DATABASE_NEON_BRANCH_ID`. The launcher verifies the isolated test branch before binding HTTPS on `127.0.0.1:5002`. Set `FITPOD_LOCAL_API_TLS_PORT=5002` for Vite and open `https://localhost:5173/register` or `/login`. New authoritative Google identities provision passwordless customer accounts. Existing canonical email collisions require the original sign-in method and the existing password-confirmed linking flow.
+
 ## Android release
 
 Supply the HTTPS API URL and the approved Google Web client ID in the Android release build environment. Keep the existing release signer and its registered Android Google OAuth client for com.fitpod.customer.

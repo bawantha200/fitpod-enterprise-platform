@@ -1,4 +1,5 @@
 const jwt = require("jsonwebtoken");
+const { randomUUID } = require("node:crypto");
 
 function issueCustomerSession(user, profile, {
   signingKey = process.env.JWT_SECRET,
@@ -9,7 +10,7 @@ function issueCustomerSession(user, profile, {
   const token = jwt.sign(
     { userId: user.id, email: user.email, userType: user.user_type, role: null },
     signingKey,
-    { expiresIn, ...(issuer && { issuer }), ...(audience && { audience }) }
+    { expiresIn, jwtid: randomUUID(), ...(issuer && { issuer }), ...(audience && { audience }) }
   );
   return {
     token,

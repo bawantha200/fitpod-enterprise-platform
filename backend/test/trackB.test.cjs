@@ -413,8 +413,43 @@ function loginFixture({ identity = {}, repository, clock = now, issueSession } =
     verifier: { verifyGoogle: async () => googleIdentity },
     repository, replayGuard, issueSession, createPasswordHash: async () => "synthetic-password-hash",
   });
-  return (provider, credentials) => login(provider, { ...credentials, nonceProof });
+  return (provider, credentials, link, options) => login(provider, { ...credentials, nonceProof }, link, options);
 }
+
+test("Google web provisioning uses no password and records only authoritative email as verified", async () => {
+  const { repository, events } = repositoryFixture();
+  const login = loginFixture({ repository });
+  await login("GOOGLE", { idToken: "synthetic-web-credential" }, undefined, { passwordless: true });
+  assert.deepEqual(events[1], ["provision", { name: user.name, email: "test@gmail.com",
+    passwordHash: null, emailVerificationStatus: "verified" }]);
+  const untrusted = repositoryFixture();
+  await assert.rejects(loginFixture({ repository: untrusted.repository, identity: { emailEvidence: "google-verified" } })(
+    "GOOGLE", { idToken: "synthetic-low-assurance" }, undefined, { passwordless: true }), { code: "PROVIDER_PROFILE_INCOMPLETE" });
+  assert.equal(untrusted.events.length, 1);
+});
+
+test("web Google routes use the browser composition and reject cross-origin requests", async () => {
+  const web = { isEnabled: () => true, issueGoogleNonce: async () => ({ nonce: "fixture-nonce" }),
+    socialLogin: async (provider, credentials, link) => {
+      assert.equal(provider, "GOOGLE");
+      assert.deepEqual(credentials, { idToken: "fixture-token", nonceProof: "fixture-proof" });
+      assert.equal(link, undefined);
+      return { token: "fixture-session", user };
+    } };
+  const router = express().set("trust proxy", "loopback").use((req, _res, next) => {
+    req.headers.host = "localhost:5173";
+    next();
+  }).use(express.json()).use("/api/auth", createAuthRouter({ googleWeb: web }));
+  await request(router, async send => {
+    const headers = { Origin: "https://localhost:5173", "X-Forwarded-Proto": "https" };
+    assert.equal((await send("/api/auth/google/web/nonce", {}, { ...headers, Origin: "https://elsewhere.test" })).status, 403);
+    assert.equal((await send("/api/auth/google/web/nonce", {}, { ...headers, "Sec-Fetch-Site": "cross-site" })).status, 403);
+    assert.equal((await send("/api/auth/google/web/nonce", {}, headers)).status, 200);
+    const result = await send("/api/auth/google/web", { idToken: "fixture-token", nonceProof: "fixture-proof" }, headers);
+    assert.equal(result.status, 200);
+    assert.equal((await result.json()).data.token, "fixture-session");
+  });
+});
 
 test("challenge proofs are process-local, bounded, paired with their nonce and single-use", () => {
   const guard = createInMemorySocialReplayGuard({ now, capacity: 2 });
@@ -624,6 +659,28 @@ test("transaction conflicts and commit failures roll back without issuing a sess
     assert.equal(statements.at(-2)[0], "ROLLBACK");
     if (expected === "08006") assert.match(statements.at(-1)[1].message, /rollback failure/);
   }
+});
+
+test("web Google writes verified canonical email, profile, wallet and mapping before issuing a session", async () => {
+  const { pool, statements } = sqlFixture();
+  const repository = createDirectSocialIdentityRepository({
+    pool, canonicalUniquenessVerified: true, recordDirectMapping: async () => true, isDirectMapping: async () => true,
+  });
+  const login = loginFixture({ repository, issueSession: (created, customerProfile) => {
+    assert.equal(statements.at(-2)[0], "COMMIT");
+    assert.equal(created.email, "test@gmail.com");
+    assert.equal(customerProfile.id, profile.id);
+    return "session-issued";
+  } });
+  assert.equal(await login("GOOGLE", { idToken: "synthetic-web-token" }, undefined, { passwordless: true }), "session-issued");
+  const writes = statements.filter(([sql]) => sql.startsWith("INSERT"));
+  assert.deepEqual(writes.map(([sql]) => sql.split(" ")[2]), [
+    "public.users", "public.customer_profiles", "public.wallets", "public.user_auth_providers",
+  ]);
+  assert.match(writes[0][0], /email_verification_status\)\s+VALUES \(\$1, \$2, NULL, 'CUSTOMER', 'ACTIVE', 'verified'\)/);
+  assert.deepEqual(writes.map(([, params]) => params), [
+    [user.name, "test@gmail.com"], [user.id, null], [profile.id], [user.id, "GOOGLE", googleClaims.sub],
+  ]);
 });
 
 test("concurrent attempts to provision the same email have one winner and one safe conflict", async () => {

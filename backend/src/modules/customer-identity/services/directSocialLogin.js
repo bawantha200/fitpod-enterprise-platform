@@ -66,7 +66,7 @@ function createDirectSocialLogin({
 }) {
   const inFlight = new Set();
   const maxProviderVerifications = 16;
-  return async (provider, credentials, link) => {
+  return async (provider, credentials, link, { passwordless = false } = {}) => {
     if (provider !== "GOOGLE") {
       throw new SocialAuthError(400, "UNSUPPORTED_PROVIDER", "Unsupported authentication provider.");
     }
@@ -119,7 +119,9 @@ function createDirectSocialLogin({
       }
       await transaction.assertProvisioningReady();
       const provisioned = await transaction.provisionDirectCustomer({
-        name: identity.displayName, email, passwordHash: await createPasswordHash(),
+        name: identity.displayName, email,
+        passwordHash: passwordless ? null : await createPasswordHash(),
+        ...(passwordless && { emailVerificationStatus: "verified" }),
       });
       return requireEligibleCustomer(provisioned);
     });

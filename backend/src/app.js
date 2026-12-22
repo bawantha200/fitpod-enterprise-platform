@@ -59,7 +59,7 @@ app.options(/.*/, cors(corsOptions));
 
 const directSocial = createDirectSocialComposition(pool);
 
-const directSocialPath = /^\/api\/auth\/google(?:\/nonce|\/link)?\/?$/i;
+const directSocialPath = /^\/api\/auth\/google(?:\/nonce|\/link|\/web(?:\/nonce)?)?\/?$/i;
 const directSocialLimiter = rateLimit({
   windowMs: 60_000,
   max: 10,
