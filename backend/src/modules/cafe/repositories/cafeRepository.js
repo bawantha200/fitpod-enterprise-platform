@@ -81,11 +81,10 @@ const deleteCategory = async (id) => transaction(async (client) => {
     [id]
   );
   if (references.rowCount) return { referenced: true };
-  const historicalReferences = await client.query(
-    `SELECT 1 FROM public.order_items WHERE category_id = $1 LIMIT 1`,
-    [id]
+  const snapshots = await client.query(
+    'SELECT 1 FROM public.order_items WHERE category_id = $1 LIMIT 1', [id]
   );
-  if (historicalReferences.rowCount) return { referenced: true };
+  if (snapshots.rowCount) return { referenced: true };
   await client.query(`DELETE FROM cafe_categories WHERE id = $1`, [id]);
   return { deleted: true };
 });

@@ -11,7 +11,7 @@ require.cache[require.resolve('../../src/shared/db/db')] = { exports: pool };
 
 const shared = require('../../src/config/sharedStaffPortal');
 const mount = shared.mountSharedStaffPortal;
-shared.mountSharedStaffPortal = (app, env) => mount(app, env, () => {
+shared.mountSharedStaffPortal = (app, env, _createPool, options) => mount(app, env, () => {
   async function connect() {
     const client = await pool.connect();
     try {
@@ -41,4 +41,4 @@ shared.mountSharedStaffPortal = (app, env) => mount(app, env, () => {
     try { return await client.query(sql, params); }
     finally { client.release(); }
   } };
-});
+}, options);

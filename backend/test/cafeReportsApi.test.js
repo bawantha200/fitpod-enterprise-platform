@@ -96,11 +96,13 @@ test('report aggregates completed sales and binds date, category, source, granul
   for (const { values } of reportCalls) {
     assert.deepEqual(values, ['2026-12-14T18:30:00.000Z', '2026-12-15T18:30:00.000Z', CATEGORY_ID, 'PRE_ORDER', 'hour', 'Asia/Colombo']);
   }
-  assert.match(SUMMARY_SQL, /SUM\(amount\) FILTER \(WHERE status = 'COMPLETED'\)/);
-  assert.match(SUMMARY_SQL, /status IN \('PENDING', 'ACCEPTED', 'PREPARING', 'READY'\)/);
-  assert.match(TOP_ITEMS_SQL, /WHERE status = 'COMPLETED'/);
-  assert.match(SOURCE_SQL, /WHEN 'PRE_ORDER' THEN 'mobile'/);
-  assert.match(ORDER_ROWS_SQL, /WHEN 'PENDING' THEN 'New'/);
+  assert.match(SUMMARY_SQL, /SUM\(amount\) FILTER \(WHERE status = 'completed'\)/);
+  assert.match(SUMMARY_SQL, /status IN \('pending', 'accepted', 'preparing', 'ready'\)/);
+  assert.match(TOP_ITEMS_SQL, /WHERE status = 'completed'/);
+  assert.match(REPORT_CTES, /CASE o\.order_type WHEN 'PRE_ORDER' THEN 'mobile' WHEN 'WALK_IN' THEN 'walk_in'/);
+  assert.match(SOURCE_SQL, /SELECT order_type AS key/);
+  assert.match(ORDER_ROWS_SQL, /WHEN 'pending' THEN 'New'/);
+  assert.match(REPORT_CTES, /COALESCE\(oi\.item_name, i\.name, 'Unavailable item'\)/);
   assert.match(REPORT_CTES, /customer_profiles cp ON cp.id = o.customer_id/);
   assert.doesNotMatch(SUMMARY_SQL, /total_cost|unit_cost/);
 });

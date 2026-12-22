@@ -4,6 +4,8 @@
 backend/database/migrations/20261219_staff_portal_shared.sql text eol=lf
 backend/database/migrations/20261220_staff_management_shared.sql text eol=lf
 backend/database/migrations/20261221_staff_catalogue_shared.sql text eol=lf
+backend/database/migrations/20261222_staff_cafe_order_rbac.sql text eol=lf
 backend/database/rollbacks/20261219_staff_portal_shared.sql text eol=lf
 backend/database/rollbacks/20261220_staff_management_shared.sql text eol=lf
 backend/database/rollbacks/20261221_staff_catalogue_shared.sql text eol=lf
+backend/database/rollbacks/20261222_staff_cafe_order_rbac.sql text eol=lf
