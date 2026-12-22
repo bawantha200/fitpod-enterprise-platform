@@ -13,6 +13,10 @@ const failClosed = (req, res) => res.status(503).json({
 
 const createAdminWebsiteContentRouter = ({ requireAdmin, handlers = controller } = {}) => {
   const router = express.Router();
+  router.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    return next();
+  });
   router.use(requireAdmin || failClosed);
   router.get('/', handlers.listAdmin);
   router.get('/:contentKey', validateContentKeyParam, handlers.getAdmin);

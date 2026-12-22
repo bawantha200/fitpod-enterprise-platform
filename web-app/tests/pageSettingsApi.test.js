@@ -25,24 +25,35 @@ const fixtureList = (overrides = {}) => contentTargetDefinitions.map(({ id }) =>
 
 test('Page Settings API constructs shared-client relative requests and unwraps backend envelopes', async () => {
   const calls = [];
-  const client = {
-    get: async (...args) => { calls.push(['get', ...args]); return envelope(args[0].endsWith('/website-contents') ? [] : fixtureRecord('our-pod')); },
-    put: async (...args) => { calls.push(['put', ...args]); return envelope(fixtureRecord('our-pod')); },
-    post: async (...args) => { calls.push(['post', ...args]); return envelope(fixtureRecord('our-pod')); },
+  const request = async (options) => {
+    calls.push(options);
+    if (options.path === '/website-contents') return envelope(fixtureList());
+    if (options.method === 'PUT') return envelope(fixtureRecord('our-pod', { draft_content: options.data.content, version: options.data.expectedVersion + 1 }));
+    if (options.method === 'POST') return envelope(fixtureRecord('our-pod', {
+      version: options.data.expectedVersion + 1,
+      published_content: createInitialContentForTarget('our-pod'),
+      published_version: options.data.expectedVersion + 1,
+      published_at: '2026-12-07T00:00:00.000Z',
+    }));
+    return envelope(fixtureRecord('our-pod'));
   };
-  const api = createPageSettingsApi(client);
-  assert.deepEqual(await api.list(), []);
+  const api = createPageSettingsApi(request);
+  const rows = await api.list();
+  assert.equal(rows.length, 9);
+  assert.equal(rows[0].published_content, null);
+  assert.equal(rows[0].published_version, null);
+  assert.equal(rows[0].published_at, null);
   await api.get('our-pod');
   const content = createInitialContentForTarget('our-pod');
   await api.saveDraft('our-pod', content, 4);
   await api.publish('our-pod', 5);
   assert.deepEqual(calls, [
-    ['get', '/admin/website-contents'],
-    ['get', '/admin/website-contents/our-pod'],
-    ['put', '/admin/website-contents/our-pod/draft', { content, expectedVersion: 4 }],
-    ['post', '/admin/website-contents/our-pod/publish', { expectedVersion: 5 }],
+    { path: '/website-contents', method: 'GET', data: undefined, signal: undefined },
+    { path: '/website-contents/our-pod', method: 'GET', data: undefined, signal: undefined },
+    { path: '/website-contents/our-pod/draft', method: 'PUT', data: { content, expectedVersion: 4 }, signal: undefined },
+    { path: '/website-contents/our-pod/publish', method: 'POST', data: { expectedVersion: 5 }, signal: undefined },
   ]);
-  await assert.rejects(createPageSettingsApi({ get: async () => ({ data: { success: false, message: 'Not authorized.' } }) }).get('home'), /Not authorized/);
+  await assert.rejects(createPageSettingsApi(async () => ({ data: { success: false, message: 'Not authorized.' } })).get('home'), /Not authorized/);
 });
 
 test('workflow exposes loading and server records while validating the complete nine-target response', async () => {
@@ -61,6 +72,28 @@ test('workflow exposes loading and server records while validating the complete 
   assert.equal(await failed.load(), null);
   assert.equal(failed.snapshot().connection, 'error');
   assert.match(failed.snapshot().loadError, /Admin route unavailable/);
+  const missing = createPageSettingsWorkflow({ api: { list: async () => fixtureList().slice(1) }, available: true });
+  assert.equal(await missing.load(), null);
+  assert.match(missing.snapshot().loadError, /did not return home/);
+});
+
+test('outdated list responses cannot replace a newer authoritative load', async () => {
+  let finishFirst;
+  let calls = 0;
+  const api = {
+    list: () => {
+      calls += 1;
+      if (calls === 1) return new Promise((resolve) => { finishFirst = resolve; });
+      return Promise.resolve(fixtureList({ home: { version: 4 } }));
+    },
+  };
+  const workflow = createPageSettingsWorkflow({ api, available: true });
+  const oldRequest = workflow.load();
+  const newRequest = workflow.load();
+  await newRequest;
+  finishFirst(fixtureList({ home: { version: 2 } }));
+  await oldRequest;
+  assert.equal(workflow.snapshot().records.home.version, 4);
 });
 
 test('draft save sends current server version and advances the server baseline only after success', async () => {
@@ -85,6 +118,44 @@ test('draft save sends current server version and advances the server baseline o
   assert.equal(workflow.snapshot().savingByTarget.home, false);
 });
 
+test('failed save preserves the authoritative record and does not retry with another version', async () => {
+  let calls = 0;
+  const api = {
+    list: async () => fixtureList(),
+    saveDraft: async () => { calls += 1; throw Object.assign(new Error('Conflict'), { status: 409, kind: 'failed' }); },
+  };
+  const workflow = createPageSettingsWorkflow({ api, available: true });
+  await workflow.load();
+  const content = createInitialContentForTarget('home');
+  content.sections.hero.headingLine1 = 'Retain this unsaved text';
+  await assert.rejects(workflow.saveDraft('home', content));
+  assert.equal(calls, 1);
+  assert.equal(workflow.snapshot().records.home.version, 1);
+  assert.equal(workflow.snapshot().records.home.draft_content.sections.hero.headingLine1, fixtureRecord('home').draft_content.sections.hero.headingLine1);
+  assert.equal(content.sections.hero.headingLine1, 'Retain this unsaved text');
+  assert.equal(workflow.snapshot().uncertainByTarget.home, true);
+});
+
+test('duplicate save submissions are locked synchronously while the first request is pending', async () => {
+  let finishSave;
+  let calls = 0;
+  const api = {
+    list: async () => fixtureList(),
+    saveDraft: (key, content, expectedVersion) => {
+      calls += 1;
+      return new Promise((resolve) => { finishSave = () => resolve(fixtureRecord(key, { draft_content: content, version: expectedVersion + 1 })); });
+    },
+  };
+  const workflow = createPageSettingsWorkflow({ api, available: true });
+  await workflow.load();
+  const first = workflow.saveDraft('home', createInitialContentForTarget('home'), 1);
+  const duplicate = await workflow.saveDraft('home', createInitialContentForTarget('home'), 1);
+  assert.equal(duplicate, null);
+  assert.equal(calls, 1);
+  finishSave();
+  assert.equal((await first).version, 2);
+});
+
 test('409 conflict retains editor draft, reports conflict, and refreshes version without replacing edits', async () => {
   const editorContent = createInitialContentForTarget('home');
   editorContent.sections.hero.headingLine1 = 'Keep this local edit';
@@ -98,7 +169,7 @@ test('409 conflict retains editor draft, reports conflict, and refreshes version
   await assert.rejects(workflow.saveDraft('home', editorContent));
   assert.equal(editorContent.sections.hero.headingLine1, 'Keep this local edit');
   assert.equal(workflow.snapshot().conflictByTarget.home, true);
-  assert.match(workflow.snapshot().errorByTarget.home, /changed elsewhere/);
+  assert.match(workflow.snapshot().errorByTarget.home, /changed since it was loaded/);
   assert.equal(workflow.snapshot().successByTarget.home, '');
   const refreshed = await workflow.refresh('home');
   assert.equal(refreshed.version, 7);
@@ -130,6 +201,79 @@ test('publish uses current expectedVersion and records explicit publication resu
   assert.equal(workflow.snapshot().publishingByTarget.faq, false);
 });
 
+test('publication failures keep stored state, mark it uncertain, and require an explicit refresh', async () => {
+  const api = {
+    list: async () => fixtureList(),
+    publish: async () => { throw Object.assign(new Error('network'), { kind: 'network' }); },
+    get: async (key) => fixtureRecord(key, { version: 3 }),
+  };
+  const workflow = createPageSettingsWorkflow({ api, available: true });
+  await workflow.load();
+  await assert.rejects(workflow.publish('home'));
+  assert.equal(workflow.snapshot().records.home.version, 1);
+  assert.equal(workflow.snapshot().records.home.published_content, null);
+  assert.equal(workflow.snapshot().uncertainByTarget.home, true);
+  assert.match(workflow.snapshot().errorByTarget.home, /Could not reach/);
+  const refreshed = await workflow.refresh('home');
+  assert.equal(refreshed.version, 3);
+  assert.equal(workflow.snapshot().uncertainByTarget.home, false);
+});
+
+test('duplicate publication submissions are locked while the first request is pending', async () => {
+  let finishPublish;
+  let calls = 0;
+  const api = {
+    list: async () => fixtureList(),
+    publish: (key, expectedVersion) => {
+      calls += 1;
+      return new Promise((resolve) => { finishPublish = () => resolve(fixtureRecord(key, {
+        version: expectedVersion + 1,
+        published_content: createInitialContentForTarget(key),
+        published_version: expectedVersion + 1,
+        published_at: '2026-12-07T00:00:00.000Z',
+      })); });
+    },
+  };
+  const workflow = createPageSettingsWorkflow({ api, available: true });
+  await workflow.load();
+  const first = workflow.publish('home');
+  assert.equal(await workflow.publish('home'), null);
+  assert.equal(calls, 1);
+  finishPublish();
+  assert.equal((await first).published_version, 2);
+});
+
+test('publication confirmation is bound to its captured version and cannot race a pending save', async () => {
+  let finishSave;
+  let publishCalls = 0;
+  const api = {
+    list: async () => fixtureList(),
+    saveDraft: (key, content, expectedVersion) => new Promise((resolve) => {
+      finishSave = () => resolve(fixtureRecord(key, { draft_content: content, version: expectedVersion + 1 }));
+    }),
+    publish: async (key, expectedVersion) => {
+      publishCalls += 1;
+      return fixtureRecord(key, {
+        version: expectedVersion + 1,
+        published_content: createInitialContentForTarget(key),
+        published_version: expectedVersion + 1,
+        published_at: '2026-12-07T00:00:00.000Z',
+      });
+    },
+  };
+  const workflow = createPageSettingsWorkflow({ api, available: true });
+  await workflow.load();
+  const save = workflow.saveDraft('home', createInitialContentForTarget('home'), 1);
+  assert.equal(await workflow.publish('home', 1), null);
+  assert.equal(publishCalls, 0);
+  finishSave();
+  await save;
+  await assert.rejects(workflow.publish('home', 1), /changed after the publish confirmation opened/);
+  assert.equal(publishCalls, 0);
+  assert.equal((await workflow.publish('home', 2)).published_version, 3);
+  assert.equal(publishCalls, 1);
+});
+
 test('unavailable Admin API makes no requests and keeps mutation unavailable', async () => {
   let calls = 0;
   const api = { list: async () => { calls += 1; }, saveDraft: async () => { calls += 1; } };
@@ -145,9 +289,12 @@ test('UI requires explicit publish confirmation and keeps browser draft actions 
   const here = path.dirname(fileURLToPath(import.meta.url));
   const page = fs.readFileSync(path.resolve(here, '../src/admin/features/page-settings/views/pages/PageSettingsPage.jsx'), 'utf8');
   const hook = fs.readFileSync(path.resolve(here, '../src/admin/features/page-settings/viewmodels/usePageSettings.js'), 'utf8');
-  assert.match(page, /onClick=\{\(\) => setConfirmation\('publish'\)\}/);
+  assert.match(page, /setPublishConfirmation\(\{ contentKey: selectedPageId, expectedVersion: serverRecord\?\.version \}\)/);
+  assert.match(page, /publishDatabaseDraft\(target\)/);
   assert.match(page, /Publish now/);
   assert.match(page, /not been uploaded/);
+  assert.match(page, /Retry database loading/);
+  assert.match(page, /public website content API/);
   assert.match(page, /Save database draft/);
   assert.match(hook, /Saved as a local development draft\. This does not update Neon/);
   assert.match(hook, /workflow\.saveDraft/);

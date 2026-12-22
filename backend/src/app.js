@@ -23,8 +23,11 @@ const { friendRouter: friendRoutes } = require("./modules/customer-identity/inde
 const { groupBookingRouter: groupBookingRoutes } = require("./modules/booking/index");
 const { podRouter: podRoutes } = require("./modules/booking/index");
 const { handleDirectSocialBodyError } = require("./modules/customer-identity/index");
-const { publicWebsiteContentRouter: publicWebsiteContentRoutes } = require("./modules/website-content/index");
-const { bannerRouter: bannerRoutes } = require("./modules/website-content/index");
+const {
+  createAdminWebsiteContentRouter,
+  publicWebsiteContentRouter: publicWebsiteContentRoutes,
+  bannerRouter: bannerRoutes,
+} = require("./modules/website-content/index");
 
 const notFoundMiddleware = require("./shared/http/notFoundMiddleware");
 const errorMiddleware = require("./shared/http/errorMiddleware");
@@ -118,6 +121,10 @@ try {
 }
 
 // Parse CMS requests with a smaller limit before the global JSON parser.
+app.use("/api/admin/website-contents", (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  return next();
+});
 app.use("/api/admin/website-contents", express.json({ limit: "256kb" }));
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
@@ -163,6 +170,7 @@ app.get("/api/health", async (req, res, next) => {
 // API Routes
 app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth }));
 app.use('/api/admin/booking-pricing', createAdminBookingPricingRouter({ verifiedAdminMiddleware: requireAdminAuth }));
+app.use('/api/admin/website-contents', createAdminWebsiteContentRouter({ requireAdmin: requireAdminAuth }));
 app.use("/api/wallet", createWalletRouter({ processBookingNotification: processVerifiedBookingNotification }));
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/cafe", cafeRoutes);

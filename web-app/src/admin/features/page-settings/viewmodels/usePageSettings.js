@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useAdminSession } from '../../../auth/adminSessionContext.js';
 import {
   contentTargetDefinitions,
   createInitialContentForTarget,
@@ -6,7 +7,7 @@ import {
   validateContentSection,
   validateContentTarget,
 } from '../models/pageSettingsModel';
-import { pageSettingsApi, pageSettingsApiAvailable } from '../services/pageSettingsApi';
+import { createPageSettingsApi, pageSettingsApiAvailable } from '../services/pageSettingsApi';
 import { createPageSettingsWorkflow } from './pageSettingsWorkflow';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -28,7 +29,10 @@ const readDevelopmentDrafts = () => Object.fromEntries(contentTargetDefinitions.
   }
 }));
 
-export default function usePageSettings({ apiAvailable = pageSettingsApiAvailable, api = pageSettingsApi } = {}) {
+export default function usePageSettings() {
+  const { session } = useAdminSession();
+  const api = useMemo(() => createPageSettingsApi(session.request), [session]);
+  const apiAvailable = pageSettingsApiAvailable;
   const [boot] = useState(readDevelopmentDrafts);
   const [workflow] = useState(() => createPageSettingsWorkflow({ api, available: apiAvailable }));
   const workflowState = useSyncExternalStore(workflow.subscribe, workflow.snapshot, workflow.snapshot);
@@ -43,6 +47,10 @@ export default function usePageSettings({ apiAvailable = pageSettingsApiAvailabl
     contentTargetDefinitions.map(({ id }) => [id, boot[id].savedAt])
   ));
   const [selectedTargetId, setSelectedTargetId] = useState('home');
+  const [retryVersion, setRetryVersion] = useState(0);
+  const [editorVersionByTarget, setEditorVersionByTarget] = useState(() => Object.fromEntries(
+    contentTargetDefinitions.map(({ id }) => [id, null])
+  ));
   const [selectedSectionId, setSelectedSectionId] = useState('hero');
   const [previewOpen, setPreviewOpen] = useState(true);
   const [validationErrorsByTarget, setValidationErrorsByTarget] = useState(() => Object.fromEntries(
@@ -66,6 +74,9 @@ export default function usePageSettings({ apiAvailable = pageSettingsApiAvailabl
       const pristineKeys = contentTargetDefinitions
         .filter(({ id }) => !boot[id].exists && !editedTargetsRef.current.has(id))
         .map(({ id }) => id);
+      setEditorVersionByTarget((current) => Object.fromEntries(contentTargetDefinitions.map(({ id }) => [
+        id, current[id] ?? records[id].version,
+      ])));
       if (!pristineKeys.length) return;
       setContentByTarget((current) => ({
         ...current,
@@ -77,7 +88,7 @@ export default function usePageSettings({ apiAvailable = pageSettingsApiAvailabl
       }));
     });
     return () => { active = false; };
-  }, [apiAvailable, boot, workflow]);
+  }, [apiAvailable, boot, retryVersion, workflow]);
 
   const selectedTarget = contentTargetDefinitions.find(({ id }) => id === selectedTargetId) || contentTargetDefinitions[0];
   const content = contentByTarget[selectedTarget.id];
@@ -93,6 +104,8 @@ export default function usePageSettings({ apiAvailable = pageSettingsApiAvailabl
   ), [validationErrors, selectedSection.id]);
   const hasUnsavedChanges = JSON.stringify(content) !== JSON.stringify(savedContent);
   const serverRecord = workflowState.records[selectedTarget.id] || null;
+  const apiConnection = workflowState.connection;
+  const versionConflict = Boolean(workflowState.conflictByTarget[selectedTarget.id]);
   const hasDatabaseChanges = Boolean(serverRecord && JSON.stringify(content) !== JSON.stringify(serverRecord.draft_content));
   const browserDraftDiffersFromDatabase = Boolean(localDraftByTarget[selectedTarget.id] && serverRecord
     && JSON.stringify(localDraftByTarget[selectedTarget.id]) !== JSON.stringify(serverRecord.draft_content));
@@ -209,31 +222,56 @@ export default function usePageSettings({ apiAvailable = pageSettingsApiAvailabl
   };
 
   const saveDatabaseDraft = async () => {
-    setSuccessByTarget((current) => ({ ...current, [selectedTarget.id]: '' }));
-    const errors = validateContentTarget(selectedTarget.id, content);
-    setValidationErrorsByTarget((current) => ({ ...current, [selectedTarget.id]: errors }));
-    if (Object.keys(errors).length) {
-      setErrorByTarget((current) => ({ ...current, [selectedTarget.id]: 'Fix the validation errors before saving to the database.' }));
+    const targetId = selectedTarget.id;
+    if (!apiAvailable || apiConnection !== 'available' || !serverRecord
+      || workflowState.uncertainByTarget[targetId] || versionConflict) {
+      setErrorByTarget((current) => ({
+        ...current,
+        [targetId]: 'Refresh and review the current database record before saving.',
+      }));
       return false;
     }
+    setSuccessByTarget((current) => ({ ...current, [selectedTarget.id]: '' }));
+    const errors = validateContentTarget(targetId, content);
+    setValidationErrorsByTarget((current) => ({ ...current, [targetId]: errors }));
+    if (Object.keys(errors).length) {
+      setErrorByTarget((current) => ({ ...current, [targetId]: 'Fix the validation errors before saving to the database.' }));
+      return false;
+    }
+    const expectedVersion = editorVersionByTarget[targetId] ?? workflowState.records[targetId]?.version;
     try {
-      const saved = await workflow.saveDraft(selectedTarget.id, content);
-      setSavedContentByTarget((current) => ({ ...current, [selectedTarget.id]: clone(saved.draft_content) }));
-      setErrorByTarget((current) => ({ ...current, [selectedTarget.id]: '' }));
+      const saved = await workflow.saveDraft(targetId, content, expectedVersion);
+      if (!saved) return false;
+      setSavedContentByTarget((current) => ({ ...current, [targetId]: clone(saved.draft_content) }));
+      setEditorVersionByTarget((current) => ({ ...current, [targetId]: saved.version }));
+      setErrorByTarget((current) => ({ ...current, [targetId]: '' }));
       return true;
     } catch {
       return false;
     }
   };
 
-  const publishDatabaseDraft = async () => {
-    if (hasDatabaseChanges) {
-      setErrorByTarget((current) => ({ ...current, [selectedTarget.id]: 'Save your current edits to the database draft before publishing.' }));
+  const publishDatabaseDraft = async (confirmation) => {
+    const targetId = confirmation?.contentKey ?? selectedTarget.id;
+    if (targetId !== selectedTarget.id) {
+      setErrorByTarget((current) => ({ ...current, [targetId]: 'The selected content changed after confirmation opened. Reopen the publish confirmation for the intended page.' }));
+      return false;
+    }
+    if (!apiAvailable || apiConnection !== 'available' || !serverRecord || versionConflict
+      || workflowState.uncertainByTarget[targetId] || hasDatabaseChanges) {
+      const message = !apiAvailable || apiConnection !== 'available' || !serverRecord
+        ? 'Load a current database record before publishing.'
+        : versionConflict || workflowState.uncertainByTarget[targetId]
+          ? 'Refresh and review the database version before publishing.'
+          : 'Save your current edits to the database draft before publishing.';
+      setErrorByTarget((current) => ({ ...current, [targetId]: message }));
       return false;
     }
     try {
-      const published = await workflow.publish(selectedTarget.id);
-      setSavedContentByTarget((current) => ({ ...current, [selectedTarget.id]: clone(published.draft_content) }));
+      const published = await workflow.publish(targetId, confirmation?.expectedVersion);
+      if (!published) return false;
+      setSavedContentByTarget((current) => ({ ...current, [targetId]: clone(published.draft_content) }));
+      setEditorVersionByTarget((current) => ({ ...current, [targetId]: published.version }));
       return true;
     } catch {
       return false;
@@ -241,13 +279,18 @@ export default function usePageSettings({ apiAvailable = pageSettingsApiAvailabl
   };
 
   const refreshDatabaseVersion = async () => {
+    const targetId = selectedTarget.id;
     try {
-      await workflow.refresh(selectedTarget.id);
+      const refreshed = await workflow.refresh(targetId);
+      if (!refreshed) return false;
+      setEditorVersionByTarget((current) => ({ ...current, [targetId]: refreshed.version }));
       return true;
     } catch {
       return false;
     }
   };
+
+  const retryDatabaseLoad = () => setRetryVersion((current) => current + 1);
 
   const loadDatabaseDraftIntoEditor = () => {
     if (!serverRecord) return false;
@@ -307,11 +350,13 @@ export default function usePageSettings({ apiAvailable = pageSettingsApiAvailabl
     developmentMode: import.meta.env.DEV,
     error: workflowState.errorByTarget[selectedTarget.id] || errorByTarget[selectedTarget.id] || (!apiAvailable ? workflowState.loadError : ''),
     success: workflowState.successByTarget[selectedTarget.id] || successByTarget[selectedTarget.id],
-    apiAvailable,
     apiConnection: workflowState.connection,
     apiLoading: workflowState.loading,
     apiLoadError: workflowState.loadError,
     serverRecord,
+    databaseRecordReady: apiAvailable && apiConnection === 'available' && Boolean(serverRecord)
+      && !workflowState.uncertainByTarget[selectedTarget.id],
+    databaseUncertain: Boolean(workflowState.uncertainByTarget[selectedTarget.id]),
     serverVersion: serverRecord?.version ?? null,
     isPublished: Boolean(serverRecord?.published_content),
     publishedVersion: serverRecord?.published_version ?? null,
@@ -321,7 +366,8 @@ export default function usePageSettings({ apiAvailable = pageSettingsApiAvailabl
     databaseSaving: Boolean(workflowState.savingByTarget[selectedTarget.id]),
     databasePublishing: Boolean(workflowState.publishingByTarget[selectedTarget.id]),
     databaseRefreshing: Boolean(workflowState.refreshingByTarget[selectedTarget.id]),
-    versionConflict: Boolean(workflowState.conflictByTarget[selectedTarget.id]),
+    versionConflict,
+    retryDatabaseLoad,
     selectPage,
     selectSection,
     updateField,
