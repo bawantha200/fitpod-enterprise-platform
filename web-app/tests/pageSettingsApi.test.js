@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Buffer, File } from 'node:buffer';
 import { createPageSettingsApi } from '../src/admin/features/page-settings/services/pageSettingsApiService.js';
 import { contentTargetDefinitions, createInitialContentForTarget } from '../src/admin/features/page-settings/models/pageSettingsModel.js';
 import { createPageSettingsWorkflow, pageSettingsUnavailableMessage } from '../src/admin/features/page-settings/viewmodels/pageSettingsWorkflow.js';
@@ -54,6 +55,40 @@ test('Page Settings API constructs shared-client relative requests and unwraps b
     { path: '/website-contents/our-pod/publish', method: 'POST', data: { expectedVersion: 5 }, signal: undefined },
   ]);
   await assert.rejects(createPageSettingsApi(async () => ({ data: { success: false, message: 'Not authorized.' } })).get('home'), /Not authorized/);
+});
+
+test('Page Settings image upload uses the authenticated raw binary route and captured target version', async () => {
+  const calls = [];
+  const request = async (options) => {
+    calls.push(options);
+    return envelope({ secureUrl: 'https://res.cloudinary.com/fitpod/image/upload/v1/asset.webp',
+      format: 'webp', bytes: 4096, width: 1200, height: 800 });
+  };
+  const api = createPageSettingsApi(request);
+  const file = new File([Buffer.from('small image fixture')], 'fitpod.webp', { type: 'image/webp' });
+  const result = await api.uploadImage('our-pod', 'sections.stepInside.images[1].image', 12, file);
+  assert.equal(result.secureUrl, 'https://res.cloudinary.com/fitpod/image/upload/v1/asset.webp');
+  assert.deepEqual(calls[0], {
+    path: '/website-contents/our-pod/images', method: 'POST', data: file, signal: undefined, timeout: 60_000,
+    headers: { 'Content-Type': 'image/webp', 'X-Website-Content-Field': 'sections.stepInside.images[1].image',
+      'X-Website-Content-Version': '12' },
+  });
+});
+
+test('Page Settings image upload rejects invalid files, fields, versions, and untrusted response URLs', async () => {
+  let calls = 0;
+  const api = createPageSettingsApi(async () => {
+    calls += 1;
+    return envelope({ secureUrl: 'https://res.cloudinary.com.attacker.invalid/image/upload/id.webp',
+      format: 'webp', bytes: 100, width: 1, height: 1 });
+  });
+  const file = new File([Buffer.from('fixture')], 'image.webp', { type: 'image/webp' });
+  await assert.rejects(api.uploadImage('home', 'sections.hero.image', 1, file), /does not support image uploads/);
+  await assert.rejects(api.uploadImage('home', 'sections.hero.backgroundImage', 0, file), /current database version/);
+  await assert.rejects(api.uploadImage('home', 'sections.hero.backgroundImage', 1,
+    new File([Buffer.from('fixture')], 'image.gif', { type: 'image/gif' })), /JPEG, PNG, or WebP/);
+  await assert.rejects(api.uploadImage('home', 'sections.hero.backgroundImage', 1, file), /untrusted secure URL/);
+  assert.equal(calls, 1);
 });
 
 test('workflow exposes loading and server records while validating the complete nine-target response', async () => {
@@ -296,7 +331,15 @@ test('UI requires explicit publish confirmation and keeps browser draft actions 
   assert.match(page, /Retry database loading/);
   assert.match(page, /public website content API/);
   assert.match(page, /Save database draft/);
+  assert.match(page, /ImageReferencePreview src=\{value\}/);
+  assert.match(page, /Replace Image/);
+  assert.match(page, /Reset to Default/);
+  assert.match(page, /accept="image\/jpeg,image\/png,image\/webp/);
+  assert.match(page, /Use completed upload/);
   assert.match(hook, /Saved as a local development draft\. This does not update Neon/);
   assert.match(hook, /workflow\.saveDraft/);
+  assert.match(hook, /api\.uploadImage\(targetId, fieldPath, expectedVersion, file\)/);
+  assert.match(hook, /imageUploadGuard\.isCurrent\(ticket\)/);
+  assert.match(hook, /Wait for this image upload to finish before saving/);
   assert.doesNotMatch(hook, /setSuccessByTarget\(.*Database draft saved/s);
 });

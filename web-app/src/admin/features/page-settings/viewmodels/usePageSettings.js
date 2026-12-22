@@ -8,9 +8,16 @@ import {
   validateContentTarget,
 } from '../models/pageSettingsModel';
 import { createPageSettingsApi, pageSettingsApiAvailable } from '../services/pageSettingsApi';
+import {
+  createPageSettingsImageUploadGuard,
+  getPageSettingsImageFieldPath,
+  validatePageSettingsImageFile,
+} from '../services/pageSettingsImageUpload.js';
 import { createPageSettingsWorkflow } from './pageSettingsWorkflow';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const pathSegments = (path) => path.replace(/\[(\d+)\]/g, '.$1').split('.');
+const readPath = (value, path) => pathSegments(path).reduce((current, key) => current?.[key], value);
 
 const readDevelopmentDrafts = () => Object.fromEntries(contentTargetDefinitions.map((target) => {
   if (!import.meta.env.DEV) {
@@ -40,6 +47,9 @@ export default function usePageSettings() {
   const [contentByTarget, setContentByTarget] = useState(() => Object.fromEntries(
     contentTargetDefinitions.map(({ id }) => [id, clone(boot[id].content)])
   ));
+  const targetEditRevisionRef = useRef({});
+  const [imageUploadGuard] = useState(() => createPageSettingsImageUploadGuard('home'));
+  const [imageUploadByField, setImageUploadByField] = useState({});
   const [savedContentByTarget, setSavedContentByTarget] = useState(() => Object.fromEntries(
     contentTargetDefinitions.map(({ id }) => [id, clone(boot[id].content)])
   ));
@@ -116,6 +126,7 @@ export default function usePageSettings() {
 
   const updateSection = (sectionId, updater) => {
     editedTargetsRef.current.add(selectedTarget.id);
+    targetEditRevisionRef.current[selectedTarget.id] = (targetEditRevisionRef.current[selectedTarget.id] || 0) + 1;
     workflow.clearMessage(selectedTarget.id);
     setContentByTarget((current) => ({
       ...current,
@@ -150,9 +161,97 @@ export default function usePageSettings() {
     }));
   };
 
+  const setImageReferenceForTarget = (targetId, fieldPath, value) => {
+    const currentContent = contentByTarget[targetId];
+    if (!currentContent) return;
+    const nextContent = clone(currentContent);
+    const segments = pathSegments(fieldPath);
+    let cursor = nextContent;
+    for (const segment of segments.slice(0, -1)) cursor = cursor[segment];
+    cursor[segments.at(-1)] = value;
+    editedTargetsRef.current.add(targetId);
+    targetEditRevisionRef.current[targetId] = (targetEditRevisionRef.current[targetId] || 0) + 1;
+    workflow.clearMessage(targetId);
+    setContentByTarget((current) => ({ ...current, [targetId]: nextContent }));
+    const errorPath = segments.slice(1).join('.').replace(/\[(\d+)\]/g, '.$1');
+    setValidationErrorsByTarget((current) => {
+      const next = { ...current[targetId] };
+      delete next[errorPath];
+      return { ...current, [targetId]: next };
+    });
+    setSuccessByTarget((current) => ({ ...current, [targetId]: '' }));
+    setErrorByTarget((current) => ({ ...current, [targetId]: '' }));
+  };
+
+  const updateImageReference = (fieldPath, value) => setImageReferenceForTarget(selectedTarget.id, fieldPath, value);
+  const resetImageReference = (fieldPath) => {
+    const defaultValue = readPath(createInitialContentForTarget(selectedTarget.id), fieldPath);
+    if (typeof defaultValue === 'string') setImageReferenceForTarget(selectedTarget.id, fieldPath, defaultValue);
+  };
+
+  const imageUploadStateKey = (targetId, fieldPath) => `${targetId}\u0000${fieldPath}`;
+  const uploadImageForField = async (fieldPath, file) => {
+    const targetId = selectedTarget.id;
+    const stateKey = imageUploadStateKey(targetId, fieldPath);
+    const fileCheck = validatePageSettingsImageFile(file);
+    if (!fileCheck.valid) {
+      setImageUploadByField((current) => ({ ...current, [stateKey]: { status: 'error', message: fileCheck.error } }));
+      return false;
+    }
+    const record = workflowState.records[targetId];
+    const expectedVersion = editorVersionByTarget[targetId] ?? record?.version;
+    if (!apiAvailable || workflowState.connection !== 'available' || !record
+      || !Number.isSafeInteger(expectedVersion) || workflowState.uncertainByTarget[targetId]
+      || workflowState.conflictByTarget[targetId] || workflowState.savingByTarget[targetId]
+      || workflowState.publishingByTarget[targetId]) {
+      setImageUploadByField((current) => ({ ...current, [stateKey]: {
+        status: 'error', message: 'Load and review the current database version before uploading an image.',
+      } }));
+      return false;
+    }
+    const ticket = imageUploadGuard.begin(targetId, fieldPath);
+    if (!ticket) return false;
+    const startingRevision = targetEditRevisionRef.current[targetId] || 0;
+    setImageUploadByField((current) => ({ ...current, [stateKey]: { status: 'uploading', message: '' } }));
+    try {
+      const result = await api.uploadImage(targetId, fieldPath, expectedVersion, file);
+      if (imageUploadGuard.isCurrent(ticket)
+        && (targetEditRevisionRef.current[targetId] || 0) === startingRevision) {
+        setImageReferenceForTarget(targetId, fieldPath, result.secureUrl);
+        setImageUploadByField((current) => ({ ...current, [stateKey]: { status: 'success', message: 'Uploaded to the editor. Save Draft explicitly to store this image reference.', secureUrl: result.secureUrl } }));
+      } else {
+        setImageUploadByField((current) => ({ ...current, [stateKey]: {
+          status: 'stale', message: 'Upload completed after the editor changed. Apply it only after returning to this field.', secureUrl: result.secureUrl,
+        } }));
+      }
+      return true;
+    } catch (error) {
+      const message = error?.status === 413 ? 'Images must be 5 MiB or smaller.'
+        : error?.status === 415 ? 'Choose a JPEG, PNG, or WebP image.'
+          : error?.status === 409 ? 'The database version changed. Refresh and review it before saving this image.'
+            : error?.status === 429 ? 'Too many uploads. Wait before trying again.'
+              : error?.status >= 500 ? 'The upload could not be confirmed. Check with an Admin before retrying.'
+                : error?.message || 'The image upload failed.';
+      setImageUploadByField((current) => ({ ...current, [stateKey]: { status: 'error', message } }));
+      return false;
+    } finally {
+      imageUploadGuard.end(ticket);
+    }
+  };
+
+  const applyCompletedImageUpload = (targetId, fieldPath, secureUrl) => {
+    if (selectedTargetId !== targetId) return false;
+    setImageReferenceForTarget(targetId, fieldPath, secureUrl);
+    setImageUploadByField((current) => ({ ...current, [imageUploadStateKey(targetId, fieldPath)]: {
+      status: 'success', message: 'Uploaded image added to the editor. Save Draft explicitly to store this image reference.', secureUrl,
+    } }));
+    return true;
+  };
+
   const selectPage = (targetId) => {
     const target = contentTargetDefinitions.find(({ id }) => id === targetId);
     if (!target) return;
+    imageUploadGuard.select(target.id);
     setSelectedTargetId(target.id);
     setSelectedSectionId(target.sectionDefinitions[0].id);
   };
@@ -178,6 +277,7 @@ export default function usePageSettings() {
   };
 
   const discardChanges = () => {
+    targetEditRevisionRef.current[selectedTarget.id] = (targetEditRevisionRef.current[selectedTarget.id] || 0) + 1;
     setContentByTarget((current) => ({ ...current, [selectedTarget.id]: clone(savedContent) }));
     setValidationErrorsByTarget((current) => ({ ...current, [selectedTarget.id]: {} }));
     setErrorByTarget((current) => ({ ...current, [selectedTarget.id]: '' }));
@@ -223,6 +323,10 @@ export default function usePageSettings() {
 
   const saveDatabaseDraft = async () => {
     const targetId = selectedTarget.id;
+    if (imageUploadGuard.hasPending(targetId)) {
+      setErrorByTarget((current) => ({ ...current, [targetId]: 'Wait for this image upload to finish before saving the database draft.' }));
+      return false;
+    }
     if (!apiAvailable || apiConnection !== 'available' || !serverRecord
       || workflowState.uncertainByTarget[targetId] || versionConflict) {
       setErrorByTarget((current) => ({
@@ -253,6 +357,10 @@ export default function usePageSettings() {
 
   const publishDatabaseDraft = async (confirmation) => {
     const targetId = confirmation?.contentKey ?? selectedTarget.id;
+    if (imageUploadGuard.hasPending(targetId)) {
+      setErrorByTarget((current) => ({ ...current, [targetId]: 'Wait for this image upload to finish before publishing.' }));
+      return false;
+    }
     if (targetId !== selectedTarget.id) {
       setErrorByTarget((current) => ({ ...current, [targetId]: 'The selected content changed after confirmation opened. Reopen the publish confirmation for the intended page.' }));
       return false;
@@ -294,6 +402,7 @@ export default function usePageSettings() {
 
   const loadDatabaseDraftIntoEditor = () => {
     if (!serverRecord) return false;
+    targetEditRevisionRef.current[selectedTarget.id] = (targetEditRevisionRef.current[selectedTarget.id] || 0) + 1;
     workflow.clearMessage(selectedTarget.id);
     const next = clone(serverRecord.draft_content);
     editedTargetsRef.current.delete(selectedTarget.id);
@@ -308,6 +417,7 @@ export default function usePageSettings() {
   const loadBrowserDraftIntoEditor = () => {
     const localDraft = localDraftByTarget[selectedTarget.id];
     if (!localDraft) return false;
+    targetEditRevisionRef.current[selectedTarget.id] = (targetEditRevisionRef.current[selectedTarget.id] || 0) + 1;
     workflow.clearMessage(selectedTarget.id);
     editedTargetsRef.current.add(selectedTarget.id);
     setContentByTarget((current) => ({ ...current, [selectedTarget.id]: clone(localDraft) }));
@@ -366,12 +476,19 @@ export default function usePageSettings() {
     databaseSaving: Boolean(workflowState.savingByTarget[selectedTarget.id]),
     databasePublishing: Boolean(workflowState.publishingByTarget[selectedTarget.id]),
     databaseRefreshing: Boolean(workflowState.refreshingByTarget[selectedTarget.id]),
+    imageUploadByField,
+    imageUploadInProgress: imageUploadGuard.hasPending(selectedTarget.id),
     versionConflict,
     retryDatabaseLoad,
     selectPage,
     selectSection,
     updateField,
     updateItemField,
+    getImageFieldPath: (sectionId, fieldKey, index) => getPageSettingsImageFieldPath(selectedTarget.id, sectionId, fieldKey, index),
+    updateImageReference,
+    resetImageReference,
+    uploadImageForField,
+    applyCompletedImageUpload,
     validateSection: validateCurrentSection,
     resetSection,
     discardChanges,

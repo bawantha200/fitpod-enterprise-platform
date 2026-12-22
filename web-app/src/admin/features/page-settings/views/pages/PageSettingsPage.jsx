@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   CalendarDays, Clock, Dumbbell, FileText, LoaderCircle, ShieldCheck, Smartphone, Target, Users,
 } from 'lucide-react';
@@ -39,6 +39,38 @@ function ImageReferencePreview({ src, alt }) {
   );
 }
 
+function PageSettingsImageField({ label, value, alt, fieldPath, uploadState, canUpload, onChange, onUpload, onReset, onApplyUpload }) {
+  const fileInput = useRef(null);
+  const uploading = uploadState?.status === 'uploading';
+  return (
+    <div className="space-y-2 rounded-lg border border-adm-line bg-adm-chip/40 p-3">
+      <label className={textFieldClass}>{label}
+        <input type="text" maxLength={2048} value={value} onChange={(event) => onChange(fieldPath, event.target.value)} className={inputClass} />
+      </label>
+      <ImageReferencePreview src={value} alt={alt} />
+      <div className="flex flex-wrap gap-2">
+        <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" className="sr-only"
+          aria-label={`Choose ${label.toLowerCase()}`} disabled={!canUpload || uploading}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) onUpload(fieldPath, file);
+          }} />
+        <button type="button" onClick={() => fileInput.current?.click()} disabled={!canUpload || uploading}
+          className="rounded-lg border border-adm-lime px-3 py-2 text-xs font-semibold text-adm-lime disabled:cursor-not-allowed disabled:opacity-40">
+          {uploading ? 'Uploading image…' : value ? 'Replace Image' : 'Upload Image'}
+        </button>
+        <button type="button" onClick={() => onReset(fieldPath)} disabled={uploading}
+          className="rounded-lg border border-adm-line px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Reset to Default</button>
+        {uploadState?.status === 'stale' && <button type="button" onClick={() => onApplyUpload(fieldPath, uploadState.secureUrl)}
+          className="rounded-lg border border-adm-line px-3 py-2 text-xs font-semibold text-adm-lime">Use completed upload</button>}
+      </div>
+      {uploading && <p role="status" className="text-xs text-adm-muted">Uploading to secure image storage. This does not save or publish website content.</p>}
+      {uploadState?.message && <p role={uploadState.status === 'error' ? 'alert' : 'status'} className={`text-xs ${uploadState.status === 'error' || uploadState.status === 'stale' ? 'text-adm-orange' : 'text-adm-green'}`}>{uploadState.message}</p>}
+    </div>
+  );
+}
+
 function PageSettingsPage() {
   const {
     content, selectedPageId, selectedTarget, targets, sections, selectedSection, selectedSectionId, sectionContent,
@@ -48,8 +80,10 @@ function PageSettingsPage() {
     serverVersion, isPublished, publishedVersion,
     localDraftAvailable, browserDraftDiffersFromDatabase, hasDatabaseChanges, databaseSaving, databasePublishing,
     databaseRefreshing, versionConflict, databaseUncertain, retryDatabaseLoad,
+    imageUploadByField, imageUploadInProgress,
     selectPage, selectSection, updateField, updateItemField, validateSection,
     resetSection, discardChanges, saveDevelopmentDraft, saveDatabaseDraft, publishDatabaseDraft,
+    getImageFieldPath, updateImageReference, resetImageReference, uploadImageForField, applyCompletedImageUpload,
     refreshDatabaseVersion, loadDatabaseDraftIntoEditor, loadBrowserDraftIntoEditor, setPreviewOpen,
   } = usePageSettings();
   const [confirmation, setConfirmation] = useState('');
@@ -62,6 +96,14 @@ function PageSettingsPage() {
     const value = sectionContent[field.key] ?? '';
     const invalid = sectionError(field.key);
     const isImage = field.type === 'image';
+    const imageFieldPath = isImage ? getImageFieldPath(selectedSectionId, field.key) : null;
+    if (imageFieldPath) {
+      const uploadState = imageUploadByField[`${selectedPageId}\u0000${imageFieldPath}`];
+      return <PageSettingsImageField key={field.key} label={field.label} value={value} alt={sectionContent.imageAlt}
+        fieldPath={imageFieldPath} uploadState={uploadState} canUpload={databaseRecordReady && !versionConflict && !databaseUncertain}
+        onChange={updateImageReference} onUpload={uploadImageForField} onReset={resetImageReference}
+        onApplyUpload={(path, url) => applyCompletedImageUpload(selectedPageId, path, url)} />;
+    }
     if (field.type === 'readonly') return <div key={field.key} className="rounded-lg border border-adm-line bg-adm-chip p-3 text-xs"><span className="block font-medium text-adm-muted">{field.label}</span><span className="mt-1 block whitespace-pre-wrap text-white">{value}</span>{field.hint && <span className="mt-1 block text-[11px] text-adm-orange">{field.hint}</span>}</div>;
     return (
       <label key={field.key} className={textFieldClass}>
@@ -132,6 +174,15 @@ function PageSettingsPage() {
               const errorKey = field.key == null ? `${definition.collection}.${index}` : `${definition.collection}.${index}.${field.key}`;
               const message = fullError(errorKey);
               const onChange = (nextValue) => updateItemField(definition.collection, index, field.key, nextValue);
+              const imageFieldPath = field.type === 'image' ? getImageFieldPath(selectedSectionId, field.key, index) : null;
+              if (imageFieldPath) {
+                const uploadState = imageUploadByField[`${selectedPageId}\u0000${imageFieldPath}`];
+                return <PageSettingsImageField key={field.key || `value-${index}`} label={field.label} value={fieldValue} alt={item.imageAlt}
+                  fieldPath={imageFieldPath} uploadState={uploadState}
+                  canUpload={databaseRecordReady && !versionConflict && !databaseUncertain}
+                  onChange={updateImageReference} onUpload={uploadImageForField} onReset={resetImageReference}
+                  onApplyUpload={(path, url) => applyCompletedImageUpload(selectedPageId, path, url)} />;
+              }
               return <label key={field.key || `value-${index}`} className={textFieldClass}>{field.label}
                 {field.type === 'textarea'
                   ? <textarea rows={4} maxLength={field.maxLength || 2000} value={fieldValue ?? ''} onChange={(event) => onChange(event.target.value)} className={`${inputClass} resize-y`} />
@@ -281,8 +332,8 @@ function PageSettingsPage() {
             {versionConflict && <div className="rounded-lg border border-adm-orange/50 bg-amber-950/20 p-3 text-xs text-adm-orange" role="alert">Version conflict: your editor changes are retained. Refresh the latest server version and review before saving again.</div>}
             {databaseUncertain && !versionConflict && <div className="rounded-lg border border-adm-orange/50 bg-amber-950/20 p-3 text-xs text-adm-orange" role="alert">The last database operation could not be confirmed. Refresh the server version before trying another operation.</div>}
             <div className="flex flex-wrap gap-2 border-t border-adm-line pt-4">
-              <button onClick={saveDatabaseDraft} disabled={!databaseRecordReady || !hasDatabaseChanges || versionConflict || databaseSaving || databasePublishing || databaseRefreshing} className="rounded-lg bg-adm-lime px-4 py-2.5 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40">{databaseSaving ? 'Saving…' : 'Save database draft'}</button>
-              <button onClick={() => { setPublishConfirmation({ contentKey: selectedPageId, expectedVersion: serverRecord?.version }); setConfirmation('publish'); }} disabled={!databaseRecordReady || hasDatabaseChanges || versionConflict || databaseSaving || databasePublishing || databaseRefreshing} className="rounded-lg border border-adm-lime px-4 py-2.5 text-sm font-semibold text-adm-lime disabled:cursor-not-allowed disabled:opacity-40">Publish database draft</button>
+              <button onClick={saveDatabaseDraft} disabled={!databaseRecordReady || !hasDatabaseChanges || versionConflict || databaseSaving || databasePublishing || databaseRefreshing || imageUploadInProgress} className="rounded-lg bg-adm-lime px-4 py-2.5 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40">{databaseSaving ? 'Saving…' : 'Save database draft'}</button>
+              <button onClick={() => { setPublishConfirmation({ contentKey: selectedPageId, expectedVersion: serverRecord?.version }); setConfirmation('publish'); }} disabled={!databaseRecordReady || hasDatabaseChanges || versionConflict || databaseSaving || databasePublishing || databaseRefreshing || imageUploadInProgress} className="rounded-lg border border-adm-lime px-4 py-2.5 text-sm font-semibold text-adm-lime disabled:cursor-not-allowed disabled:opacity-40">Publish database draft</button>
               {serverRecord && <button onClick={refreshDatabaseVersion} disabled={databaseSaving || databasePublishing || databaseRefreshing} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2.5 text-sm disabled:opacity-40">Refresh server version</button>}
             </div>
             {!databaseRecordReady && <p className="text-xs text-adm-muted">Database save and publish are disabled until an authoritative database record is loaded and current.</p>}

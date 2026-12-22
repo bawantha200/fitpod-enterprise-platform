@@ -16,6 +16,16 @@ const createImageAssetRepository = ({ db }) => {
       const { rows: [row] } = await executor.query(`SELECT * FROM image_assets WHERE id=$1${forUpdate ? ' FOR UPDATE' : ''}`, [id]);
       return row || null;
     },
+    async findManagedWebsiteImageByUrl(secureUrl, executor = db) {
+      const { rows: [row] } = await executor.query(
+        `SELECT id FROM image_assets
+          WHERE secure_url=$1 AND owner_module='M06' AND media_category='website-content'
+            AND lifecycle_status NOT IN ('deletion_pending','deleted','reconciliation_required')
+          LIMIT 1`,
+        [secureUrl]
+      );
+      return row || null;
+    },
     async updateStatus(id, status, executor = db) {
       const { rows: [row] } = await executor.query('UPDATE image_assets SET lifecycle_status=$2, updated_at=now() WHERE id=$1 RETURNING *', [id, status]);
       return row || null;
