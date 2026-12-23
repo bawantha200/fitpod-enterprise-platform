@@ -94,6 +94,22 @@ test('only the public content field is consumed and no Admin endpoint is request
   assert.deepEqual(calls, ['/website-contents']);
 });
 
+test('partial publication overrides only published targets and leaves the other source fallbacks available', async () => {
+  const home = createInitialContentForTarget('home');
+  home.sections.hero.eyebrow = 'PUBLISHED_HOME_ONLY';
+  const faq = createInitialContentForTarget('faq');
+  faq.sections.hero.eyebrow = 'PUBLISHED_FAQ_ONLY';
+  const api = apiFactory({ get: async () => publishedResponse({ home, faq }) });
+  const contents = await api.getPublishedContents();
+
+  assert.deepEqual(Object.keys(contents).sort(), ['faq', 'home']);
+  assert.equal(contents.home.sections.hero.eyebrow, 'PUBLISHED_HOME_ONLY');
+  assert.equal(contents.faq.sections.hero.eyebrow, 'PUBLISHED_FAQ_ONLY');
+  assert.match(renderPage(pages[0], contents), /PUBLISHED_HOME_ONLY/);
+  assert.match(renderPage(pages[1], contents), /ABOUT FITPOD/);
+  assert.match(renderPage(pages[5], contents), /PUBLISHED_FAQ_ONLY/);
+});
+
 test('each customer page and shared component renders its own published target', () => {
   const contents = Object.fromEntries(contentTargetDefinitions.map(({ id }) => [id, createInitialContentForTarget(id)]));
   const targetFields = [
