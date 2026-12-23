@@ -34,6 +34,11 @@ const unavailable = () => new SocialAuthError(503, "PROVIDER_UNAVAILABLE",
   "Provider verification is temporarily unavailable.");
 const notConfigured = () => new SocialAuthError(503, "PROVIDER_NOT_CONFIGURED",
   "The authentication provider is not configured.");
+const logGoogleVerification = reason => {
+  if (process.env.NODE_ENV !== "production") {
+    console.warn("[GoogleAuth] verification rejected", { reason });
+  }
+};
 
 function readCredential(credentials, field) {
   const value = credentials?.[field];
@@ -121,8 +126,12 @@ function createDirectSocialIdentityVerifier({
     } catch (error) {
       if (error instanceof TypeError ||
           ["ERR_JWKS_TIMEOUT", "ERR_JWKS_INVALID", "ERR_JOSE_GENERIC", "ERR_MODULE_NOT_FOUND"].includes(error?.code)) {
+        logGoogleVerification("jwks_or_verifier_unavailable");
         throw unavailable();
       }
+      if (error?.claim === "aud") logGoogleVerification("audience_mismatch");
+      else if (error?.code === "ERR_JWT_EXPIRED" || error?.claim === "iat") logGoogleVerification("token_expired_or_too_old");
+      else logGoogleVerification("token_signature_or_claims_invalid");
       throw invalid();
     }
 
@@ -132,13 +141,23 @@ function createDirectSocialIdentityVerifier({
     const qualifiedPresenter = typeof androidPresenter === "string" &&
       audiences.length === 1 && tokenAudiences.length === 1 &&
       payload.azp === androidPresenter;
+    if (!tokenAudiences.length || !tokenAudiences.every(audience => audiences.includes(audience))) {
+      logGoogleVerification("audience_mismatch");
+      throw invalid();
+    }
+    if ((tokenAudiences.length > 1 && !hasAuthorizedParty) ||
+        (hasAuthorizedParty && !qualifiedPresenter && !tokenAudiences.includes(payload.azp))) {
+      logGoogleVerification("authorized_presenter_mismatch");
+      throw invalid();
+    }
+    if (typeof payload.nonce !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(payload.nonce)) {
+      logGoogleVerification("nonce_invalid");
+      throw invalid();
+    }
     if (typeof payload.sub !== "string" || !/^[\x21-\x7e]{1,255}$/.test(payload.sub) ||
         !Number.isSafeInteger(payload.exp) || !Number.isSafeInteger(payload.iat) ||
-        payload.iat >= payload.exp || typeof payload.nonce !== "string" ||
-        !/^[A-Za-z0-9_-]{43}$/.test(payload.nonce) ||
-        !tokenAudiences.every(audience => audiences.includes(audience)) ||
-        (tokenAudiences.length > 1 && !hasAuthorizedParty) ||
-        (hasAuthorizedParty && !qualifiedPresenter && !tokenAudiences.includes(payload.azp))) {
+        payload.iat >= payload.exp) {
+      logGoogleVerification("required_claims_invalid");
       throw invalid();
     }
     const email = readEmail(payload.email);

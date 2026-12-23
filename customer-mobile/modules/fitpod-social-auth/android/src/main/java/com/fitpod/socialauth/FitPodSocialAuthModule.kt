@@ -5,6 +5,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import android.util.Log
 import com.facebook.CallbackManager
 import com.facebook.FacebookCallback
 import com.facebook.FacebookException
@@ -74,13 +75,35 @@ class FitPodSocialAuthModule : Module() {
       ) return status("unsupported")
       val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
       mapOf("type" to "success", "idToken" to token)
-    } catch (_: GetCredentialCancellationException) {
+    } catch (error: GetCredentialCancellationException) {
+      if (BuildConfig.DEBUG) {
+        Log.w(
+          "FitPodSocialAuth",
+          "Google credential cancellation (${error.javaClass.simpleName}; type=${error.type}; message=${safeGoogleDiagnosticMessage(error.message)})"
+        )
+      }
       status("cancelled")
     } catch (error: CancellationException) {
       throw error
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+      if (BuildConfig.DEBUG) {
+        val nativeCode = runCatching {
+          error.javaClass.getMethod("getStatusCode").invoke(error)?.toString()
+            ?: error.javaClass.getMethod("getType").invoke(error)?.toString()
+        }.getOrNull()?.take(80) ?: "none"
+        Log.w("FitPodSocialAuth", "Google credential sign-in failed (${error.javaClass.simpleName}; code=$nativeCode)")
+      }
       status("failed")
     }
+  }
+
+  private fun safeGoogleDiagnosticMessage(message: CharSequence?): String {
+    var safe = message?.toString().orEmpty()
+    safe = Regex("[A-Za-z0-9_-]+\\.apps\\.googleusercontent\\.com").replace(safe, "[redacted-client-id]")
+    safe = Regex("(?i)(id.?token|access.?token|token|nonce)(\\s*[:=]\\s*|\\s+)[^\\s,;]+")
+      .replace(safe) { match -> "${match.groupValues[1]}${match.groupValues[2]}[redacted]" }
+    safe = Regex("\\b[A-Za-z0-9_-]{40,}\\b").replace(safe, "[redacted]")
+    return safe.take(300)
   }
 
   private fun postQualification(path: String, json: String): Map<String, Any> {

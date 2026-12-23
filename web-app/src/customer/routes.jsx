@@ -1,6 +1,8 @@
 import Dashboard from './features/group-booking/views/Dashboard';
 import Invitations from './features/group-booking/views/Invitations';
 import BookingConfirmation from './features/bookings/views/BookingConfirmation';
+import BookingPayment from './features/payment/views/BookingPayment';
+import PaymentReceipt from './features/payment/views/PaymentReceipt';
 import NewBooking from './features/new-booking/views/NewBooking';
 import { Route } from 'react-router-dom';
 import HomePage from '../customer/features/website/views/pages/HomePage';
@@ -43,6 +45,8 @@ export function getCustomerRoutes() {
         <Route path="/customer/invitations" element={<Invitations />} />
         <Route path="/customer/invitations/:invitationId" element={<Dashboard />} />
         <Route path="/customer/bookings/:bookingId/group" element={<Dashboard />} />
+        <Route path="/customer/bookings/:bookingId/payment" element={<BookingPayment />} />
+        <Route path="/customer/bookings/:bookingId/receipt" element={<PaymentReceipt />} />
         <Route path="/customer/bookings/:bookingId/success" element={<BookingConfirmation />} />
         <Route path="/customer/bookings/:bookingId?" element={<BookingsPage />} />
         <Route path="/wallet" element={<WalletPage />} />
