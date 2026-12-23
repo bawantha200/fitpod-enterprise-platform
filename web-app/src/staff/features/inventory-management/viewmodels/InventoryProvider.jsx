@@ -1,16 +1,27 @@
 import { useMemo, useRef, useState } from 'react';
 import InventoryContext from './InventoryContext';
-import { menuItems, seedDb } from '../models/seedData';
-import { sales } from '../models/salesData';
+import { saveLocalInventory } from '../models/localInventory';
 import { TODAY_ISO, expiryState, nowTime, stockState, sum } from '../models/inventoryHelpers';
 
-const STAFF = 'D. Fernando';
 const rid = (p) => `${p}-${Math.random().toString(36).slice(2, 8)}`;
 
-// Holds all Module 05 data in memory. Every action below is where an API call
-// (Axios -> backend) will go later; the UI does not need to change.
-export default function InventoryProvider({ children }) {
-  const [db, setDb] = useState(seedDb);
+export default function InventoryProvider({ children, initial, storageKey, actor, can, sales = [] }) {
+  const [db, updateDb] = useState(initial);
+  const { menuItems } = db;
+  const [storageError, setStorageError] = useState('');
+  const setDb = change => {
+    const next = change(db);
+    if (storageKey) {
+      try {
+        saveLocalInventory(storageKey, next);
+      } catch {
+        setStorageError('Changes could not be saved. Check browser storage and reload before continuing.');
+        return false;
+      }
+    }
+    updateDb(next);
+    return true;
+  };
   const [toast, setToast] = useState(null);
   const timer = useRef(null);
 
@@ -21,7 +32,7 @@ export default function InventoryProvider({ children }) {
   };
 
   const mv = (materialId, type, qty, ref, note) => ({
-    id: rid('MV'), date: TODAY_ISO, time: nowTime(), materialId, type, qty, ref, note, by: STAFF,
+    id: rid('MV'), date: TODAY_ISO, time: nowTime(), materialId, type, qty, ref, note, by: actor,
   });
 
   const byId = (id) => db.materials.find((m) => m.id === id);
@@ -72,15 +83,27 @@ export default function InventoryProvider({ children }) {
   };
 
   // ---------- recipes ----------
-  const saveRecipe = (itemId, ingredients) => {
-    setDb((p) => ({ ...p, recipes: { ...p.recipes, [itemId]: ingredients.map((i) => ({ materialId: i.materialId, qty: Number(i.qty) })) } }));
-    notify('Recipe saved');
+  const saveRecipe = (itemId, ingredients, name) => {
+    const id = itemId || rid('recipe');
+    const updating = Boolean(db.recipes[id]);
+    if (!can(updating ? 'recipes.update' : 'recipes.create')) throw new Error('Access denied');
+    const item = { id, name: name.trim(), categoryName: 'Local recipe', local: true };
+    const nextMenu = itemId
+      ? menuItems.map(entry => entry.id === id && entry.local ? item : entry)
+      : [...menuItems, item];
+    const lines = ingredients.map(line => ({ materialId: line.materialId, qty: Number(line.qty) }));
+    if (!setDb(prev => ({ ...prev, menuItems: nextMenu, recipes: { ...prev.recipes, [id]: lines } }))) {
+      throw new Error('Storage unavailable');
+    }
+    notify(updating ? 'Recipe updated' : 'Recipe added');
+    return id;
   };
   const removeRecipe = (itemId) => {
+    if (!can('recipes.update')) return;
     setDb((p) => {
       const recipes = { ...p.recipes };
       delete recipes[itemId];
-      return { ...p, recipes };
+      return { ...p, recipes, menuItems: p.menuItems.filter(m => m.id !== itemId || !m.local) };
     });
     notify('Recipe removed', 'warn');
   };
@@ -106,7 +129,7 @@ export default function InventoryProvider({ children }) {
       return {
         ...p,
         materials,
-        purchases: [{ id: ref, date, supplier, invoice, lines: ls, total }, ...p.purchases],
+        purchases: [{ id: ref, date, supplier, invoice, lines: ls, total, by: actor }, ...p.purchases],
         movements: [...ls.map((l) => ({ ...mv(l.materialId, 'purchase', l.qty, ref, supplier), date })), ...p.movements],
       };
     });
@@ -133,7 +156,7 @@ export default function InventoryProvider({ children }) {
     setDb((p) => ({
       ...p,
       materials: p.materials.map((x) => (x.id === materialId ? { ...x, stock: Math.max(0, x.stock - q) } : x)),
-      wastage: [{ id, date: TODAY_ISO, materialId, qty: q, reason, note, cost: q * m.unitCost, by: STAFF }, ...p.wastage],
+      wastage: [{ id, date: TODAY_ISO, time: nowTime(), materialId, qty: q, reason, note, cost: q * m.unitCost, by: actor }, ...p.wastage],
       movements: [mv(materialId, 'wastage', -q, id, reason), ...p.movements],
     }));
     notify(`Wastage recorded · ${m.name} stock reduced`, 'warn');
@@ -202,6 +225,10 @@ export default function InventoryProvider({ children }) {
   const value = {
     ...db,
     ...derived,
+    available: !storageError,
+    can,
+    allowMetadata: can('materials.create'),
+    allowAdjustment: can('stock.adjust'),
     menuItems,
     sales,
     toast,
@@ -213,5 +240,14 @@ export default function InventoryProvider({ children }) {
     },
   };
 
-  return <InventoryContext.Provider value={value}>{children}</InventoryContext.Provider>;
+  return (
+    <InventoryContext.Provider value={value}>
+      {storageKey && <p className="mb-4 rounded-lg border border-adm-line bg-adm-card px-4 py-3 text-sm text-adm-muted">
+        <strong className="text-adm-lime">Local inventory</strong> · Saved in this browser for your Staff account. Changes do not affect live Café orders.
+      </p>}
+      {storageError && <p role="alert" className="mb-4 text-adm-red">{storageError}</p>}
+      {children}
+      {storageKey && toast && !storageError && <div role="status" className="fixed bottom-4 right-4 z-50 rounded-xl border border-adm-line bg-adm-panel p-4 text-sm shadow-xl">{toast.message}</div>}
+    </InventoryContext.Provider>
+  );
 }

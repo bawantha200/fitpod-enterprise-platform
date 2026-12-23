@@ -5,6 +5,7 @@ const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit"); 
 const pool = require("./shared/db/db");
+const { sampleInventory } = require('./modules/inventory/repositories/sampleInventory');
 const { createCorsOptions } = require('./config/corsOptions');
 const { createStaffAuthorizationConfig } = require('./modules/staff/index');
 const { createAdminPersistentSessions, adminSessionCors } = require('./modules/staff/index');
@@ -119,7 +120,10 @@ const generalLimiter = rateLimit({
 // Staff login has a dedicated limiter and parser. Protected staff routes use the general limiter.
 app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adminPersistentSessions));
 try {
-  app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, { cafeOrderOperations }) === true;
+  app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, {
+    cafeOrderOperations,
+    readSamples: (page, permissions) => sampleInventory(pool, page, permissions),
+  }) === true;
 } catch {
   app.locals.sharedStaffPortalMounted = false;
   console.warn('Shared Staff APIs remain disabled because their configuration is invalid.');
