@@ -22,6 +22,7 @@ const qualifyStaff = qualifyManagement || process.env.FITPOD_STAFF_BROWSER_MODE 
 if (persistent && qualifyStaff) throw new Error('Run Staff and persistent Admin browser qualifications separately.');
 const localHost = persistent || qualifyStaff ? 'localhost' : '127.0.0.1';
 const verifyReporting = shared && process.env.FITPOD_VERIFY_BOOKING_UI === '1';
+const verifyBookingRedesign = process.env.FITPOD_VERIFY_BOOKING_REDESIGN === '1';
 const user = { id: '0ed01532-b67a-4800-abd4-7931893d4c77', userType: 'STAFF', role: 'ADMIN',
   name: 'Fixture Operator', email: 'operator@example.invalid', employeeCode: 'FIXTURE' };
 const token = 'browser.fixture.signature';
@@ -113,14 +114,24 @@ async function mockApi(req, res, next) {
 
 try {
   let postgresMiddleware;
+  let bookingMiddleware;
+  if (verifyBookingRedesign) {
+    const fromBackend = createRequire(new URL('../../backend/package.json', import.meta.url));
+    bookingMiddleware = fromBackend('express')();
+    reportingFixture = mountBookingBrowserFixture(bookingMiddleware, fromBackend, (req, res, next) => {
+      if (req.headers.authorization === 'Bearer ' + token) return next();
+      return res.status(401).json({ success: false });
+    });
+  }
   // This fixture owns all API traffic. The project's opt-in dev proxy can
   // forward unmounted fixture routes to the normal local application.
   server = await createServer({ configFile: false, envDir: false, cacheDir: join(profile, 'vite-cache'), define: { 'import.meta.env.VITE_API_URL': '"/api"',
     'import.meta.env.VITE_ADMIN_PERSISTENT_SESSION_PROTOCOL': JSON.stringify(shared ? 'browser-v1' : 'tab-v1'),
     'import.meta.env.VITE_ADMIN_PERSISTENT_SESSIONS_ENABLED': JSON.stringify(String(persistent)) },
   plugins: [react(), tailwindcss(), { name: 'staff-browser-fixture', configureServer(vite) {
-    vite.middlewares.use((req, res, next) =>
-      staffMiddleware && (req.url.startsWith('/api/staff/') ||
+      vite.middlewares.use((req, res, next) =>
+      bookingMiddleware && /^\/api\/(?:admin\/bookings|pods)(?:[/?]|$)/.test(req.url) ? bookingMiddleware(req, res, next)
+      : staffMiddleware && (req.url.startsWith('/api/staff/') ||
         (qualifyManagement && req.url.startsWith('/api/admin/')) ||
         (req.url === '/api/cafe/menu' && req.headers['x-fitpod-check-fixture-catalogue'] === '1'))
         ? staffMiddleware(req, res, next)
@@ -346,7 +357,23 @@ try {
     };
   }
 
-  if (qualifyManagement) {
+  if (verifyBookingRedesign) {
+    verificationStage = 'checking Booking Management views';
+    const screenshotDir = process.env.FITPOD_BOOKING_SCREENSHOTS;
+    const capture = screenshotDir ? async name => {
+      await send('Emulation.setDeviceMetricsOverride', { width: 1520, height: 1050, deviceScaleFactor: 1, mobile: false });
+      await evaluate('window.scrollTo(0, 0)');
+      await delay(250);
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(join(screenshotDir, name + '.png'), Buffer.from(data, 'base64'));
+    } : undefined;
+    await send('Browser.grantPermissions', { origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+    await send('Page.bringToFront');
+    await navigate('/admin/bookings');
+    await waitForText('Sign In to Admin Portal');
+    await submit();
+    await checkBookingBrowser({ evaluate, clickText, waitForText, assertWidths, waitFor, capture, send }, reportingFixture);
+  } else if (qualifyManagement) {
     verificationStage = 'checking Admin management pages';
     await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
     const form = (values, choices = [], inspect = evaluate, selector = 'dialog form') => inspect(`(() => {
