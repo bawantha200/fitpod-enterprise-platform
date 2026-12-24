@@ -233,3 +233,88 @@ export async function checkBookingBrowser({ evaluate, clickText, waitForText, as
   assert.equal(observed.downloads.length, 1);
   console.log('Booking reporting UI verified in Chrome with authenticated fixture responses at 320, 390, 768, 1024 and 1440px.');
 }
+
+export async function checkUnifiedBookingBrowser({ evaluate, clickText, waitForText, waitFor, assertWidths, capture }, fixture) {
+  const click = selector => evaluate('document.querySelector(' + JSON.stringify(selector) + ').click()');
+  const active = label => evaluate(`[...document.querySelectorAll('[aria-label="Booking view"] button')]
+    .find(button => button.textContent.trim() === ${JSON.stringify(label)})?.getAttribute('aria-pressed') === 'true'`);
+  const waitView = label => waitFor(() => active(label), 'View did not activate: ' + label);
+  const date = '2099-12-12';
+  const setInput = (selector, value, eventName) => evaluate(`(() => {
+    const input = document.querySelector(${JSON.stringify(selector)});
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
+    input.dispatchEvent(new Event(${JSON.stringify(eventName)}, { bubbles: true }));
+  })()`);
+  await waitForText('Amaya Perera');
+  await waitForText('Loading booking summary');
+  fixture.releaseSummary();
+  await waitForText('Could not load booking summary');
+  await clickText('Retry booking summary');
+  await waitFor(() => evaluate(`document.querySelector('[aria-label="Booking summary"]')?.textContent.includes('11')`), 'Summary did not load');
+  await waitView('List View');
+  assert.equal(await evaluate('location.search'), '');
+  assert.equal(fixture.observed.calendars.length, 0);
+  assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Booking summary"] button').length`), 6);
+  assert.equal(await evaluate(`document.querySelectorAll('nav a[href="/admin/availability"]').length`), 0);
+  await capture?.('01-list');
+  await setInput('input[type=search]', 'Amaya', 'input');
+  await waitFor(() => fixture.observed.lists.at(-1)?.q === 'Amaya', 'Search was not sent');
+
+  await clickText('Agenda View');
+  await waitView('Agenda View');
+  assert.equal(await evaluate('location.search'), '?view=agenda');
+  await waitForText('Scheduled fixture cleaning');
+  await setInput('input[aria-label="Selected agenda date"]', date, 'change');
+  await waitFor(() => fixture.observed.calendars.at(-1)?.date === date, 'Agenda date did not change');
+  await waitForText('Scheduled fixture cleaning');
+  await capture?.('02-agenda');
+
+  await clickText('Schedule View');
+  await waitView('Schedule View');
+  assert.equal(await evaluate('location.search'), '?view=schedule');
+  await waitForText('Confirmed group booking');
+  assert.ok(await evaluate('Boolean(document.querySelector(".week-scroll"))'));
+  await setInput('input[aria-label="Selected date"]', date, 'change');
+  await waitFor(() => fixture.observed.calendars.at(-1)?.date === startOfWeek(date), 'Schedule week did not change');
+  await waitForText('Confirmed group booking');
+  await capture?.('03-schedule');
+  await assertWidths();
+
+  const calendarRequests = fixture.observed.calendars.length;
+  await evaluate('history.back()');
+  await waitView('Agenda View');
+  assert.equal(await evaluate(`document.querySelector('[aria-label="Selected agenda date"]').value`), date);
+  await evaluate('history.back()');
+  await waitView('List View');
+  assert.equal(await evaluate('document.querySelector("input[type=search]").value'), 'Amaya');
+  await evaluate('history.forward()');
+  await waitView('Agenda View');
+  await evaluate('history.forward()');
+  await waitView('Schedule View');
+  assert.equal(await evaluate(`document.querySelector('[aria-label="Selected date"]').value`), date);
+  assert.equal(fixture.observed.calendars.length, calendarRequests);
+
+  await click('[aria-label="Calendar view"] button:first-child');
+  await waitFor(() => evaluate(`document.querySelector('[aria-label="Daily timetable"]')?.getClientRects().length > 0`), 'Schedule Day did not render');
+  await click('[aria-label="Calendar view"] button:last-child');
+  await waitFor(() => evaluate('document.querySelector(".week-scroll")?.getClientRects().length > 0'), 'Schedule Week did not render');
+  await click('.week-block[aria-controls="schedule-booking"]');
+  await waitFor(() => evaluate('document.querySelector("#schedule-booking")?.innerText.includes("Ishara Bandara")'),
+    'Schedule preview did not load booking details');
+  const detailRequests = fixture.observed.details;
+  await click('#schedule-booking a');
+  await waitFor(() => evaluate('Boolean(document.querySelector("#booking-details[open]"))'), 'Schedule booking did not open full details');
+  await waitForText('reporting@example.invalid');
+  assert.equal(fixture.observed.details, detailRequests);
+  assert.equal(await evaluate('document.querySelectorAll("dialog[open]").length'), 1);
+  assert.equal(await evaluate('new URLSearchParams(location.search).get("view")'), 'schedule');
+  await click('#booking-details [aria-label="Close booking details"]');
+  await waitFor(() => evaluate('!document.querySelector("dialog[open]")'), 'Booking details did not close');
+  await waitView('Schedule View');
+
+  await click('[aria-label="Booking summary"] button:nth-child(4)');
+  await waitView('List View');
+  await waitFor(() => fixture.observed.lists.at(-1)?.status === 'PENDING', 'Summary status did not apply in List View');
+  assert.equal(await evaluate('document.querySelector("input[type=search]").value'), 'Amaya');
+  console.log('Unified Booking Management views verified in Chromium.');
+}

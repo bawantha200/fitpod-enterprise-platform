@@ -1,5 +1,5 @@
 import {
-  CalendarDays, CalendarRange, ChartNoAxesCombined, ClipboardList, Coffee, CreditCard, Dumbbell, SlidersHorizontal,
+  CalendarDays, ChartNoAxesCombined, ClipboardList, Coffee, CreditCard, Dumbbell, SlidersHorizontal,
   LayoutDashboard, Megaphone, PanelsTopLeft, Package, ScrollText, Settings, ShieldCheck, ShoppingBag, Tags, UserRoundCog, Users, Wallet,
 } from 'lucide-react';
 
@@ -14,7 +14,6 @@ export const adminWorkspaces = {
     menu: [
       { label: 'Gym Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
       { label: 'Booking Management', path: '/admin/bookings', icon: CalendarDays },
-      { label: 'Availability & Schedule', path: '/admin/bookings' + BOOKING_CALENDAR_HASH, icon: CalendarRange },
       { label: 'Pod Management', path: '/admin/pods', icon: Dumbbell },
       { label: 'Access Management', path: '/admin/access-logs', icon: ClipboardList },
       { label: 'Booking Pricing', path: '/admin/pricing', icon: Tags },

@@ -1,4 +1,4 @@
-import { Route } from 'react-router-dom';
+import { Navigate, Route, useLocation } from 'react-router-dom';
 import AdminLayout from './layout/AdminLayout';
 import AdminWorkspaceEntry from './layout/AdminWorkspaceEntry';
 import { AdminLoginEntry, RequireAdminSession } from './auth/AdminSessionBoundary';
@@ -23,6 +23,13 @@ import AdminCategoriesPage from './features/cafe-management/views/pages/AdminCat
 import AdminOrdersPage from './features/order-management/views/pages/AdminOrdersPage';
 import AdminReportsPage from './features/reports/views/pages/AdminReportsPage';
 
+function LegacyAvailabilityRedirect() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  params.set('view', 'schedule');
+  return <Navigate replace to={{ pathname: '/admin/bookings', search: params.toString() }} />;
+}
+
 export function getAdminRoutes() {
   return (
     <>
@@ -38,6 +45,7 @@ export function getAdminRoutes() {
             <Route path="pricing" element={<BookingPricesPage />} />
             <Route path="booking-rules" element={<BookingRulesPage />} />
             <Route path="bookings" element={<BookingManagementPage />} />
+            <Route path="availability" element={<LegacyAvailabilityRedirect />} />
             <Route path="users" element={<UserManagementPage />} />
             <Route path="staff" element={<StaffManagementPage />} />
             <Route path="roles" element={<RolesPermissionsPage />} />

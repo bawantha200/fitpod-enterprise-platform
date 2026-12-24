@@ -11,7 +11,8 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { checkBookingBrowser, mountBookingBrowserFixture } from './fixtures/adminBookingBrowser.mjs';
+import { checkBookingBrowser, checkUnifiedBookingBrowser, mountBookingBrowserFixture } from './fixtures/adminBookingBrowser.mjs';
+import { checkAvailability, createAvailabilityFixture } from './fixtures/availabilityBrowser.mjs';
 
 const binary = process.env.FITPOD_CHROME_BINARY;
 if (!binary) throw new Error('Set FITPOD_CHROME_BINARY to a locally installed Chromium browser.');
@@ -23,6 +24,8 @@ if (persistent && qualifyStaff) throw new Error('Run Staff and persistent Admin 
 const localHost = persistent || qualifyStaff ? 'localhost' : '127.0.0.1';
 const verifyReporting = shared && process.env.FITPOD_VERIFY_BOOKING_UI === '1';
 const verifyBookingRedesign = process.env.FITPOD_VERIFY_BOOKING_REDESIGN === '1';
+const verifyUnifiedBooking = process.env.FITPOD_VERIFY_UNIFIED_BOOKING === '1';
+const availabilityFixture = process.env.FITPOD_VERIFY_AVAILABILITY_UI === '1' ? createAvailabilityFixture() : null;
 const user = { id: '0ed01532-b67a-4800-abd4-7931893d4c77', userType: 'STAFF', role: 'ADMIN',
   name: 'Fixture Operator', email: 'operator@example.invalid', employeeCode: 'FIXTURE' };
 const token = 'browser.fixture.signature';
@@ -75,7 +78,12 @@ async function mockApi(req, res, next) {
   if (path.startsWith('/api/bookings/') || path.startsWith('/api/group-bookings/')) {
     return bookingFixture(req, res, path);
   }
-  if (path === '/api/admin/auth/login') {
+  const url = new URL(req.url, 'http://fixture');
+  const authorized = req.headers.authorization === 'Bearer ' + token;
+  const fixtureResponse = await availabilityFixture?.response(url, authorized);
+  if (fixtureResponse) {
+    [status, data] = fixtureResponse;
+  } else if (path === '/api/admin/auth/login') {
     status = loginStatus;
     data = { accessToken: token, tokenType: 'Bearer', expiresIn: 900, user };
     if (status === 429) res.setHeader('Retry-After', '2');
@@ -115,7 +123,7 @@ async function mockApi(req, res, next) {
 try {
   let postgresMiddleware;
   let bookingMiddleware;
-  if (verifyBookingRedesign) {
+  if (verifyBookingRedesign || verifyUnifiedBooking) {
     const fromBackend = createRequire(new URL('../../backend/package.json', import.meta.url));
     bookingMiddleware = fromBackend('express')();
     reportingFixture = mountBookingBrowserFixture(bookingMiddleware, fromBackend, (req, res, next) => {
@@ -357,7 +365,7 @@ try {
     };
   }
 
-  if (verifyBookingRedesign) {
+  if (verifyBookingRedesign || verifyUnifiedBooking) {
     verificationStage = 'checking Booking Management views';
     const screenshotDir = process.env.FITPOD_BOOKING_SCREENSHOTS;
     const capture = screenshotDir ? async name => {
@@ -372,7 +380,18 @@ try {
     await navigate('/admin/bookings');
     await waitForText('Sign In to Admin Portal');
     await submit();
-    await checkBookingBrowser({ evaluate, clickText, waitForText, assertWidths, waitFor, capture, send }, reportingFixture);
+    const check = verifyUnifiedBooking ? checkUnifiedBookingBrowser : checkBookingBrowser;
+    await check({ evaluate, clickText, waitForText, assertWidths, waitFor, capture, send }, reportingFixture);
+  } else if (availabilityFixture) {
+    verificationStage = 'checking Availability & Schedule';
+    const screenshot = process.env.FITPOD_AVAILABILITY_SCREENSHOT;
+    const capture = screenshot ? async () => {
+      await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1120, deviceScaleFactor: 1, mobile: false });
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(screenshot, Buffer.from(data, 'base64'));
+    } : undefined;
+    await checkAvailability({ navigate, waitForText, submit, clickText, evaluate, waitFor, assertWidths, capture }, availabilityFixture);
+    console.log('Availability & Schedule browser verification passed.');
   } else if (qualifyManagement) {
     verificationStage = 'checking Admin management pages';
     await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
@@ -1162,9 +1181,10 @@ try {
     await workspaceSelected('/admin/cafe/dashboard'), 'Back did not restore the Café workspace on a shared route');
   await evaluate('history.forward()');
   await waitFor(() => workspaceSelected('/admin/dashboard'), 'Forward did not restore the Gym workspace');
-  await clickSidebar('/admin/bookings#booking-calendar-title');
-  await waitFor(() => evaluate('document.activeElement.id === "booking-calendar-title"'), 'Schedule link did not focus the booking calendar');
-  assert.equal(await sidebarLink('Admin navigation', '/admin/bookings#booking-calendar-title', 'getAttribute("aria-current")'), 'page');
+  await clickSidebar('/admin/bookings');
+  await waitForText('Schedule View');
+  assert.equal(await sidebarLink('Admin navigation', '/admin/availability', 'href'), false);
+  assert.equal(await sidebarLink('Admin navigation', '/admin/bookings', 'getAttribute("aria-current")'), 'page');
 
   const sidebarMetrics = selector => evaluate(`(() => {
     const panel = document.querySelector(${JSON.stringify(selector)});
@@ -1343,6 +1363,7 @@ try {
   throw error;
 } finally {
   const cleanupErrors = [];
+  availabilityFixture?.release();
   reportingFixture?.releaseSummary();
   reportingFixture?.releaseLate();
   holdIdentity?.resolve();

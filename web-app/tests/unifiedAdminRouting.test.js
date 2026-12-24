@@ -26,6 +26,7 @@ test('Cafe management and Gym bookings share the Admin shell and sidebar destina
     ['/admin', ['AdminWorkspaceEntry']],
     ['/admin/dashboard', ['GymDashboardPage']],
     ['/admin/bookings', ['BookingManagementPage']],
+    ['/admin/availability', ['LegacyAvailabilityRedirect']],
     ['/admin/cafe', ['CafeManagementLayout', 'AdminWorkspaceEntry']],
     ['/admin/cafe/dashboard', ['CafeDashboardPage']],
     ['/admin/cafe/menu', ['CafeManagementLayout', 'AdminMenuPage']],
@@ -62,7 +63,8 @@ test('admin navigation derives workspace from deep links and preserves common pa
   assert.equal(resolveAdminWorkspace('/admin/reports/cafe', 'gym'), 'cafe');
   assert.equal(resolveAdminWorkspace('/admin/inventory'), 'cafe');
   assert.equal(resolveAdminWorkspace('/admin/users', 'unknown', 'bad-value'), 'gym');
-  assert.equal(findAdminNavItem('/admin/bookings', '#booking-calendar-title').label, 'Availability & Schedule');
+  assert.equal(findAdminNavItem('/admin/availability'), undefined);
+  assert.equal(findAdminNavItem('/admin/bookings').label, 'Booking Management');
   assert.equal(findAdminNavItem('/admin/bookings', '#elsewhere').label, 'Booking Management');
 });
 

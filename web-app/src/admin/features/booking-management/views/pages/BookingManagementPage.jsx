@@ -1,6 +1,7 @@
-import { CalendarClock, CalendarDays, CalendarX, CircleCheck, Clock, Download, List, TimerOff } from 'lucide-react';
+import { CalendarClock, CalendarDays, CalendarRange, CalendarX, CircleCheck, Clock, Download, List, TimerOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import AvailabilityPage from '../../../availability/views/AvailabilityPage';
 import useBookingManagement from '../../viewmodels/useBookingManagement';
 import BookingFilters from '../components/BookingFilters';
 import BookingExportDialog from '../components/BookingExportDialog';
@@ -18,14 +19,14 @@ const summaryCards = [
   ['cancelled', 'Cancelled', 'CANCELLED', CalendarX, 'text-adm-red'],
   ['expired', 'Expired', 'EXPIRED', TimerOff, 'text-adm-muted'],
 ];
-const views = [['list', 'List View', List], ['agenda', 'Agenda View', CalendarDays]];
+const views = [['list', 'List View', List], ['agenda', 'Agenda View', CalendarDays], ['schedule', 'Schedule View', CalendarRange]];
 
 function BookingManagementPage() {
   const { hash, key, search } = useLocation();
   const navigate = useNavigate();
   const params = new URLSearchParams(search);
   const requested = params.get('view');
-  const view = requested === 'agenda' ? requested
+  const view = requested === 'schedule' || requested === 'agenda' ? requested
     : !requested && hash === BOOKING_CALENDAR_HASH ? 'agenda' : 'list';
   const [visited, setVisited] = useState(() => [view]);
   const mountedViews = visited.includes(view) ? visited : [...visited, view];
@@ -40,6 +41,13 @@ function BookingManagementPage() {
     navigate({ search: query.toString() }, { preventScrollReset: true });
   }
 
+  function fullBookingLink(id) {
+    const query = new URLSearchParams(search);
+    query.set('view', 'schedule');
+    query.set('bookingId', id);
+    return { pathname: '/admin/bookings', search: query.toString() };
+  }
+
   useEffect(() => {
     if (view !== 'agenda' || hash !== BOOKING_CALENDAR_HASH) return;
     const frame = requestAnimationFrame(() => document.getElementById(hash.slice(1))?.focus());
@@ -51,7 +59,7 @@ function BookingManagementPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight md:text-3xl">Booking Management</h2>
-          <p className="mt-1 text-sm text-adm-muted">Monitor and manage individual and group reservations.</p>
+          <p className="mt-1 text-sm text-adm-muted">Manage reservations, availability and gym schedules.</p>
           <p className="mt-1 text-xs text-adm-muted">All times in Sri Lanka (Asia/Colombo)</p>
         </div>
         <button
@@ -124,8 +132,15 @@ function BookingManagementPage() {
           onToday={booking.goToToday}
           onSelectBooking={booking.selectBooking}
         /></div>}
+      {mountedViews.includes('schedule') && <div hidden={view !== 'schedule'} className="space-y-5">
+        <AvailabilityPage schedule={booking.schedule} active={view === 'schedule'} details={booking.details}
+          fullBookingLink={fullBookingLink} fullDrawerOpen={Boolean(booking.selectedId)} />
+      </div>}
       {booking.selectedId && <BookingDetails key={booking.selectedId} resource={booking.details} bookingId={booking.selectedId}
-        onClose={() => booking.selectBooking(null)} />}
+        onClose={() => {
+          booking.schedule.selectBooking(null);
+          booking.selectBooking(null);
+        }} />}
       {booking.bookingExport.report && <BookingExportDialog {...booking.bookingExport} />}
     </div>
   );

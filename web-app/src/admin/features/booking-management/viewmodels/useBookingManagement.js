@@ -4,12 +4,15 @@ import { addDays, dateKey, isDateKey, startOfWeek } from '../models/bookingDates
 import { calendarDays, createAdminBookingApi, reservationQuery } from '../services/adminBookingApi.js';
 import { defaultFilters, defaultSort } from '../models/bookingQueries.js';
 import { useAdminSession } from '../../../auth/adminSessionContext.js';
+import useAvailability, { validScheduleDate } from '../../availability/viewmodels/useAvailability.js';
 import useBookingExport from './useBookingExport.js';
 import useBookingResource from './useBookingResource.js';
 
 export default function useBookingManagement(view, visited) {
   const { session } = useAdminSession();
-  const api = useMemo(() => createAdminBookingApi(session.request), [session]);
+  const { api, calendarCache } = useMemo(() => ({
+    api: createAdminBookingApi(session.request), calendarCache: new Map(),
+  }), [session]);
   const [today, setToday] = useState(() => dateKey(Date.now()));
   const [filters, setFilters] = useState(defaultFilters);
   const [sort, setSort] = useState(defaultSort);
@@ -27,7 +30,7 @@ export default function useBookingManagement(view, visited) {
   }
   const initialDate = search.get('date');
   const initialPod = search.get('podId') ?? search.get('pod');
-  const [calendarDate, setCalendarDate] = useState(() => isDateKey(initialDate) ? initialDate : today);
+  const [calendarDate, setCalendarDate] = useState(() => validScheduleDate(initialDate) ? initialDate : today);
   const [calendarView, setCalendarView] = useState('day');
   const [selectedPodId, setPodId] = useState(initialPod);
 
@@ -42,11 +45,15 @@ export default function useBookingManagement(view, visited) {
   const summary = useBookingResource(api.summary, {});
   const reservations = useBookingResource(api.reservations, visited.includes('list') ? query.params ?? null : null, 250);
   const agendaVisited = visited.includes('agenda');
-  const pods = useBookingResource(api.pods, agendaVisited ? {} : null);
+  const scheduleVisited = visited.includes('schedule');
+  const pods = useBookingResource(api.pods, agendaVisited || scheduleVisited ? {} : null);
   const podId = pods.data?.find(pod => pod.id === selectedPodId)?.id ?? pods.data?.[0]?.id;
   const calendar = useBookingResource(api.calendar, agendaVisited && podId
-    ? { podId, date: calendarView === 'week' ? startOfWeek(calendarDate) : calendarDate, view: calendarView } : null);
-  const details = useBookingResource(api.details, selectedId ? { id: selectedId } : null);
+    ? { podId, date: calendarView === 'week' ? startOfWeek(calendarDate) : calendarDate, view: calendarView } : null,
+    0, { cache: calendarCache });
+  const schedule = useAvailability({ api, pods, visited: scheduleVisited, initialDate, initialPod, calendarCache });
+  const detailId = selectedId ?? (view === 'schedule' ? schedule.booking?.id : null);
+  const details = useBookingResource(api.details, detailId ? { id: detailId } : null);
   const bookingExport = useBookingExport(api);
 
   const { items = [], filteredTotal = 0, page: pageNumber = page } = reservations.data ?? {};
@@ -71,7 +78,7 @@ export default function useBookingManagement(view, visited) {
   }
 
   return {
-    summary, reservations, details, pods, podId, setPodId, calendar, calendarDays: calendarDays(calendar.data),
+    summary, reservations, details, pods, podId, setPodId, calendar, calendarDays: calendarDays(calendar.data), schedule,
     filters, dateError: query.error, updateFilter, applyFilters, resetFilters: () => { setFilters(defaultFilters); setPage(1); },
     sort, updateSort, filteredCount: filteredTotal, pagination, pageSize, setPage,
     changePageSize: value => { setPageSize(value); setPage(1); },

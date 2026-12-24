@@ -23,7 +23,9 @@ const bookingCalendarQuery = `
     JOIN selected_pod pod ON pod.id = b.pod_id
     CROSS JOIN settings
     WHERE b.deleted_at IS NULL
-      AND b.status IN ('CONFIRMED', 'COMPLETED', 'PENDING')
+      AND (b.status IN ('CONFIRMED', 'COMPLETED', 'PENDING')
+        OR (b.status = 'CANCELLED'
+          AND b.start_time < (date_trunc('day', statement_timestamp() AT TIME ZONE $4) AT TIME ZONE $4)))
       AND b.start_time < (($3::date + 1)::timestamp AT TIME ZONE $4)
       AND b.end_time > LEAST(
         ($2::date::timestamp AT TIME ZONE $4) - INTERVAL '1 day',
