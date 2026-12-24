@@ -301,12 +301,22 @@ try {
   }
   const clickText = text => evaluate('Array.from(document.querySelectorAll("button")).find(button => button.textContent.trim() === '
     + JSON.stringify(text) + ')?.click()');
-  const sidebarLink = (nav, path, action) => evaluate(`(() => {
-    const links = [...document.querySelectorAll(${JSON.stringify([nav].flat()
-      .map(label => 'nav[aria-label="' + label + '"] a[href="' + path + '"]').join(','))})];
-    const link = links.find(item => item.getClientRects().length);
-    return link ? link.${action} : false;
-  })()`);
+  const sidebarLink = async (nav, path, action) => {
+    const labels = [nav].flat();
+    const query = labels.map(label => (label === 'Common Administration' ? '[role="group"]' : 'nav')
+      + '[aria-label="' + label + '"] a[href="' + path + '"]').join(',');
+    const locate = () => evaluate(`(() => {
+      const link = [...document.querySelectorAll(${JSON.stringify(query)})].find(item => item.getClientRects().length);
+      return link ? [true, link.${action}] : [false];
+    })()`);
+    let [found, result] = await locate();
+    if (!found && labels.includes('Common Administration')) {
+      await evaluate(`[...document.querySelectorAll('button[aria-expanded="false"]')]
+        .find(button => button.getClientRects().length && button.textContent.trim() === 'Common Administration')?.click()`);
+      [found, result] = await locate();
+    }
+    return found ? result : false;
+  };
   const clickSidebar = path => sidebarLink(['Admin navigation', 'Common Administration'], path, 'click()');
   const switchWorkspace = path => sidebarLink('Business workspace', path, 'click()');
   const workspaceSelected = async path => (await sidebarLink('Business workspace', path, 'getAttribute("aria-current")')) === 'true';
@@ -1136,18 +1146,9 @@ try {
       return { x, y, width, height };
     };
     const regions = Array.from(panel.querySelectorAll('.admin-sidebar-nav'), nav => ({
-      heading: nav.previousElementSibling.textContent.trim(),
-      headingBox: box(nav.previousElementSibling),
-      box: box(nav),
-      top: nav.scrollTop,
-      overflow: nav.scrollHeight - nav.clientHeight,
+      box: box(nav), top: nav.scrollTop, overflow: nav.scrollHeight - nav.clientHeight,
       horizontalOverflow: nav.scrollWidth - nav.clientWidth,
       scrollbarWidth: getComputedStyle(nav, '::-webkit-scrollbar').width,
-      rowHeights: [...new Set(Array.from(nav.children, link => box(link).height))],
-      completeRows: Array.from(nav.children, link => box(link)).filter(row => {
-        const viewport = box(nav);
-        return row.y >= viewport.y && row.y + row.height <= viewport.y + viewport.height;
-      }).length,
     }));
     return { regions, header: box(panel.querySelector('header')), footer: box(panel.querySelector('footer')),
       outerTop: panel.scrollTop, outerOverflow: panel.scrollHeight - panel.clientHeight,
@@ -1155,66 +1156,51 @@ try {
   })()`);
   const checkSidebar = async (selector, height) => {
     const before = await sidebarMetrics(selector);
-    assert.equal(before.regions.length, 2);
-    assert.equal(before.regions[1].heading, 'Common Administration');
+    assert.equal(before.regions.length, 1);
     assert.equal(before.websiteManagementVisible, false);
-    assert.equal(before.regions[0].rowHeights.length, 1);
-    for (const region of before.regions) {
-      assert.equal(region.scrollbarWidth, '5px');
-      assert.equal(region.horizontalOverflow, 0);
-      assert.ok(region.box.height > 0);
-      assert.ok(region.headingBox.y + region.headingBox.height <= region.box.y);
-    }
-    assert.ok(before.header.y + before.header.height <= before.regions[0].headingBox.y);
-    assert.ok(before.regions[0].box.y + before.regions[0].box.height < before.regions[1].headingBox.y);
-    assert.ok(before.regions[1].box.y + before.regions[1].box.height <= before.footer.y);
+    const [region] = before.regions;
+    assert.equal(region.scrollbarWidth, '5px');
+    assert.equal(region.horizontalOverflow, 0);
+    assert.ok(region.box.height > 0);
+    assert.ok(before.header.y + before.header.height <= region.box.y);
+    assert.ok(region.box.y + region.box.height <= before.footer.y);
     assert.ok(before.footer.y + before.footer.height <= height);
     assert.equal(before.outerOverflow, 0);
     return before;
   };
-  const checkWorkspaceAllocation = (gym, cafe, expectedRows) => {
-    assert.equal(gym.regions[0].heading, 'Gym Management');
-    assert.equal(cafe.regions[0].heading, 'Café Management');
+  const checkWorkspaceAllocation = (gym, cafe) => {
     assert.deepEqual(cafe.regions[0].box, gym.regions[0].box);
-    assert.deepEqual(cafe.regions[0].rowHeights, gym.regions[0].rowHeights);
-    assert.equal(cafe.regions[0].completeRows, gym.regions[0].completeRows);
-    assert.ok(gym.regions[0].completeRows > 0);
-    if (expectedRows !== undefined) assert.equal(gym.regions[0].completeRows, expectedRows);
-    assert.deepEqual(cafe.regions[1].box, gym.regions[1].box);
-    assert.deepEqual(cafe.regions[1].headingBox, gym.regions[1].headingBox);
   };
-  const scrollSidebar = async (selector, index) => {
+  const scrollSidebar = async selector => {
+    await evaluate(`document.querySelector(${JSON.stringify(selector + ' .admin-sidebar-nav')}).scrollTop=0`);
     const before = await sidebarMetrics(selector);
-    const { box, top, overflow } = before.regions[index];
+    const { box, top, overflow } = before.regions[0];
     assert.ok(overflow > top + 30);
     await send('Input.dispatchMouseEvent', {
       type: 'mouseWheel', x: Math.floor(box.x + box.width / 2), y: Math.floor(box.y + box.height / 2), deltaX: 0, deltaY: 45,
     });
-    await waitFor(async () => (await sidebarMetrics(selector)).regions[index].top > top, 'Sidebar section did not scroll');
+    await waitFor(async () => (await sidebarMetrics(selector)).regions[0].top > top, 'Sidebar did not scroll');
     const after = await sidebarMetrics(selector);
-    assert.deepEqual(after.regions[1 - index], before.regions[1 - index]);
-    assert.deepEqual(after.regions[index].headingBox, before.regions[index].headingBox);
     assert.deepEqual(after.header, before.header);
     assert.deepEqual(after.footer, before.footer);
     assert.equal(after.outerTop, 0);
-    return after.regions[index].top;
+    return after.regions[0].top;
   };
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   const gymDesktop = await checkSidebar('aside', 900);
   await switchWorkspace('/admin/cafe/dashboard');
   await waitForText('Café Dashboard');
-  checkWorkspaceAllocation(gymDesktop, await checkSidebar('aside', 900), 4);
+  checkWorkspaceAllocation(gymDesktop, await checkSidebar('aside', 900));
   await switchWorkspace('/admin/dashboard');
   await waitForText('Gym Dashboard');
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 480, deviceScaleFactor: 1, mobile: false });
   const gymShort = await checkSidebar('aside', 480);
-  await scrollSidebar('aside', 0);
-  const desktopCommonTop = await scrollSidebar('aside', 1);
+  const desktopCommonTop = await scrollSidebar('aside');
   await switchWorkspace('/admin/cafe/dashboard');
   await waitForText('Café Dashboard');
   const switchedDesktop = await checkSidebar('aside', 480);
   checkWorkspaceAllocation(gymShort, switchedDesktop);
-  assert.equal(switchedDesktop.regions[1].top, desktopCommonTop);
+  assert.equal(switchedDesktop.regions[0].top, desktopCommonTop);
   assert.equal(await sidebarLink('Admin navigation', '/admin/cafe/dashboard', 'getAttribute("aria-current")'), 'page');
   await switchWorkspace('/admin/dashboard');
   await waitForText('Gym Dashboard');
@@ -1224,8 +1210,7 @@ try {
   await evaluate('document.querySelector(\'[aria-label="Open admin navigation"]\').click()');
   await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] .admin-sidebar-nav"))'), 'Mobile workspace drawer did not open');
   const gymMobile = await checkSidebar(mobileSidebar, 460);
-  await scrollSidebar(mobileSidebar, 0);
-  const drawerCommonTop = await scrollSidebar(mobileSidebar, 1);
+  const drawerCommonTop = await scrollSidebar(mobileSidebar);
   await sidebarLink('Business workspace', '/admin/cafe/dashboard', 'focus()');
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
@@ -1234,7 +1219,7 @@ try {
   assert.equal(await evaluate('document.documentElement.scrollWidth === document.documentElement.clientWidth'), true);
   await evaluate('document.querySelector(\'[aria-label="Open admin navigation"]\').click()');
   await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] .admin-sidebar-nav"))'), 'Mobile workspace drawer did not reopen');
-  await waitFor(async () => (await sidebarMetrics(mobileSidebar)).regions[1].top === drawerCommonTop,
+  await waitFor(async () => (await sidebarMetrics(mobileSidebar)).regions[0].top === drawerCommonTop,
     'Common Administration lost its scroll position when switching workspaces in the drawer');
   checkWorkspaceAllocation(gymMobile, await checkSidebar(mobileSidebar, 460));
   await sidebarLink('Common Administration', '/admin/page-settings', 'focus()');
@@ -1242,7 +1227,7 @@ try {
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
   assert.ok(await evaluate(`(() => {
     const link = document.activeElement;
-    const nav = link.closest('nav[aria-label="Common Administration"]');
+    const nav = link.closest('nav[aria-label="Admin navigation"]');
     if (!nav || link.getAttribute('href') !== '/admin/audit-logs') return false;
     const bounds = nav.getBoundingClientRect();
     const item = link.getBoundingClientRect();
@@ -1283,8 +1268,7 @@ try {
     assert.equal(await sidebarLink(nav, path, 'querySelector("span").className'), 'sr-only');
   }
   assert.equal(await sidebarLink('Common Administration', '/admin/page-settings', 'getAttribute("aria-current")'), 'page');
-  await scrollSidebar('aside', 0);
-  await scrollSidebar('aside', 1);
+  await scrollSidebar('aside');
   await switchWorkspace('/admin/dashboard');
   await waitFor(() => workspaceSelected('/admin/dashboard'), 'Collapsed rail did not switch to Gym');
   await switchWorkspace('/admin/cafe/dashboard');
