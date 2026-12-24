@@ -60,6 +60,8 @@ function Overview({ booking }) {
   const workflow = booking.groupWorkflow;
   const group = booking.bookingType === 'SHARED';
   const expiry = booking.holdExpiresAt;
+  const buffer = booking.cleaningBufferMinutes;
+  const released = ['CANCELLED', 'EXPIRED'].includes(booking.status);
   const fields = [
     ['Booking reference', booking.id],
     [group ? 'Organizer' : 'Customer', booking.customer?.name],
@@ -68,6 +70,10 @@ function Overview({ booking }) {
     ['Booking type', lookup(bookingTypes, booking.bookingType)],
     ['Participant count', booking.participantCount],
     ['Session duration', booking.durationMinutes == null ? null : booking.durationMinutes + ' min'],
+    [released ? 'Recorded cleaning buffer' : 'Cleaning buffer',
+      buffer === null ? 'Not recorded' : buffer === undefined ? null : buffer + ' min'],
+    [released ? 'Recorded occupied until' : 'Occupied until',
+      booking.occupiedUntil === null ? 'Not recorded' : formatTimestamp(booking.occupiedUntil)],
     ['Access pass status', <BookingStatus mapping={accessPassStatuses} value={pass?.effectiveStatus} />],
     ['Pass valid from', formatTimestamp(pass?.validFrom)],
     ['Pass valid until', formatTimestamp(pass?.validUntil)],
@@ -139,6 +145,7 @@ function BookingActivity({ booking }) {
   const entries = [
     ['Booking created', booking.createdAt],
     ['Booking confirmed', booking.confirmedAt],
+    ['Access pass issued', booking.accessPass?.issuedAt],
     ['Group ready', booking.groupWorkflow?.readyAt],
     ['Booking cancelled', cancellation?.cancelledAt, cancellation?.reason],
     ['Booking expired', booking.expiredAt],
