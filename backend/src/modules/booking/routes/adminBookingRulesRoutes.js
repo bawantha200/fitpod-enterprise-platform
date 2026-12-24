@@ -5,7 +5,7 @@ const rateLimit = require('express-rate-limit');
 const { apiResponse } = require('../../../shared/http/apiResponse');
 const { handle, failure } = require('../controllers/adminBookingRulesController');
 
-function createAdminBookingRulesRouter({requireAdminAuth,pool} = {}) {
+function createAdminBookingRulesRouter({requireAdminAuth,pool,publisher = pool} = {}) {
   const router = express.Router();
   router.use((req,res,next) => {
     res.set('Cache-Control','no-store');
@@ -45,9 +45,9 @@ function createAdminBookingRulesRouter({requireAdminAuth,pool} = {}) {
   router.get('/history',handle(pool,'history'));
   router.get('/history/:id',handle(pool,'historyDetail'));
   router.post('/preview',previewLimit,boundedPreview);
-  router.post('/publish',handle(pool,'publish'));
-  router.patch('/scheduled/:id',handle(pool,'replace'));
-  router.post('/scheduled/:id/cancel',handle(pool,'cancel'));
+  router.post('/publish',handle(publisher,'publish'));
+  router.patch('/scheduled/:id',handle(publisher,'replace'));
+  router.post('/scheduled/:id/cancel',handle(publisher,'cancel'));
   return router;
 }
 

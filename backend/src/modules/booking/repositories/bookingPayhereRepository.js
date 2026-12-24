@@ -1,6 +1,6 @@
 const { coordinateRecovery } = require('./bookingReadiness');
 const crypto = require('crypto');
-const pool = require('../../../shared/db/db');
+const pool = require('../../../shared/db/bookingPools').getBookingPool();
 const { hashPasscode, encryptPasscode } = require('../access/passcodeCrypto');
 
 const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {

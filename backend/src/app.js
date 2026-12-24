@@ -5,6 +5,7 @@ const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit"); 
 const pool = require("./shared/db/db");
+const { getPublisherPool } = require("./shared/db/bookingPools");
 const { createCorsOptions } = require('./config/corsOptions');
 const { createStaffAuthorizationConfig } = require('./modules/staff/index');
 const { createAdminPersistentSessions, adminSessionCors } = require('./modules/staff/index');
@@ -123,7 +124,8 @@ try {
 }
 
 // Apply the booking settings payload limit before the global parser.
-app.use('/api/admin/booking-rules', logRequest, generalLimiter, createAdminBookingRulesRouter({ requireAdminAuth, pool }));
+app.use('/api/admin/booking-rules', logRequest, generalLimiter,
+  createAdminBookingRulesRouter({ requireAdminAuth, pool, publisher: getPublisherPool() }));
 
 // Parse CMS requests with a smaller limit before the global JSON parser.
 app.use("/api/admin/website-contents", express.json({ limit: "256kb" }));

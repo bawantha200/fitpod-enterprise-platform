@@ -1,5 +1,5 @@
 const {coordinateRecovery} = require('./bookingReadiness');
-const pool = require('../../../shared/db/db');
+const pool = require('../../../shared/db/bookingPools').getBookingPool();
 const wallet = require('../../payments/index');
 const { toCents, toDecimal, splitGroupTotal } = require('../../../shared/money/groupBookingMoney');
 const { randomInt } = require('node:crypto');

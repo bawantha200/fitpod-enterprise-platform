@@ -27,5 +27,8 @@ function inspectOption(field, value) {
   return { supported, qualified, requiresAcknowledgment };
 }
 
-// No environment or request override. Database insert barrier is independent.
-module.exports = Object.freeze({ permitted, inspectOption, publicationEnabled: false, timezone: 'Asia/Colombo' });
+// The local acceptance launcher must also pass the separate database gate.
+const publicationEnabled = process.env.NODE_ENV === 'development' &&
+  process.env.FITPOD_BOOKING_PUBLICATION_BRANCH === 'br-green-sunset-ao1gag58' &&
+  Boolean(process.env.FITPOD_BOOKING_PUBLISHER_DATABASE_URL);
+module.exports = Object.freeze({ permitted, inspectOption, publicationEnabled, timezone: 'Asia/Colombo' });

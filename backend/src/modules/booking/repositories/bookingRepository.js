@@ -1,6 +1,6 @@
 const { readiness, coordinateRecovery } = require('./bookingReadiness');
 const { schedule } = require('./bookingSchedule');
-const pool = require('../../../shared/db/db');
+const pool = require('../../../shared/db/bookingPools').getBookingPool();
 const walletRepository = require('../../payments/index');
 const groupWalletWorkflow = require('./groupWalletWorkflowRepository');
 const { toCents, toDecimal, splitGroupTotal } = require('../../../shared/money/groupBookingMoney');
