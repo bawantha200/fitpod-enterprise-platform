@@ -22,7 +22,7 @@ function StatusBadge({ status }) {
   );
 }
 
-export default function PromotionManagementPage() {
+export default function PromotionManagementPage({ notificationsOnly = false }) {
   const {
     promotions,
     campaigns,
@@ -126,29 +126,30 @@ export default function PromotionManagementPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold leading-tight">
-            Give your community a reason to return.
+            {notificationsOnly ? 'Notifications' : 'Promotions'}
           </h1>
 
           <p className="mt-1 text-xs text-adm-muted">
-            Manage homepage banners, cafe offers and timely customer
-            announcements.
+            {notificationsOnly ? 'Compose announcements and review notification history.'
+              : 'Manage homepage banners, Café offers and seasonal campaigns.'}
           </p>
         </div>
 
-        <button
+        {!notificationsOnly && <button
           onClick={handleCreatePromotion}
           className="w-full rounded-lg bg-adm-lime px-4 py-3 text-sm font-semibold text-black hover:brightness-110 sm:w-auto"
         >
           + Create promotion
-        </button>
+        </button>}
       </div>
 
       {/* Main Layout */}
-      <div className="grid grid-cols-1 items-start gap-5 2xl:grid-cols-[minmax(0,1fr)_342px]">
+      <div className={`grid grid-cols-1 items-start gap-5 ${notificationsOnly ? '2xl:grid-cols-[minmax(0,1fr)_342px]' : ''}`}>
 
         {/* Left Column */}
         <div className="min-w-0 space-y-5">
 
+          {!notificationsOnly && <>
           {/* Promotion Cards */}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 
@@ -248,6 +249,8 @@ export default function PromotionManagementPage() {
             </AdminScrollRegion>
           </div>
 
+          </>}
+          {notificationsOnly && <>
           {/* Notification History */}
           <div className="rounded-xl border border-adm-line bg-adm-card p-4">
 
@@ -337,10 +340,11 @@ export default function PromotionManagementPage() {
             </div>
           )}
 
+          </>}
         </div>
 
         {/* Right Column - Announcement Composer */}
-        <div className="min-w-0 rounded-xl border border-adm-line bg-adm-card p-4">
+        {notificationsOnly && <div className="min-w-0 rounded-xl border border-adm-line bg-adm-card p-4">
 
           <h2 className="mb-4 text-base font-semibold">
             Announcement composer
@@ -463,11 +467,11 @@ export default function PromotionManagementPage() {
             </button>
 
           </div>
-        </div>
+        </div>}
       </div>
 
       {/* Create / Edit Promotion Modal */}
-      {showPromotionForm && (
+      {!notificationsOnly && showPromotionForm && (
         <AdminDialog labelledBy="promotion-editor-title" onDismiss={() => setShowPromotionForm(false)}>
 
           <form
@@ -559,7 +563,7 @@ export default function PromotionManagementPage() {
       )}
 
       {/* Announcement Preview Modal */}
-      {showPreview && (
+      {notificationsOnly && showPreview && (
         <AdminDialog labelledBy="announcement-preview-title" onDismiss={() => setShowPreview(false)}>
 
           <div className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-6">

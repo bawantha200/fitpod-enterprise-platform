@@ -50,6 +50,7 @@ export function getAdminRoutes() {
             <Route path="staff" element={<StaffManagementPage />} />
             <Route path="roles" element={<RolesPermissionsPage />} />
             <Route path="promotions" element={<PromotionManagementPage />} />
+            <Route path="notifications" element={<PromotionManagementPage notificationsOnly />} />
             <Route path="page-settings" element={<PageSettingsPage />} />
             <Route path="audit-logs" element={<AuditLogsPage />} />
             <Route path="cafe/dashboard" element={<CafeDashboardPage />} />

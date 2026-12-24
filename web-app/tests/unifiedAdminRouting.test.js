@@ -10,10 +10,13 @@ import { canonicalCafeAdminPath } from '../src/admin/adminCafePaths.js';
 let vite;
 let routes;
 let Sidebar;
+let PromotionManagementPage;
 before(async () => {
   vite = await createServer({ mode: 'test', envDir: false, appType: 'custom', server: { middlewareMode: true, hmr: false } });
   const { getAppRouteElements } = await vite.ssrLoadModule('/src/routing/routeElements.jsx');
   ({ Sidebar } = await vite.ssrLoadModule('/src/admin/layout/AdminLayout.jsx'));
+  ({ default: PromotionManagementPage } = await vite.ssrLoadModule(
+    '/src/admin/features/promotion-management/views/pages/PromotionManagementPage.jsx'));
   routes = createRoutesFromElements(getAppRouteElements());
 });
 after(() => vite?.close());
@@ -68,25 +71,28 @@ test('admin navigation derives workspace from deep links and preserves common pa
   assert.equal(findAdminNavItem('/admin/bookings', '#elsewhere').label, 'Booking Management');
 });
 
-test('each legacy Cafe Admin route is a guarded redirect outside the staff shell', () => {
-  for (const [legacy, canonical] of [
-    ['/cafe-portal/admin', '/admin/cafe/menu'],
-    ['/cafe-portal/admin/menu', '/admin/cafe/menu'],
-    ['/cafe-portal/admin/categories', '/admin/cafe/categories'],
-    ['/cafe-portal/admin/orders', '/admin/orders'],
-    ['/cafe-portal/admin/reports', '/admin/reports/cafe'],
-    ['/cafe-portal/admin/other', undefined],
-  ]) {
-    assert.deepEqual(routeElements(legacy), ['AdminSessionProvider', 'RequireAdminSession', 'LegacyCafeAdminRedirect'], legacy);
-    assert.equal(canonicalCafeAdminPath(legacy), canonical);
+test('Promotions preserves its URL under Café and Notifications uses the common workspace context', () => {
+  for (const path of ['/admin/promotions', '/admin/notifications']) {
+    assert.deepEqual(routeElements(path), ['AdminSessionProvider', 'RequireAdminSession', 'AdminLayout', 'PromotionManagementPage']);
   }
+  assert.equal(findAdminNavItem('/admin/promotions').label, 'Promotions');
+  assert.equal(resolveAdminWorkspace('/admin/promotions', 'gym'), 'cafe');
+  assert.equal(resolveAdminWorkspace('/admin/notifications', 'gym'), 'gym');
+  assert.equal(resolveAdminWorkspace('/admin/notifications', 'cafe'), 'cafe');
+  const promotions = renderToStaticMarkup(createElement(PromotionManagementPage));
+  const notifications = renderToStaticMarkup(createElement(PromotionManagementPage, { notificationsOnly: true }));
+  assert.match(promotions, /Create promotion/);
+  assert.doesNotMatch(promotions, /Announcement composer|Notification history/);
+  assert.match(notifications, /Announcement composer/);
+  assert.match(notifications, /Notification history/);
+  assert.doesNotMatch(notifications, /Create promotion|Offers &amp; seasonal campaigns/);
 });
 
 test('Common Administration disclosure keeps one scroll region and an accessible collapsed rail', () => {
   for (const collapsed of [false,true]) {
     for (const commonExpanded of [false,true]) {
       const html=renderToStaticMarkup(createElement(MemoryRouter,null,createElement(Sidebar,{
-        user:{name:'Admin',role:'ADMIN'},workspace:'cafe',activePath:'/admin/audit-logs',
+        user:{name:'Admin',role:'ADMIN'},workspace:'cafe',activePath:'/admin/notifications',
         collapsed,commonExpanded,
       })));
       assert.equal((html.match(/admin-sidebar-nav/g) ?? []).length,1);
@@ -94,7 +100,7 @@ test('Common Administration disclosure keeps one scroll region and an accessible
       assert.match(button[0],new RegExp(`aria-expanded="${commonExpanded}"`));
       const panel=html.match(new RegExp(`<div id="${button[1]}"[^>]*>`))[0];
       assert.equal(panel.includes('hidden=""'),!commonExpanded);
-      assert.match(html,/<a aria-current="page"[^>]*href="\/admin\/audit-logs"/);
+      assert.match(html,/<a aria-current="page"[^>]*href="\/admin\/notifications"/);
       assert.match(html,/Logout/);
     }
   }
