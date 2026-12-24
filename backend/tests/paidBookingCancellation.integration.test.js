@@ -122,12 +122,13 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
 
     await t.test('Group organizer cancels the entire settled Group while paid members keep their history', async () => {
       const { slots: [slot] } = await availability();
-      const bookingRequest = { podId: pod.id, durationId, startTime: slot.startTime, inviteeCustomerProfileIds: [participant.id] };
+      const bookingRequest = { podId: pod.id, durationId, startTime: slot.startTime };
       const quote = await request(owner, '/group-bookings/friends/eligibility', {
         body: { ...bookingRequest, participantCount: 2, selectedFriendIds: [participant.id] },
       });
       const { booking: { id } } = await request(owner, '/group-bookings', {
-        body: { ...bookingRequest, requestKey: quote.requestKey, amountCents: quote.organizerShareCents }, status: 201,
+        body: { ...bookingRequest, inviteeCustomerProfileIds: [participant.id],
+          requestKey: quote.requestKey, amountCents: quote.organizerShareCents }, status: 201,
       });
       const group = await request(participant, `/group-bookings/${id}`);
       await request(participant, `/group-bookings/${id}/invitations/respond`, {
@@ -188,7 +189,7 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
           async connect() {
             const client = await db.connect();
             try {
-              await client.query(`SET search_path TO ${schema}, pg_catalog, public`);
+              await client.query(`SET search_path TO ${schema}, pg_catalog, pg_temp`);
               await client.query("SELECT set_config('fitpod_test.clock', $1, false)", [row.deadline]);
               return client;
             } catch (error) {

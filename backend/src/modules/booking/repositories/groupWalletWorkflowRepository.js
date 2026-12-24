@@ -1,3 +1,4 @@
+const {coordinateRecovery} = require('./bookingReadiness');
 const pool = require('../../../shared/db/db');
 const wallet = require('../../payments/index');
 const { toCents, toDecimal, splitGroupTotal } = require('../../../shared/money/groupBookingMoney');
@@ -51,6 +52,7 @@ const stageGroupWorkflow = async (client, { booking, organizerAuthorization }) =
 };
 
 const lockWorkflow = async (client, bookingId) => {
+  await coordinateRecovery(client);
   // Pod first matches reservation creation. The booking and phase cannot be replaced while locked.
   await client.query(`SELECT p.id FROM pods p JOIN bookings b ON b.pod_id = p.id WHERE b.id = $1 FOR UPDATE OF p`, [bookingId]);
   const { rows } = await client.query(

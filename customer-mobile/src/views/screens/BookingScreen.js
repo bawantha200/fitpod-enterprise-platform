@@ -221,7 +221,7 @@ const BookingScreen = ({ navigation, route }) => {
             <CalendarDays size={19} color={GREEN} />
           </View>
 
-          <CustomCalendar
+          <CustomCalendar minDate={booking.minDate} maxDate={booking.maxDate}
             selectedDate={selectedDate}
             onDateSelect={selectDate}
           />

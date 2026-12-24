@@ -15,6 +15,7 @@ import PromotionManagementPage from './features/promotion-management/views/pages
 import AuditLogsPage from './features/audit-logs/views/pages/AuditLogsPage';
 import PageSettingsPage from './features/page-settings/views/pages/PageSettingsPage';
 import BookingPricesPage from './features/booking-pricing/views/pages/BookingPricesPage';
+import BookingRulesPage from './features/booking-rules/views/pages/BookingRulesPage';
 import LegacyCafeAdminRedirect from './layout/LegacyCafeAdminRedirect';
 import CafeManagementLayout from './features/cafe-management/views/components/CafeManagementLayout';
 import AdminMenuPage from './features/cafe-management/views/pages/AdminMenuPage';
@@ -35,6 +36,7 @@ export function getAdminRoutes() {
             <Route path="dashboard" element={<GymDashboardPage />} />
             <Route path="pods" element={<PodManagementPage />} />
             <Route path="pricing" element={<BookingPricesPage />} />
+            <Route path="booking-rules" element={<BookingRulesPage />} />
             <Route path="bookings" element={<BookingManagementPage />} />
             <Route path="users" element={<UserManagementPage />} />
             <Route path="staff" element={<StaffManagementPage />} />

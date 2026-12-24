@@ -1,0 +1,64 @@
+.gym-rules {
+  color-scheme: dark;
+  color: white;
+  font-size: 14px;
+  line-height: 1.55;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  --edge: 1px solid var(--color-adm-line);
+  --accent: var(--color-adm-lime);
+  --muted: var(--color-adm-muted);
+}
+.gym-rules :is(fieldset,div,article,section,label,aside,nav) { min-width: 0; }
+.gym-rules h1 { font-size: clamp(20px,2vw,26px); font-weight: 750; letter-spacing: -.03em; }
+.gym-rules h2 { font-weight: 700; font-size: 17px; }
+.gym-rules small { display: block; color: var(--muted); font-size: 13px; }
+.gym-rules :is(.row,.tabs,.period,.notice) { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+.gym-rules header, .gym-rules .panel>.row:first-child { justify-content:space-between; }
+.gym-rules .notice { flex-wrap:nowrap; margin:18px 0; border:var(--edge); border-radius:12px; padding:13px 16px; color:#ddd; background:var(--color-adm-card); font-size:13px; }
+.gym-rules .notice svg { color:var(--color-adm-orange); flex:none; }
+.gym-rules :is(button,summary) { display:inline-flex; gap:8px; align-items:center; font-size:13px; font-weight:600; background:var(--color-adm-chip); border:var(--edge); border-radius:9px; padding:9px 13px; min-height:42px; cursor:pointer; }
+.gym-rules button:disabled { opacity:.48; cursor:not-allowed; }
+.gym-rules button:enabled:hover, .gym-rules summary:hover { border-color:var(--accent); }
+.gym-rules button.primary { background:var(--accent); color:#111; }
+.gym-rules :focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.gym-rules .tabs { border-bottom:var(--edge); margin-bottom:20px; gap:4px; }
+.gym-rules .tabs button { border:0; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--muted); padding:12px; }
+.gym-rules .tabs [aria-pressed=true] { color:var(--accent); border-bottom-color:var(--accent); }
+.gym-rules .editor { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-items:start; }
+.gym-rules .sections { display:flex; gap:5px; flex-wrap:wrap; }
+.gym-rules .sections button { text-align:left; color:#ccc; background:transparent; border-color:transparent; }
+.gym-rules .sections [aria-pressed=true] { background:color-mix(in srgb,var(--accent) 10%,transparent); color:var(--accent); }
+.gym-rules .panel,.gym-rules.panel { border:var(--edge); background:var(--color-adm-card); border-radius:15px; padding:clamp(14px,1.5vw,23px); }
+.gym-rules :is(.panel,fieldset,details[open],.review)>*+*,.gym-rules.panel>*+* { margin-top:14px; }
+.gym-rules .panel>fieldset { margin-top:15px; }
+.gym-rules .line { border-top:var(--edge); padding-top:16px; }
+.gym-rules legend { padding-right:12px; font-weight:600; }
+.gym-rules label { display:grid; gap:6px; color:#ccc; font-size:13px; }
+.gym-rules label.check { display:flex; gap:8px; align-items:center; min-height:42px; }
+.gym-rules :is(.row,.period):has(label) { align-items:end; }
+.gym-rules .period { flex:1 1 270px; }
+.gym-rules .form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr)); gap:18px; }
+.gym-rules :is(input:not([type=checkbox]),select) { width:100%; min-width:0; padding:10px; color:white; border:var(--edge); background:var(--color-adm-chip); border-radius:8px; min-height:44px; font-size:14px; }
+.gym-rules input[type=checkbox] { width:17px; height:17px; accent-color:var(--accent); }
+.gym-rules .issue { color:var(--color-adm-orange); }
+.gym-rules ul { list-style:disc; padding-left:18px; font-size:13px; }
+.gym-rules li { margin:6px 0; }
+.gym-rules li::marker { color:var(--accent); }
+.gym-rules .record { display:grid; align-items:center; justify-items:start; gap:12px; }
+.gym-rules .record p { margin-top:6px; font-weight:600; }
+@media(min-width:850px){
+  .gym-rules .record { grid-template-columns:1fr 1fr auto; }
+}
+@media(min-width:1080px){
+  .gym-rules .editor { grid-template-columns:minmax(0,1fr) 285px; }
+  .gym-rules .sections { grid-column:1/-1; }
+}
+@media(min-width:1390px){
+  .gym-rules .editor { grid-template-columns:220px minmax(0,1fr) 300px; }
+  .gym-rules .sections { grid-column:auto; display:grid; }
+}
+@media(max-width:540px){
+  .gym-rules .sections button,.gym-rules .tabs button { font-size:12px; padding:8px; }
+  .gym-rules label:not(.check) { flex:1 1 125px; }
+}

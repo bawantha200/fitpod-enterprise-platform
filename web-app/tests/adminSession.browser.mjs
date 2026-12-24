@@ -47,6 +47,7 @@ let socket;
 let browserControl;
 let pg;
 let reportingFixture;
+let bookingRulesCheck;
 const fixtureCleanup = [];
 let staffFixture;
 let staffMiddleware;
@@ -204,6 +205,10 @@ try {
     const next = (req, res, forward) => forward();
     app.use('/api', createStaffAuthRouter(next, next, cutover));
     if (verifyReporting) reportingFixture = mountBookingBrowserFixture(app, fromBackend);
+    if (shared && process.env.FITPOD_VERIFY_BOOKING_RULES_UI === '1') {
+      const { mountRulesFixture } = await import('./fixtures/bookingRulesBrowser.mjs');
+      bookingRulesCheck = await mountRulesFixture(app, fromBackend, fixtureCleanup);
+    }
     app.use((_req, res) => res.status(404).json({ success: false }));
     postgresMiddleware = (req, res, next) => req.url.startsWith('/api/') ? app(req, res) : next();
   }
@@ -438,6 +443,7 @@ try {
     await waitForText('Booking Management');
     await assertWidths();
     if (reportingFixture) await checkBookingBrowser({ evaluate, clickText, waitForText, assertWidths, waitFor }, reportingFixture);
+    if (bookingRulesCheck) await bookingRulesCheck({ evaluate, clickText, waitForText, assertWidths, waitFor, send });
     const ref = await evaluate(history);
     assert.match(ref, /^[0-9a-f-]{36}$/);
     const cookies = (await send('Network.getCookies', { urls: [origin] })).cookies;

@@ -6,7 +6,7 @@ import { useState, useRef, useLayoutEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Dumbbell, CalendarDays, ChevronRight, Coffee, Salad, MessageCircle, Volume2, VolumeX } from 'lucide-react';
 
-const starts = Array.from({ length: 96 }, (_, i) => i * 15);
+
 function clock(minutes) {
   const hours = Math.floor(minutes / 60) % 24;
   return [String(hours % 12 || 12).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0'), hours < 12 ? 'AM' : 'PM'];
@@ -55,6 +55,7 @@ function PhonePlanner({ plan, minutes, durations }) {
     player.volume = src === tick ? 0.25 : 0.32;
     player.play().catch(() => {}); // Mobile browsers can block audio during scrolling.
   }
+  const starts = Array.from({ length: plan.step ? 1440 / plan.step : 0 }, (_,i) => i * plan.step);
   const ends = minutes?.map(m => start + m) ?? [];
   const hours = Math.floor(length / 60);
   const duration = length && [hours + (hours === 1 ? ' hour' : ' hours'), length % 60 ? (length % 60) + ' minutes' : ''].join(' ').trim();
@@ -76,9 +77,9 @@ function PhonePlanner({ plan, minutes, durations }) {
     </div>
     <div className="phone-types">{['Individual','Group'].map(item =>
       <button key={item} aria-pressed={type === item} onClick={() => setType(item)}>{item}</button>)}</div>
-    <div className="phone-price">{!date || new Date(date + 'T00:00').getTime() + start * 60000 <= plan.now
+    <div className="phone-price">{!date || new Date(date + 'T00:00+05:30').getTime() + start * 60000 <= plan.now
       ? 'Choose a future start time' : length ? duration + ' · Ends ' + clock(start + length).join(' ') : 'Select an available time'}<b>--</b></div>
-    <Link className="nb-cta" to={plannerLink(plan) + (type === 'Group' ? '&type=group' : '')}>Check availability <ChevronRight size={18} /></Link>
+    {length && starts.includes(start) && <Link className="nb-cta" to={plannerLink(plan) + (type === 'Group' ? '&type=group' : '')}>Check availability <ChevronRight size={18} /></Link>}
   </section>;
 }
 

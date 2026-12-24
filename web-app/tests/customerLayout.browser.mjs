@@ -30,11 +30,14 @@ const directory = join(output, target + '-' + profileName + '-' + width);
 const temp = await mkdtemp(join(tmpdir(), 'fitpod-render-'));
 await mkdir(directory, { recursive: true });
 let apiCalls = [];
+let datedApi;
+const cleanupDated = [];
 function fixtures(server) {
   server.middlewares.use(async (req, res, next) => {
     const path = req.url.split('?')[0];
     if (!path.startsWith('/api/')) return next();
     apiCalls.push(path);
+    if (datedApi) return datedApi(req,res,path);
     if (slow) await wait(path === '/api/pods' ? 950 : 650);
     if (only === 'group') return groupFixture(req,res,path);
     if (only === 'success' && (path.startsWith('/api/bookings/') && path !== '/api/bookings/durations' || path.startsWith('/api/group-bookings/'))) {
@@ -249,6 +252,10 @@ try {
       await next('wallet','header a[href="/wallet"]');
     });
   }
+  if (only === 'dated') {
+    const { datedFixture } = await import('./fixtures/datedBooking.mjs');
+    await datedFixture({ origin,send,evaluate,until,directory,after:fn=>cleanupDated.push(fn),install:api=>{datedApi=api;} });
+  }
   for (const [name, route] of Object.entries(routes)) {
     if (only && !['refresh','rotate',name].includes(only)) continue;
     await send('Page.navigate',{url:'about:blank'});
@@ -298,5 +305,6 @@ try {
   ws?.close();
   browser.kill();
   await app.close();
+  for (const cleanup of cleanupDated) await cleanup();
   await rm(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200});
 }

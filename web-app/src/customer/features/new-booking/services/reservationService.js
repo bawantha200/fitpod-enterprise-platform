@@ -5,18 +5,19 @@ import { loadBookings } from '../../bookings/services/bookingService';
 import { validId } from '../../bookings/models/booking';
 import { indexAvailability, remaining, reservationBody } from '../models/availability';
 
-export async function loadOptions() {
-  const [pods, durations] = await Promise.all([loadPods(), loadDurations()]);
+export async function loadOptions(date, signal) {
+  const [pods, options] = await Promise.all([loadPods(), loadDurations(date, signal)]);
   return {
     pods: pods.filter(p => validId(p.id) && p.status !== 'MAINTENANCE' && p.isAvailable !== false),
-    durations: durations.filter(d => validId(d.id) && [60,90,120,150,180].includes(d.durationMinutes))
-      .sort((a,b) => a.durationMinutes - b.durationMinutes),
+    ...options,
+    durations: options.durations.filter(d => validId(d.id) && Number.isInteger(d.durationMinutes) && d.durationMinutes > 0),
   };
 }
 
-export async function availability(date, podId, durations, signal) {
+export async function availability(date, podId, durations, signal, selectionKey) {
   const responses = await Promise.all(durations.map(async d =>
     (await api.get('/bookings/availability', { params: { date, podId, durationId: d.id }, signal })).data.data));
+  if (responses.some(row => row.selectionKey !== selectionKey)) throw Error("Booking options changed");
   return indexAvailability(responses, date, podId, durations);
 }
 
@@ -29,11 +30,11 @@ export async function recoverHold(signal) {
   return rows.find(row => row.is_organizer === true && remaining(row, 0)) || null;
 }
 
-export async function reserve(slot) {
+export async function reserve(slot, now) {
   const token = auth.getToken();
   if (!token || pending?.token === token) throw Error('Reservation already in progress');
   const started = performance.now();
-  const request = api.post('/bookings', reservationBody(slot, Date.now()));
+  const request = api.post('/bookings', reservationBody(slot, now));
   pending = { request, token };
   try {
     const booking = (await request).data?.data?.booking;

@@ -86,7 +86,8 @@ function scheduleOverlays(day, snapshot, operatingHours, now) {
 
     const start = Date.parse(booking.start_time);
     const end = Date.parse(booking.end_time);
-    const occupiedEnd = end + changeover * MINUTE_MS;
+    const occupiedEnd = booking.occupied_until ? Date.parse(booking.occupied_until)
+      : snapshot.versioned ? end : end + changeover * MINUTE_MS;
     const blocksAvailability = includedByEngine && isBlockingBooking(booking, now, changeover)
       && start < dayEnd && occupiedEnd > dayStart;
     if (booking.eventDays.includes(day.date)) {
@@ -107,6 +108,9 @@ function scheduleOverlays(day, snapshot, operatingHours, now) {
 
     if (blocksAvailability) {
       unavailable.push({ start, end: occupiedEnd });
+    }
+    if (blocksAvailability || (booking.occupied_until && booking.payment_status === 'COMPLETED' &&
+        ['CONFIRMED','COMPLETED'].includes(booking.status))) {
       const buffer = intervalWithin(end, occupiedEnd, dayStart, dayEnd);
       if (buffer) changeoverBuffers.push({ bookingId: booking.id, ...presentInterval(buffer) });
     }
@@ -122,6 +126,13 @@ function scheduleOverlays(day, snapshot, operatingHours, now) {
 }
 
 function projectDay(day, snapshot, now) {
+  if (day.schedule) {
+    const effective = day.schedule.unknown
+      ? { operatingHours:[], cleaningWindows:[], scheduleException:null, durations:[], bookable:false }
+      : day.schedule;
+    day = { ...day, ...effective };
+    snapshot = { ...snapshot, versioned:true, durations:effective.durations, settings:effective.settings || snapshot.settings };
+  }
   const operatingHours = getEffectiveOperatingHours(day.scheduleException, day.operatingHours)
     .map(({ open_time, close_time }) => ({ openTime: open_time, closeTime: close_time }));
   const operationallyAvailable = snapshot.pod.status === 'AVAILABLE';
@@ -151,7 +162,7 @@ function projectDay(day, snapshot, now) {
     ...overlays,
     availableSlots: snapshot.durations.map(({ id, duration_minutes }) => {
       const durationMinutes = Number(duration_minutes);
-      const slots = operationallyAvailable ? getAvailabilitySnapshotResult({
+      const slots = operationallyAvailable && day.bookable !== false ? getAvailabilitySnapshotResult({
         date: day.date, podId: snapshot.pod.id, durationId: id, snapshot: slotSnapshot, now,
       }).slots : [];
       return {

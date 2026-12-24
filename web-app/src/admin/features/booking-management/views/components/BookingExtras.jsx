@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowRight, CalendarDays, X } from 'lucide-react';
+import { changeoverSummary } from '../../models/changeoverSummary.js';
 import { calendarStatuses } from '../../models/bookingCalendar.js';
 import { formatDay, formatDate, formatSessionTimes, formatTimestamp, formatTime } from '../../models/bookingDates.js';
 import {
@@ -274,7 +275,7 @@ export function CalendarOverview({
           <li key={kind} className={'rounded border px-1.5 py-0.5 text-xs ' + color}>{label}</li>
         ))}
       </ul>
-      {settings && <p className="mb-3 text-xs text-adm-muted">Pod status: {regularLabel(resource.data.pod?.status) ?? 'Unavailable'} · {settings.changeoverDurationMinutes} min changeover · {settings.holdDurationMinutes} min holds</p>}
+      {settings && <p className="mb-3 text-xs text-adm-muted">Pod status: {regularLabel(resource.data.pod?.status) ?? 'Unavailable'} · {changeoverSummary(resource.data, week)} · {settings.holdDurationMinutes} min holds</p>}
       <div
         role={week ? 'region' : undefined}
         aria-label={week ? 'Scrollable week schedule' : undefined}
