@@ -1,6 +1,14 @@
 const root = '/booking-rules';
 const token = value => typeof value === 'string' && /^[1-9]\d*$/.test(value);
 
+export function publicationReviewed(command, report) {
+  return Boolean(command && token(command.expectedVersion) &&
+    report?.advisory === true && report.revision === command.expectedVersion &&
+    report.activation === (command.effectiveDate ?? 'IMMEDIATE') &&
+    report.publicationEnabled === true && report.conflictCount === 0 &&
+    report.unresolvedCommitments === false);
+}
+
 export function rulesApi(request) {
   async function call(path, signal, params, method = 'GET', data) {
     const result = await request({ path: root + path, signal, params, method, data });
@@ -19,10 +27,8 @@ export function rulesApi(request) {
     scheduledDetail: (id, signal) => call(detail('/scheduled', id), signal),
     historyDetail: (id, signal) => call(detail('/history', id), signal),
     preview: (draft, signal) => call('/preview', signal, undefined, 'POST', draft),
-    // No operational control is rendered in this release.
     async commit(draft, reviewed, signal) {
-      if (!token(draft.expectedVersion) || reviewed?.revision !== draft.expectedVersion ||
-        reviewed.publicationEnabled !== true || reviewed.conflictCount !== 0 || reviewed.unresolvedCommitments !== false) {
+      if (!publicationReviewed(draft, reviewed)) {
         throw new Error('Publication unavailable');
       }
       const { type, change, ...body } = draft;

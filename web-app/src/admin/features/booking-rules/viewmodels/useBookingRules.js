@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {useAdminSession} from '../../../auth/adminSessionContext';
-import {rulesApi,sameRevision,errorText} from '../services/bookingRulesApi';
+import {rulesApi,sameRevision,errorText,publicationReviewed} from '../services/bookingRulesApi';
 import {delta,localDay,replacement,validate,differs} from '../models/bookingRules';
 
 const initial={tab:'current',page:1,section:0,date:'',loading:true};
@@ -12,6 +12,7 @@ export default function useBookingRules(){
   const api=useMemo(()=>rulesApi(session.request),[session]);
   const [s,set]=useState(initial);
   const pending=useRef();
+  const submitting=useRef(false);
   const patch=changes=>set(old=>({...old,...changes}));
   const [confirm,ask]=useState(null);
   const changes=s.base ? delta(s.base,s.draft) : {};
@@ -52,7 +53,7 @@ export default function useBookingRules(){
     pending.current?.abort();
     const controller=new AbortController();
     pending.current=controller;
-    patch({loading:true,error:null,preview:null});
+    patch({loading:true,error:null,preview:null,comparisonBase:null});
     try{
       const result=await task(controller.signal);
       if(!controller.signal.aborted) patch({...result,loading:false});
@@ -71,16 +72,13 @@ export default function useBookingRules(){
       }
       const state={...initial,tab,page,api,root,stale:false,error:null,detail:null,target:null,
         base:null,draft:null,preview:null,list:null,command:null};
-      if(tab!=='current'){
-        const list=await api[tab](page,signal);
-        sameRevision(root,list);
-        return {...state,list};
-      }
       const durations=await api.durations(root.date,signal);
       const exceptions=await api.exceptions(root.date,1,signal);
       const future=await api.scheduled(1,signal);
       sameRevision(root,durations,exceptions,future);
-      return {...state,base:root.configuration,draft:root.configuration,future};
+      const list=tab==='scheduled' && page===1 ? future : tab==='current' ? null : await api[tab](page,signal);
+      if(list) sameRevision(root,list);
+      return {...state,base:root.configuration,draft:root.configuration,future,list};
     });
   }
   useEffect(()=>{
@@ -92,7 +90,7 @@ export default function useBookingRules(){
   function edit(fn){
     const draft=structuredClone(s.draft);
     fn(draft);
-    patch({draft,preview:null,command:null,error:null});
+    patch({draft,preview:null,comparisonBase:null,command:null,error:null});
   }
   function detail(item){
     run(async signal=>{
@@ -101,16 +99,32 @@ export default function useBookingRules(){
       return {detail:event,command:null};
     });
   }
+  function navigateSection(tab,page=1){
+    if(tab==='current'){
+      patch({tab,detail:null,preview:null,command:null});
+      return;
+    }
+    const saved=tab==='scheduled' && page===1 ? s.future : s.tab===tab && s.list?.page===page ? s.list : null;
+    if(saved && !s.stale){
+      patch({tab,page,list:saved,detail:null,preview:null,command:null});
+      return;
+    }
+    return run(async signal=>{
+      const list=await api[tab](page,signal);
+      sameRevision(s.root,list);
+      return {tab,page,list,detail:null,command:null};
+    });
+  }
   function replace(event){
     const date=localDay(event.activatesAt);
-    run(async signal=>{
+    guard(()=>run(async signal=>{
       const effective=await api.effective(date,signal);
       sameRevision(s.root,effective);
       const base={...effective.configuration};
       // /effective returns request policies for today. Use the scheduled patch for those fields.
       for(const [k,v] of Object.entries(event.changes)) if(v===null || typeof v!=='object') base[k]=v;
-      return {tab:'current',section:0,base,draft:base,target:event,date,detail:null,future:s.list,command:null};
-    });
+      return {tab:'current',section:0,base,draft:base,target:event,date,detail:null,command:null};
+    }));
   }
   function preview(cancel){
     const event=cancel?s.detail:s.target;
@@ -121,20 +135,45 @@ export default function useBookingRules(){
     for(const periods of Object.values(command.changes?.hours ?? {})) periods.sort();
     patch({command});
     run(async signal=>{
-      const report=await api.preview(command,signal);
-      sameRevision(s.root,report);
+      const [report,effective]=await Promise.all([
+        api.preview(command,signal),
+        command.effectiveDate ? api.effective(command.effectiveDate,signal) : null,
+      ]);
+      sameRevision(s.root,report,...(effective ? [effective] : []));
       if(report.advisory!==true) throw new Error();
-      return {preview:report};
+      return {preview:report,comparisonBase:effective?.configuration ?? null};
     });
   }
-  return {...s,dirty,errors,amendment,edit,confirm,ask,guard,previewDraft:preview,detailOf:detail,replace,
+  function canPublish(cancel=false){
+    const type=cancel?'CANCEL':s.target?'REPLACE':'PUBLISH';
+    return !s.stale && !s.loading && s.root?.publicationEnabled===true &&
+      s.command?.type===type && s.command.expectedVersion===s.root.revision &&
+      publicationReviewed(s.command,s.preview);
+  }
+  async function publish(cancel=false){
+    if(submitting.current || !canPublish(cancel)) return;
+    submitting.current=true;
+    try{
+      let committed=false;
+      await run(async signal=>{
+        await api.commit(s.command,s.preview,signal);
+        committed=true;
+        return {};
+      });
+      if(committed) await load(cancel?'scheduled':'current');
+      return committed;
+    }finally{
+      submitting.current=false;
+    }
+  }
+  return {...s,dirty,errors,amendment,edit,confirm,ask,guard,previewDraft:preview,canPublish,publish,detailOf:detail,replace,
     ready:s.api===api && !!s.root,
     canReview:!s.stale && !s.loading && !Object.keys(errors).length && (Object.keys(changes).length>0 ||
       (s.target && differs(s.date,localDay(s.target.activatesAt)))),
     sectionTo:section=>patch({section}),
-    setDate:date=>patch({date,preview:null,command:null}),
+    setDate:date=>patch({date,preview:null,comparisonBase:null,command:null}),
     close:()=>patch({detail:null,preview:null,command:null}),
-    navigate:(tab,page)=>guard(()=>load(tab,page)),
+    navigate:navigateSection,
     discard:()=>guard(()=>load(s.target?'scheduled':'current')),
     refresh:()=>guard(()=>load(s.tab,s.page)),
   };

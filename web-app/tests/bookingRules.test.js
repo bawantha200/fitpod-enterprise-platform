@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {rulesApi,sameRevision,errorText} from '../src/admin/features/booking-rules/services/bookingRulesApi.js';
 import {delta,replacement,validate,periodError,formatValue,localDay,nextDay} from '../src/admin/features/booking-rules/models/bookingRules.js';
-import {findAdminNavItem} from '../src/admin/layout/adminMenu.js';
+import {adminWorkspaces,findAdminNavItem} from '../src/admin/layout/adminMenu.js';
 
 const version='9223372036854775807';
 const base={durations:{one:{minutes:60,active:true,order:1}},
   hours:Object.fromEntries(Array.from({length:7},(_,i)=>[i,[]])),cleaning:{},exceptions:{},maxAdvanceBookingDays:null};
 test('Gym owns the protected settings destination',()=>{
   assert.equal(findAdminNavItem('/admin/booking-rules').workspace,'gym');
+  assert.deepEqual(adminWorkspaces.gym.menu.map(item=>item.label),[
+    'Gym Dashboard','Booking Management','Pod Management','Access Management','Booking Pricing','Booking Settings','Gym Reports',
+  ]);
 });
 test('sparse amendments preserve stable identities, zero-day horizon and numeric minutes',()=>{
   const draft=structuredClone(base);
@@ -44,9 +47,13 @@ test('session adapter routes all twelve contracts and fails closed without readi
   await api.preview(draft);
   await assert.rejects(api.commit(draft,{revision:version,publicationEnabled:false}));
   assert.equal(calls.length,9);
-  const reviewed={revision:version,publicationEnabled:true,conflictCount:0,unresolvedCommitments:false};
+  const reviewed={advisory:true,revision:version,activation:'IMMEDIATE',publicationEnabled:true,conflictCount:0,unresolvedCommitments:false};
+  await assert.rejects(api.commit(draft,{...reviewed,conflictCount:1}));
+  await assert.rejects(api.commit(draft,{...reviewed,unresolvedCommitments:true}));
+  await assert.rejects(api.commit(draft,{...reviewed,activation:'2090-01-01'}));
   await api.commit(draft,reviewed);
-  await api.commit({...draft,type:'REPLACE',previous:'event',effectiveDate:'2090-01-01'},reviewed);
+  await api.commit({...draft,type:'REPLACE',previous:'event',effectiveDate:'2090-01-01'},
+    {...reviewed,activation:'2090-01-01'});
   await api.commit({id:'request',change:'chain',type:'CANCEL',previous:'event',expectedVersion:version},reviewed);
   assert.deepEqual(calls.map(c=>c.method+' '+c.path.slice('/booking-rules'.length)),[
     'GET ','GET /effective','GET /durations','GET /exceptions','GET /scheduled','GET /scheduled/chain',
