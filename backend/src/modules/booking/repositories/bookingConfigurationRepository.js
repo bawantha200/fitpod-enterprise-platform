@@ -2,6 +2,7 @@
 
 const { check, timeline } = require('../services/bookingConfigurationResolver');
 const { retirementAvailable } = require('./bookingReadiness');
+const { applySandboxPaymentDisposition } = require('./sandboxPaymentImpact');
 
 // pg normally decodes timestamptz as Date, losing the final three digits.
 const utc = column => `to_char(${column} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
@@ -62,10 +63,12 @@ async function commitments(client, at) {
     const {rows:[mode]} = await client.query(`SELECT ${retirementAvailable} AS retirement`);
     if (mode?.retirement === true) {
       const retired = new Set((await client.query('SELECT public.m026_retired_ids() AS id')).rows.map(r => r.id));
-      return rows.filter(r => r.status !== 'COMPLETED' || r.verifying || !retired.has(r.id));
+      return applySandboxPaymentDisposition(client, rows.filter(
+        r => r.status !== 'COMPLETED' || r.verifying || !retired.has(r.id)
+      ));
     }
   }
-  return rows;
+  return applySandboxPaymentDisposition(client, rows);
 }
 
 module.exports = { coordinated, commitments, lockedTimeline };
