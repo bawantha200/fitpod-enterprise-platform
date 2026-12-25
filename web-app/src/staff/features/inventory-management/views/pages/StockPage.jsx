@@ -6,8 +6,8 @@ import { ADJUST_REASONS } from '../../config/moduleConfig';
 import { fmtDate, fmtNum, stockState } from '../../models/inventoryHelpers';
 import { Badge, Button, Card, Field, Modal, PageHeader, SearchBox, Segmented, StockBar, Table, inputCls, StockBadge } from '../components/ui';
 
-const typeTone = { purchase: 'green', order: 'grey', wastage: 'red', adjustment: 'amber' };
-const typeLabel = { purchase: 'Purchase', order: 'Cafe order', wastage: 'Wastage', adjustment: 'Adjustment' };
+const typeTone = { purchase: 'green', adjustment: 'amber', order: 'grey', wastage: 'red', usage: 'grey' };
+const typeLabel = { purchase: 'Purchase', adjustment: 'Adjustment', order: 'Cafe order', wastage: 'Wastage', usage: 'Usage' };
 
 function AdjustForm({ material: m, onClose }) {
   const { actions, available } = useInventory();

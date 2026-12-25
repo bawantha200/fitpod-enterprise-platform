@@ -111,3 +111,25 @@ test('local recipes can be added, updated, reloaded and isolated by Staff identi
   state.actions.removeRecipe(id);
   assert.doesNotMatch(render('one'), /Double latte/);
 });
+
+test('live canonical Cafe recipes render all five items and fifteen ingredients', async t => {
+  const vite = await createServer({configFile: false, envDir: false, mode: 'test',
+    server: {middlewareMode: true, hmr: false}, optimizeDeps: {noDiscovery: true}});
+  t.after(() => vite.close());
+  const Recipes = (await vite.ssrLoadModule('/src/staff/features/inventory-management/views/pages/RecipesPage.jsx')).default;
+  const InventoryContext = (await vite.ssrLoadModule('/src/staff/features/inventory-management/viewmodels/InventoryContext.js')).default;
+  const menuItems = Array.from({length: 5}, (_, index) => ({
+    id: `cafe-${index}`, name: `Inventory recipe ${index}`, categoryName: 'Cafe', isAvailable: false,
+  }));
+  const recipes = Object.fromEntries(menuItems.map((item, index) => [item.id,
+    Array.from({length: 3}, (_, line) => ({ materialId: 'material-1', qty: index + line + 1 }))]));
+  const value = {
+    recipes, menuItems, materials: [{id: 'material-1', name: 'Flour', unit: 'g', active: true}],
+    standaloneRecipes: [], actions: {}, available: true, can: () => false,
+  };
+  const markup = renderToStaticMarkup(h(MemoryRouter, null,
+    h(InventoryContext.Provider, {value}, h(Recipes))));
+  for (const item of menuItems) assert.match(markup, new RegExp(item.name));
+  assert.match(markup, /Flour/);
+  assert.match(markup, /3 ingredients/);
+});

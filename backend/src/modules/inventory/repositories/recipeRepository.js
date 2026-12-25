@@ -1,6 +1,10 @@
-const menu = `SELECT i.id, i.name, c.name AS "categoryName"
+const menu = `SELECT i.id, i.name, i.category_id AS "categoryId", i.category,
+  i.description, i.selling_price::float AS "sellingPrice", i.image_url AS "imageUrl",
+  i.is_available AS "isAvailable", i.deleted_at AS "deletedAt",
+  i.created_at AS "createdAt", i.updated_at AS "updatedAt", c.name AS "categoryName"
   FROM public.cafe_items i JOIN public.cafe_categories c ON c.id = i.category_id
-  WHERE i.deleted_at IS NULL AND c.is_active`;
+  WHERE i.deleted_at IS NULL AND c.is_active
+    AND EXISTS (SELECT 1 FROM public.recipe_items p WHERE p.cafe_item_id = i.id)`;
 
 async function loadRecipes(db, showStock) {
   const { rows: menuItems } = await db.query(menu + ' ORDER BY lower(i.name), i.id');
@@ -13,7 +17,7 @@ async function loadRecipes(db, showStock) {
   for (const { itemId, materialId, qty } of rows) {
     (recipes[itemId] ??= []).push({ materialId, qty });
   }
-  return { status: 200, data: { menuItems, materials, recipes } };
+  return { status: 200, data: { menuItems, materials, recipes, standaloneRecipes: [] } };
 }
 
 // The caller owns the Staff transaction. Serialize competing creates per menu item.

@@ -36,7 +36,7 @@ const statusPermission = Object.freeze({
   completed: 'cafe.orders.complete',
 });
 
-function createOperationalStaffRouter({ pool, origin, setup, shared = false, cafeOrderOperations, readSamples }) {
+function createOperationalStaffRouter({ pool, origin, setup, shared = false, cafeOrderOperations, readSamples, readInventory }) {
   const parsed = new URL(origin);
   if (origin !== parsed.origin || (shared ? parsed.protocol !== 'https:'
     : process.env.NODE_ENV === 'production' || parsed.hostname !== 'localhost')) {
@@ -144,11 +144,15 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
   router.post('/auth/refresh', handle((_req, token) => service.identity(token)));
   router.post('/auth/activity', handle((_req, token) => service.activity(token)));
   router.post('/auth/logout', handle((_req, token) => service.logout(token), { authenticated: false }));
-  if (readSamples) {
+  // readSamples is retained only for disposable isolated fixtures. Production
+  // wiring supplies readInventory, which is required to read the public M05
+  // projection and never falls back to m05_demo.
+  const inventoryReader = readInventory || readSamples;
+  if (inventoryReader) {
     router.get('/inventory/samples/:page', handle(async (req, token) => {
       const access = await service.identity(token);
       if (access.status !== 200) return access;
-      return readSamples(req.params.page, access.data.permissions);
+      return inventoryReader(req.params.page, access.data.permissions);
     }));
   }
   router.get('/inventory/recipes', handle((_req, token) => service.recipes(token)));

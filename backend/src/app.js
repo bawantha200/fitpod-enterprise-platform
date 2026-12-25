@@ -29,6 +29,7 @@ const { friendRouter: friendRoutes } = require("./modules/customer-identity/inde
 const { groupBookingRouter: groupBookingRoutes } = require("./modules/booking/index");
 const { podRouter: podRoutes } = require("./modules/booking/index");
 const { handleDirectSocialBodyError } = require("./modules/customer-identity/index");
+const { liveInventory } = require('./modules/inventory/repositories/liveInventory');
 const {
   createAdminWebsiteContentRouter,
   publicWebsiteContentRouter: publicWebsiteContentRoutes,
@@ -117,7 +118,7 @@ app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adm
 try {
   app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, {
     cafeOrderOperations,
-    readSamples: (page, permissions) => sampleInventory(pool, page, permissions),
+    readInventory: (page, permissions) => liveInventory(pool, page, permissions),
   }) === true;
 } catch {
   app.locals.sharedStaffPortalMounted = false;
