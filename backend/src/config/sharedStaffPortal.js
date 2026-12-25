@@ -65,6 +65,7 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
   const adminOrigin = managementEnabled ? httpsOrigin(env.FITPOD_SHARED_STAFF_ADMIN_ORIGIN) : staffOrigin;
   const pool = createPool({ ...auditedRuntimeOptions(env.FITPOD_SHARED_STAFF_DATABASE_URL), max: 5, query_timeout: 5500 });
   pool.on?.('error', () => console.warn('Staff runtime database connection unavailable.'));
+  app.locals.closeSharedStaffPool = () => pool.end?.();
 
   function gate(name, checkFailure) {
     function reject(res, reason, error) {

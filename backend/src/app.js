@@ -5,7 +5,7 @@ const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit"); 
 const pool = require("./shared/db/db");
-const { sampleInventory } = require('./modules/inventory/repositories/sampleInventory');
+const { getPublisherPool } = require("./shared/db/bookingPools");
 const { createCorsOptions } = require('./config/corsOptions');
 const { createStaffAuthorizationConfig } = require('./modules/staff/index');
 const { createAdminPersistentSessions, adminSessionCors } = require('./modules/staff/index');
@@ -18,7 +18,7 @@ const { requireAdminAuth } = require('./modules/staff/index');
 const { createDirectSocialComposition } = require("./modules/customer-identity/index");
 const { createWalletRouter } = require("./modules/payments/index");
 const { processVerifiedBookingNotification } = require("./modules/booking");
-const { bookingRouter: bookingRoutes, createAdminBookingPricingRouter } = require("./modules/booking/index");
+const { bookingRouter: bookingRoutes, createAdminBookingPricingRouter, createAdminBookingRulesRouter } = require("./modules/booking/index");
 const { cafeRouter: cafeRoutes } = require("./modules/cafe/index");
 const cafeOrderOperations = {
   controller: require("./modules/cafe/controllers/cafeOrderController"),
@@ -123,6 +123,10 @@ try {
   app.locals.sharedStaffPortalMounted = false;
   console.warn('Shared Staff APIs remain disabled because their configuration is invalid.');
 }
+
+// Apply the booking settings payload limit before the global parser.
+app.use('/api/admin/booking-rules', logRequest, generalLimiter,
+  createAdminBookingRulesRouter({ requireAdminAuth, pool, publisher: getPublisherPool() }));
 
 // Parse CMS requests with a smaller limit before the global JSON parser.
 app.use("/api/admin/website-contents", (req, res, next) => {

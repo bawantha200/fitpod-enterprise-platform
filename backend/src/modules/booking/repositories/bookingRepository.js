@@ -1,4 +1,6 @@
-const pool = require('../../../shared/db/db');
+const { readiness, coordinateRecovery } = require('./bookingReadiness');
+const { schedule } = require('./bookingSchedule');
+const pool = require('../../../shared/db/bookingPools').getBookingPool();
 const walletRepository = require('../../payments/index');
 const groupWalletWorkflow = require('./groupWalletWorkflowRepository');
 const { toCents, toDecimal, splitGroupTotal } = require('../../../shared/money/groupBookingMoney');
@@ -138,6 +140,15 @@ const hasBookingConflict = async ({
 
 // Create a temporary booking hold
 // Also saves the pricing breakdown in the same transaction
+async function insertVersioned(client, customer, pod, type, start, calculated) {
+  const {rules,decision} = calculated.configuration;
+  const hold = type==='SOLO' ? rules.soloHoldMinutes : rules.groupSharedDeadlineMinutes;
+  return client.query(`SELECT issued.*,clock_timestamp() AS server_now
+    FROM public.issue_booking($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) issued`,
+    [customer,pod,type,start,calculated.endTime,calculated.totalAmount,decision.version,
+      rules.changeoverDurationMinutes,rules.paidCancellationWindowMinutes,hold]);
+}
+
 const createBookingHold = async ({
   customerId,
   podId,
@@ -150,13 +161,7 @@ const createBookingHold = async ({
   try {
     await client.query('BEGIN');
 
-    const { rows: [customer] } = await client.query(
-      `SELECT u.email FROM customer_profiles cp JOIN users u ON u.id = cp.user_id
-       WHERE cp.id = $1 AND u.deleted_at IS NULL FOR SHARE OF u`,
-      [customerId]
-    );
-    requireCanonicalPaymentEmail(customer?.email);
-
+    const mode = await readiness(client);
     // Lock the pod row to prevent simultaneous booking conflicts
     const pod = await client.query(
       `SELECT id, name, status
@@ -215,7 +220,9 @@ const createBookingHold = async ({
     );
 
     // Create temporary booking hold
-    const bookingResult = await client.query(
+    const bookingResult = mode === 'versioned'
+      ? await insertVersioned(client, customerId, podId, bookingType, startTime, calculated)
+      : await client.query(
       `INSERT INTO bookings (
          customer_id,
          pod_id,
@@ -411,6 +418,7 @@ const payBookingWithWallet = async ({ bookingId, userId }) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await coordinateRecovery(client);
     const bookingResult = await client.query(
       `SELECT b.*,
               (b.hold_expires_at IS NULL OR b.hold_expires_at <= clock_timestamp()) AS hold_expired
@@ -563,6 +571,7 @@ const expireBookingHolds = async () => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Expiry uses only the issued deadline and never waits for configuration recovery.
     const result = await client.query(
       `WITH expired AS (
          UPDATE bookings
@@ -675,6 +684,10 @@ const createGroupBooking = async ({
   const client = await executorPool.connect();
   try {
     await client.query('BEGIN');
+    const mode = await readiness(client);
+    if (mode === 'versioned' && !exactRequest) {
+      throw Object.assign(new Error('Shared deadline authorization required.'), { statusCode:409 });
+    }
     const pod = await client.query(
       `SELECT id, name, status, capacity FROM pods
         WHERE id = $1 AND deleted_at IS NULL AND status = 'AVAILABLE'
@@ -737,7 +750,9 @@ const createGroupBooking = async ({
       [podId]
     );
 
-    const bookingResult = await client.query(
+    const bookingResult = mode === 'versioned'
+      ? await insertVersioned(client, organizerId, podId, 'SHARED', startTime, calculated)
+      : await client.query(
       `INSERT INTO bookings (
          customer_id, pod_id, booking_type, start_time, end_time,
          hold_expires_at, total_amount, payment_status, status
@@ -1000,6 +1015,7 @@ const getBookingSettings = async (executor = pool) => {
     `SELECT
        id,
        timezone,
+       clock_timestamp() AS server_now,
        availability_interval_minutes,
        hold_duration_minutes,
        changeover_duration_minutes
@@ -1126,11 +1142,13 @@ const getAvailabilityBookings = async ({
   podId,
   date,
   timezone,
+  issued = false,
 }, executor = pool) => {
   const result = await executor.query(
     `SELECT
        start_time,
        end_time,
+       ${issued ? "occupied_until," : ""}
        hold_expires_at,
        status,
        payment_status
@@ -1146,8 +1164,15 @@ const getAvailabilityBookings = async ({
 };
 
 // Load one consistent configuration and booking snapshot for an availability
-// response. This transaction is explicitly read-only.
+// response. Versioned reads need FOR SHARE, which PostgreSQL excludes in READ ONLY.
 const getAvailabilityData = async ({ podId, date, weekday, executor = pool }) => {
+  const resolved = await schedule(executor,date);
+  if (resolved) {
+    const pod = await getPodForAvailability(podId,executor);
+    const pricingRules = await getActivePricingRules(executor);
+    const bookings = await getAvailabilityBookings({podId,date,timezone:'Asia/Colombo',issued:true},executor);
+    return {...resolved,pod,pricingRules,bookings};
+  }
   const settings = await getBookingSettings(executor);
   if (!settings) return { settings: null };
 
@@ -1167,12 +1192,27 @@ const getAvailabilityData = async ({ podId, date, weekday, executor = pool }) =>
   return { settings, pod, durations, operatingHours, cleaningWindows, scheduleException, pricingRules, bookings };
 };
 
+const getDatedDurations = async (date, executorPool=pool, includeOptions=false) => {
+  const client = await executorPool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+    const resolved = await schedule(client,date,includeOptions);
+    const durations = resolved ? resolved.durations : await getBookingDurations(client);
+    const result = includeOptions ? resolved || { durations, settings: await getBookingSettings(client) } : durations;
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally { client.release(); }
+};
+
 const getAvailabilitySnapshot = async ({ podId, date, weekday }, executorPool = pool) => {
   const client = await executorPool.connect();
 
   try {
     await client.query(
-      'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'
+      'BEGIN ISOLATION LEVEL REPEATABLE READ'
     );
 
     const snapshot = await getAvailabilityData({ podId, date, weekday, executor: client });
@@ -1189,6 +1229,7 @@ const getAvailabilitySnapshot = async ({ podId, date, weekday }, executorPool = 
 };
 
 module.exports = {
+  getDatedDurations,
   isActiveBookingCustomer,
   getActivePod,
   getCustomerProfileId,

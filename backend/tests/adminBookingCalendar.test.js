@@ -6,6 +6,8 @@ const { createAdminBookingCalendarService } = require('../src/modules/booking-re
 const { createAdminBookingController } = require('../src/modules/booking-reporting/controllers/adminBookingController');
 const { createAdminBookingRouter } = require('../src/modules/booking-reporting/routes/adminBookingRoutes');
 const { getBookingAvailability } = require('../src/modules/booking/services/bookingService');
+const { timeline } = require('../src/modules/booking/services/bookingConfigurationResolver');
+const { base } = require('./fixtures/bookingTimeline');
 const errorMiddleware = require('../src/shared/http/errorMiddleware');
 
 const POD_ID = '11111111-1111-4111-8111-111111111111';
@@ -132,6 +134,8 @@ test('unavailable pods preserve actual operational state and agree with customer
     assert.equal(result.pod.status, status);
     assert.equal(result.days[0].operationallyAvailable, false);
     assert.deepEqual(result.days[0].availableSlots.map(({ slots }) => slots), [[], []]);
+    assert.deepEqual(result.days[0].timetable.periods.find(period => period.kind === 'blocked'),
+      { kind: 'blocked', startTime: iso('06:00'), endTime: iso('12:00') });
     assert.equal(result.days[0].scheduleException, null);
     await assert.rejects(getBookingAvailability({ ...request, durationId: durations[0].id }, {
       now, repository: { getAvailabilitySnapshot: async () => ({ ...raw, ...raw.days[0] }) },
@@ -190,6 +194,52 @@ test('a cross-midnight session and carry-in buffer keep the customer slot bounda
   assert.equal(day.availableSlots[0].slots[0].startTime, iso('06:15'));
 });
 
+test('daily timetable unions bookable sessions and distinguishes reservations, cleaning and closed intervals', async () => {
+  const { days: [day] } = await withSnapshot(snapshot({
+    days: [{ ...dayFixture(), cleaningWindows: [window('clean', '09:30', '09:50'), window('overlap', '09:40', '10:00')] }],
+    bookings: [
+      reservation('individual', { start_time: iso('06:00'), end_time: iso('07:00') }),
+      reservation('group', { booking_type: 'SHARED', start_time: iso('07:15'), end_time: iso('08:30') }),
+      { ...activeHold, start_time: iso('08:45'), end_time: iso('09:15') },
+      { ...elapsedHold, id: 'elapsed' },
+    ],
+  }));
+  const { periods, ...summary } = day.timetable;
+  assert.deepEqual(summary, {
+    confirmedCount: 2, activeHoldCount: 1, availableMinutes: 105,
+    scheduledCleaningMinutes: 30, configuredBufferMinutes: 15,
+  });
+  assert.deepEqual(periods.filter(period => period.kind === 'available'), [
+    { kind: 'available', startTime: iso('10:00'), endTime: iso('11:45') },
+  ]);
+  assert.ok(periods.every((period, index) => !index || periods[index - 1].startTime <= period.startTime));
+  assert.ok(['closed', 'individual', 'group', 'hold', 'cleaning', 'buffer'].every(kind => periods.some(period => period.kind === kind)));
+  assert.ok(!periods.some(period => period.bookingId === 'elapsed'));
+});
+
+test('daily timetable observes revision hours, closed exceptions and historical occupancy snapshots', async () => {
+  const revisedSchedule = {
+    settings: { ...settings, availability_interval_minutes: 30, changeover_duration_minutes: 5 },
+    durations, operatingHours: [hours('08:00', '13:00')], cleaningWindows: [],
+    scheduleException: null, bookable: true,
+  };
+  const revisedDay = { ...dayFixture(), schedule: revisedSchedule };
+  const revised = await withSnapshot(snapshot({ days: [revisedDay] }));
+  assert.equal(revised.days[0].timetable.configuredBufferMinutes, 5);
+  assert.deepEqual(revised.days[0].availableSlots[0].slots.slice(0, 2).map(slot => slot.startTime), [iso('08:00'), iso('08:30')]);
+
+  const { days: [historical] } = await withSnapshot(snapshot({
+    asOf: iso('06:00', '2030-05-14'),
+    days: [{ ...revisedDay, schedule: { ...revisedSchedule, bookable: false,
+      scheduleException: { is_closed: true, reason: 'Holiday' } } }],
+    bookings: [reservation('completed', { status: 'COMPLETED', occupied_until: iso('08:25') })],
+  }));
+  assert.equal(historical.events[0].occupiedUntil, iso('08:25'));
+  assert.equal(historical.events[0].cleaningBufferMinutes, 25);
+  assert.equal(historical.timetable.availableMinutes, 0);
+  assert.deepEqual(historical.timetable.periods.map(period => period.kind), ['closed', 'completed', 'buffer']);
+});
+
 test('the last supported day keeps cleaning, changeover and slots inside the local day', async () => {
   const date = '9999-12-30';
   const midnight = iso('00:00', '9999-12-31');
@@ -226,6 +276,61 @@ async function listen(t, app) {
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
   return 'http://127.0.0.1:' + server.address().port;
 }
+
+test('pre-baseline dates succeed through the calendar API and preserve historical records without inferring rules', async t => {
+  const activation = '2026-12-24T11:03:07.187846Z';
+  const at = '2026-12-24T12:00:00.000000Z';
+  const plan = timeline([{ ...base, activation, recorded: activation }], { at, version: '1' });
+  const dates = ['2026-12-21', '2026-12-22', '2026-12-23'];
+  for (const date of dates) assert.equal(plan.calendarDay(date), null);
+  assert.ok(plan.calendarDay('2026-12-24'));
+  const history = dates[2];
+  const booking = (id, status, start, end, occupiedUntil) => reservation(id, {
+    status, start_time: iso(start, history), end_time: iso(end, history), occupied_until: occupiedUntil,
+    eventDays: [history], availabilityDays: [history],
+  });
+  const issuedEnd = iso('09:40', history);
+  const bookings = [
+    booking('legacy', 'COMPLETED', '06:00', '07:00'),
+    booking('completed', 'COMPLETED', '08:00', '09:15', issuedEnd),
+    booking('cancelled', 'CANCELLED', '08:30', '09:00', iso('09:15', history)),
+  ];
+  const result = snapshot({ asOf: at, days: dates.map(date => ({
+    ...dayFixture(date), schedule: plan.calendarDay(date) ?? { unknown: true },
+  })), bookings });
+  const controller = createAdminBookingController({
+    getCalendar: createAdminBookingCalendarService({ getCalendarSnapshot: async () => result }),
+  });
+  const app = express();
+  app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth: (_req, _res, next) => next(), controller }));
+  app.use(errorMiddleware);
+  const url = await listen(t, app);
+  const response = await fetch(url + '/api/admin/bookings/calendar?' + new URLSearchParams({ podId: POD_ID, date: history, view: 'week' }));
+  assert.equal(response.status, 200);
+  const { data } = await response.json();
+  for (const day of data.days) {
+    assert.deepEqual(day.operatingHours, []);
+    assert.deepEqual(day.availableSlots, []);
+    assert.deepEqual(day.cleaningWindows, []);
+    assert.deepEqual(day.unavailableIntervals, []);
+    assert.equal(day.timetable.availableMinutes, null);
+    assert.equal(day.timetable.scheduledCleaningMinutes, null);
+    assert.equal(day.timetable.configuredBufferMinutes, null);
+    assert.equal(day.timetable.periods[0].kind, 'unknown');
+  }
+  const day = data.days.at(-1);
+  assert.equal(day.events[0].occupiedUntil, null);
+  assert.equal(day.events[1].occupiedUntil, issuedEnd);
+  assert.equal(day.events[2].blocksAvailability, false);
+  assert.equal(day.events[2].occupiedUntil, iso('09:15', history));
+  assert.deepEqual(day.changeoverBuffers, [{ bookingId: 'completed', startTime: iso('09:15', history), endTime: issuedEnd }]);
+  assert.deepEqual(day.timetable.periods.map(({ kind, bookingId }) => [kind, bookingId]), [
+    ['unknown', undefined], ['completed', 'legacy'], ['completed', 'completed'], ['cancelled', 'cancelled'], ['buffer', undefined],
+  ]);
+  assert.deepEqual(day.timetable.periods.find(period => period.kind === 'cancelled'), {
+    kind: 'cancelled', bookingId: 'cancelled', startTime: iso('08:30', history), endTime: iso('09:00', history),
+  });
+});
 
 test('calendar validates local dates, week limits and the following midnight before any read', async (t) => {
   const calls = [];

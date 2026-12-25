@@ -48,7 +48,7 @@ function Cancellation({ vm }) {
     {action && <section>
       <h3>Cancellation available for</h3>
       <strong className="bk-countdown lime">{countdown(action.remaining)}</strong>
-      <p>{action.paid ? 'You can cancel within 60 minutes of confirmation.' : 'This individual booking is on hold and has not been paid.'}</p>
+      <p>{action.paid ? 'Cancellation is available until the countdown ends.' : 'This individual booking is on hold and has not been paid.'}</p>
       <button className="bk-danger" onClick={() => setConfirming(true)}>Cancel Booking</button>
     </section>}
     {confirming && <BookingDialog title="Cancel Booking?" close={dismiss} busy={busy}>

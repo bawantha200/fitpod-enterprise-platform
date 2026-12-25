@@ -4,14 +4,26 @@ const { readFileSync } = require('node:fs');
 const { createServer: createHttpServer } = require('node:http');
 const { createServer: createHttpsServer } = require('node:https');
 const { join } = require('node:path');
+const { networkInterfaces } = require('node:os');
+const { X509Certificate } = require('node:crypto');
 const express = require('express');
 const localDevelopment = require.main === module && process.argv.includes('--local-development');
+if (localDevelopment) {
+  try {
+    require('./config/localSharedBooking').configureLocalSharedBooking();
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+}
 const secureDevelopment = localDevelopment && process.env.FITPOD_LOCAL_ADMIN !== 'false';
 const localStaff = secureDevelopment && Boolean(process.env.FITPOD_SHARED_STAFF_DATABASE_URL);
 const pauseLocalJobs = localDevelopment && (process.env.FITPOD_LOCAL_PAUSE_JOBS === 'true'
   || (localStaff && process.env.FITPOD_LOCAL_PAUSE_JOBS !== 'false'));
 let localTls;
 let localApiPort;
+let localMobileTls;
+let localMobileHost;
 
 if (localDevelopment) {
   try {
@@ -24,6 +36,20 @@ if (localDevelopment) {
       const keyPath = process.env.FITPOD_LOCAL_TLS_KEY || (directory && join(directory, 'localhost-key.pem'));
       if (!certPath || !keyPath) throw new Error('Configure the FitPod local HTTPS certificate and key before starting Express.');
       localTls = { cert: readFileSync(certPath), key: readFileSync(keyPath) };
+      if (process.env.FITPOD_LOCAL_MOBILE_TLS_HOST) {
+        localMobileHost = process.env.FITPOD_LOCAL_MOBILE_TLS_HOST;
+        if (!/^(?:192\.168\.|10\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(localMobileHost) ||
+            !Object.values(networkInterfaces()).flat().some(item =>
+              item?.family === 'IPv4' && !item.internal && item.address === localMobileHost)) {
+          throw new Error('Mobile HTTPS must bind to a local private IPv4 address.');
+        }
+        const cert = readFileSync(process.env.FITPOD_LOCAL_MOBILE_TLS_CERT);
+        const key = readFileSync(process.env.FITPOD_LOCAL_MOBILE_TLS_KEY);
+        const leaf = new X509Certificate(cert);
+        if (!leaf.checkIP(localMobileHost) || Date.parse(leaf.validFrom)>Date.now() ||
+            Date.parse(leaf.validTo)<=Date.now()) throw new Error('Mobile HTTPS certificate does not match the LAN endpoint.');
+        localMobileTls = { cert, key, minVersion: 'TLSv1.2' };
+      }
       localApiPort = Number(process.env.FITPOD_LOCAL_API_TLS_PORT || 5001);
       if (!Number.isInteger(localApiPort) || localApiPort < 1024 || localApiPort > 65535
           || localApiPort === Number(process.env.PORT || 5000) || localApiPort === 5173) {
@@ -40,6 +66,7 @@ if (localDevelopment) {
 
 const app = require("./app");
 const pool = require("./shared/db/db");
+const { getBookingPool, verifyBookingPoolIsolation, closeBookingPools } = require("./shared/db/bookingPools");
 const { prepareGroupBookingRuntime } = require("./modules/booking/index");
 const { preparePaidBookingCancellationRuntime } = require("./modules/booking/index");
 const bookingService = require("./modules/booking/index");
@@ -86,10 +113,12 @@ async function startServer(port = PORT, host) {
   if (localStaff && !app.locals.sharedStaffPortalMounted) {
     throw new Error('Check FITPOD_SHARED_STAFF_DATABASE_URL and the approved Staff runtime role.');
   }
-  const groupBooking = await prepareGroupBookingRuntime(pool);
+  await verifyBookingPoolIsolation();
+  const bookingPool = getBookingPool();
+  const groupBooking = await prepareGroupBookingRuntime(bookingPool);
   app.locals.groupBooking = groupBooking;
   if (!groupBooking.schema.ready) console.log(`Group Booking remains disabled. Missing schema: ${groupBooking.schema.missing.join(', ')}`);
-  const paidBookingCancellation = await preparePaidBookingCancellationRuntime(pool);
+  const paidBookingCancellation = await preparePaidBookingCancellationRuntime(bookingPool);
   app.locals.paidBookingCancellation = paidBookingCancellation;
   if (paidBookingCancellation.enabled) console.log("Paid booking cancellation enabled with FitPod Wallet refunds.");
   else console.log(`Paid booking cancellation remains disabled: ${paidBookingCancellation.reason}.`);
@@ -102,15 +131,19 @@ async function startServer(port = PORT, host) {
     mobileApp.use(app);
     webServer = createHttpsServer(localTls, app);
   }
-  const server = createHttpServer(mobileApp);
+  const server = localMobileTls ? createHttpsServer(localMobileTls, mobileApp) : createHttpServer(mobileApp);
   try {
     if (webServer) await listen(webServer, localApiPort, '127.0.0.1');
-    await listen(server, port, host);
+    await listen(server, port, localMobileHost || host);
   } catch (error) {
     if (webServer?.listening) webServer.close();
     throw error;
   }
-  const reconciliation = pauseLocalJobs ? null : cron.schedule('* * * * *', reconcileBookings);
+  let reconciliationRun;
+  const reconciliation = pauseLocalJobs ? null : cron.schedule('* * * * *', () => {
+    if (reconciliationRun) return;
+    reconciliationRun = reconcileBookings().finally(() => { reconciliationRun = null; });
+  });
   let running;
   const dispatcher = !pauseLocalJobs && groupBooking.executor ? setInterval(() => {
     if (running) return;
@@ -118,22 +151,37 @@ async function startServer(port = PORT, host) {
       .catch((error) => console.error('Group Booking dispatcher failed.', { code: error.code }))
       .finally(() => { running = null; });
   }, 1000) : null;
-  server.once('close', () => {
-    webServer?.close();
+  let stopping;
+  server.shutdown = () => stopping ??= (async () => {
     reconciliation?.stop();
     clearInterval(dispatcher);
+    const close = listener => !listener?.listening ? Promise.resolve() : new Promise((resolve, reject) => {
+      listener.close(error => error ? reject(error) : resolve());
+      listener.closeIdleConnections?.();
+    });
+    await Promise.all([close(server), close(webServer), running, reconciliationRun]);
+    await Promise.all([pool.end(), closeBookingPools(), app.locals.closeSharedStaffPool?.()]);
+  })();
+  server.once('close', () => {
+    server.shutdown().catch(error => console.error('Backend shutdown failed', error.code));
   });
   console.log(`FitPod Backend running on port ${server.address().port}`);
   return server;
 }
 
 if (require.main === module) {
-  startServer().then(() => {
-    if (secureDevelopment) console.log(`Customer mobile HTTP is retained. Secure web API is on 127.0.0.1:${localApiPort} for ${process.env.ADMIN_SESSION_ORIGIN}.`);
+  startServer().then(server => {
+    const shutdown = () => server.shutdown().catch(error => {
+      console.error('Backend shutdown failed', error.code);
+      process.exitCode = 1;
+    });
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+    if (secureDevelopment) console.log(`Customer mobile transport: ${localMobileTls ? 'LAN HTTPS' : 'HTTP'}. Secure web API is on 127.0.0.1:${localApiPort} for ${process.env.ADMIN_SESSION_ORIGIN}.`);
     if (localDevelopment) console.log(localStaff ? 'Shared Staff routes registered.' : 'Shared Staff routes disabled. Secure development and FITPOD_SHARED_STAFF_DATABASE_URL are required.');
   }).catch(async (error) => {
     console.error('Backend startup failed.', error.code || error.message);
-    await pool.end();
+    await Promise.all([pool.end(), closeBookingPools(), app.locals.closeSharedStaffPool?.()]);
     process.exitCode = 1;
   });
 }

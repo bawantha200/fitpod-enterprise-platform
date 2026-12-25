@@ -1,3 +1,4 @@
+const { coordinateRecovery } = require('../repositories/bookingReadiness');
 const { getCustomerProfileId } = require('../repositories/bookingRepository');
 const {
   creditCancelledBookingPayments,
@@ -10,7 +11,11 @@ const DEVELOPMENT = 'ISOLATED_DEVELOPMENT';
 const CANCELLATION_REASON = 'Paid booking cancelled by customer; FitPod Wallet refund issued.';
 const CONFIRMED_AT = `(SELECT bp.created_at FROM booking_passcodes bp WHERE bp.booking_id = b.id)`;
 const DEADLINE = `CASE WHEN ${CONFIRMED_AT} IS NOT NULL
-  THEN ${CONFIRMED_AT} + INTERVAL '60 minutes' END`;
+  THEN ${CONFIRMED_AT} + CASE
+    WHEN to_jsonb(b)->>'paid_cancellation_window_minutes_snapshot' IS NOT NULL
+      THEN make_interval(mins => (to_jsonb(b)->>'paid_cancellation_window_minutes_snapshot')::integer)
+    WHEN to_jsonb(b)->>'configuration_revision' IS NULL THEN INTERVAL '60 minutes'
+    END END`;
 const requestError = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 const fundingConflict = () => requestError(409, 'Original booking payments could not be verified.');
 async function rollback(client) {
@@ -89,8 +94,7 @@ function identifyFunding(booking, payments, paidCustomers) {
 }
 
 async function loadFunding(client, booking) {
-  // Booking payment writers serialize on the booking. A PayHere callback can take its
-  // payment lock first, so do not take any payment row locks while holding the booking.
+  // Booking payment writers serialize on the booking. Funding is read under that lock.
   const { rows: payments } = await client.query(`
     SELECT p.id, p.customer_id, p.amount, p.payment_gateway, p.status, p.paid_at, p.gateway_transaction_id,
       (p.paid_at = b.updated_at AND EXISTS (
@@ -154,6 +158,7 @@ async function cancelPaidBooking(bookingId, userId, runtime) {
     await client.query('BEGIN');
     await client.query("SET LOCAL lock_timeout = '2s'");
     await client.query("SET LOCAL statement_timeout = '5s'");
+    await coordinateRecovery(client);
     const customerId = await getCustomerProfileId(userId, client);
     if (!customerId) throw requestError(404, 'Booking not found.');
     // Filter by owner before taking the pod lock, matching reservation and Group settlement order.

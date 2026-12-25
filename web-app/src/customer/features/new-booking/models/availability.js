@@ -42,7 +42,7 @@ export function indexAvailability(responses, date, podId, durations) {
       const minute = toMinute(local.format(start));
       const options = times.get(minute);
       if (options && !options.some(x => x.length === length)) {
-        options.push({ ...slot, minute, start, length, podId, durationId: duration.id });
+        options.push({ ...slot, selectionKey:data.selectionKey, minute, start, length, podId, durationId: duration.id });
       }
     }
   });
@@ -59,5 +59,5 @@ export function remaining(booking, elapsed) {
 export function reservationBody(slot, now) {
   if (!slot || !(slot.start > now) || !validId(slot.podId) || !validId(slot.durationId)) throw Error('Invalid session');
   const { startTime, podId, durationId } = slot;
-  return { startTime, podId, durationId, bookingType: 'SOLO' };
+  return { startTime, podId, durationId, ...(slot.selectionKey && { selectionKey:slot.selectionKey }), bookingType: 'SOLO' };
 }

@@ -17,6 +17,16 @@ The normal app mounts nothing for Staff with its default configuration. A comple
 
 On the operator workstation, start one backend and one frontend. The operator flag applies to the backend terminal. If `/api/staff/auth/me` returns 404 on both Vite and the direct TLS listener, check that startup reported that shared Staff routes were registered. A registered route returns 401 without a session. A 503 points to unavailable runtime prerequisites, including the reviewed database gates.
 
+### Proposed developer Staff runtime
+
+Keep the initial operator runtime and migration credentials in operator custody. Ordinary Customer and Admin development continues with each developer's approved existing access. Staff identities and application roles remain unchanged.
+
+Before enabling Staff on another workstation, approve a separate operational runtime boundary. Use one revocable service login per authorized developer, with no membership in the current management-capable runtime group, no database ownership, no superuser or bypass-RLS, and no raw credential-hash reads. Grant only the calls needed for Staff authentication, session lifecycle, and the approved operational catalogue. Keep account setup and management, role and permission changes, audit modification, and activation controls outside that grant set. Any future availability write must validate the active Staff session and effective action permission and preserve the actor audit, rather than giving developers direct table-update access. Verify removed access and independent revocation in disposable infrastructure.
+
+The current migration grants and runtime check are operator-scoped. Adding developer service principals or enforceable operational privileges requires a separately reviewed backend and database authorization change. The unified HTTPS configuration does not provision those credentials or enable their workstations.
+
+A disposable PostgreSQL prototype exercised two independent service logins against synthetic data. It verified permission-checked, audited availability writes, denied direct credential access, management access and table writes, and confirmed that session revocation and removing one login's group membership took effect independently. Qualify Staff authentication and each approved operation against the actual FitPod schema and backend before provisioning developer credentials.
+
 ## Exact execution order and controls
 
 The [byte-exact manifest](../database/checks/shared-staff-migration-manifest.json) pins every file and its SHA-256. The [runner](../scripts/shared-staff-migration.cjs) requires a reviewed file, its unchanged bytes, explicit execution switch, separately verified direct endpoint, certificate-verified TLS, pinned SQL branch, verified database/principal, approval string, writer-freeze acknowledgment and recovery reference. An approved operator must provide `FITPOD_SHARED_MIGRATION_DATABASE_URL`, `FITPOD_SHARED_MIGRATION_APPROVAL=fitpod_db:production:staff-migration`, `FITPOD_SHARED_WRITERS_FROZEN=true`, and `FITPOD_SHARED_RECOVERY_REFERENCE` without printing credentials. The runner does not verify that an opaque recovery reference is valid. Independent checkpoint evidence is a prerequisite. Do not set those values as part of preparation.
