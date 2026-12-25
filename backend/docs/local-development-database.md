@@ -24,55 +24,69 @@ $file
 
 ## Normal startup
 
-From the repository root, use a dedicated backend PowerShell terminal. Select the bundle created above. Dotenv preserves the process values supplied here. Keep the existing local HTTPS and Staff settings in the backend environment. If using a custom HTTPS API port such as 5106, use the same `FITPOD_LOCAL_API_TLS_PORT` in both the backend and Vite configurations. The default is 5001.
+Use separate PowerShell terminals at the repository root. The USB backend script loads the existing approved bundle for this process, pauses jobs, selects sandbox payments and overrides the qualification flag in the ignored environment. A bare backend `npm run dev` still follows that file. The localhost certificate must cover localhost and 127.0.0.1 and match its key in %LOCALAPPDATA%\FitPod\local-https. The web proxy uses the same CA. Network changes can still interrupt Neon and provider connectivity.
+
+### Backend and web
 
 ```powershell
-$file = Read-Host 'Path to the approved runtime CLIXML bundle'
-$bundle = Import-Clixml -LiteralPath $file
-$keys = 'DATABASE_URL', 'FITPOD_BOOKING_DATABASE_URL', 'FITPOD_BOOKING_PUBLISHER_DATABASE_URL'
-foreach ($key in $keys) {
-    if ($bundle[$key] -isnot [System.Security.SecureString] -or $bundle[$key].Length -eq 0) {
-        throw "Missing protected credential for $key"
-    }
-}
-
-$settings = @{
-    FITPOD_LOCAL_SHARED_ACCEPTANCE = 'false'
-    FITPOD_LOCAL_PAUSE_JOBS = 'true'
-    DATABASE_NEON_BRANCH_ID = 'br-green-sunset-ao1gag58'
-    FITPOD_BOOKING_PUBLICATION_BRANCH = 'br-green-sunset-ao1gag58'
-}
-$previous = @{}
-$changed = $keys + @($settings.Keys)
-foreach ($key in $changed) {
-    $previous[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
-}
-Push-Location -LiteralPath .\backend
-try {
-    foreach ($key in $keys) {
-        $credential = [Net.NetworkCredential]::new('', $bundle[$key])
-        [Environment]::SetEnvironmentVariable($key, $credential.Password, 'Process')
-    }
-    foreach ($key in $settings.Keys) {
-        [Environment]::SetEnvironmentVariable($key, $settings[$key], 'Process')
-    }
-    npm.cmd run dev
-} finally {
-    foreach ($key in $changed) {
-        [Environment]::SetEnvironmentVariable($key, $previous[$key], 'Process')
-    }
-    Remove-Variable bundle, credential -ErrorAction SilentlyContinue
-    Pop-Location
-}
+& .\backend\scripts\start-usb-development.ps1
 ```
 
-For a manual smoke check after authorization, confirm that the new backend reaches its listening message, then run this from another terminal using the actual public HTTP port (5000 by default):
+Wait for backend startup. In the web terminal run:
 
 ```powershell
-(Invoke-RestMethod 'http://127.0.0.1:5000/api/health' -ErrorAction Stop).success
+Set-Location .\web-app
+$env:FITPOD_LOCAL_ADMIN = 'true'
+$env:FITPOD_LOCAL_API_TLS_PORT = '5106'
+npm.cmd run dev
 ```
 
-Expect `True`. Startup checks cover restricted booking and publisher connectivity, identity and isolation, including the publication guard. Health checks the shared database connection. If Staff is enabled, verify signed-out access through the existing HTTPS Staff UI and expect an authentication prompt. Keep the smoke check to reads.
+Use https://localhost:5173 for Customer Web, Admin and Staff. The verified web proxy targets 127.0.0.1:5106. The USB listener on 127.0.0.1:5105 allows Customer operations only. Keep its route list and isolated tests current when adding Customer APIs.
+
+### One-time Android debug setup after separate build and installation approval
+
+Use the approved public development CA only. The Expo plugin writes into the ignored Android debug source set on prebuild. Review existing native edits before prebuild. Use the normal approved development signing configuration. In a dedicated terminal:
+
+```powershell
+Set-Location .\customer-mobile
+$env:FITPOD_ANDROID_DEBUG_CA_FILE = Join-Path $env:LOCALAPPDATA 'FitPod\local-https\ca.pem'
+$env:EXPO_PUBLIC_API_URL = 'https://127.0.0.1:5105/api'
+& .\node_modules\.bin\expo.cmd prebuild --platform android --no-install
+if ($LASTEXITCODE -ne 0) { throw 'Android prebuild failed' }
+& .\node_modules\.bin\expo.cmd run:android --variant debug --no-bundler --device
+```
+
+Rebuild the debug client when the trusted CA changes. Renewing a matching leaf under the same CA only requires restarting the local TLS services. No phone-wide CA installation is needed.
+
+### USB and Metro
+
+Enable USB debugging and authorize the computer. Reapply the two mappings after reconnecting. Confirm that existing mappings belong to this project before reusing them. Keep the privileged listener off USB.
+
+```powershell
+$adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
+& $adb devices -l
+$serial = Read-Host 'Authorized USB device serial'
+& $adb -s $serial reverse --list
+& $adb -s $serial reverse --no-rebind tcp:5105 tcp:5105
+& $adb -s $serial reverse --no-rebind tcp:8098 tcp:8098
+& $adb -s $serial reverse --list
+```
+
+Start Metro from a separate terminal. Expo can advertise a numeric IP for localhost, so explicitly advertise the hostname that the debug policy permits for HTTP.
+
+```powershell
+Set-Location .\customer-mobile
+$env:EXPO_PUBLIC_API_URL = 'https://127.0.0.1:5105/api'
+$env:EXPO_PACKAGER_PROXY_URL = 'http://localhost:8098'
+npm.cmd start
+```
+
+Open the debug client using http://localhost:8098 for Metro. Customer API requests use verified HTTPS on 127.0.0.1. After approval, check Customer sign-in, web Admin and Staff access, and Inventory before and after a network switch. Confirm both API ports stay on loopback:
+
+```powershell
+Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -in 5105,5106,5173,8098 } |
+    Select-Object LocalAddress,LocalPort,OwningProcess
+```
 
 ## Rotation
 

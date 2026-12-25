@@ -1,6 +1,6 @@
 # Module 05 — Inventory Staff interface
 
-The Staff Portal opens `/staff/inventory` with read-only Neon records. The authenticated endpoint `GET /api/staff/inventory/samples/:page` reads only the isolated `m05_demo` schema. The two SQL fixtures under `backend/database/fixtures` define the sample inventory and its matching transaction history. They are already applied on shared Neon.
+The Staff Portal opens `/staff/inventory` with read-only Neon records. The authenticated endpoint `GET /api/staff/inventory/samples/:page` reads the canonical public Inventory projection and `public.recipe_items`. The `m05_demo` schema is retained only for isolated disposable tests; it is not a live Staff fallback.
 
 The Staff Portal no longer reads browser-local inventory. Saved browser records remain untouched.
 
