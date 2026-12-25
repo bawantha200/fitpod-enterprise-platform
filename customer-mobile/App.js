@@ -5,6 +5,7 @@ import { NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
 import { AuthSessionProvider, useAuthSession } from './src/viewmodels/AuthSessionProvider';
+import CustomerChatbotHost from './src/features/chatbot/views/CustomerChatbotHost';
 
 const AppContent = () => {
   const { status, startupError, retryInitialization } = useAuthSession();
@@ -34,9 +35,12 @@ const AppContent = () => {
   }
 
   return (
-    <NavigationContainer>
-      <AppNavigator />
-    </NavigationContainer>
+    <View style={{ flex: 1 }}>
+      <NavigationContainer>
+        <AppNavigator />
+      </NavigationContainer>
+      <CustomerChatbotHost />
+    </View>
   );
 };
 

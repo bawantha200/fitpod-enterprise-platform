@@ -1,0 +1,267 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const sourceRoot = path.resolve(__dirname, '../src');
+
+function load(relativePath, dependencies = {}) {
+  const filename = path.join(sourceRoot, relativePath);
+  let source = fs.readFileSync(filename, 'utf8');
+  const exported = [];
+  source = source.replace(/^import\s+(\w+)\s+from\s+['"]([^'"]+)['"];?\s*$/gm,
+    (_match, name, request) => `const ${name} = requireModule(${JSON.stringify(request)}).default ?? requireModule(${JSON.stringify(request)});`);
+  source = source.replace(/^import\s+\{([^}]+)\}\s+from\s+['"]([^'"]+)['"];?\s*$/gm,
+    (_match, names, request) => `const { ${names.trim()} } = requireModule(${JSON.stringify(request)});`);
+  source = source.replace(/^export\s+(const|function|class)\s+(\w+)/gm, (_match, kind, name) => {
+    exported.push(name);
+    return `${kind} ${name}`;
+  });
+  source = source.replace(/^export\s+default\s+([^;]+);?\s*$/gm, (_match, expression) => `module.exports.default = ${expression};`);
+  if (exported.length) source += `\nObject.assign(module.exports, { ${exported.join(', ')} });`;
+  const result = { exports: {} };
+  const requireModule = (request) => {
+    assert.ok(Object.hasOwn(dependencies, request), `Unmapped mobile import: ${request}`);
+    return dependencies[request];
+  };
+  new Function('requireModule', 'module', 'exports', source)(requireModule, result, result.exports);
+  return result.exports;
+}
+
+const model = load('features/chatbot/models/chatbotModel.js');
+
+test('chat settings map dynamic branding and retain backward-compatible branding defaults', () => {
+  const settings = model.mapPublicSettings({
+    enabled: true,
+    displayName: 'FitPod Help',
+    launcherText: 'Need a hand?',
+    subtitle: 'Customer support',
+    welcomeMessage: 'Hello.',
+    suggestedQuestions: ['How can I book?'],
+    supportContact: { email: 'help@example.test' },
+  });
+  assert.equal(settings.displayName, 'FitPod Help');
+  assert.equal(settings.launcherText, 'Need a hand?');
+  assert.equal(settings.subtitle, 'Customer support');
+  assert.equal(settings.welcomeMessage, 'Hello.');
+  assert.deepEqual(settings.suggestedQuestions, ['How can I book?']);
+  assert.deepEqual(model.mapPublicSettings({ enabled: false }).displayName, model.DEFAULT_BRANDING.displayName);
+  assert.equal(model.mapPublicSettings({ enabled: false }).launcherText, model.DEFAULT_BRANDING.launcherText);
+  assert.equal(model.mapPublicSettings({ enabled: false }).subtitle, model.DEFAULT_BRANDING.subtitle);
+});
+
+test('malformed chatbot settings fail closed and never expose a launcher-ready model', () => {
+  for (const value of [null, {}, { enabled: 'true' }, { enabled: true, suggestedQuestions: ['x'.repeat(161)] },
+    { enabled: true, supportContact: [] }]) {
+    assert.throws(() => model.mapPublicSettings(value), /settings are unavailable/);
+  }
+  const settings = model.mapPublicSettings({ enabled: true, displayName: '<script>', launcherText: '  ', subtitle: 'Virtual help' });
+  assert.equal(settings.displayName, model.DEFAULT_BRANDING.displayName);
+  assert.equal(settings.launcherText, model.DEFAULT_BRANDING.launcherText);
+});
+
+test('chatbot identity exists only for authenticated customers and changes with customer identity', () => {
+  assert.equal(model.getAuthenticatedChatbotIdentity('checking', { id: 'customer-a' }), null);
+  assert.equal(model.getAuthenticatedChatbotIdentity('anonymous', null), null);
+  assert.equal(model.getAuthenticatedChatbotIdentity('unavailable', { id: 'customer-a' }), null);
+  assert.equal(model.getAuthenticatedChatbotIdentity('authenticated', null), null);
+  assert.equal(model.getAuthenticatedChatbotIdentity('authenticated', { id: 'customer-a', userType: 'STAFF' }), null);
+  assert.equal(model.getAuthenticatedChatbotIdentity('authenticated', { id: 'customer-a', userType: 'CUSTOMER' }), 'customer:customer-a');
+  assert.notEqual(
+    model.getAuthenticatedChatbotIdentity('authenticated', { id: 'customer-a', userType: 'CUSTOMER' }),
+    model.getAuthenticatedChatbotIdentity('authenticated', { id: 'customer-b', userType: 'CUSTOMER' }),
+  );
+});
+
+test('question validation enforces empty, control-character and 1000-character limits', () => {
+  assert.match(model.validateQuestion('  '), /Write a question/);
+  assert.match(model.validateQuestion('x'.repeat(1001)), /1000/);
+  assert.match(model.validateQuestion('hello\u0000'), /unsupported characters/);
+  assert.equal(model.validateQuestion('x'.repeat(1000)), '');
+});
+
+test('history contains only the newest four prior user messages with the API bounds', () => {
+  const messages = [
+    { role: 'assistant', text: 'Ignore me' },
+    ...Array.from({ length: 6 }, (_, index) => ({ role: 'user', text: `${index}-${'x'.repeat(600)}` })),
+  ];
+  const history = model.buildPriorUserHistory(messages);
+  assert.equal(history.length, 4);
+  assert.ok(history.every((entry) => entry.role === 'user' && entry.content.length <= 500));
+  assert.ok(history.reduce((total, entry) => total + entry.content.length, 0) <= 2000);
+  assert.equal(history[0].content.startsWith('2-'), true);
+  assert.equal(history[3].content.startsWith('5-'), true);
+});
+
+test('chat API uses the shared envelope and explicitly separates guest from customer authentication', async () => {
+  const calls = [];
+  const client = {
+    async get(...args) { calls.push(['get', ...args]); return { data: { success: true, data: { enabled: true, displayName: 'FitPod Help' } } }; },
+    async post(...args) { calls.push(['post', ...args]); return { data: { success: true, data: { answer: 'Approved answer.', outcome: 'answered' } } }; },
+  };
+  const api = load('features/chatbot/services/chatbotApi.js', {
+    '../../../services/api/apiClient': {},
+    '../models/chatbotModel': model,
+  });
+  const service = api.createChatbotApi(client);
+  const settings = await service.getSettings({ authenticated: false });
+  assert.equal(settings.displayName, 'FitPod Help');
+  assert.equal(calls[0][1], '/chatbot/settings');
+  assert.equal(calls[0][2].skipAuth, true);
+  await service.getSettings({ authenticated: true });
+  assert.equal(calls[1][2].skipAuth, false);
+  assert.match(calls[1][2].sessionRequiredMessage, /sign in/);
+  const result = await service.sendMessage({ question: 'A question?', history: [{ role: 'user', content: 'Earlier' }], authenticated: true });
+  assert.deepEqual(result, { answer: 'Approved answer.', outcome: 'answered' });
+  assert.equal(calls[2][1], '/chatbot/messages');
+  assert.deepEqual(calls[2][2], { question: 'A question?', history: [{ role: 'user', content: 'Earlier' }] });
+  assert.equal(calls[2][3].skipAuth, false);
+});
+
+test('chat API maps auth, rate-limit, timeout and unavailable failures to sanitized messages', async () => {
+  const api = load('features/chatbot/services/chatbotApi.js', {
+    '../../../services/api/apiClient': {},
+    '../models/chatbotModel': model,
+  });
+  for (const [status, kind] of [[401, 'authentication'], [429, 'limited'], [504, 'timeout'], [503, 'unavailable']]) {
+    const service = api.createChatbotApi({ get: async () => { throw { response: { status, data: { message: 'raw-secret-marker' } } }; } });
+    await assert.rejects(service.getSettings(), (error) => error.kind === kind && !error.message.includes('raw-secret-marker'));
+  }
+});
+
+test('shared API interceptor omits stale credentials for explicit guest requests', async () => {
+  let requestInterceptor;
+  let token = 'stored-customer-token';
+  const client = load('services/api/apiClient.js', {
+    '../../config/api': { API_BASE_URL: 'https://mobile.example.test/api' },
+    '../authSessionService': { getStoredAuthToken: async () => token },
+    axios: { create: () => ({ interceptors: { request: { use: (callback) => { requestInterceptor = callback; } } } }) },
+  }).default;
+  assert.ok(client);
+  const guestConfig = { headers: { Authorization: 'Bearer stale-token' }, skipAuth: true, sessionRequiredMessage: 'unused' };
+  await requestInterceptor(guestConfig);
+  assert.equal(guestConfig.headers.Authorization, undefined);
+  assert.equal(guestConfig.skipAuth, undefined);
+  assert.equal(guestConfig.sessionRequiredMessage, undefined);
+  token = null;
+  await assert.rejects(requestInterceptor({ headers: {}, sessionRequiredMessage: 'Sign in again.' }), /Sign in again/);
+  token = 'verified-token';
+  const customerConfig = { headers: {}, sessionRequiredMessage: 'Sign in again.' };
+  await requestInterceptor(customerConfig);
+  assert.equal(customerConfig.headers.Authorization, 'Bearer verified-token');
+});
+
+function createHookHarness(hook) {
+  const slots = [];
+  let cursor = 0;
+  const react = {
+    useState(initial) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
+      return [slots[index], (next) => { slots[index] = typeof next === 'function' ? next(slots[index]) : next; }];
+    },
+    useRef(initial) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = { current: initial };
+      return slots[index];
+    },
+    useCallback(callback) { cursor += 1; return callback; },
+    useEffect(effect) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = effect();
+    },
+  };
+  return {
+    render: (...args) => { cursor = 0; return hook(...args, react); },
+    unmount: () => slots.forEach((cleanup) => typeof cleanup === 'function' && cleanup()),
+  };
+}
+
+test('chat ViewModel prevents duplicate sends, supports explicit retry and resets a new conversation', async () => {
+  let finish;
+  const requests = [];
+  const settings = { welcomeMessage: 'Welcome.' };
+  let activeReact;
+  const hook = load('features/chatbot/viewmodels/useChatbotViewModel.js', {
+    react: {
+      useState: (...args) => activeReact.useState(...args),
+      useRef: (...args) => activeReact.useRef(...args),
+      useEffect: (...args) => activeReact.useEffect(...args),
+      useCallback: (...args) => activeReact.useCallback(...args),
+    },
+    '../models/chatbotModel': model,
+    '../services/chatbotApi': { createChatbotApi: () => ({ sendMessage: (options) => {
+      requests.push(options);
+      return new Promise((resolve, reject) => { finish = { resolve, reject }; });
+    } }) },
+  }).default;
+  const harness = createHookHarness((currentSettings, authenticated, react) => {
+    activeReact = react;
+    return hook(currentSettings, authenticated);
+  });
+  const view = harness.render(settings, false);
+  assert.equal(view.sendQuestion('How can I get help?'), true);
+  assert.equal(view.sendQuestion('Duplicate?'), false);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].authenticated, false);
+  finish.reject({ kind: 'timeout', message: 'Timed out safely.' });
+  await new Promise(setImmediate);
+  const failed = harness.render(settings, false);
+  assert.equal(failed.error.kind, 'timeout');
+  const retryPromise = failed.retry();
+  assert.equal(requests.length, 2);
+  finish.resolve({ answer: 'Use the approved support channel.', outcome: 'fallback' });
+  await retryPromise;
+  const answered = harness.render(settings, false);
+  assert.equal(answered.messages.at(-1).text, 'Use the approved support channel.');
+  assert.equal(answered.messages.at(-1).outcome, 'fallback');
+  answered.resetConversation();
+  assert.equal(harness.render(settings, false).messages.length, 1);
+  harness.unmount();
+});
+
+test('unmounted customer conversation ignores an asynchronous response from an old session', async () => {
+  let resolveResponse;
+  let activeReact;
+  const hook = load('features/chatbot/viewmodels/useChatbotViewModel.js', {
+    react: {
+      useState: (...args) => activeReact.useState(...args),
+      useRef: (...args) => activeReact.useRef(...args),
+      useEffect: (...args) => activeReact.useEffect(...args),
+      useCallback: (...args) => activeReact.useCallback(...args),
+    },
+    '../models/chatbotModel': model,
+    '../services/chatbotApi': { createChatbotApi: () => ({ sendMessage: () => new Promise((resolve) => { resolveResponse = resolve; }) }) },
+  }).default;
+  const harness = createHookHarness((settings, authenticated, react) => {
+    activeReact = react;
+    return hook(settings, authenticated);
+  });
+  const view = harness.render({ welcomeMessage: 'Welcome.' }, true);
+  view.sendQuestion('Private customer question');
+  harness.unmount();
+  resolveResponse({ answer: 'Old session answer', outcome: 'answered' });
+  await new Promise(setImmediate);
+  assert.equal(harness.render({ welcomeMessage: 'Welcome.' }, true).messages.some((message) => message.text === 'Old session answer'), false);
+});
+
+test('mobile root mounts one global chatbot host and chatbot feature adds no persistent message storage', () => {
+  const root = path.resolve(__dirname, '..');
+  const app = fs.readFileSync(path.join(root, 'App.js'), 'utf8');
+  assert.equal((app.match(/<CustomerChatbotHost\s*\/>/g) || []).length, 1);
+  const host = fs.readFileSync(path.join(root, 'src/features/chatbot/views/CustomerChatbotHost.js'), 'utf8');
+  assert.match(host, /settings\.enabled \? 'ready' : 'disabled'/);
+  assert.match(host, /!authenticated \|\| !identity \|\| settingsState\.identity !== identity/);
+  assert.match(host, /settingsState\.status !== 'ready'/);
+  assert.doesNotMatch(host, /status === 'anonymous' \? 'guest'/);
+  assert.match(host, /key=\{identity\}/);
+  const featureRoot = path.join(root, 'src/features/chatbot');
+  const files = [];
+  const walk = (directory) => fs.readdirSync(directory, { withFileTypes: true }).forEach((entry) => {
+    const target = path.join(directory, entry.name);
+    if (entry.isDirectory()) walk(target); else if (/\.[cm]?js$/.test(entry.name)) files.push(target);
+  });
+  walk(featureRoot);
+  const source = files.map((file) => fs.readFileSync(file, 'utf8')).join('\n');
+  assert.doesNotMatch(source, /AsyncStorage|SecureStore|localStorage|sessionStorage|createAsyncStorage/);
+});

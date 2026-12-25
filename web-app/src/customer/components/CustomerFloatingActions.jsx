@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MessageCircle, Wallet, X, Send } from 'lucide-react';
+import { Wallet } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import authService from '../../shared/services/auth/authService';
-import useHomeViewModel from './useHomeViewModel';
 
 const STORAGE_KEY = 'fitpod_wallet_button_position';
 const BUTTON_SIZE = 48;
@@ -47,7 +46,6 @@ const CustomerFloatingActions = () => {
   const navigate = useNavigate();
   const [position, setPosition] = useState(() => clampPosition(getInitialPosition()));
   const [isDragging, setIsDragging] = useState(false);
-  const { isChatOpen, message, setMessage, toggleChat, sendMessage } = useHomeViewModel();
   const pointer = useRef(null);
   const dragged = useRef(false);
   const isLoggedIn = Boolean(authService.getToken());
@@ -131,31 +129,6 @@ const CustomerFloatingActions = () => {
           <Wallet size={21} strokeWidth={1.9} />
         </button>
       )}
-
-      <div className="fixed bottom-[max(16px,env(safe-area-inset-bottom))] right-[max(16px,env(safe-area-inset-right))] z-40 flex flex-col items-end gap-3">
-        {isChatOpen && (
-          <div className="mb-1 flex h-[420px] w-[min(340px,calc(100vw-32px))] flex-col overflow-hidden rounded-2xl border border-[#303030] bg-[#171717] shadow-2xl">
-            <div className="flex items-center justify-between bg-[#171717] p-5">
-              <div>
-                <strong className="block text-sm">FitPod Assistant</strong>
-                <span className="mt-1 flex items-center gap-2 text-[11px] text-[#A0A0A0]"><span className="h-2 w-2 rounded-full bg-[#B6FF00]" />Online</span>
-              </div>
-              <button type="button" onClick={toggleChat} aria-label="Close chat" className="text-white hover:text-[#B6FF00]"><X size={20} /></button>
-            </div>
-            <div className="flex-1 p-5">
-              <div className="max-w-[85%] rounded-br-xl rounded-tl-xl rounded-tr-xl bg-[#252525] p-3 text-[13px] leading-7 text-[#F2F2F2]">Hey there! 👋 Welcome to FitPod.<br />How can I help you today?</div>
-              <span className="mt-3 block text-[10px] text-[#A0A0A0]">AI assistant integration coming soon.</span>
-            </div>
-            <form className="flex gap-2 border-t border-[#303030] p-3" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
-              <input type="text" placeholder="Type your message..." value={message} onChange={(event) => setMessage(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-[#303030] bg-[#242424] px-3 py-3 text-xs text-white outline-none placeholder:text-[#777777] focus:border-[#B6FF00]" />
-              <button type="submit" aria-label="Send message" className="grid w-10 shrink-0 place-items-center rounded-lg bg-[#B6FF00] text-black transition-colors hover:bg-[#A5E600]"><Send size={18} /></button>
-            </form>
-          </div>
-        )}
-        <button type="button" onClick={toggleChat} aria-label={isChatOpen ? 'Close FitPod assistant' : 'Open FitPod assistant'} className="grid h-12 w-12 place-items-center rounded-full border border-[#B6FF00]/70 bg-[#B6FF00] text-black shadow-[0_4px_20px_rgba(0,0,0,0.55)] transition-transform duration-200 hover:scale-105">
-          {isChatOpen ? <X size={23} /> : <MessageCircle size={23} />}
-        </button>
-      </div>
     </>
   );
 };
