@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryRouter } from 'react-router-dom';
+import { createRoutesFromElements, matchRoutes, MemoryRouter } from 'react-router-dom';
 import { createServer } from 'vite';
 import {
   contentTargetDefinitions,
@@ -16,7 +16,9 @@ let vite;
 let WebsiteContentProvider;
 let apiFactory;
 let pages;
-let cafeRedirectPage;
+let cafePage;
+let getCustomerRoutes;
+let createCafeCustomerMenuApi;
 
 before(async () => {
   vite = await createServer({
@@ -30,7 +32,11 @@ before(async () => {
   pages = await Promise.all([
     'HomePage', 'AboutUsPage', 'OurPodPage', 'ServicesPage', 'FAQPage', 'ContactUsPage',
   ].map(async (name) => (await vite.ssrLoadModule(`/src/customer/features/website/views/pages/${name}.jsx`)).default));
-  cafeRedirectPage = (await vite.ssrLoadModule('/src/customer/features/cafe-storefront/views/pages/CafePage.jsx')).default;
+  cafePage = (await vite.ssrLoadModule('/src/customer/features/cafe-storefront/views/pages/CafePage.jsx')).default;
+  ({ getCustomerRoutes } = await vite.ssrLoadModule('/src/customer/routes.jsx'));
+  ({ createCafeCustomerMenuApi } = await vite.ssrLoadModule(
+    '/src/customer/features/cafe-storefront/services/cafeCustomerMenuApi.js'
+  ));
 });
 
 after(async () => {
@@ -118,10 +124,40 @@ test('each customer page and shared component renders its own published target',
   assert.match(renderPage(pages[0], contents), /CMS_FOOTER/);
 });
 
-test('legacy /cafe page stays a redirect to the separate Café storefront', () => {
-  const redirect = cafeRedirectPage();
-  assert.equal(redirect.props.to, '/cafe-order');
-  assert.equal(redirect.props.replace, true);
+test('public /cafe route renders the Café storefront and uses the public catalogue API', async () => {
+  const routeMatches = matchRoutes(createRoutesFromElements(getCustomerRoutes()), '/cafe');
+  assert.ok(routeMatches, 'the public Café route should match');
+  assert.equal(routeMatches.at(-1).route.path, '/cafe');
+  assert.equal(routeMatches.at(-1).route.element.type, cafePage);
+
+  const html = renderPage(cafePage, {});
+  assert.match(html, /Good energy\./);
+  assert.match(html, /Fresh choices\./);
+  assert.match(html, /Menu items and prices come from the current/);
+  assert.match(html, /Loading the Caf/);
+  assert.match(html, /href="\/cafe-order"/);
+
+  const calls = [];
+  const api = createCafeCustomerMenuApi(async (request) => {
+    calls.push(request);
+    return {
+      data: {
+        success: true,
+        data: {
+          categories: [{ id: 'category-1', name: 'Coffee' }],
+          items: [{ id: 'item-1', categoryId: 'category-1', name: 'Espresso',
+            sellingPrice: '450', description: 'Freshly brewed', imageUrl: null, isAvailable: true }],
+        },
+      },
+    };
+  });
+  const menu = await api.getMenu();
+  assert.deepEqual(calls, [{ path: '/menu' }]);
+  assert.equal(menu.categories[0].name, 'Coffee');
+  assert.deepEqual(menu.items[0], {
+    id: 'item-1', categoryId: 'category-1', name: 'Espresso', price: 450,
+    description: 'Freshly brewed', imageUrl: null, isAvailable: true,
+  });
 });
 
 test('missing, malformed, invalid, and unavailable public responses resolve to safe fallbacks', async () => {

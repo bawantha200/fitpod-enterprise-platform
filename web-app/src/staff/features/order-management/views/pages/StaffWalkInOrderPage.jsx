@@ -9,7 +9,7 @@
  * ------------------------------------------------------------------
  */
 import { Link } from 'react-router-dom';
-import { Check, Search } from 'lucide-react';
+import { Check, Clock3, Search, ShoppingBag } from 'lucide-react';
 import useWalkInOrderViewModel, { ALL_CATEGORIES } from '../../viewmodels/useWalkInOrderViewModel';
 import WalkInMenuItemCard from '../components/WalkInMenuItemCard';
 import WalkInOrderSummary from '../components/WalkInOrderSummary';
@@ -21,22 +21,40 @@ import { formatCurrency } from '../../../../../shared/utils/cafeFormatters';
 function OrderCreatedMessage({ order, onNewOrder }) {
   return (
     <section>
-      <h1 className={cafeTheme.title}>Point of Sale (POS)</h1>
-      <div className={`${cafeTheme.card} mt-6 max-w-md p-6`} role="status">
-        <span className="inline-flex rounded-full bg-[#b6ff00] p-2 text-black">
-          <Check size={20} aria-hidden="true" />
-        </span>
-        <h2 className="mt-3 text-lg font-bold">Order #{order.orderNumber} created</h2>
-        <p className={`${cafeTheme.muted} mt-1`}>
-          {order.customerName}, total {formatCurrency(order.total)}. The order is available in Live Orders.
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#b6ff00]">Café counter · saved order</p>
+          <h1 className={`${cafeTheme.title} mt-2`}>Order confirmation</h1>
+        </div>
+        <button type="button" className={cafeTheme.buttonPrimary} onClick={onNewOrder}>New order</button>
+      </div>
+      <div className={`${cafeTheme.card} mt-6 max-w-3xl p-5 sm:p-7`} role="status">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#303030] pb-5">
+          <div className="flex items-start gap-3">
+            <span className="inline-flex rounded-full bg-[#b6ff00] p-2 text-black"><Check size={20} aria-hidden="true" /></span>
+            <div>
+              <h2 className="text-lg font-bold">Order #{order.orderNumber} saved</h2>
+              <p className={`${cafeTheme.muted} mt-1`}>The Café backend accepted this walk-in order.</p>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#b6ff00]/30 bg-[#b6ff00]/10 px-3 py-1 text-xs font-semibold capitalize text-[#b6ff00]">
+            <Clock3 size={14} aria-hidden="true" /> {order.status}
+          </span>
+        </div>
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div><p className="text-xs text-[#a0a0a0]">Customer</p><p className="mt-1 font-semibold">{order.customerName}</p></div>
+          <div><p className="text-xs text-[#a0a0a0]">Order total</p><p className="mt-1 text-xl font-bold text-[#b6ff00]">{formatCurrency(order.total)}</p></div>
+        </div>
+        <ul className="mt-5 divide-y divide-[#303030] rounded-xl border border-[#303030] px-4">
+          {order.items.map((item) => <li key={item.menuItemId} className="flex justify-between gap-4 py-3 text-sm">
+            <span>{item.quantity} × {item.name}</span><span>{formatCurrency(item.unitPrice * item.quantity)}</span>
+          </li>)}
+        </ul>
+        <p className="mt-4 rounded-xl bg-[#101010] p-4 text-sm leading-6 text-[#a0a0a0]">
+          Payment is handled separately at the counter. This order confirmation does not record or verify payment.
         </p>
         <div className="mt-5 flex flex-wrap gap-2">
-          <button type="button" className={cafeTheme.buttonPrimary} onClick={onNewOrder}>
-            Create another order
-          </button>
-          <Link to="/staff/cafe/orders" className={cafeTheme.buttonGhost}>
-            View live orders
-          </Link>
+          <Link to="/staff/cafe/orders" className={cafeTheme.buttonGhost}><ShoppingBag size={16} aria-hidden="true" /> View live orders</Link>
         </div>
       </div>
     </section>
@@ -54,47 +72,61 @@ export default function StaffWalkInOrderPage() {
 
   return (
     <section>
-      <h1 className={cafeTheme.title}>Point of Sale (POS)</h1>
-      <p className={`${cafeTheme.muted} mt-1`}>Build and review a walk-in order from the live catalogue. Order submission, payment and receipts are unavailable.</p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#b6ff00]">Café staff workspace</p>
+          <h1 className={`${cafeTheme.title} mt-2 text-3xl`}>Café Counter</h1>
+          <p className={`${cafeTheme.muted} mt-1`}>Build a walk-in order from the live catalogue and save it to the Café order queue.</p>
+        </div>
+        <span className="rounded-full border border-[#b6ff00]/25 bg-[#b6ff00]/10 px-3 py-1.5 text-xs font-semibold text-[#b6ff00]">Live catalogue</span>
+      </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1fr)_23rem]">
         {/* Left: the menu */}
         <div>
-          <div className="relative">
-            <label htmlFor="walkin-search" className="sr-only">
-              Search the menu
-            </label>
-            <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#a0a0a0]" />
-            <input
-              id="walkin-search"
-              type="search"
-              value={vm.searchText}
-              onChange={(event) => vm.setSearchText(event.target.value)}
-              placeholder="Search the menu"
-              className={`${cafeTheme.input} pl-9`}
-            />
+          <div className="rounded-2xl border border-[#303030] bg-[#111] p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-sm font-bold">Menu selection</h2>
+              <label htmlFor="walkin-search" className="relative w-full sm:max-w-xs">
+                <span className="sr-only">Search the menu</span>
+                <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#a0a0a0]" />
+                <input
+                  id="walkin-search"
+                  type="search"
+                  value={vm.searchText}
+                  onChange={(event) => vm.setSearchText(event.target.value)}
+                  placeholder="Find a product"
+                  className={`${cafeTheme.input} pl-9`}
+                />
+              </label>
+            </div>
+
+            <div className="mt-4 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter menu by category">
+              {categoryTabs.map((category) => {
+                const isActive = vm.selectedCategoryId === category.id;
+                return (
+                  <button
+                    key={category.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => vm.setSelectedCategoryId(category.id)}
+                    className={`shrink-0 rounded-lg border px-4 py-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b6ff00] ${
+                      isActive
+                        ? 'border-[#b6ff00] bg-[#b6ff00] text-black'
+                        : 'border-[#303030] bg-[#171717] text-[#a0a0a0] hover:border-[#b6ff00] hover:text-white'
+                    }`}
+                  >
+                    {category.name}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filter menu by category">
-            {categoryTabs.map((category) => {
-              const isActive = vm.selectedCategoryId === category.id;
-              return (
-                <button
-                  key={category.id}
-                  type="button"
-                  aria-pressed={isActive}
-                  onClick={() => vm.setSelectedCategoryId(category.id)}
-                  className={`rounded-full border px-4 py-1.5 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b6ff00] ${
-                    isActive
-                      ? 'border-[#b6ff00] bg-[#b6ff00] text-black'
-                      : 'border-[#303030] text-[#a0a0a0] hover:border-[#b6ff00] hover:text-white'
-                  }`}
-                >
-                  {category.name}
-                </button>
-              );
-            })}
-          </div>
+          {vm.categoriesError && <div className="mt-3 rounded-xl border border-[#ff6b6b]/30 bg-[#ff6b6b]/10 p-3 text-sm text-[#ff8c8c]">
+            <p role="alert">Categories could not be loaded. Available products remain visible.</p>
+            <button type="button" onClick={vm.reloadMenu} className="mt-2 font-semibold underline">Try again</button>
+          </div>}
 
           <div className="mt-6">
             {vm.isLoadingMenu ? (
@@ -109,7 +141,7 @@ export default function StaffWalkInOrderPage() {
             ) : vm.visibleMenuItems.length === 0 ? (
               <p className={cafeTheme.muted}>No menu items match your search.</p>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
                 {vm.visibleMenuItems.map((item) => (
                   <WalkInMenuItemCard
                     key={item.id}

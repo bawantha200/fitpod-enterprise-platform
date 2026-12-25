@@ -53,6 +53,14 @@
       "implementation": "in_memory_demo"
     },
     {
+      "name": "Transactions",
+      "path": "/staff/cafe/transactions",
+      "all": [
+        "cafe.orders.read"
+      ],
+      "implementation": "planned_api"
+    },
+    {
       "name": "Café Reports",
       "path": "/staff/cafe/reports",
       "all": [
@@ -200,7 +208,8 @@
       "routes": [
         "/staff/cafe/overview",
         "/staff/cafe/orders",
-        "/staff/cafe/history"
+        "/staff/cafe/history",
+        "/staff/cafe/transactions"
       ],
       "ui_action": "View scoped live queue, order detail and order history",
       "backend_operation": "GET /api/staff/cafe/orders; GET /api/staff/cafe/orders/:orderId",

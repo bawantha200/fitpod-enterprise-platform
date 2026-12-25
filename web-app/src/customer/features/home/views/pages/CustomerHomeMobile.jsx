@@ -114,9 +114,9 @@ export default function CustomerHomeMobile({ name, model, plan, session, summari
       </div>
     </section>
     <section>
-      <h2>Fuel your next move <Link to="/cafe-order">VIEW ALL</Link></h2>
+      <h2>Fuel your next move <Link to="/cafe">VIEW ALL</Link></h2>
       <div className="flex gap-3">{[[Coffee,'Protein Smoothie'],[Salad,'Energy Bowl']].map(([Icon,title]) =>
-        <Link className="phone-snack" key={title} to="/cafe-order"><span><Icon size={34} strokeWidth={1.6} /></span>{title}</Link>)}</div>
+        <Link className="phone-snack" key={title} to="/cafe"><span><Icon size={34} strokeWidth={1.6} /></span>{title}</Link>)}</div>
     </section>
     <Link to="/contact" className="phone-panel phone-help"><MessageCircle />
       <div><strong>Need a hand?</strong><p>Contact FitPod about bookings, payments and more.</p></div><ChevronRight /></Link>

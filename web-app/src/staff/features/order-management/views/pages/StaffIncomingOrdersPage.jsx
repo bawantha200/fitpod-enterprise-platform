@@ -17,6 +17,14 @@ import { cafeTheme } from '../../../../../shared/constants/cafeTheme';
 
 export default function StaffIncomingOrdersPage() {
   const vm = useIncomingOrdersViewModel();
+  const queueReady = vm.available && !vm.isLoading && !vm.loadError;
+  const countFor = key => vm.filters.find(filter => filter.key === key)?.count ?? 0;
+  const queueMetrics = [
+    ['Active orders', countFor('all')],
+    ['New', countFor('pending')],
+    ['In progress', countFor('accepted') + countFor('preparing')],
+    ['Ready', countFor('ready')],
+  ];
 
   return (
     <section>
@@ -30,6 +38,12 @@ export default function StaffIncomingOrdersPage() {
           Refresh
         </button>
       </div>
+
+      {queueReady && <div className="mt-5 grid grid-cols-2 gap-2 xl:grid-cols-4" aria-label="Current queue summary">
+        {queueMetrics.map(([label, value]) => <div key={label} className={`${cafeTheme.card} px-4 py-3`}>
+          <p className="text-xs text-[#a0a0a0]">{label}</p><p className="mt-1 text-xl font-bold text-[#b6ff00]">{value}</p>
+        </div>)}
+      </div>}
 
       {/* Filter tabs */}
       <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Filter orders by status">

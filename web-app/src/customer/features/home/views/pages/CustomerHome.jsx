@@ -107,7 +107,7 @@ export default function CustomerHome() {
           : <p>No pending invitations.</p>}</Status>
       </section>
       {mobile ? balance : <section className="cp-card"><h2><Coffee />Café</h2>
-        <Link to="/cafe-order">Explore menu <ArrowUpRight size={16} /></Link>
+        <Link to="/cafe">Explore Our Café <ArrowUpRight size={16} /></Link>
       </section>}
     </div>;
   if (mobile) return <CustomerHomeMobile {...{ name, model, plan, session, summaries }} />;

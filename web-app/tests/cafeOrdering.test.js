@@ -66,6 +66,7 @@ test('the real route table preserves wallet precedence and separates Staff, Admi
   assert.deepEqual(elements('/customer/bookings/example'), ['CustomerLayout', 'BookingsPage']);
   assert.deepEqual(elements('/customer/home'), ['CustomerLayout', 'CustomerHome']);
   assert.deepEqual(elements('/'), ['WebsiteLayout', 'CustomerWebsiteContentBoundary', 'HomePage']);
+  assert.deepEqual(elements('/cafe'), ['WebsiteLayout', 'CustomerWebsiteContentBoundary', 'CafePage']);
   assert.deepEqual(elements('/cafe-order/cart'), ['WebsiteLayout', 'CustomerWebsiteContentBoundary', 'CafeCustomerRoutes']);
   assert.deepEqual(elements('/cafe-portal/staff/orders'), ['StaffRedirect']);
   assert.deepEqual(elements('/cafe-portal/admin/menu'), ['AdminSessionProvider', 'RequireAdminSession', 'LegacyCafeAdminRedirect']);
@@ -77,7 +78,7 @@ test('the real route table preserves wallet precedence and separates Staff, Admi
   assert.equal(matchRoutes(routes, '/staff/cafe/menu').at(-1).route.element.props.children.type.name, 'StaffMenuPage');
   assert.deepEqual(elements('/staff/login'), ['StaffSessionProvider', 'StaffLoginPage']);
   const headings = [
-    'Café Overview', 'Menu &amp; Availability', 'Live Orders', 'Point of Sale (POS)', 'Order History', 'Café Reports',
+    'Café Overview', 'Menu &amp; Availability', 'Live Orders', 'Café Counter', 'Transactions', 'Order History', 'Café Reports',
     'Know what&#x27;s on the shelf.', 'Raw materials', 'Recipes', 'Purchases', 'Stock &amp; movements', 'Wastage', 'Alerts &amp; expiry', 'Inventory Reports',
   ];
   const sessionProvider = matchRoutes(routes, '/staff/login')[0].route.element;
@@ -91,6 +92,10 @@ test('the real route table preserves wallet precedence and separates Staff, Admi
       createElement(Routes, null, createElement(Route, { element: sessionProvider },
         createElement(Route, { path: feature.path, element: props.children })))));
     assert.ok(markup.includes(headings[staffFeatures.indexOf(feature)]), feature.path);
+    if (feature.id === 'cafe-transactions') {
+      assert.match(markup, /Payment transaction feed unavailable/);
+      assert.match(markup, /payment-method context is not payment confirmation/i);
+    }
     assert.doesNotMatch(markup, /This feature is currently unavailable\.|demo/i, feature.path);
   }
   for (const url of ['/staff/inventory/profit', '/staff/inventory/expenses']) {

@@ -23,6 +23,7 @@ export const staffFeatures = [
   feature('cafe-pos', 'Point of Sale (POS)', 'cafe', 'pos', ShoppingBag, 40, {
     all: ['cafe.menu.read', 'cafe.categories.read', 'cafe.orders.create_walk_in'],
   }),
+  feature('cafe-transactions', 'Transactions', 'cafe', 'transactions', Receipt, 45, { all: ['cafe.orders.read'] }),
   feature('cafe-history', 'Order History', 'cafe', 'history', History, 50, { all: ['cafe.orders.read'] }),
   feature('cafe-reports', 'Café Reports', 'cafe', 'reports', ChartNoAxesCombined, 60, { all: ['operations.cafe_reports.read'] }),
   feature('inventory-overview', 'Inventory Overview', 'inventory', 'overview', LayoutDashboard, 10, { all: ['inventory.stock.read'] }),

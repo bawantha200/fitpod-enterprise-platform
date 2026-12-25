@@ -29,9 +29,10 @@ export default function WalkInOrderSummary({
 
   return (
     <section aria-labelledby="current-order-title" className={`${cafeTheme.card} flex flex-col gap-4 p-5 lg:sticky lg:top-6`}>
-      <h2 id="current-order-title" className="text-lg font-bold">
-        Current order
-      </h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="current-order-title" className="text-lg font-bold">Current order</h2>
+        <span className="text-xs text-[#a0a0a0]">{lines.reduce((count, line) => count + line.quantity, 0)} items</span>
+      </div>
 
       {isEmpty ? (
         <p className={cafeTheme.muted}>No items yet. Press Add on a menu item.</p>
@@ -39,9 +40,12 @@ export default function WalkInOrderSummary({
         <ul className="divide-y divide-[#303030]">
           {lines.map((line) => (
             <li key={line.menuItemId} className="flex flex-col gap-2 py-3">
-              <div className="flex justify-between gap-3 text-sm">
-                <span className="font-medium">{line.name}</span>
-                <span>{formatCurrency(line.lineTotal)}</span>
+              <div className="flex items-start justify-between gap-3 text-sm">
+                <div className="min-w-0">
+                  <span className="font-medium">{line.name}</span>
+                  <p className="mt-1 text-xs text-[#a0a0a0]">{line.quantity} × {formatCurrency(line.unitPrice)} each</p>
+                </div>
+                <span className="shrink-0 font-semibold">{formatCurrency(line.lineTotal)}</span>
               </div>
               <div className="flex items-center justify-between">
                 <QuantityStepper
@@ -102,9 +106,12 @@ export default function WalkInOrderSummary({
         />
       </div>
 
-      <div className="flex items-center justify-between border-t border-[#303030] pt-4">
-        <span className="text-sm text-[#a0a0a0]">Total</span>
-        <span className="text-xl font-bold">{formatCurrency(total)}</span>
+      <div className="border-t border-[#303030] pt-4">
+        <div className="flex items-center justify-between">
+          <span className="text-sm text-[#a0a0a0]">Estimated subtotal</span>
+          <span className="text-base font-semibold">{formatCurrency(total)}</span>
+        </div>
+        <p className="mt-2 text-xs leading-5 text-[#777]">The Café backend recalculates and returns the saved order total when you submit.</p>
       </div>
 
       <div className="flex gap-2">

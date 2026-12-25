@@ -52,7 +52,7 @@ test('Staff Phase 02 proposal maps every route and keeps the provisional codes a
 test('Staff Phase 02 defaults expose only their own workspace and include all grant prerequisites', () => {
   const roles = new Set(proposal.permissions.flatMap(permission => permission.default_roles));
   assert.deepEqual(roles, new Set(['CAFE_OPERATOR', 'INVENTORY_OPERATOR']));
-  for (const [role, group, count, pageCount] of [['CAFE_OPERATOR', 'cafe', 11, 6], ['INVENTORY_OPERATOR', 'inventory', 15, 8]]) {
+  for (const [role, group, count, pageCount] of [['CAFE_OPERATOR', 'cafe', 11, 7], ['INVENTORY_OPERATOR', 'inventory', 15, 8]]) {
     const grants = proposal.permissions.filter(permission => permission.default_roles.includes(role));
     const codes = grants.map(permission => permission.code);
     assert.equal(codes.length, count);
@@ -67,18 +67,18 @@ test('Staff Phase 02 defaults expose only their own workspace and include all gr
 
 test('Staff registry contains unique canonical features and only provisional operational permissions', () => {
   const operational = new Set(catalogue.permissions.filter(item => item.is_operationally_assignable).map(item => item.code));
-  assert.equal(new Set(staffFeatures.map(item => item.id)).size, 14);
-  assert.equal(new Set(staffFeatures.map(item => item.path)).size, 14);
+  assert.equal(new Set(staffFeatures.map(item => item.id)).size, 15);
+  assert.equal(new Set(staffFeatures.map(item => item.path)).size, 15);
   assert.ok([...codesFor('cafe'), ...codesFor('inventory')].every(code => operational.has(code)));
   assert.ok(staffFeatures.every(item => item.path === '/staff/' + item.group + '/' + item.page));
 });
 
 test('Staff navigation hides empty groups for Café-only, Inventory-only, combined, custom, and empty access', () => {
   const groups = permissions => getStaffNavigation(permissions).map(({ id, features }) => [id, features.length]);
-  assert.deepEqual(groups(codesFor('cafe')), [['cafe', 6]]);
+  assert.deepEqual(groups(codesFor('cafe')), [['cafe', 7]]);
   assert.deepEqual(groups(codesFor('inventory')), [['inventory', 8]]);
-  assert.deepEqual(groups([...codesFor('cafe'), ...codesFor('inventory')]), [['cafe', 6], ['inventory', 8]]);
-  assert.deepEqual(groups(['cafe.orders.read', 'inventory.purchases.read']), [['cafe', 3], ['inventory', 1]]);
+  assert.deepEqual(groups([...codesFor('cafe'), ...codesFor('inventory')]), [['cafe', 7], ['inventory', 8]]);
+  assert.deepEqual(groups(['cafe.orders.read', 'inventory.purchases.read']), [['cafe', 4], ['inventory', 1]]);
   assert.deepEqual(groups(['CAFE_STAFF', 'ADMIN']), []);
   assert.deepEqual(groups([]), []);
 });
