@@ -4,6 +4,10 @@ body:has(.admin-shell) {
   min-width: 0;
 }
 
+html:has(.admin-shell) {
+  scrollbar-gutter: stable;
+}
+
 .admin-sidebar-menu {
   --admin-workspace-row: 2.75rem;
 }

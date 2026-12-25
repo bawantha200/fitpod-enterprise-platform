@@ -1,5 +1,5 @@
 package com.fitpod.socialauth
-
+import android.util.Log
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
