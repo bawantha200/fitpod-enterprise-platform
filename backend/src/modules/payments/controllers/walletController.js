@@ -2,6 +2,7 @@
 const pool = require('../../../shared/db/db'); // path eka oyage folder ekata anuwa check karanna
 const walletRepository = require('../repositories/walletRepository');
 const payhere = require('../services/payhereService');
+const requireCanonicalPaymentEmail = require('../services/requireCanonicalPaymentEmail');
 
 const MAX_TOPUP = 1000000; // sanity limit, change as you like
 
@@ -89,6 +90,8 @@ const createTopup = async (req, res, next) => {
         .json({ success: false, message: 'Invalid top-up amount.' });
     }
 
+    const user = await getUser(req);
+    requireCanonicalPaymentEmail(user.email);
     const config = payhere.getConfig();
     const isWeb = req.body?.platform === 'web';
     const merchantSecret = isWeb
@@ -104,7 +107,6 @@ const createTopup = async (req, res, next) => {
       });
     }
 
-    const user = await getUser(req);
     const orderId = payhere.generateOrderId(isWeb ? 'WB' : 'WT');
 
     await walletRepository.createTopup({

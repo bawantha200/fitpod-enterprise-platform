@@ -15,6 +15,7 @@ import CafePage from '../customer/features/cafe-storefront/views/pages/CafePage'
 import CafeCustomerRoutes from '../customer/features/cafe-storefront/routes';
 import WalletPage from '../customer/features/wallet/views/pages/WalletPage';
 import LoginPage from '../customer/auth/LoginPage';
+import RegistrationPage from './auth/RegistrationPage';
 import WebsiteLayout from './layout/WebsiteLayout';
 import BookingsPage from './features/bookings/views/BookingsPage';
 import CustomerHome from './features/home/views/pages/CustomerHome';
@@ -38,6 +39,9 @@ export function getCustomerRoutes() {
         </Route>
         <Route path="/customer/login" element={<LegacyCustomerLogin />} />
         <Route path="/login" element={<LoginPage />} />
+      </Route>
+      <Route element={<CustomerWebsiteContentBoundary />}>
+        <Route path="/register" element={<RegistrationPage />} />
       </Route>
       <Route element={<CustomerLayout />}>
         <Route path="/customer/booking/new" element={<NewBooking />} />

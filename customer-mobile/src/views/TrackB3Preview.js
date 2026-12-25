@@ -26,7 +26,6 @@ export function createPreviewAuth(scenario = 'Success') {
   let attempts = 0;
   let challenge;
   let googleCredential;
-  let facebookCredential;
   const respond = (status, data) => ({
     status, ok: status === 200, json: async () => ({ success: status === 200, data }),
   });
@@ -38,16 +37,10 @@ export function createPreviewAuth(scenario = 'Success') {
       async signInGoogle(nonce) {
         if (nonce !== challenge?.nonce) return { type: 'failed' };
         if (scenario === 'Cancelled') return { type: 'cancelled' };
+        if (scenario === 'Unsupported token') return { type: 'unsupported' };
         if (scenario === 'Loading') await new Promise(resolve => setTimeout(resolve, 4500));
         googleCredential = `synthetic.google.${++attempts}`;
         return { type: 'success', idToken: googleCredential };
-      },
-      async signInFacebook() {
-        if (scenario === 'Cancelled') return { type: 'cancelled' };
-        if (scenario === 'Unsupported token') return { type: 'success', accessToken: 'synthetic.facebook.limited' };
-        if (scenario === 'Loading') await new Promise(resolve => setTimeout(resolve, 4500));
-        facebookCredential = `synthetic-facebook-${++attempts}`;
-        return { type: 'success', accessToken: facebookCredential };
       },
     },
     async post(path, body) {
@@ -63,11 +56,6 @@ export function createPreviewAuth(scenario = 'Success') {
           body?.idToken === googleCredential && body.nonceProof === challenge?.nonceProof) {
         googleCredential = undefined;
         challenge = undefined;
-        const failure = responseCodes[scenario];
-        return failure ? respond(failure[0], { code: failure[1] }) : respond(200, session);
-      }
-      if (path === '/api/auth/facebook' && facebookCredential && body?.accessToken === facebookCredential) {
-        facebookCredential = undefined;
         const failure = responseCodes[scenario];
         return failure ? respond(failure[0], { code: failure[1] }) : respond(200, session);
       }
@@ -120,7 +108,7 @@ export default function TrackB3Preview() {
     <SafeAreaProvider>
       <View className="flex-1 bg-[#090909]">
         <Text style={{ color: '#fff', textAlign: 'center', padding: 12 }}>
-          Track B.3 preview · Mock providers and API · Android module {androidModule ? 'linked' : 'unavailable'}
+          Track B.3 preview · Mock Google sign-in and API · Android module {androidModule ? 'linked' : 'unavailable'}
           {providerDisabled ? ' · Native provider auth disabled' : ''}
         </Text>
         {restoring ? (

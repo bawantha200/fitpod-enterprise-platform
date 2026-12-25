@@ -6,7 +6,7 @@ const GREEN = '#B6FF00';
 const BORDER = '#303030';
 const MUTED = '#A0A0A0';
 
-const Footer = () => {
+const Footer = ({ legalLinks } = {}) => {
   const sections = useWebsiteContent('shared-footer')?.sections;
   const exploreLinks = sections?.explore?.links || [
     { id: 'home', label: 'Home' }, { id: 'about', label: 'About Us' },
@@ -23,6 +23,18 @@ const Footer = () => {
   const messageLines = sections?.getInTouch?.messageLines || [
     'Have questions about FitPod?', "We'd love to hear from you.",
   ];
+  if (legalLinks) {
+    return (
+      <footer className="border-t border-white/10 bg-[#0A0A0A] px-5 py-6 text-sm text-white/65 sm:px-8">
+        <div className="mx-auto flex max-w-[1200px] flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p>© {new Date().getFullYear()} FitPod.</p>
+          <nav className="flex flex-wrap gap-x-6 gap-y-2" aria-label="Legal">
+            {legalLinks}
+          </nav>
+        </div>
+      </footer>
+    );
+  }
   return (
     <footer
       className="border-t px-6 py-12 md:px-10 lg:px-16"
