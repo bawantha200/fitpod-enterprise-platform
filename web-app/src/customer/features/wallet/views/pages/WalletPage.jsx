@@ -95,6 +95,14 @@ const WalletPage = () => {
                 <button type="button" className="min-h-10 text-sm font-semibold text-[#B6FF00]"
                   onClick={() => setShowHistory(!showHistory)}>{showHistory ? 'View recent' : 'Transaction history'}</button>
               </div>
+              <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-[#B6FF00]">
+                <Link to="/wallet/history">
+                  Booking payment history
+                </Link>
+                <Link to="/wallet/history?view=topups">
+                  Top-up history
+                </Link>
+              </div>
               {showHistory && <>
               <p className="text-xs leading-5 text-white/65">History and filters cover only the latest {HISTORY_LIMIT} transactions.</p>
               <div className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-5">

@@ -278,6 +278,18 @@ try {
           .find(button => button.textContent.trim() === '${label}')?.click() ?? null`);
       };
       await until(() => evaluate("!!document.querySelector('.portal-wallet article')"), 'Wallet activity');
+      await until(
+        () => evaluate(
+          'Boolean(document.querySelector(\'.portal-wallet a[href="/wallet/history"]\'))'
+        ),
+        'Booking payment history link'
+      );
+      await until(
+        () => evaluate(
+          'Boolean(document.querySelector(\'.portal-wallet a[href="/wallet/history?view=topups"]\'))'
+        ),
+        'Top-up history link'
+      );
       for (const path of ['/api/wallet','/api/wallet/transactions']) {
         if (apiCalls.filter(call => call === path).length !== 1) throw Error('Unexpected Wallet request count');
       }
