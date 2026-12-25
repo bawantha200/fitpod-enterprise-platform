@@ -5,6 +5,7 @@ const pool = require('../src/shared/db/db');
 const walletRepository = require('../src/modules/payments/repositories/walletRepository');
 const payhere = require('../src/modules/payments/services/payhereService');
 const walletController = require('../src/modules/payments/controllers/walletController');
+const bookingPayhereRepository = require('../src/modules/booking/repositories/bookingPayhereRepository');
 
 const md5Upper = (value) => crypto.createHash('md5').update(String(value)).digest('hex').toUpperCase();
 const notification = (secret, orderId) => {
@@ -75,6 +76,37 @@ test('web and mobile wallet top-ups select their own merchant secret and format 
       merchantSecret: secret,
     }));
   }
+});
+
+test('no canonical email rejects a top-up before creating an order', async (t) => {
+  t.mock.method(pool, 'query', async () => ({ rows: [{ id: 'customer-user', email: null }] }));
+  t.mock.method(walletRepository, 'createTopup', () => assert.fail('top-up attempted'));
+  t.mock.method(payhere, 'generateOrderId', () => assert.fail('PayHere order attempted'));
+  await assert.rejects(walletController.createTopup({ user: { id: 'customer-user' }, body: { amount: 500 } },
+    {}, error => { throw error; }), { statusCode: 403, message: /Email verification is currently unavailable/ });
+});
+
+test('PayHere checkout uses canonical email and rejects missing email before inserting a payment', async (t) => {
+  let email = null;
+  const queries = [];
+  t.mock.method(pool, 'connect', async () => ({
+    async query(sql) {
+      queries.push(sql);
+      if (sql.includes('FROM bookings b')) return { rows: [{ id: 'booking', customer_id: 'customer',
+        total_amount: '500.00', booking_status: 'PENDING', payment_status: 'PENDING', name: 'Customer', email }] };
+      return { rows: [] };
+    },
+    release() {},
+  }));
+  const order = { bookingId: 'booking', userId: 'customer', orderId: 'fixture-order' };
+  await assert.rejects(bookingPayhereRepository.createCheckoutOrder(order), { statusCode: 403 });
+  assert.equal(queries.length, 3);
+  assert.equal(queries[2], 'ROLLBACK');
+  queries.length = 0;
+  email = 'customer@example.invalid';
+  assert.equal((await bookingPayhereRepository.createCheckoutOrder(order)).email, email);
+  assert.ok(queries.some(sql => sql.includes('INSERT INTO payments')));
+  assert.equal(queries.at(-1), 'COMMIT');
 });
 
 test('PayHere notifications verify web and mobile orders with the matching secret', (t) => {

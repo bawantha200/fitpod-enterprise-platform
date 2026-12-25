@@ -44,7 +44,7 @@ const views = {
 function staffRoutesFor(group) {
   return staffFeatures.filter(feature => feature.group === group).map(feature => {
     const View = views[feature.id];
-    const page = group === 'inventory' ? <StaffInventoryProvider><View /></StaffInventoryProvider> : <View />;
+    const page = group === 'inventory' ? <StaffInventoryProvider page={feature.page}><View /></StaffInventoryProvider> : <View />;
     return <Route key={feature.id} path={feature.page}
       element={<StaffFeatureAccess feature={feature}>{page}</StaffFeatureAccess>} />;
   });

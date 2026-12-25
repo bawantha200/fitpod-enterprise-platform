@@ -4,6 +4,7 @@ const bcrypt = require('bcryptjs');
 const { createStaffPortalRepository } = require('../repositories/staffPortalRepository');
 const { createStaffRbacRepository } = require('../repositories/staffRbacRepository');
 const { createStaffMenuRepository } = require('../repositories/staffMenuRepository');
+const recipes = require('../../inventory/services/recipeService');
 
 const dummyHash = '$2b$10$STsWcB9fxGMPy5TbZ9xg8OYPUI4MI7daYIHWY3NHnapPDZ/yUALoy';
 const menuRead = 'cafe.menu.read';
@@ -87,6 +88,25 @@ function createStaffPortalService(pool, { shared = false } = {}) {
     async logout(token) {
       if (token) await createStaffPortalRepository(pool).revoke(digest(token));
       return reply(204);
+    },
+
+    async recipes(token) {
+      const access = await authorized(pool, token, ['inventory.recipes.read']);
+      if (access.status !== 200) return access;
+      return recipes.loadRecipes(pool, access.data.permissions.includes('inventory.stock.read'));
+    },
+
+    createRecipe(token, body) {
+      return transaction(async db => {
+        if (shared) {
+          await db.query('SELECT pg_advisory_xact_lock(46190,1)');
+          const { rows: [gate] } = await db.query('SELECT staff_api AND expanded_authorization AS allowed FROM public.fitpod_staff_activation WHERE singleton');
+          if (!gate?.allowed) return reply(503);
+        }
+        const access = await authorized(db, token, ['inventory.recipes.read', 'inventory.recipes.create'], true);
+        if (access.status !== 200) return access;
+        return recipes.createRecipe(db, body);
+      });
     },
 
     async items(token) {

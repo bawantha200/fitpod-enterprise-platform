@@ -29,8 +29,11 @@ const { friendRouter: friendRoutes } = require("./modules/customer-identity/inde
 const { groupBookingRouter: groupBookingRoutes } = require("./modules/booking/index");
 const { podRouter: podRoutes } = require("./modules/booking/index");
 const { handleDirectSocialBodyError } = require("./modules/customer-identity/index");
-const { publicWebsiteContentRouter: publicWebsiteContentRoutes } = require("./modules/website-content/index");
-const { bannerRouter: bannerRoutes } = require("./modules/website-content/index");
+const {
+  createAdminWebsiteContentRouter,
+  publicWebsiteContentRouter: publicWebsiteContentRoutes,
+  bannerRouter: bannerRoutes,
+} = require("./modules/website-content/index");
 
 const notFoundMiddleware = require("./shared/http/notFoundMiddleware");
 const errorMiddleware = require("./shared/http/errorMiddleware");
@@ -58,14 +61,9 @@ const corsOptions = adminSessionCors(app.locals.adminPersistentSessions, createC
 app.use(cors(corsOptions));
 app.options(/.*/, cors(corsOptions));
 
-const directSocialPath = /^\/api\/auth\/(?:google(?:\/nonce|\/link)?|facebook(?:\/link)?)\/?$/i;
-app.post(/^\/api\/auth\/facebook(?:\/link)?\/?$/i, (req, res, next) => {
-  const secure = req.socket.encrypted === true || (req.secure && req.get("X-Forwarded-Proto") === "https");
-  if (process.env.DIRECT_SOCIAL_AUTH_ENABLED !== "true" || secure) return next();
-  return res.set("Cache-Control", "no-store").status(403).json({
-    success: false, message: "Facebook authentication requires HTTPS.", data: { code: "FACEBOOK_HTTPS_REQUIRED" },
-  });
-});
+const directSocial = createDirectSocialComposition(pool);
+
+const directSocialPath = /^\/api\/auth\/google(?:\/nonce|\/link|\/web(?:\/nonce)?)?\/?$/i;
 const directSocialLimiter = rateLimit({
   windowMs: 60_000,
   max: 10,
@@ -117,7 +115,10 @@ const generalLimiter = rateLimit({
 // Staff login has a dedicated limiter and parser. Protected staff routes use the general limiter.
 app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adminPersistentSessions));
 try {
-  app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, { cafeOrderOperations }) === true;
+  app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, {
+    cafeOrderOperations,
+    readSamples: (page, permissions) => sampleInventory(pool, page, permissions),
+  }) === true;
 } catch {
   app.locals.sharedStaffPortalMounted = false;
   console.warn('Shared Staff APIs remain disabled because their configuration is invalid.');
@@ -128,6 +129,10 @@ app.use('/api/admin/booking-rules', logRequest, generalLimiter,
   createAdminBookingRulesRouter({ requireAdminAuth, pool, publisher: getPublisherPool() }));
 
 // Parse CMS requests with a smaller limit before the global JSON parser.
+app.use("/api/admin/website-contents", (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  return next();
+});
 app.use("/api/admin/website-contents", express.json({ limit: "256kb" }));
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
@@ -173,6 +178,7 @@ app.get("/api/health", async (req, res, next) => {
 // API Routes
 app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth }));
 app.use('/api/admin/booking-pricing', createAdminBookingPricingRouter({ verifiedAdminMiddleware: requireAdminAuth }));
+app.use('/api/admin/website-contents', createAdminWebsiteContentRouter({ requireAdmin: requireAdminAuth }));
 app.use("/api/wallet", createWalletRouter({ processBookingNotification: processVerifiedBookingNotification }));
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/cafe", cafeRoutes);
@@ -180,7 +186,7 @@ app.use("/api/friends", friendRoutes);
 
 app.use("/api/group-bookings", groupBookingRoutes);
 app.use("/api/pods", podRoutes);
-app.use("/api/auth", authLimiter, createAuthRouter(createDirectSocialComposition(pool)));
+app.use("/api/auth", authLimiter, createAuthRouter(directSocial));
 app.use("/api/website-contents", publicWebsiteContentRoutes);
 
 app.use("/api/banners", bannerRoutes);

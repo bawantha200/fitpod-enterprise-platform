@@ -254,7 +254,7 @@ const ProfileScreen = () => {
               icon="lock-closed-outline"
             />
             <TouchableOpacity className="py-4" onPress={() => navigation.navigate('LinkProvider')}>
-              <Text className="text-white text-sm font-semibold">Link Google or Facebook</Text>
+              <Text className="text-white text-sm font-semibold">Link Google</Text>
             </TouchableOpacity>
           </View>
         </View>

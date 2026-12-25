@@ -139,6 +139,7 @@ const createPayherePayment = async (req, res, next) => {
     const userResult = await pool.query(`SELECT u.name, u.email, cp.phone FROM users u LEFT JOIN customer_profiles cp ON cp.user_id=u.id WHERE u.id=$1 AND u.deleted_at IS NULL`, [userId]);
     const user = userResult.rows[0];
     if (!user) { const error = new Error('User not found.'); error.statusCode = 404; throw error; }
+    requireCanonicalPaymentEmail(user.email);
     const orderId = payhere.generateOrderId('BK');
     const payment = await bookingRepository.createPayhereBookingPayment({ bookingId, userId, orderId });
     const [firstName, ...rest] = (user.name || '').trim().split(' ');

@@ -5,7 +5,7 @@ const express = require('express');
 const pool = require('../src/shared/db/db');
 const cafeRoutes = require('../src/modules/cafe/routes/cafeRoutes');
 const { NOW, ADMIN_ID, KEY, compact, identity } = require('./staffQualificationSupport.cjs');
-const { SUMMARY_SQL, TREND_SQL, HOUR_SQL, CATEGORY_SQL, TOP_ITEMS_SQL, SOURCE_SQL, ORDER_ROWS_SQL } = require('../src/modules/cafe/repositories/cafeReportRepository');
+const { REPORT_CTES, SUMMARY_SQL, TREND_SQL, HOUR_SQL, CATEGORY_SQL, TOP_ITEMS_SQL, SOURCE_SQL, ORDER_ROWS_SQL } = require('../src/modules/cafe/repositories/cafeReportRepository');
 
 const CATEGORY_ID = 'cafe0000-0000-4000-8000-000000000001';
 const originals = { query: pool.query };
@@ -94,9 +94,16 @@ test('report aggregates completed sales and binds date, category, source, granul
   const reportCalls = calls.filter(({ statement }) => [SUMMARY_SQL, TREND_SQL, HOUR_SQL, CATEGORY_SQL, TOP_ITEMS_SQL, SOURCE_SQL, ORDER_ROWS_SQL].includes(statement));
   assert.equal(reportCalls.length, 7);
   for (const { values } of reportCalls) {
-    assert.deepEqual(values, ['2026-12-14T18:30:00.000Z', '2026-12-15T18:30:00.000Z', CATEGORY_ID, 'mobile', 'hour', 'Asia/Colombo']);
+    assert.deepEqual(values, ['2026-12-14T18:30:00.000Z', '2026-12-15T18:30:00.000Z', CATEGORY_ID, 'PRE_ORDER', 'hour', 'Asia/Colombo']);
   }
   assert.match(SUMMARY_SQL, /SUM\(amount\) FILTER \(WHERE status = 'completed'\)/);
+  assert.match(SUMMARY_SQL, /status IN \('pending', 'accepted', 'preparing', 'ready'\)/);
+  assert.match(TOP_ITEMS_SQL, /WHERE status = 'completed'/);
+  assert.match(REPORT_CTES, /CASE o\.order_type WHEN 'PRE_ORDER' THEN 'mobile' WHEN 'WALK_IN' THEN 'walk_in'/);
+  assert.match(SOURCE_SQL, /SELECT order_type AS key/);
+  assert.match(ORDER_ROWS_SQL, /WHEN 'pending' THEN 'New'/);
+  assert.match(REPORT_CTES, /COALESCE\(oi\.item_name, i\.name, 'Unavailable item'\)/);
+  assert.match(REPORT_CTES, /customer_profiles cp ON cp.id = o.customer_id/);
   assert.doesNotMatch(SUMMARY_SQL, /total_cost|unit_cost/);
 });
 

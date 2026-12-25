@@ -10,7 +10,7 @@
       const viewport = document.querySelector('meta[name="viewport"]')
       const defaultViewport = viewport.content
       window.syncPortalDocument = () => {
-        const customer = /^\/(login|customer\/(login|home|invitations(\/[^/]+)?|booking\/new|bookings(\/[^/]+(\/(success|group))?)?)|wallet)\/?$/i.test(location.pathname)
+        const customer = /^\/(login|customer\/(login|home|invitations(\/[^/]+)?|booking\/new|bookings(\/[^/]+(\/(success|group|payment|receipt))?)?)|wallet)\/?$/i.test(location.pathname)
         document.documentElement.toggleAttribute('data-customer', customer)
         const content = defaultViewport + (customer ? ', viewport-fit=cover, interactive-widget=resizes-content' : '')
         if (viewport.content !== content) viewport.content = content

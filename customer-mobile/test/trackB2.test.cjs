@@ -34,7 +34,7 @@ const googleQualification = compile("services/googleQualification.js")({ "./dire
 const nonce = "A".repeat(43);
 const nonceProof = "B".repeat(43);
 const idToken = "synthetic.google.credential";
-const accessToken = "synthetic-facebook-credential";
+const wrongCredential = "synthetic-unsupported-credential";
 const token = "synthetic.fitpod.jwt";
 const user = { id: "customer-1", name: "Synthetic Customer", email: "test@example.test", userType: "CUSTOMER" };
 const response = data => Response.json({ success: true, data });
@@ -51,41 +51,6 @@ function loadNativeAuthForUrl(baseUrl, { dev = false, optIn, fetchStub, bridge }
     EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: "synthetic.apps.googleusercontent.com",
   }).nativeCustomerAuth;
 }
-
-test("native Facebook requires HTTPS before invoking the SDK, including opted-in LAN", async () => {
-  for (const host of ["127.0.0.1", "192.168.1.10"]) {
-    const nativeAuth = loadNativeAuthForUrl(`http://${host}:5001/api`, { dev: true, optIn: "true" });
-    for (const link of [undefined, { token, password: "synthetic-password" }]) {
-      await assert.rejects(nativeAuth(link).signIn("facebook", () => true), { code: "FACEBOOK_HTTPS_REQUIRED" });
-    }
-  }
-});
-
-test("native Facebook exchanges login and link credentials only via the native HTTPS transport", async () => {
-  const postCalls = [];
-  const bridge = {
-    providerAuthAllowed: () => true,
-    async signInFacebook() { return { type: "success", accessToken }; },
-    async postFacebookExchange(url, body, bearer) {
-      postCalls.push([url, JSON.parse(body), bearer]);
-      const data = bearer ? { linked: true } : { token, user };
-      return { status: 200, body: JSON.stringify({ success: true, data }) };
-    },
-  };
-  const nativeAuth = loadNativeAuthForUrl("https://fitpod.example.invalid:5001/api", { bridge });
-  assert.deepEqual(await nativeAuth().signIn("facebook", () => true), { status: "success", token, user });
-  const password = "synthetic-password";
-  assert.deepEqual(await nativeAuth({ token, password }).signIn("facebook", () => true), { status: "linked" });
-  assert.deepEqual(postCalls, [
-    ["https://fitpod.example.invalid:5001/api/auth/facebook", { accessToken }, ""],
-    ["https://fitpod.example.invalid:5001/api/auth/facebook/link", { accessToken, password }, token],
-  ]);
-
-  bridge.postFacebookExchange = async () => ({ status: 307, body: "" });
-  await assert.rejects(nativeAuth().signIn("facebook", () => true), { code: "NETWORK_ERROR" });
-  delete bridge.postFacebookExchange;
-  await assert.rejects(nativeAuth().signIn("facebook", () => true), { code: "UNSUPPORTED_PROVIDER_TOKEN" });
-});
 
 test("Android native Google sign-in uses the opted-in development LAN for nonce and exchange", async () => {
   const requests = [];
@@ -145,7 +110,7 @@ test("development LAN opt-in rejects other hosts, credentials, queries, and frag
   }
 });
 
-function createSdkHarness({ googleResult, facebookResult, currentToken, platform = "android" } = {}) {
+function createSdkHarness({ googleResult } = {}) {
   const sdkCalls = [];
   const google = social.createGoogleSdkAdapter({
     async presentExplicitSignIn(options) {
@@ -153,22 +118,7 @@ function createSdkHarness({ googleResult, facebookResult, currentToken, platform
       return googleResult ? googleResult() : { type: "success", data: { idToken } };
     },
   });
-  const facebook = social.createFacebookSdkAdapter({
-    platform,
-    loginManager: {
-      async logInWithPermissions(permissions) {
-        sdkCalls.push(["facebook", permissions]);
-        return facebookResult ? facebookResult() : { isCancelled: false, declinedPermissions: ["email"] };
-      },
-    },
-    accessToken: {
-      async getCurrentAccessToken() {
-        sdkCalls.push(["classic Facebook token"]);
-        return currentToken ? currentToken() : { accessToken };
-      },
-    },
-  });
-  return { google, facebook, sdkCalls };
+  return { google, sdkCalls };
 }
 
 function createReactHarness() {
@@ -280,7 +230,9 @@ const button = (tree, label) => {
 
 test("Google button requests a bound nonce, calls the SDK, and stores only the returned FitPod JWT", async () => {
   const mobile = createMobileHarness();
-  await button(mobile.render(), "Continue with Google").onPress();
+  const loginScreen = mobile.render();
+  assert.equal(find(loginScreen, node => node.children?.includes("Continue with Facebook")), undefined);
+  await button(loginScreen, "Continue with Google").onPress();
   assert.deepEqual(mobile.sdkCalls, [["google", { nonce }]]);
   assert.deepEqual(mobile.requests, [
     ["/api/auth/google/nonce", undefined], ["/api/auth/google", { idToken, nonceProof }],
@@ -367,24 +319,15 @@ test("booking, wallet and PayHere requests use the stored FitPod session after G
   ]);
 });
 
-test("Facebook signs in an existing customer after email permission is declined", async () => {
-  const mobile = createMobileHarness();
-  await button(mobile.render(), "Continue with Facebook").onPress();
-  assert.deepEqual(mobile.sdkCalls, [["facebook", ["public_profile", "email"]], ["classic Facebook token"]]);
-  assert.deepEqual(mobile.requests, [["/api/auth/facebook", { accessToken }]]);
-  assert.deepEqual([...mobile.secure.values()], [token]);
-  assert.doesNotMatch(JSON.stringify([...mobile.storage]), /synthetic-facebook-credential/);
-});
-
 test("provider cancellation and unsupported token types never submit or save credentials", async () => {
   for (const [provider, options, alert, requests] of [
     ["Google", { googleResult: () => ({ type: "cancelled" }) }, "Google Sign-In Cancelled", 1],
-    ["Google", { googleResult: () => ({ type: "success", data: { accessToken } }) }, "Sign-In Unavailable", 1],
-    ["Facebook", { facebookResult: () => ({ isCancelled: true }) }, "Facebook Sign-In Cancelled", 0],
-    ["Facebook", { currentToken: () => ({ authenticationToken: idToken }) }, "Sign-In Unavailable", 0],
-    ["Facebook", { currentToken: () => ({ accessToken: idToken }) }, "Sign-In Unavailable", 0],
-    ["Facebook", { platform: "ios" }, "Sign-In Unavailable", 0],
-    ["Facebook", { facebookResult: () => ({ isCancelled: false, declinedPermissions: ["public_profile"] }) }, "Permission Required", 0],
+    ["Google", { googleResult: () => ({ type: "success", data: { accessToken: wrongCredential } }) }, "Sign-In Unavailable", 1],
+
+
+
+
+
   ]) {
     const mobile = createMobileHarness(options);
     await button(mobile.render(), `Continue with ${provider}`).onPress();
@@ -399,14 +342,14 @@ test("mobile maps FitPod conflicts, incomplete email, replay, and disabled respo
     ["Google", 409, "ACCOUNT_LINKING_REQUIRED", "Existing FitPod Account"],
     ["Google", 409, "ACCOUNT_EMAIL_CONFLICT", "Account Could Not Be Resolved"],
     ["Google", 422, "PROVIDER_PROFILE_INCOMPLETE", "Registration Unavailable"],
-    ["Facebook", 422, "PROVIDER_PROFILE_INCOMPLETE", "Set Up FitPod First"],
+
     ["Google", 403, "ACCOUNT_INACTIVE", "Account Inactive"],
-    ["Facebook", 403, "CUSTOMER_ACCOUNT_REQUIRED", "Customer Account Required"],
-    ["Facebook", 401, "INVALID_PROVIDER_CREDENTIAL", "Sign-In Expired or Invalid"],
+    ["Google", 403, "CUSTOMER_ACCOUNT_REQUIRED", "Customer Account Required"],
+    ["Google", 401, "INVALID_PROVIDER_CREDENTIAL", "Sign-In Expired or Invalid"],
     ["Google", 401, "INVALID_OR_REPLAYED_CREDENTIAL", "Sign-In Expired or Invalid"],
     ["Google", 503, "DIRECT_SOCIAL_AUTH_DISABLED", "Sign-In Unavailable"],
-    ["Facebook", 503, "PROVIDER_UNAVAILABLE", "Sign-In Unavailable"],
-    ["Facebook", 500, "internal-raw-error", "Sign-In Failed"],
+    ["Google", 503, "PROVIDER_UNAVAILABLE", "Sign-In Unavailable"],
+    ["Google", 500, "internal-raw-error", "Sign-In Failed"],
   ]) {
     const mobile = createMobileHarness({ post: path => path.endsWith("/nonce") && status !== 503
       ? response({ nonce, nonceProof }) : errorResponse(status, code) });
@@ -414,11 +357,6 @@ test("mobile maps FitPod conflicts, incomplete email, replay, and disabled respo
     assert.equal(mobile.alerts[0][0], title);
     assert.doesNotMatch(JSON.stringify(mobile.alerts), /raw-provider-marker|internal-raw-error/);
     assert.equal(mobile.secure.size, 0);
-    if (provider === "Facebook" && code === "PROVIDER_PROFILE_INCOMPLETE") {
-      assert.deepEqual(mobile.navigation, []);
-      mobile.alerts[0][2].find(action => action.text === "Create FitPod Account").onPress();
-      assert.deepEqual(mobile.navigation, [["Registration"]]);
-    }
     if (status === 503 && provider === "Google") assert.deepEqual(mobile.sdkCalls, []);
   }
 });
@@ -460,9 +398,7 @@ test("pending sign-in excludes competing actions and a stale result never reache
   const first = button(mobile.render(), "Continue with Google").onPress();
   const busy = mobile.render();
   assert.equal(button(busy, "Connecting to Google...").disabled, true);
-  assert.equal(button(busy, "Continue with Facebook").disabled, true);
   assert.equal(button(busy, "Login").disabled, true);
-  await button(busy, "Continue with Facebook").onPress();
   mobile.session.reserveAuthSessionRevision();
   finish({ type: "success", data: { idToken } });
   await first;
@@ -507,7 +443,7 @@ test("password login handles non-JSON responses and leaves the session empty", a
 
 test("mobile harness blocks production API and provider access and requires explicit transport", async () => {
   assert.equal(process.env.EXPO_PUBLIC_API_URL, undefined);
-  for (const url of ["https://fitpod.example.invalid", "https://accounts.google.com", "https://graph.facebook.com"]) {
+  for (const url of ["https://fitpod.example.invalid", "https://accounts.google.com"]) {
     await assert.rejects(fetch(url), /Track B isolation blocked/);
   }
   assert.throws(() => process.loadEnvFile(), /Track B isolation blocked/);
@@ -524,10 +460,6 @@ function createNativeFixture(changes = {}) {
       async signInGoogle(...args) {
         calls.push(["google", ...args]);
         return { type: "success", idToken };
-      },
-      async signInFacebook(...args) {
-        calls.push(["facebook", ...args]);
-        return { type: "success", accessToken };
       },
       ...changes.bridge,
     },
@@ -547,20 +479,11 @@ test("Android Google bridge receives only the nonce and public client ID, with p
   assert.deepEqual([...mobile.secure.values()], [token]);
 });
 
-test("Android Facebook submits the classic callback token without provider config or bootstrap credentials", async () => {
-  const { calls, configuration } = createNativeFixture();
-  const mobile = createMobileHarness({ native: configuration });
-  await button(mobile.render(), "Continue with Facebook").onPress();
-  assert.deepEqual(calls, [["facebook"]]);
-  assert.deepEqual(mobile.requests, [["/api/auth/facebook", { accessToken }]]);
-  assert.deepEqual([...mobile.secure.values()], [token]);
-});
-
 test("native auth fails closed on unsupported platform, missing configuration and disabled build", async () => {
   for (const [provider, configuration, message] of [
     ["Google", { config: { googleClientId: "" } }, "This sign-in method is currently unavailable."],
-    ["Facebook", { bridge: { signInFacebook: async () => ({ type: "notConfigured" }) } }, "This sign-in method is currently unavailable."],
-    ["Facebook", { config: { platform: "ios" } }, "This sign-in method is unavailable on this device."],
+
+    ["Google", { config: { platform: "ios" } }, "This sign-in method is unavailable on this device."],
     ["Google", { bridge: { providerAuthAllowed: () => false } }, "Direct social sign-in is currently disabled."],
   ]) {
     const { calls, configuration: native } = createNativeFixture(configuration);
@@ -573,7 +496,7 @@ test("native auth fails closed on unsupported platform, missing configuration an
   }
 });
 
-test("native cancellation, initialization errors and Limited Login never submit or log credentials", async () => {
+test("native cancellation and initialization errors never submit or log credentials", async () => {
   const marker = "synthetic-provider-error-contains-token";
   const original = Object.fromEntries(["info", "warn", "error", "log"].map(key => [key, console[key]]));
   const logs = [];
@@ -581,10 +504,10 @@ test("native cancellation, initialization errors and Limited Login never submit 
   try {
     for (const [provider, bridge, title, requests] of [
       ["Google", { signInGoogle: async () => ({ type: "cancelled" }) }, "Google Sign-In Cancelled", 1],
-      ["Facebook", { signInFacebook: async () => ({ type: "cancelled" }) }, "Facebook Sign-In Cancelled", 0],
+
       ["Google", { providerAuthAllowed: () => { throw Error(marker); } }, "Sign-In Failed", 0],
-      ["Facebook", { signInFacebook: () => { throw Error(marker); } }, "Sign-In Failed", 0],
-      ["Facebook", { signInFacebook: async () => ({ type: "success", accessToken: idToken }) }, "Sign-In Unavailable", 0],
+
+
     ]) {
       const { configuration: native } = createNativeFixture({ bridge });
       const mobile = createMobileHarness({ native });
@@ -632,7 +555,7 @@ test("the mock entry is development-only and its preview never calls a real SDK 
     "react-native-safe-area-context": { SafeAreaProvider: "SafeAreaProvider" },
     expo: { requireOptionalNativeModule: name => {
       assert.equal(name, "FitPodSocialAuth");
-      return { signInGoogle: fail, signInFacebook: fail, providerAuthAllowed: () => false };
+      return { signInGoogle: fail, providerAuthAllowed: () => false };
     } },
     "expo-secure-store": {
       getItemAsync: async key => persisted.get(key) ?? null,
@@ -651,7 +574,7 @@ test("the mock entry is development-only and its preview never calls a real SDK 
   const tree = preview();
   const login = find(tree, element => element.type === "LoginScreen");
   const boundary = find(tree, element => element.type === "SessionBoundary");
-  for (const provider of ["google", "facebook"]) {
+  for (const provider of ["google"]) {
     const result = await login.props.isolatedAuth.signIn(provider, () => true);
     assert.equal(result.status, "success");
     assert.equal(result.token, "synthetic.fitpod.session");
@@ -663,10 +586,10 @@ test("the mock entry is development-only and its preview never calls a real SDK 
   for (const [scenario, provider, code] of [
     ["Invalid credential", "google", "INVALID_PROVIDER_CREDENTIAL"],
     ["Linking required", "google", "ACCOUNT_LINKING_REQUIRED"],
-    ["Onboarding blocked", "facebook", "PROVIDER_PROFILE_INCOMPLETE"],
-    ["Unsupported token", "facebook", "UNSUPPORTED_PROVIDER_TOKEN"],
+    ["Onboarding blocked", "google", "PROVIDER_PROFILE_INCOMPLETE"],
+    ["Unsupported token", "google", "UNSUPPORTED_PROVIDER_TOKEN"],
     ["Disabled", "google", "DIRECT_SOCIAL_AUTH_DISABLED"],
-    ["Network failure", "facebook", "NETWORK_ERROR"],
+    ["Network failure", "google", "NETWORK_ERROR"],
   ]) {
     await assert.rejects(previewExports.createPreviewAuth(scenario).signIn(provider, () => true), { code });
   }

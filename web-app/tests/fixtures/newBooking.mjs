@@ -113,9 +113,11 @@ export async function runFlow({ evaluate, send, until, capture, width }) {
   await twice();
   await waitFor('[role=timer]');
   await text('3,350');
-  await text('Online booking payment is currently unavailable.');
-  assert.equal(await evaluate('document.querySelector(".nb-dialog a").pathname'),'/customer/bookings/'+state.hold.id);
-  assert.equal(await evaluate('document.querySelector(".nb-dialog a[href$=payment]")'),null);
+  await text('Continue to payment');
+  const details = '/customer/bookings/' + state.hold.id;
+  assert.equal(await evaluate('document.querySelector(".nb-dialog a[href$=payment]").pathname'), details + '/payment');
+  const detailsLink = '.nb-dialog a[href="' + details + '"]';
+  await waitFor(detailsLink);
   await wait(200);
   await capture('hold');
   assert.equal(state.posts,2);
@@ -123,7 +125,7 @@ export async function runFlow({ evaluate, send, until, capture, width }) {
   await send('Page.reload',{ignoreCache:true});
   await until(async()=> (await evaluate('performance.timeOrigin').catch(()=>0))>start,'refresh');
   await waitFor('[role=timer]');
-  await click('.nb-dialog a');
+  await click(detailsLink);
   await waitFor('.bk-details');
   await evaluate('history.back()');
   await waitFor('[role=timer]');

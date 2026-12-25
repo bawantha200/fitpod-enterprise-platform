@@ -6,6 +6,7 @@ const groupWalletWorkflow = require('./groupWalletWorkflowRepository');
 const { toCents, toDecimal, splitGroupTotal } = require('../../../shared/money/groupBookingMoney');
 const crypto = require('crypto');
 const { hashPasscode, encryptPasscode, decryptPasscode } = require('../access/passcodeCrypto');
+const requireCanonicalPaymentEmail = require('../../payments/services/requireCanonicalPaymentEmail');
 
 // Get the active gym pod
 const getActivePod = async () => {
