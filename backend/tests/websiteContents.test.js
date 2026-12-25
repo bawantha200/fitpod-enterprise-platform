@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { randomUUID } = require('node:crypto');
+const jwt = require('jsonwebtoken');
 const express = require('express');
 const {
   CONTENT_KEYS,
@@ -22,6 +24,8 @@ const { createWebsiteContentService } = require('../src/modules/website-content/
 const { createAdminWebsiteContentRouter } = require('../src/modules/website-content/routes/adminWebsiteContentRoutes');
 const { createPublicWebsiteContentRouter } = require('../src/modules/website-content/routes/publicWebsiteContentRoutes');
 const { createWebsiteContentController } = require('../src/modules/website-content/controllers/websiteContentController');
+const websiteContentModule = require('../src/modules/website-content');
+const { requireAdminAuth } = require('../src/modules/staff');
 const { CONFIRMATION, PRODUCTION_CONFIRMATION, TARGET_KEYS, runInitializer } = require('../scripts/initializeWebsiteContents');
 
 test('backend content contracts include nine targets, exclude Wallet, and exactly match frontend defaults', async () => {
@@ -187,7 +191,76 @@ test('CMS controller preserves safe version-conflict metadata for clients', asyn
   });
 });
 
-test('published-content router can serve only handler-provided published records; default Admin router fails closed', async () => {
+test('website-content module exports its existing Admin router factory', () => {
+  assert.equal(websiteContentModule.createAdminWebsiteContentRouter, createAdminWebsiteContentRouter);
+  assert.equal(typeof websiteContentModule.publicWebsiteContentRouter?.get, 'function');
+  assert.equal(typeof websiteContentModule.bannerRouter?.get, 'function');
+});
+
+test('Admin CMS routes apply the existing Admin middleware, serve existing operations, and fail closed without it', async () => {
+  const calls = [];
+  const handlers = Object.fromEntries(['listAdmin', 'getAdmin', 'saveDraft', 'publish'].map((name) => [name, (req, res) => {
+    calls.push({ name, key: req.params.contentKey, body: req.body });
+    return res.json({ success: true, data: { operation: name } });
+  }]));
+  const adminApp = express();
+  adminApp.use(express.json());
+  const signingKey = Buffer.from('website-content-isolated-test-signing-key-32-bytes', 'utf8');
+  const adminUserId = 'c6d39dc6-49dc-4c69-820d-9c7e6bd4e1e6';
+  adminApp.locals.staffAuthorization = {
+    signingKey,
+    revocationRepository: { isRevoked: async () => false },
+    identityRepository: { findEligibleStaff: async (userId) => ({ id: userId, user_type: 'STAFF', role: 'ADMIN' }) },
+  };
+  adminApp.use('/api/admin/website-contents', createAdminWebsiteContentRouter({ requireAdmin: requireAdminAuth, handlers }));
+  const closedApp = express();
+  closedApp.use('/api/admin/website-contents', createAdminWebsiteContentRouter());
+  const adminServer = await listen(adminApp);
+  const closedServer = await listen(closedApp);
+  const createToken = (claims, audience = 'fitpod-admin') => jwt.sign({
+    userId: adminUserId, userType: 'STAFF', role: 'ADMIN', purpose: 'staff-access', ...claims,
+  }, signingKey, { issuer: 'fitpod', audience, expiresIn: 300, jwtid: randomUUID() });
+  const adminToken = createToken({});
+  const customerToken = createToken({ userType: 'CUSTOMER', role: 'CUSTOMER' }, 'fitpod-customer');
+  const staffToken = createToken({ role: 'CAFE_STAFF' });
+  try {
+    const anonymous = await fetch(`${adminServer.url}/api/admin/website-contents`);
+    assert.equal(anonymous.status, 401);
+    assert.equal(anonymous.headers.get('cache-control'), 'no-store');
+    for (const token of [customerToken, staffToken]) {
+      const denied = await fetch(`${adminServer.url}/api/admin/website-contents`, { headers: { Authorization: `Bearer ${token}` } });
+      assert.equal(denied.status, 401);
+      assert.equal(denied.headers.get('cache-control'), 'no-store');
+    }
+
+    const adminHeaders = { Authorization: `Bearer ${adminToken}` };
+    const list = await fetch(`${adminServer.url}/api/admin/website-contents`, { headers: adminHeaders });
+    const get = await fetch(`${adminServer.url}/api/admin/website-contents/home`, { headers: adminHeaders });
+    const save = await fetch(`${adminServer.url}/api/admin/website-contents/home/draft`, {
+      method: 'PUT', headers: { ...adminHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ content: getDefaultContent('home'), expectedVersion: 1 }),
+    });
+    const publish = await fetch(`${adminServer.url}/api/admin/website-contents/home/publish`, {
+      method: 'POST', headers: { ...adminHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ expectedVersion: 2 }),
+    });
+    for (const response of [list, get, save, publish]) {
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      assert.equal((await response.json()).success, true);
+    }
+    assert.deepEqual(calls.map(({ name }) => name), ['listAdmin', 'getAdmin', 'saveDraft', 'publish']);
+
+    const closed = await fetch(`${closedServer.url}/api/admin/website-contents`);
+    assert.equal(closed.status, 503);
+    assert.equal(closed.headers.get('cache-control'), 'no-store');
+  } finally {
+    await close(adminServer.server);
+    await close(closedServer.server);
+  }
+});
+
+test('published-content router serves published-only data and the default Admin router fails closed', async () => {
   const publicApp = express();
   publicApp.use('/api/website-contents', createPublicWebsiteContentRouter({
     listPublic: (req, res) => res.json({ success: true, data: [{ content_key: 'home', content: getDefaultContent('home') }] }),
@@ -213,7 +286,7 @@ test('published-content router can serve only handler-provided published records
   }
 });
 
-test('app keeps Admin CMS routes unmounted and CMS parser rejects oversized bodies before logging', async () => {
+test('app mounts Admin CMS behind verified Admin auth and applies no-store before CMS parsing', async () => {
   const app = require('../src/app');
   const instance = await listen(app);
   const originalLog = console.log;
@@ -223,12 +296,15 @@ test('app keeps Admin CMS routes unmounted and CMS parser rejects oversized bodi
   console.error = () => {};
   try {
     const adminResponse = await fetch(`${instance.url}/api/admin/website-contents`);
-    assert.equal(adminResponse.status, 404);
+    assert.notEqual(adminResponse.status, 404);
+    assert.ok([401, 503].includes(adminResponse.status));
+    assert.equal(adminResponse.headers.get('cache-control'), 'no-store');
     const bodyMarker = 'cms-body-secret-marker';
     const smallResponse = await fetch(`${instance.url}/api/admin/website-contents`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: bodyMarker }),
     });
-    assert.equal(smallResponse.status, 404);
+    assert.ok([401, 503].includes(smallResponse.status));
+    assert.equal(smallResponse.headers.get('cache-control'), 'no-store');
     assert.ok(logs.some((entry) => entry.includes('CMS request body omitted')));
     assert.equal(logs.some((entry) => entry.includes(bodyMarker)), false);
 
@@ -236,6 +312,7 @@ test('app keeps Admin CMS routes unmounted and CMS parser rejects oversized bodi
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: 'x'.repeat(257 * 1024) }),
     });
     assert.equal(oversizedResponse.status, 413);
+    assert.equal(oversizedResponse.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await oversizedResponse.json(), { success: false, message: 'Request body is too large.' });
   } finally {
     console.log = originalLog;

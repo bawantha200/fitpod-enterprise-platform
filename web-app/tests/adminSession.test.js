@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Buffer } from 'node:buffer';
 import { createAdminAuthApi } from '../src/admin/auth/adminAuthApi.js';
 import { DEFAULT_ADMIN_PATH, safeAdminReturnPath } from '../src/admin/auth/adminReturnPath.js';
 import { createAdminSession } from '../src/admin/auth/adminSession.js';
@@ -47,6 +48,24 @@ test('staff transport isolates namespaces, disallows redirects and cross-origin 
   const insecure = createPortalTransport('admin', { origin: 'https://web.example.invalid', configuredUrl: 'http://api.example.invalid', adapter });
   await assert.rejects(insecure({ path: '/auth/me' }, token), { kind: 'configuration' });
   assert.equal(outbound.length, 3);
+});
+
+test('Admin transport forwards only Page Settings upload headers and retains its bearer credential', async () => {
+  let outbound;
+  const adapter = async config => { outbound = config; return response({ uploaded: true }); };
+  const transport = createPortalTransport('admin', { origin: 'https://web.example.invalid', adapter });
+  const body = new Blob([Buffer.from([1, 2, 3])], { type: 'image/png' });
+  await transport({ path: '/website-contents/home/images', method: 'POST', data: body, timeout: 60_000,
+    headers: { 'Content-Type': 'image/png', 'X-Website-Content-Field': 'sections.hero.backgroundImage',
+      'X-Website-Content-Version': '4', Authorization: 'Bearer forged', Cookie: 'nope', 'X-FitPod-Staff-Request': 'forged' } }, token);
+  assert.equal(outbound.headers.get('Authorization'), `Bearer ${token}`);
+  assert.equal(outbound.headers.get('Content-Type'), 'image/png');
+  assert.equal(outbound.headers.get('X-Website-Content-Field'), 'sections.hero.backgroundImage');
+  assert.equal(outbound.headers.get('X-Website-Content-Version'), '4');
+  assert.equal(outbound.headers.has('Cookie'), false);
+  assert.equal(outbound.headers.has('X-FitPod-Staff-Request'), false);
+  assert.equal(outbound.timeout, 60_000);
+  assert.equal(outbound.data, body);
 });
 
 test('shared Admin session selects the Café namespace without exposing its in-memory token', async () => {

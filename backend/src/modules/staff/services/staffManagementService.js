@@ -1,7 +1,7 @@
 const { randomBytes, randomUUID, createHash } = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const { createStaffRbacRepository } = require('../repositories/staffRbacRepository');
-const { catalogue, reject } = require('./staffManagementPolicy');
+const { catalogue, isOperational, reject } = require('./staffManagementPolicy');
 
 const pendingPassword = '!staff-setup-pending';
 const digest = code => createHash('sha256').update(code, 'ascii').digest();
@@ -37,7 +37,7 @@ async function readStaffDetail(db, id, shared) {
   const { rows: roles } = await db.query('SELECT r.id,r.code,coalesce(r.display_name,r.name) AS name,r.is_active AS active,'
     + protectedRole + ' AS protected FROM public.staff_roles sr JOIN public.roles r ON r.id=sr.role_id WHERE sr.staff_profile_id=$1 ORDER BY r.code', [staff.profileId]);
   const access = staff.protected ? null : await createStaffRbacRepository(db).findOperationalAccess(id);
-  return { ...staff, roles, permissions: access?.permissions.filter(code => !code.startsWith('admin.')) ?? [] };
+  return { ...staff, roles, permissions: access?.permissions.filter(isOperational) ?? [] };
 }
 
 async function roleDetail(db, id) {
@@ -48,7 +48,10 @@ async function roleDetail(db, id) {
   const { rows: members } = await db.query(
     "SELECT u.id,u.name,u.account_status AS status FROM public.staff_roles sr JOIN public.staff_profiles p ON p.id=sr.staff_profile_id"
       + " JOIN public.users u ON u.id=p.user_id WHERE sr.role_id=$1 AND u.user_type='STAFF' AND u.deleted_at IS NULL ORDER BY lower(u.name),u.id", [id]);
-  return { ...role, permissions: grants.map(grant => grant.code), members };
+  // Migration grants may change independently of roles.updated_at.
+  const permissions = grants.map(grant => grant.code);
+  const version = digest(JSON.stringify([role.version, permissions])).toString('base64url');
+  return { ...role, version, permissions, members };
 }
 
 function editable(record, version) {
@@ -70,10 +73,14 @@ async function replaceAssignments(db, profile, roles, actor) {
     + ' FROM unnest($2::uuid[]) AS chosen(id) ON CONFLICT DO NOTHING', [profile,roles,actor]);
 }
 
-async function writeGrants(db, id, codes) {
+async function writeGrants(db, id, codes, previous = []) {
+  // Reject a replacement that would silently erase grants outside the editor's authority.
+  if (!previous.every(isOperational)) reject(409, 'The role contains unmanaged permissions.');
+  if (!codes.every(isOperational)) reject(400, 'Only approved operational permissions may be selected.');
+  const checked = [...new Set([...previous, ...codes])];
   const { rowCount } = await db.query(
-    'SELECT id FROM public.permissions WHERE code=ANY($1::text[]) AND is_active AND is_operationally_assignable', [codes]);
-  if (rowCount !== codes.length) reject(409, 'A selected permission is currently unavailable.');
+    'SELECT id FROM public.permissions WHERE code=ANY($1::text[]) AND is_active AND is_operationally_assignable', [checked]);
+  if (rowCount !== checked.length) reject(409, 'A selected permission is currently unavailable.');
   await db.query('DELETE FROM public.role_permissions WHERE role_id=$1 AND permission_id NOT IN (SELECT id FROM public.permissions WHERE code=ANY($2::text[]))', [id,codes]);
   await db.query('INSERT INTO public.role_permissions (role_id,permission_id) SELECT $1,id FROM public.permissions WHERE code=ANY($2::text[]) ON CONFLICT DO NOTHING', [id,codes]);
 }
@@ -213,7 +220,7 @@ function createStaffManagementService(pool, { shared = false } = {}) {
       editable(before,input.version);
       if (!before.active) reject(409,'Inactive roles are read-only.');
       await db.query('UPDATE public.roles SET display_name=$2,description=$3,updated_at=clock_timestamp() WHERE id=$1',[id,input.name,input.description]);
-      await writeGrants(db,id,input.permissions);
+      if (input.permissions !== undefined) await writeGrants(db,id,input.permissions,before.permissions);
       const after = await roleDetail(db,id);
       await storeAudit(db,actor,id,'role.updated',before,after);
       return after;

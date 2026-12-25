@@ -36,7 +36,7 @@ const statusPermission = Object.freeze({
   completed: 'cafe.orders.complete',
 });
 
-function createOperationalStaffRouter({ pool, origin, setup, shared = false, cafeOrderOperations }) {
+function createOperationalStaffRouter({ pool, origin, setup, shared = false, cafeOrderOperations, readSamples }) {
   const parsed = new URL(origin);
   if (origin !== parsed.origin || (shared ? parsed.protocol !== 'https:'
     : process.env.NODE_ENV === 'production' || parsed.hostname !== 'localhost')) {
@@ -63,6 +63,9 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
     if (authenticated && !token) return error(res, 401);
     try {
       const result = await work(req, token);
+      if (res.locals.cafeOrdersUnavailable && Array.isArray(result.data?.permissions)) {
+        result.data.permissions = result.data.permissions.filter(code => !code.startsWith('cafe.orders.'));
+      }
       if (result.token) res.cookie(cookie, result.token, { ...cookieOptions, maxAge: 12 * 60 * 60 * 1000 });
       if (result.status === 204) {
         res.clearCookie(cookie, cookieOptions);
@@ -80,6 +83,7 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
       throw new TypeError('Café order operations require controllers, validators, and validateRequest.');
     }
 
+    router.use('/cafe/orders', (_req, res, next) => res.locals.cafeOrdersUnavailable ? error(res, 503) : next());
     const authorizeCafeOrder = (permissionForRequest) => async (req, res, next) => {
       const token = tokenFromRequest(req);
       if (!token) return error(res, 401);
@@ -123,7 +127,7 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
     router.patch('/cafe/orders/:orderId/status',
       authorizeCafeOrder(undefined),
       json, validators.updateStatusValidators, validateRequest,
-      authorizeCafeOrder((req) => statusPermission[req.body.status] ?? 'cafe.orders.cancel'),
+      authorizeCafeOrder((req) => statusPermission[req.body.status] ?? null),
       runCafeController(controller.updateStaffStatus));
   }
 
@@ -140,6 +144,16 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
   router.post('/auth/refresh', handle((_req, token) => service.identity(token)));
   router.post('/auth/activity', handle((_req, token) => service.activity(token)));
   router.post('/auth/logout', handle((_req, token) => service.logout(token), { authenticated: false }));
+  if (readSamples) {
+    router.get('/inventory/samples/:page', handle(async (req, token) => {
+      const access = await service.identity(token);
+      if (access.status !== 200) return access;
+      return readSamples(req.params.page, access.data.permissions);
+    }));
+  }
+  router.get('/inventory/recipes', handle((_req, token) => service.recipes(token)));
+  router.post('/inventory/recipes', express.json({ limit: '8kb', inflate: false }),
+    handle((req, token) => service.createRecipe(token, req.body)));
   router.get('/cafe/menu', handle((_req, token) => service.items(token)));
   router.get('/cafe/categories', handle((_req, token) => service.categories(token)));
   router.patch('/cafe/menu/:itemId/availability', json, handle((req, token) => {

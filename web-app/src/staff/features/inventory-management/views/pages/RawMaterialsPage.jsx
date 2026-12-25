@@ -3,12 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { Eye, Pencil, Plus, Power, Tags } from 'lucide-react';
 import useInventory from '../../viewmodels/useInventory';
 import { BASE_PATH } from '../../config/moduleConfig';
-import { daysUntil, expiryState, fmtDate, fmtDateFull, fmtLKR, fmtNum, stockState } from '../../models/inventoryHelpers';
+import { fmtDate, fmtLKR, fmtNum, stockState } from '../../models/inventoryHelpers';
 import {
   Badge, Button, Card, ConfirmDialog, Field, IconButton, Modal, PageHeader, SearchBox, StockBar, Table, inputCls, StockBadge,
 } from '../components/ui';
 
-function MaterialForm({ material, onClose }) {
+export function MaterialForm({ material, onClose }) {
   const { categories, units, materials, actions, available } = useInventory();
   const editing = !!material;
   const [f, setF] = useState({
@@ -57,7 +57,6 @@ function MaterialForm({ material, onClose }) {
           <input type="number" min="0" step="0.01" className={inputCls} value={f.unitCost} onChange={set('unitCost')} />
         </Field>
         <Field label="Main supplier"><input className={inputCls} value={f.supplier} onChange={set('supplier')} placeholder="Supplier name" /></Field>
-        <Field label="Expiry date" hint="Leave empty if it does not expire"><input type="date" className={inputCls} value={f.expiry} onChange={set('expiry')} /></Field>
         {!editing && (
           <Field label={`Opening stock (${f.unit})`} error={show('stock')} hint="Optional. Later changes go through purchases or adjustments." className="sm:col-span-2">
             <input type="number" min="0" className={inputCls} value={f.stock} onChange={set('stock')} />
@@ -69,7 +68,7 @@ function MaterialForm({ material, onClose }) {
 }
 
 function CategoriesUnits({ onClose }) {
-  const { categories, units, actions, available } = useInventory();
+  const { categories, units, actions, available, allowMetadata } = useInventory();
   const [cat, setCat] = useState('');
   const [unit, setUnit] = useState('');
   const dup = (list, v) => list.some((x) => x.toLowerCase() === v.trim().toLowerCase());
@@ -86,7 +85,7 @@ function CategoriesUnits({ onClose }) {
             <div className="mb-3 flex flex-wrap gap-1.5">{s.list.map((x) => <span key={x} className="rounded-md bg-adm-chip px-2 py-1 text-xs">{x}</span>)}</div>
             <div className="flex gap-2">
               <input aria-label={s.ph} className={inputCls} value={s.val} placeholder={s.ph} onChange={(e) => s.setVal(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add(s.list, s.val, s.fn, s.setVal)} />
-              <Button icon={Plus} onClick={() => add(s.list, s.val, s.fn, s.setVal)} disabled={!available || !s.val.trim() || dup(s.list, s.val)}>Add</Button>
+              <Button icon={Plus} onClick={() => add(s.list, s.val, s.fn, s.setVal)} disabled={!allowMetadata || !available || !s.val.trim() || dup(s.list, s.val)}>Add</Button>
             </div>
             {s.val.trim() && dup(s.list, s.val) && <p className="mt-1 text-[11px] text-adm-red">Already in the list</p>}
           </div>
@@ -98,15 +97,13 @@ function CategoriesUnits({ onClose }) {
 
 function MaterialDetail({ material: m, onClose, onEdit }) {
   const navigate = useNavigate();
-  const { recipes, menuItems, movements, settings } = useInventory();
+  const { recipes, menuItems, movements, can } = useInventory();
   const usedIn = menuItems.filter((i) => recipes[i.id]?.some((r) => r.materialId === m.id));
   const recent = movements.filter((x) => x.materialId === m.id).slice(0, 5);
-  const exp = expiryState(m, settings.expiryWarnDays);
-  const d = daysUntil(m.expiry);
   return (
     <Modal
       size="lg" title={m.name} subtitle={`${m.code} · ${m.category}`} onClose={onClose}
-      footer={<><Button onClick={onEdit} icon={Pencil}>Edit</Button><Button variant="primary" onClick={() => navigate(`${BASE_PATH}/purchases`, { state: { open: true, materialId: m.id } })}>Restock</Button></>}
+      footer={<><Button disabled={!can('materials.update')} onClick={onEdit} icon={Pencil}>Edit</Button><Button disabled={!m.active || !can('purchases.read') || !can('purchases.record')} variant="primary" onClick={() => navigate(`${BASE_PATH}/purchases`, { state: { open: true, materialId: m.id } })}>Restock</Button></>}
     >
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
@@ -120,9 +117,6 @@ function MaterialDetail({ material: m, onClose, onEdit }) {
         {<StockBadge state={stockState(m)} />}
         {!m.active && <Badge>Inactive</Badge>}
         <span>Supplier: <span className="text-white">{m.supplier || '—'}</span></span>
-        <span>Expiry: <span className="text-white">{m.expiry ? fmtDateFull(m.expiry) : 'None'}</span></span>
-        {exp === 'expired' && <Badge tone="red">Expired</Badge>}
-        {exp === 'near' && <Badge tone="amber">{d} day{d === 1 ? '' : 's'} left</Badge>}
       </div>
       <div className="mt-5 grid gap-5 sm:grid-cols-2">
         <div>
@@ -139,7 +133,7 @@ function MaterialDetail({ material: m, onClose, onEdit }) {
 }
 
 export default function RawMaterialsPage() {
-  const { materials, categories, recipes, menuItems, actions, available } = useInventory();
+  const { materials, categories, recipes, menuItems, actions, available, can } = useInventory();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('All');
   const [status, setStatus] = useState('all');
@@ -160,15 +154,14 @@ export default function RawMaterialsPage() {
     { key: 'stock', header: 'In stock', render: (m) => <div className="space-y-1.5"><span className="tabular-nums">{fmtNum(m.stock)} {m.unit}</span><StockBar stock={m.stock} min={m.minStock} /></div> },
     { key: 'min', header: 'Minimum', render: (m) => <span className="tabular-nums text-adm-muted">{fmtNum(m.minStock)} {m.unit}</span> },
     { key: 'cost', header: 'Unit cost', align: 'right', render: (m) => `${fmtLKR(m.unitCost, 2)}/${m.unit}` },
-    { key: 'expiry', header: 'Expiry', render: (m) => (m.expiry ? fmtDate(m.expiry) : <span className="text-adm-muted">—</span>) },
     { key: 'status', header: 'Status', render: (m) => (m.active ? <StockBadge state={stockState(m)} /> : <Badge>Inactive</Badge>) },
     {
       key: 'actions', header: '', align: 'right',
       render: (m) => (
         <div className="flex justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
           <IconButton label={`View ${m.name}`} icon={Eye} onClick={() => setDialog({ type: 'view', material: m })} />
-          <IconButton label={`Edit ${m.name}`} icon={Pencil} onClick={() => setDialog({ type: 'edit', material: m })} />
-          <IconButton label={m.active ? `Deactivate ${m.name}` : `Reactivate ${m.name}`} icon={Power} disabled={!available} tone={m.active ? 'danger' : 'quiet'} onClick={() => (m.active ? setDialog({ type: 'deactivate', material: m }) : actions.toggleMaterial(m.id))} />
+          <IconButton label={`Edit ${m.name}`} icon={Pencil} disabled={!can('materials.update')} onClick={() => setDialog({ type: 'edit', material: m })} />
+          <IconButton label={m.active ? `Deactivate ${m.name}` : `Reactivate ${m.name}`} icon={Power} disabled={!available || !can('materials.update')} tone={m.active ? 'danger' : 'quiet'} onClick={() => (m.active ? setDialog({ type: 'deactivate', material: m }) : actions.toggleMaterial(m.id))} />
         </div>
       ),
     },
@@ -178,8 +171,8 @@ export default function RawMaterialsPage() {
     <div>
       <PageHeader
         eyebrow="Inventory" title="Raw materials"
-        subtitle="Every ingredient you buy, with its stock level, cost and expiry."
-        actions={<><Button icon={Tags} onClick={() => setDialog({ type: 'meta' })}>Categories & units</Button><Button variant="primary" icon={Plus} onClick={() => setDialog({ type: 'add' })}>Add raw material</Button></>}
+        subtitle="Every ingredient you buy, with its stock level, unit and minimum level."
+        actions={<><Button icon={Tags} onClick={() => setDialog({ type: 'meta' })}>Categories & units</Button><Button variant="primary" icon={Plus} disabled={!can('materials.create')} onClick={() => setDialog({ type: 'add' })}>Add raw material</Button></>}
       />
       <Card flush className="overflow-hidden">
         <div className="flex flex-wrap gap-2 px-4 pb-3">

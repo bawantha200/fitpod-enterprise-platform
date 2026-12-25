@@ -55,15 +55,29 @@ export function createIsolatedMobileAuth({ post, google, ensureProvider = () => 
   }
 
   async function exchange(path, body) {
+    const step = path === '/api/auth/google/nonce' ? 'nonce_request' : 'backend_google_auth';
+    if (path.includes('/facebook')) return exchangeRequest(path, body);
+    return exchangeRequest(path, body, step);
+  }
+
+  async function exchangeRequest(path, body, step = 'social_auth') {
     let response;
+    logSocialDiagnostic('request_sent', { step });
     try {
       response = await post(path, body);
     } catch {
+      logSocialDiagnostic('request_failed', { step, errorCode: 'NETWORK_ERROR' });
       throw new DirectSocialError('NETWORK_ERROR');
     }
     const result = await response.json().catch(() => null);
+    const responseCode = typeof result?.data?.code === 'string' ? result.data.code : null;
+    logSocialDiagnostic('response_received', {
+      step,
+      status: Number.isInteger(response.status) ? response.status : null,
+      errorCode: response.ok && result?.success === true ? null : responseCode || (response.status === 429 ? 'RATE_LIMITED' : 'EXCHANGE_FAILED'),
+    });
     if (!response.ok || result?.success !== true) {
-      const code = result?.data?.code;
+      const code = responseCode;
       const known = typeof code === 'string' && (Object.hasOwn(messages, code) || code === 'PROVIDER_PROFILE_INCOMPLETE');
       throw new DirectSocialError(known ? code : response.status === 429 ? 'RATE_LIMITED' : 'EXCHANGE_FAILED');
     }
@@ -72,8 +86,13 @@ export function createIsolatedMobileAuth({ post, google, ensureProvider = () => 
 
   async function runProvider(getCredential, nonce) {
     try {
-      return await getCredential(nonce);
+      const result = await getCredential(nonce);
+      logSocialDiagnostic('native_sign_in_result', { resultCode: result?.status || 'unknown' });
+      return result;
     } catch (error) {
+      logSocialDiagnostic('native_sign_in_failed', {
+        errorCode: error instanceof DirectSocialError ? error.code : 'SDK_FAILED',
+      });
       if (error instanceof DirectSocialError) throw error;
       throw new DirectSocialError('SDK_FAILED');
     }
@@ -144,7 +163,9 @@ export function createNativeAndroidSocialAuth({
       }
     },
     async google(nonce) {
-      return unwrap(await bridge.signInGoogle(nonce, googleClientId), 'idToken');
+      const result = await bridge.signInGoogle(nonce, googleClientId);
+      logSocialDiagnostic('native_bridge_result', { resultCode: result?.type || 'unknown' });
+      return unwrap(result, 'idToken');
     },
   });
 }

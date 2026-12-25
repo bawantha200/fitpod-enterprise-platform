@@ -5,6 +5,7 @@ const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit"); 
 const pool = require("./shared/db/db");
+const { sampleInventory } = require('./modules/inventory/repositories/sampleInventory');
 const { createCorsOptions } = require('./config/corsOptions');
 const { createStaffAuthorizationConfig } = require('./modules/staff/index');
 const { createAdminPersistentSessions, adminSessionCors } = require('./modules/staff/index');
@@ -28,8 +29,11 @@ const { friendRouter: friendRoutes } = require("./modules/customer-identity/inde
 const { groupBookingRouter: groupBookingRoutes } = require("./modules/booking/index");
 const { podRouter: podRoutes } = require("./modules/booking/index");
 const { handleDirectSocialBodyError } = require("./modules/customer-identity/index");
-const { publicWebsiteContentRouter: publicWebsiteContentRoutes } = require("./modules/website-content/index");
-const { bannerRouter: bannerRoutes } = require("./modules/website-content/index");
+const {
+  createAdminWebsiteContentRouter,
+  publicWebsiteContentRouter: publicWebsiteContentRoutes,
+  bannerRouter: bannerRoutes,
+} = require("./modules/website-content/index");
 
 const notFoundMiddleware = require("./shared/http/notFoundMiddleware");
 const errorMiddleware = require("./shared/http/errorMiddleware");
@@ -111,13 +115,20 @@ const generalLimiter = rateLimit({
 // Staff login has a dedicated limiter and parser. Protected staff routes use the general limiter.
 app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adminPersistentSessions));
 try {
-  app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, { cafeOrderOperations }) === true;
+  app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, {
+    cafeOrderOperations,
+    readSamples: (page, permissions) => sampleInventory(pool, page, permissions),
+  }) === true;
 } catch {
   app.locals.sharedStaffPortalMounted = false;
   console.warn('Shared Staff APIs remain disabled because their configuration is invalid.');
 }
 
 // Parse CMS requests with a smaller limit before the global JSON parser.
+app.use("/api/admin/website-contents", (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  return next();
+});
 app.use("/api/admin/website-contents", express.json({ limit: "256kb" }));
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
@@ -163,6 +174,7 @@ app.get("/api/health", async (req, res, next) => {
 // API Routes
 app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth }));
 app.use('/api/admin/booking-pricing', createAdminBookingPricingRouter({ verifiedAdminMiddleware: requireAdminAuth }));
+app.use('/api/admin/website-contents', createAdminWebsiteContentRouter({ requireAdmin: requireAdminAuth }));
 app.use("/api/wallet", createWalletRouter({ processBookingNotification: processVerifiedBookingNotification }));
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/cafe", cafeRoutes);
