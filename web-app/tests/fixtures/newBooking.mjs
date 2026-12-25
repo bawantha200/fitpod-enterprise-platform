@@ -10,7 +10,10 @@ export const state = { posts:0, hold:null, mode:'normal' };
 export async function newBookingFixture(req,res,path) {
   function reply(data,status=200) {
     res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
-    res.end(JSON.stringify({success:status<300,data}));
+    const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Colombo'});
+    const options = path.endsWith('/durations') ? { today, allowed:true, lastDate:null, availabilityIntervalMinutes:15,
+      serverNow:new Date().toISOString(), selectionKey:'fixture', date:new URL(req.url,'http://localhost').searchParams.get('date') || today } : undefined;
+    res.end(JSON.stringify({success:status<300,data,options}));
   }
   if (path === '/api/pods') return reply([{id:podId,name:'FitPod 01',location:'Colombo',isAvailable:true}]);
   if (path === '/api/bookings/durations') return reply(durations);
@@ -27,7 +30,7 @@ export async function newBookingFixture(req,res,path) {
       slots.push({ startTime:new Date(start).toISOString(),endTime:new Date(start+durationMinutes*60000).toISOString(),
         currency:'LKR',price,pricingSegments:[{ruleName:minute>=1020?'Peak':'Off-peak',durationMinutes,amount:price}] });
     }
-    return reply({date,podId,durationId,durationMinutes,timezone:'Asia/Colombo',slots,
+    return reply({selectionKey:"fixture",date,podId,durationId,durationMinutes,timezone:'Asia/Colombo',slots,
       availabilityIntervalMinutes:15,changeoverDurationMinutes:15,operatingHours:[{openTime:'06:00',closeTime:'22:00'}]});
   }
   if(req.headers.authorization!=='Bearer customer-wallet-fixture') return reply(null,401);
@@ -37,7 +40,8 @@ export async function newBookingFixture(req,res,path) {
     let raw='';
     for await (const chunk of req) raw+=chunk;
     const body=JSON.parse(raw);
-    assert.deepEqual(Object.keys(body).sort(),['bookingType','durationId','podId','startTime']);
+    assert.deepEqual(Object.keys(body).sort(),['bookingType','durationId','podId','selectionKey','startTime']);
+    assert.equal(body.selectionKey,'fixture');
     assert.equal(body.bookingType,'SOLO');
     assert.equal(body.podId,podId);
     await wait(250);
@@ -74,8 +78,16 @@ export async function runFlow({ evaluate, send, until, capture, width }) {
   const day = await evaluate('document.querySelector(".phone-calendar button[aria-pressed=false]:not(:disabled)").ariaLabel');
   await click('.phone-calendar button[aria-pressed=false]:not(:disabled)');
   await until(()=>evaluate('location.search.includes("'+day+'")'),'Calendar change');
-  await waitFor(review);
-  await click('.nb-slots button:not(:disabled)');
+  await waitFor('.phone-calendar button[aria-pressed=true][aria-label="'+day+'"]');
+  async function choose() {
+    await waitFor('.nb-slots button:not(:disabled)');
+    assert.equal(await evaluate('document.querySelector(".nb-grid .nb-cta").disabled'), true);
+    await click('.nb-slots button:not(:disabled)');
+    await waitFor('.nb-length button:not(:disabled)');
+    await click('.nb-length button:not(:disabled)');
+    await waitFor(review);
+  }
+  await choose();
   await text('2,175');
   assert.match(await evaluate('document.querySelector(".nb-summary").innerText'), /2,175/);
   if (![390,1440].includes(width)) return;
@@ -87,13 +99,13 @@ export async function runFlow({ evaluate, send, until, capture, width }) {
   await text('No available times');
   state.mode='conflict';
   await click('[aria-label="Refresh availability"]');
-  await waitFor(review);
+  await choose();
   const twice = () => evaluate('document.querySelector(".nb-dialog .nb-cta").click();document.querySelector(".nb-dialog .nb-cta")?.click()');
   await click(review);
   await waitFor('dialog[open]');
   await twice();
   await text('That time is no longer available');
-  await waitFor(review);
+  await choose();
   assert.equal(state.posts,1);
   state.mode='normal';
   await click(review);
@@ -101,9 +113,11 @@ export async function runFlow({ evaluate, send, until, capture, width }) {
   await twice();
   await waitFor('[role=timer]');
   await text('3,350');
-  await text('Online booking payment is currently unavailable.');
-  assert.equal(await evaluate('document.querySelector(".nb-dialog a").pathname'),'/customer/bookings/'+state.hold.id);
-  assert.equal(await evaluate('document.querySelector(".nb-dialog a[href$=payment]")'),null);
+  await text('Continue to payment');
+  const details = '/customer/bookings/' + state.hold.id;
+  assert.equal(await evaluate('document.querySelector(".nb-dialog a[href$=payment]").pathname'), details + '/payment');
+  const detailsLink = '.nb-dialog a[href="' + details + '"]';
+  await waitFor(detailsLink);
   await wait(200);
   await capture('hold');
   assert.equal(state.posts,2);
@@ -111,7 +125,7 @@ export async function runFlow({ evaluate, send, until, capture, width }) {
   await send('Page.reload',{ignoreCache:true});
   await until(async()=> (await evaluate('performance.timeOrigin').catch(()=>0))>start,'refresh');
   await waitFor('[role=timer]');
-  await click('.nb-dialog a');
+  await click(detailsLink);
   await waitFor('.bk-details');
   await evaluate('history.back()');
   await waitFor('[role=timer]');

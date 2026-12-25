@@ -1,5 +1,7 @@
 const groupBookingService = require('../services/groupBookingService');
-const { successResponse } = require('../../../shared/http/apiResponse');
+const { successResponse: respond } = require('../../../shared/http/apiResponse');
+const { customerBooking } = require('../services/customerOptions');
+const successResponse = (res, message, data, status) => respond(res, message, customerBooking(data), status);
 
 const unavailable = () => Object.assign(
   new Error('Group booking is unavailable while split wallet payments are being prepared.'), { statusCode: 503 }

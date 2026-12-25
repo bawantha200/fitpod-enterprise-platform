@@ -16,6 +16,7 @@ let vite;
 let WebsiteContentProvider;
 let apiFactory;
 let pages;
+let cafeRedirectPage;
 
 before(async () => {
   vite = await createServer({
@@ -27,12 +28,9 @@ before(async () => {
   ({ WebsiteContentProvider } = await vite.ssrLoadModule('/src/customer/features/website/viewmodels/WebsiteContentProvider.jsx'));
   ({ createWebsiteContentApi: apiFactory } = await vite.ssrLoadModule('/src/customer/features/website/services/websiteContentApi.js'));
   pages = await Promise.all([
-    'HomePage', 'AboutUsPage', 'OurPodPage', 'ServicesPage',
-    'CafePage', 'FAQPage', 'ContactUsPage',
-  ].map(async (name) => {
-    const feature = name === 'CafePage' ? 'cafe-storefront' : 'website';
-    return (await vite.ssrLoadModule('/src/customer/features/' + feature + '/views/pages/' + name + '.jsx')).default;
-  }));
+    'HomePage', 'AboutUsPage', 'OurPodPage', 'ServicesPage', 'FAQPage', 'ContactUsPage',
+  ].map(async (name) => (await vite.ssrLoadModule(`/src/customer/features/website/views/pages/${name}.jsx`)).default));
+  cafeRedirectPage = (await vite.ssrLoadModule('/src/customer/features/cafe-storefront/views/pages/CafePage.jsx')).default;
 });
 
 after(async () => {
@@ -119,7 +117,6 @@ test('each customer page and shared component renders its own published target',
     ['about', 'hero.eyebrow', 'CMS_ABOUT'],
     ['our-pod', 'hero.eyebrow', 'CMS_POD'],
     ['services', 'hero.eyebrow', 'CMS_SERVICES'],
-    ['cafe', 'hero.eyebrow', 'CMS_CAFE'],
     ['faq', 'hero.eyebrow', 'CMS_FAQ'],
     ['contact', 'hero.eyebrow', 'CMS_CONTACT'],
     ['shared-header', 'bookingCta.label', 'CMS_HEADER'],
@@ -130,18 +127,24 @@ test('each customer page and shared component renders its own published target',
     contents[key].sections[section][field] = value;
   });
 
-  targetFields.slice(0, 7).forEach(([, , marker], index) => {
+  targetFields.slice(0, 6).forEach(([, , marker], index) => {
     assert.match(renderPage(pages[index], contents), new RegExp(marker));
   });
   assert.match(renderPage(pages[0], contents), /CMS_HEADER/);
   assert.match(renderPage(pages[0], contents), /CMS_FOOTER/);
 });
 
+test('legacy /cafe page stays a redirect to the separate Café storefront', () => {
+  const redirect = cafeRedirectPage();
+  assert.equal(redirect.props.to, '/cafe-order');
+  assert.equal(redirect.props.replace, true);
+});
+
 test('missing, malformed, invalid, and unavailable public responses resolve to safe fallbacks', async () => {
   const emptyApi = apiFactory({ get: async () => publishedResponse({}) });
   const emptyContents = await emptyApi.getPublishedContents();
   assert.deepEqual(emptyContents, {});
-  const contactFallback = renderPage(pages[6], emptyContents);
+  const contactFallback = renderPage(pages[5], emptyContents);
   assert.ok(contactFallback.includes('LET’S CONNECT'));
   assert.ok(contactFallback.includes('WE’RE HERE'));
   const aboutFallback = renderPage(pages[1], emptyContents);
@@ -165,7 +168,6 @@ test('customer pages retain existing default copy and fixed routes when no conte
     /ABOUT FITPOD/,
     /THE FITPOD EXPERIENCE/,
     /FITNESS, WITHOUT THE FRICTION/,
-    /THE FITPOD NATURAL NUTRITION CAFE/,
     /A LITTLE MORE CLARITY/,
     /A question about your booking/,
   ];
@@ -179,13 +181,10 @@ test('customer pages retain existing default copy and fixed routes when no conte
   assert.match(home, /YOUR SPACE\./);
   assert.match(home, /href="\/login"/);
   assert.doesNotMatch(home, /href="\/customer\/login"/);
-  const cafe = renderPage(pages[4], {});
-  assert.match(cafe, /Green Energy/);
-  assert.match(cafe, /All Drinks/);
-  const faq = renderPage(pages[5], {});
+  const faq = renderPage(pages[4], {});
   assert.match(faq, /All questions/);
   assert.match(faq, /How does private pod booking work\?/);
-  const contact = renderPage(pages[6], {});
+  const contact = renderPage(pages[5], {});
   assert.match(contact, /<form/);
   assert.match(contact, /Send Message/);
 });

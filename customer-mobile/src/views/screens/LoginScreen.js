@@ -125,7 +125,6 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
     if (loginInProgress.current) return;
     const revision = reserveAuthSessionRevision();
     const isCurrent = () => mounted.current && isAuthSessionRevisionCurrent(revision);
-    const label = provider === 'google' ? 'Google' : 'Facebook';
     loginInProgress.current = true;
     setActiveProvider(provider);
 
@@ -133,22 +132,14 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
       const result = await (isolatedAuth || nativeCustomerAuth()).signIn(provider, isCurrent);
       if (!isCurrent()) return;
       if (result.status === 'cancelled') {
-        showMessage(`${label} Sign-In Cancelled`, 'You can try again whenever you are ready.');
+        showMessage('Google Sign-In Cancelled', 'You can try again whenever you are ready.');
         return;
       }
 
       await establishSession(result.token, result.user, true, revision);
     } catch (error) {
       if (!isCurrent()) return;
-      const [title, message] = directSocialFeedback(provider, error);
-      if (provider === 'facebook' && error?.code === 'PROVIDER_PROFILE_INCOMPLETE' && Platform.OS === 'android') {
-        Alert.alert(title, message, [
-          { text: 'Back to Sign In', style: 'cancel' },
-          { text: 'Create FitPod Account', onPress: () => { if (isCurrent()) navigation.navigate('Registration'); } },
-        ]);
-      } else {
-        showMessage(title, message);
-      }
+      showMessage(...directSocialFeedback(error));
     } finally {
       loginInProgress.current = false;
       if (mounted.current) setActiveProvider(null);
@@ -322,7 +313,7 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
             <View className="flex-1 h-px bg-[#303030]" />
           </View>
 
-          {/* Social Buttons */}
+          {/* Google sign-in */}
           <View className="gap-[14px]">
             <TouchableOpacity
               className={`h-14 rounded-[14px] border border-[#303030] bg-[#171717] flex-row items-center justify-center ${activeProvider === 'google' ? 'opacity-60' : ''}`}
@@ -340,21 +331,6 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              className="h-14 rounded-[14px] border border-[#303030] bg-[#171717] flex-row items-center justify-center"
-              onPress={() => handleSocialLogin('facebook')}
-              disabled={isBusy}
-              activeOpacity={0.7}
-            >
-              {activeProvider === 'facebook' ? (
-                <ActivityIndicator color="#C6FF4A" style={{ marginRight: 10 }} />
-              ) : (
-                <Text className="text-white text-[22px] font-bold mr-[13px]">f</Text>
-              )}
-              <Text className="text-white text-sm font-semibold">
-                {activeProvider === 'facebook' ? 'Connecting to Facebook...' : 'Continue with Facebook'}
-              </Text>
-            </TouchableOpacity>
           </View>
 
           {/* Sign Up */}

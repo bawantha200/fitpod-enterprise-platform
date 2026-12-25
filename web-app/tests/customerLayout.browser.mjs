@@ -30,11 +30,14 @@ const directory = join(output, target + '-' + profileName + '-' + width);
 const temp = await mkdtemp(join(tmpdir(), 'fitpod-render-'));
 await mkdir(directory, { recursive: true });
 let apiCalls = [];
+let datedApi;
+const cleanupDated = [];
 function fixtures(server) {
   server.middlewares.use(async (req, res, next) => {
     const path = req.url.split('?')[0];
     if (!path.startsWith('/api/')) return next();
     apiCalls.push(path);
+    if (datedApi) return datedApi(req,res,path);
     if (slow) await wait(path === '/api/pods' ? 950 : 650);
     if (only === 'group') return groupFixture(req,res,path);
     if (only === 'success' && (path.startsWith('/api/bookings/') && path !== '/api/bookings/durations' || path.startsWith('/api/group-bookings/'))) {
@@ -249,6 +252,10 @@ try {
       await next('wallet','header a[href="/wallet"]');
     });
   }
+  if (only === 'dated') {
+    const { datedFixture } = await import('./fixtures/datedBooking.mjs');
+    await datedFixture({ origin,send,evaluate,until,directory,after:fn=>cleanupDated.push(fn),install:api=>{datedApi=api;} });
+  }
   for (const [name, route] of Object.entries(routes)) {
     if (only && !['refresh','rotate',name].includes(only)) continue;
     await send('Page.navigate',{url:'about:blank'});
@@ -271,6 +278,31 @@ try {
           await size(width,height);
         });
       }
+    } else if (name === 'wallet' && only === 'wallet' && profileName !== 'offline') {
+      await measure(name, () => send('Page.navigate',{url:origin+route}));
+      const click = async label => {
+        await evaluate(`[...document.querySelectorAll('.portal-wallet button')]
+          .find(button => button.textContent.trim() === '${label}')?.click() ?? null`);
+      };
+      await until(() => evaluate("!!document.querySelector('.portal-wallet article')"), 'Wallet activity');
+      for (const path of ['/api/wallet','/api/wallet/transactions']) {
+        if (apiCalls.filter(call => call === path).length !== 1) throw Error('Unexpected Wallet request count');
+      }
+      await click('Transaction history');
+      await until(() => evaluate("document.body.innerText.includes('latest 100 transactions')"), 'History limit');
+      await evaluate("document.querySelector('.portal-wallet article button').click()");
+      await until(() => evaluate("!!document.querySelector('.portal-wallet article dl')"), 'Transaction details');
+      if (await evaluate('document.documentElement.scrollWidth > innerWidth')) throw Error('Wallet history overflow');
+      const shot = await send('Page.captureScreenshot',{format:'jpeg',quality:88,captureBeyondViewport:true});
+      await writeFile(join(directory,'wallet-history.jpg'),Buffer.from(shot.data,'base64'));
+      await evaluate(`(() => {
+        const select = document.querySelector('.portal-wallet select');
+        select.value = 'debit';
+        select.dispatchEvent(new Event('change', { bubbles:true }));
+      })()`);
+      await until(() => evaluate("document.body.innerText.includes('No matching transactions')"), 'Debit filter');
+      await click('Clear filters');
+      await until(() => evaluate("!!document.querySelector('.portal-wallet article')"), 'Filter reset');
     } else if (name === 'group') {
       await measure(name, () => send('Page.navigate',{url:origin+route}));
       await testGroups({width,send,until,evaluate,origin,directory,slow,size,apiCalls});
@@ -298,5 +330,6 @@ try {
   ws?.close();
   browser.kill();
   await app.close();
+  for (const cleanup of cleanupDated) await cleanup();
   await rm(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200});
 }

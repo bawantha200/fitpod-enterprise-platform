@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown } from 'lucide-react';
-import { formatDate, formatSessionTimes, formatTime } from '../../models/bookingDates.js';
+import { formatDate, formatSessionTimes } from '../../models/bookingDates.js';
 import {
   bookingStatuses, bookingTypes, formatMoney, lookup, paymentStatuses, statusDisplay,
 } from '../../models/bookingModel.js';
@@ -9,16 +9,15 @@ import BookingNotice from './BookingNotice';
 
 const columns = [
   ['Booking ID / Customer'],
-  ['Booked On', 'createdAt'],
   ['Session Date / Time', 'sessionStart'],
   ['Booking Type / Participants'],
   ['Total Amount (LKR)', 'totalAmount'],
   ['Booking Status'],
   ['Payment Status'],
-  ['Action'],
+  ['Details'],
 ];
 
-const cellClass = 'px-3 py-3 align-middle';
+const cellClass = 'px-3 py-2 align-middle';
 const buttonClass = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-adm-line bg-adm-chip px-2.5 text-xs font-semibold hover:border-adm-lime focus-visible:outline-2 focus-visible:outline-adm-lime disabled:opacity-45 disabled:hover:border-adm-line sm:min-h-9 sm:min-w-0';
 
 function SortHeader({ column: [label, field], sort, onSort }) {
@@ -44,15 +43,15 @@ function ReservationRow({ booking, selected, onSelect }) {
   const status = statusDisplay(bookingStatuses, booking.status);
   const payment = statusDisplay(paymentStatuses, booking.paymentStatus);
   return (
-    <tr className={selected ? 'border-b border-adm-line bg-adm-lime/10' : 'border-b border-adm-line hover:bg-white/3'}>
+    <tr onClick={event => {
+      const action = event.currentTarget.querySelector('button');
+      action.focus({ preventScroll: true });
+      onSelect(booking.id);
+    }} className={'cursor-pointer border-b border-adm-line ' + (selected ? 'bg-adm-lime/10' : 'hover:bg-white/3')}>
       <th scope="row" className={cellClass + ' font-normal ' + (selected ? 'border-l-2 border-adm-lime' : 'border-l-2 border-transparent')}>
-        <span className="block font-semibold text-white">{booking.id}</span>
+        <span className="block font-mono text-xs font-semibold text-white" title={booking.id}>{booking.id.slice(0, 8)}…</span>
         <span className="block text-xs text-adm-muted">{booking.customerName || 'Unavailable'}</span>
       </th>
-      <td className={cellClass + ' whitespace-nowrap'}>
-        <span className="block">{formatDate(booking.createdAt)}</span>
-        <span className="text-xs tabular-nums text-adm-muted">{formatTime(booking.createdAt, true)}</span>
-      </td>
       <td className={cellClass + ' whitespace-nowrap'}>
         <span className="block">{formatDate(booking.sessionStart)}</span>
         <span className="text-xs tabular-nums text-adm-muted">{formatSessionTimes(booking.sessionStart, booking.sessionEnd)}</span>
@@ -73,7 +72,7 @@ function ReservationRow({ booking, selected, onSelect }) {
           aria-controls="booking-details"
           aria-haspopup="dialog"
           aria-pressed={selected}
-          onClick={() => onSelect(booking.id)}
+          onClick={event => { event.stopPropagation(); onSelect(booking.id); }}
           className="min-h-11 whitespace-nowrap rounded px-1 font-semibold text-adm-lime hover:underline focus-visible:outline-2 focus-visible:outline-adm-lime sm:min-h-9"
         >
           View Details
@@ -92,11 +91,20 @@ function BookingReservations({
     <section aria-labelledby="reservations-title" className="min-w-0 rounded-xl border border-adm-line bg-adm-card">
       <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5">
         <h3 id="reservations-title" className="font-semibold">Reservations</h3>
-        {resource.status === 'ready' && <p role="status" className="text-xs text-adm-muted">{filteredCount} matching{total == null ? '' : ` · ${total} total`}</p>}
+        <div className="flex flex-wrap items-center gap-3">
+          {resource.status === 'ready' && <p role="status" className="text-xs text-adm-muted">{filteredCount} matching{total == null ? '' : ` · ${total} total`}</p>}
+          <button type="button" onClick={() => onSort('createdAt')} className={buttonClass}
+            aria-label={sort.field === 'createdAt' && sort.direction === 'desc' ? 'Sort by Booked On, oldest first' : 'Sort by Booked On, newest first'}>
+            Booked On {sort.field !== 'createdAt' ? <ArrowUpDown aria-hidden="true" size={13} />
+              : sort.direction === 'asc' ? <ArrowUp aria-hidden="true" size={13} className="text-adm-lime" />
+                : <ArrowDown aria-hidden="true" size={13} className="text-adm-lime" />}
+          </button>
+        </div>
       </header>
       {records.length ? (
-        <div role="region" aria-label="Scrollable reservations table" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-adm-lime">
-          <table className="w-full min-w-[980px] text-left text-sm">
+        <div role="region" aria-label="Scrollable reservations table" tabIndex={0} style={{ overflowX: 'auto' }}
+          className="portal-scrollbar focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-adm-lime">
+          <table className="w-full min-w-[750px] text-left text-sm">
             <thead className="bg-adm-chip text-xs text-adm-muted">
               <tr>{columns.map((column) => <SortHeader key={column[0]} column={column} sort={sort} onSort={onSort} />)}</tr>
             </thead>

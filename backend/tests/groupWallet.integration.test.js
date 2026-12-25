@@ -3,13 +3,13 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const { connectTestDatabase } = require('./testDatabaseSafety');
+const { openSandbox } = require('./legacyBookingSandbox');
 const { debitGroupBookingWallets } = require('../src/modules/payments/repositories/walletRepository');
 const { stageGroupWorkflow, recoverGroupDeadlines, settleGroupWorkflow } = require('../src/modules/booking/repositories/groupWalletWorkflowRepository');
 
 test('PostgreSQL group wallet atomicity and concurrent spending', async (t) => {
-  const { pool } = await connectTestDatabase();
-  const schema = `group_wallet_test_${randomUUID().replaceAll('-', '')}`;
+  const pool = await openSandbox('group_wallet_test_');
+  const { schema } = pool;
   const admin = await pool.connect();
   const customers = [randomUUID(), randomUUID()].sort();
   const createBatch = (amountCents = 6000) => ({
@@ -17,8 +17,6 @@ test('PostgreSQL group wallet atomicity and concurrent spending', async (t) => {
     charges: customers.map((customerId) => ({ customerId, amountCents, authorizedCents: amountCents })),
   });
   try {
-    await admin.query(`CREATE SCHEMA ${schema}`);
-    await admin.query(`SET search_path TO ${schema}`);
     // Isolated fixtures mirror the accounting columns and constraints used by the debit operation.
     await admin.query(`
       CREATE TABLE bookings (id uuid PRIMARY KEY, status text NOT NULL CHECK (status IN ('PENDING','CONFIRMED')));
@@ -37,7 +35,6 @@ test('PostgreSQL group wallet atomicity and concurrent spending', async (t) => {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        await client.query(`SET LOCAL search_path TO ${schema}`);
         const payments = await debitGroupBookingWallets(client, batch);
         await client.query('UPDATE bookings SET status = $2 WHERE id = $1', [batch.bookingId, options.invalidConfirmation ? 'INVALID' : 'CONFIRMED']);
         await client.query('COMMIT');
@@ -48,7 +45,7 @@ test('PostgreSQL group wallet atomicity and concurrent spending', async (t) => {
       } finally { client.release(); }
     };
     const fixture = async (...batches) => {
-      await admin.query('TRUNCATE bookings, payments, wallet_transactions');
+      await admin.query(`TRUNCATE ${schema}.bookings, ${schema}.payments, ${schema}.wallet_transactions`);
       await admin.query('UPDATE wallets SET balance = 100');
       for (const batch of batches) await admin.query("INSERT INTO bookings VALUES ($1, 'PENDING')", [batch.bookingId]);
     };
@@ -150,19 +147,7 @@ test('PostgreSQL group wallet atomicity and concurrent spending', async (t) => {
       await admin.query('INSERT INTO customer_profiles VALUES ($1, $2), ($3, $4), ($5, $6)', [customers[0], userIds[0], customers[1], userIds[1], unanswered, userIds[2]]);
       await admin.query("INSERT INTO users (id, name, user_type) VALUES ($1, 'Organizer', 'CUSTOMER'), ($2, 'Friend', 'CUSTOMER'), ($3, 'Unanswered', 'CUSTOMER')", userIds);
       await admin.query("INSERT INTO customer_friend_requests VALUES ($1, $2, 'ACCEPTED'), ($1, $3, 'ACCEPTED')", userIds);
-      const stagedExecutor = {
-        async connect() {
-          const client = await pool.connect();
-          try { await client.query(`SET search_path TO ${schema}`); }
-          catch (error) { client.release(error); throw error; }
-          return client;
-        },
-        async query(...args) {
-          const client = await this.connect();
-          try { return await client.query(...args); }
-          finally { client.release(); }
-        },
-      };
+      const stagedExecutor = pool;
       await admin.query('BEGIN');
       try {
         const { rows: [booking] } = await admin.query(
@@ -203,7 +188,7 @@ test('PostgreSQL group wallet atomicity and concurrent spending', async (t) => {
         { bookingId: batch.bookingId, alreadySettled: true });
     });
   } finally {
-    try { await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`); }
-    finally { admin.release(); await pool.end(); }
+    admin.release();
+    await pool.end();
   }
 });

@@ -10,7 +10,7 @@ const REPORT_CTES = `
            CASE o.order_type WHEN 'PRE_ORDER' THEN 'mobile' WHEN 'WALK_IN' THEN 'walk_in' END AS order_type,
            lower(o.status) AS status,
            COALESCE(o.guest_name, u.name, 'Customer') AS customer_name,
-           COALESCE(oi.item_name, i.name) AS item_name,
+           COALESCE(oi.item_name, i.name, 'Unavailable item') AS item_name,
            COALESCE(oi.category_id, i.category_id) AS category_id,
            COALESCE(c.name, 'Other') AS category_name,
            oi.quantity::integer AS quantity,
@@ -24,8 +24,7 @@ const REPORT_CTES = `
      WHERE o.created_at >= $1::timestamptz
        AND o.created_at < $2::timestamptz
        AND ($3::uuid IS NULL OR COALESCE(oi.category_id, i.category_id) = $3::uuid)
-       AND ($4::text IS NULL OR o.order_type = CASE $4::text
-         WHEN 'mobile' THEN 'PRE_ORDER' WHEN 'walk_in' THEN 'WALK_IN' END)
+       AND ($4::text IS NULL OR o.order_type = $4::text)
   ), report_orders AS (
     SELECT id, order_number, created_at, local_bucket, local_hour, order_type, status, customer_name,
            SUM(quantity * unit_price)::numeric AS amount,
@@ -104,7 +103,9 @@ const ORDER_ROWS_SQL = `${REPORT_CTES}
    ORDER BY created_at DESC, order_number DESC`;
 
 async function getReport({ from, to, categoryId = null, orderType = null, granularity, timeZone }) {
-  const values = [from, to, categoryId, orderType, granularity, timeZone];
+  const databaseOrderType = orderType === 'mobile' ? 'PRE_ORDER'
+    : orderType === 'walk_in' ? 'WALK_IN' : null;
+  const values = [from, to, categoryId, databaseOrderType, granularity, timeZone];
   const queryReport = (sql) => pool.query(sql, values);
   const [summary, trend, hours, categories, topItems, sources, orders] = await Promise.all([
     queryReport(SUMMARY_SQL), queryReport(TREND_SQL), queryReport(HOUR_SQL),

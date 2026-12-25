@@ -5,6 +5,7 @@ const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit"); 
 const pool = require("./shared/db/db");
+const { getPublisherPool } = require("./shared/db/bookingPools");
 const { createCorsOptions } = require('./config/corsOptions');
 const { createStaffAuthorizationConfig } = require('./modules/staff/index');
 const { createAdminPersistentSessions, adminSessionCors } = require('./modules/staff/index');
@@ -17,7 +18,7 @@ const { requireAdminAuth } = require('./modules/staff/index');
 const { createDirectSocialComposition } = require("./modules/customer-identity/index");
 const { createWalletRouter } = require("./modules/payments/index");
 const { processVerifiedBookingNotification } = require("./modules/booking");
-const { bookingRouter: bookingRoutes, createAdminBookingPricingRouter } = require("./modules/booking/index");
+const { bookingRouter: bookingRoutes, createAdminBookingPricingRouter, createAdminBookingRulesRouter } = require("./modules/booking/index");
 const { cafeRouter: cafeRoutes } = require("./modules/cafe/index");
 const cafeOrderOperations = {
   controller: require("./modules/cafe/controllers/cafeOrderController"),
@@ -62,14 +63,9 @@ const corsOptions = adminSessionCors(app.locals.adminPersistentSessions, createC
 app.use(cors(corsOptions));
 app.options(/.*/, cors(corsOptions));
 
-const directSocialPath = /^\/api\/auth\/(?:google(?:\/nonce|\/link)?|facebook(?:\/link)?)\/?$/i;
-app.post(/^\/api\/auth\/facebook(?:\/link)?\/?$/i, (req, res, next) => {
-  const secure = req.socket.encrypted === true || (req.secure && req.get("X-Forwarded-Proto") === "https");
-  if (process.env.DIRECT_SOCIAL_AUTH_ENABLED !== "true" || secure) return next();
-  return res.set("Cache-Control", "no-store").status(403).json({
-    success: false, message: "Facebook authentication requires HTTPS.", data: { code: "FACEBOOK_HTTPS_REQUIRED" },
-  });
-});
+const directSocial = createDirectSocialComposition(pool);
+
+const directSocialPath = /^\/api\/auth\/google(?:\/nonce|\/link|\/web(?:\/nonce)?)?\/?$/i;
 const directSocialLimiter = rateLimit({
   windowMs: 60_000,
   max: 10,
@@ -121,11 +117,18 @@ const generalLimiter = rateLimit({
 // Staff login has a dedicated limiter and parser. Protected staff routes use the general limiter.
 app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adminPersistentSessions));
 try {
-  app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, { cafeOrderOperations }) === true;
+  app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, {
+    cafeOrderOperations,
+    readSamples: (page, permissions) => sampleInventory(pool, page, permissions),
+  }) === true;
 } catch {
   app.locals.sharedStaffPortalMounted = false;
   console.warn('Shared Staff APIs remain disabled because their configuration is invalid.');
 }
+
+// Apply the booking settings payload limit before the global parser.
+app.use('/api/admin/booking-rules', logRequest, generalLimiter,
+  createAdminBookingRulesRouter({ requireAdminAuth, pool, publisher: getPublisherPool() }));
 
 // Parse CMS requests with a smaller limit before the global JSON parser.
 app.use("/api/admin/website-contents", (req, res, next) => {
@@ -189,7 +192,7 @@ app.use("/api/friends", friendRoutes);
 
 app.use("/api/group-bookings", groupBookingRoutes);
 app.use("/api/pods", podRoutes);
-app.use("/api/auth", authLimiter, createAuthRouter(createDirectSocialComposition(pool)));
+app.use("/api/auth", authLimiter, createAuthRouter(directSocial));
 app.use("/api/website-contents", publicWebsiteContentRoutes);
 
 app.use("/api/banners", bannerRoutes);

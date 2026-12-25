@@ -4,31 +4,55 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createRoutesFromElements, matchRoutes, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { createServer } from 'vite';
-import { addToLines, changeLineQuantity } from '../src/customer/features/cafe-storefront/models/cafeCart.js';
+import {
+  addToLines,
+  calculateCartTotal,
+  changeLineQuantity,
+  countCartItems,
+  removeLine,
+} from '../src/customer/features/cafe-storefront/models/cafeCart.js';
 import { MAX_QUANTITY_PER_ITEM } from '../src/shared/models/cafeOrderLimits.js';
 import { staffFeatures } from '../src/staff/staffMenu.js';
 
-test('cart quantities stay within the order limit and reaching zero removes the line', () => {
-  const item = { id: 'smoothie', isAvailable: true, price: 650 };
+test('cart lines add items, change quantities, and remove a line at zero', () => {
+  const item = { id: 'smoothie-uuid', name: 'Smoothie', isAvailable: true, price: 650, categoryId: 'drinks-uuid' };
   const empty = [];
-  const full = addToLines(empty, item, MAX_QUANTITY_PER_ITEM + 1);
+  const added = addToLines(empty, item);
   assert.deepEqual(empty, []);
-  const line = { menuItemId: item.id, name: item.name, unitPrice: item.price, categoryId: undefined,
-    emoji: null, imageUrl: null, description: '', sizeMl: undefined };
-  assert.deepEqual(full, [{ ...line, quantity: MAX_QUANTITY_PER_ITEM }]);
-  assert.equal(changeLineQuantity(full, item.id, 1), full);
-  const reduced = changeLineQuantity(full, item.id, -1);
-  assert.deepEqual(reduced, [{ ...line, quantity: MAX_QUANTITY_PER_ITEM - 1 }]);
-  assert.deepEqual(changeLineQuantity(reduced, item.id, -MAX_QUANTITY_PER_ITEM), []);
+  assert.deepEqual(added, [{
+    menuItemId: 'smoothie-uuid', name: 'Smoothie', unitPrice: 650, categoryId: 'drinks-uuid',
+    emoji: null, imageUrl: null, description: '', sizeMl: undefined, quantity: 1,
+  }]);
+  assert.deepEqual(addToLines(added, item, 2).map(({ menuItemId, quantity }) => ({ menuItemId, quantity })), [
+    { menuItemId: 'smoothie-uuid', quantity: 3 },
+  ]);
+  const reduced = changeLineQuantity(added, 'smoothie-uuid', 2);
+  assert.equal(reduced[0].quantity, 3);
+  assert.deepEqual(changeLineQuantity(reduced, 'smoothie-uuid', -3), []);
+  assert.equal(changeLineQuantity(reduced, 'missing-uuid', 1), reduced);
 });
 
-test('cart blocks unavailable items and invalid quantities', () => {
+test('cart additions reject unavailable and invalid quantities and clamp to the order limit', () => {
+  const item = { id: 'tea-uuid', name: 'Tea', isAvailable: true, price: 350 };
   const empty = [];
-  const unavailable = { id: 'iced-tea', isAvailable: false, price: 500 };
-  assert.equal(addToLines(empty, unavailable, 1), empty);
-  assert.equal(addToLines(empty, { ...unavailable, isAvailable: true }, 1.5), empty);
-  const existing = [{ menuItemId: unavailable.id, quantity: 1 }];
-  assert.deepEqual(changeLineQuantity(existing, unavailable.id, -1), []);
+  assert.equal(addToLines(empty, { ...item, isAvailable: false }), empty);
+  assert.equal(addToLines(empty, item, 0), empty);
+  assert.equal(addToLines(empty, item, 1.5), empty);
+  assert.equal(addToLines(empty, item, MAX_QUANTITY_PER_ITEM + 1)[0].quantity, MAX_QUANTITY_PER_ITEM);
+  const one = addToLines(empty, item);
+  assert.equal(changeLineQuantity(one, 'tea-uuid', 1.5), one);
+  assert.equal(changeLineQuantity(one, 'tea-uuid', -1)[0], undefined);
+});
+
+test('cart removal, totals, and item counts handle populated and empty carts', () => {
+  const lines = addToLines(addToLines([], { id: 'tea-uuid', name: 'Tea', isAvailable: true, price: 350 }, 2),
+    { id: 'coffee-uuid', name: 'Coffee', isAvailable: true, price: 500 });
+  assert.equal(calculateCartTotal(lines), 1200);
+  assert.equal(countCartItems(lines), 3);
+  assert.equal(calculateCartTotal([]), 0);
+  assert.equal(countCartItems([]), 0);
+  assert.deepEqual(removeLine(lines, 'tea-uuid').map((line) => line.menuItemId), ['coffee-uuid']);
+  assert.equal(removeLine(lines, 'missing-uuid'), lines);
 });
 
 test('the real route table preserves wallet precedence and separates Staff, Admin and Inventory boundaries', async (t) => {
@@ -54,7 +78,7 @@ test('the real route table preserves wallet precedence and separates Staff, Admi
   assert.deepEqual(elements('/staff/login'), ['StaffSessionProvider', 'StaffLoginPage']);
   const headings = [
     'Café Overview', 'Menu &amp; Availability', 'Live Orders', 'Point of Sale (POS)', 'Order History', 'Café Reports',
-    'Know what&#x27;s on the shelf.', 'Raw materials', 'Recipes', 'Purchases', 'Stock &amp; movements', 'Wastage', 'Alerts &amp; expiry', 'Inventory Reports',
+    'Inventory overview', 'Raw materials', 'Recipes', 'Purchases', 'Stock &amp; movements', 'Wastage', 'Stock alerts', 'Inventory Reports',
   ];
   const sessionProvider = matchRoutes(routes, '/staff/login')[0].route.element;
   for (const feature of staffFeatures) {

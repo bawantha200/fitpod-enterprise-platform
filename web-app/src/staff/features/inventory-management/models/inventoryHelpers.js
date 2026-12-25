@@ -56,15 +56,28 @@ export const recipeCost = (ingredients = [], materials) =>
 
 export const sum = (arr, fn = (x) => x) => arr.reduce((s, x) => s + fn(x), 0);
 
-export function downloadCSV(filename, columns, rows) {
-  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+export function reportCSV(columns, rows) {
+  const esc = (v) => {
+    const text = String(v ?? '');
+    const guard = typeof v === 'string' && /^\s*[=+@-]/.test(text) ? "'" : '';
+    return `"${guard}${text.replace(/"/g, '""')}"`;
+  };
   const lines = [columns.map((c) => esc(c.header)).join(',')];
   rows.forEach((r) => lines.push(columns.map((c) => esc(r[c.key])).join(',')));
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  return lines.join('\r\n');
+}
+
+export function downloadCSV(filename, columns, rows) {
+  const blob = new Blob(['\uFEFF', reportCSV(columns, rows)], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  document.body.appendChild(a);
+  try {
+    a.click();
+  } finally {
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
 }

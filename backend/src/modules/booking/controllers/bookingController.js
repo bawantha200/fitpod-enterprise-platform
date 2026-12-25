@@ -3,11 +3,17 @@ const { cancelPaidBooking } = require('../services/paidBookingCancellationServic
 const pool = require('../../../shared/db/db');
 const bookingRepository = require('../repositories/bookingRepository');
 const payhere = require('../../payments/index');
-const { successResponse } = require('../../../shared/http/apiResponse');
+const { successResponse: respond } = require('../../../shared/http/apiResponse');
+const { customerBooking } = require('../services/customerOptions');
+const successResponse = (res, message, data, status) => respond(res, message, customerBooking(data), status);
 
 const getBookingDurations = async (req, res, next) => {
   try {
-    const durations = await bookingService.getBookingDurations();
+    if (req.query?.includeOptions === '1') {
+      const result = await bookingService.getCustomerOptions({ date: req.query.date });
+      return res.status(200).json({ success:true, message:'Booking durations retrieved successfully.', ...result });
+    }
+    const durations = await bookingService.getBookingDurations({ date: req.query?.date });
 
     return successResponse(
       res,
@@ -57,6 +63,7 @@ const createBooking = async (req, res, next) => {
 
     const result = await bookingService.createBooking({
       userId,
+      selectionKey: req.body.selectionKey,
       bookingType,
       startTime,
       podId,
@@ -132,6 +139,7 @@ const createPayherePayment = async (req, res, next) => {
     const userResult = await pool.query(`SELECT u.name, u.email, cp.phone FROM users u LEFT JOIN customer_profiles cp ON cp.user_id=u.id WHERE u.id=$1 AND u.deleted_at IS NULL`, [userId]);
     const user = userResult.rows[0];
     if (!user) { const error = new Error('User not found.'); error.statusCode = 404; throw error; }
+    requireCanonicalPaymentEmail(user.email);
     const orderId = payhere.generateOrderId('BK');
     const payment = await bookingRepository.createPayhereBookingPayment({ bookingId, userId, orderId });
     const [firstName, ...rest] = (user.name || '').trim().split(' ');

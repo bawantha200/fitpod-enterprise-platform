@@ -1,11 +1,14 @@
+const { coordinateRecovery } = require('./bookingReadiness');
 const crypto = require('crypto');
-const pool = require('../../../shared/db/db');
+const pool = require('../../../shared/db/bookingPools').getBookingPool();
 const { hashPasscode, encryptPasscode } = require('../access/passcodeCrypto');
+const requireCanonicalPaymentEmail = require('../../payments/services/requireCanonicalPaymentEmail');
 
 const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await coordinateRecovery(client);
     const bookingResult = await client.query(
       `SELECT b.id, b.customer_id, b.total_amount, b.payment_status,
               b.status AS booking_status, b.hold_expires_at,
@@ -16,11 +19,12 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
          JOIN customer_profiles cp ON cp.id = b.customer_id
          JOIN users u ON u.id = cp.user_id
         WHERE b.id = $1 AND cp.user_id = $2 AND b.deleted_at IS NULL
-        FOR UPDATE OF b`,
+        FOR UPDATE OF b FOR SHARE OF u`,
       [bookingId, userId]
     );
     const booking = bookingResult.rows[0];
     if (!booking) throw Object.assign(new Error('Booking not found.'), { statusCode: 404 });
+    requireCanonicalPaymentEmail(booking.email);
     if (booking.booking_type === 'SHARED') {
       throw Object.assign(new Error('Group bookings do not support PayHere checkout.'), { statusCode: 409 });
     }
@@ -93,6 +97,8 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await coordinateRecovery(client);
+    // The inner row lock runs before the outer payment lock.
     const result = await client.query(
       `SELECT p.id AS payment_id, p.booking_id, p.amount, p.status AS payment_status,
               b.status AS booking_status, b.payment_status AS booking_payment_status,
@@ -107,10 +113,13 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
               b.start_time, b.end_time, b.hold_expires_at,
               (b.hold_expires_at IS NOT NULL AND b.hold_expires_at <= clock_timestamp()) AS hold_expired
          FROM payments p
-         JOIN bookings b ON b.id = p.booking_id
+         JOIN (SELECT target.* FROM bookings target
+               JOIN payments lookup ON lookup.booking_id=target.id
+               WHERE lookup.merchant_order_id=$1 AND lookup.payment_type='BOOKING'
+                AND lookup.payment_gateway='PAYHERE' FOR UPDATE OF target) b ON b.id=p.booking_id
         WHERE p.merchant_order_id = $1 AND p.payment_type = 'BOOKING'
           AND p.payment_gateway = 'PAYHERE'
-        FOR UPDATE OF p, b`,
+        FOR UPDATE OF p`,
       [orderId]
     );
     const payment = result.rows[0];

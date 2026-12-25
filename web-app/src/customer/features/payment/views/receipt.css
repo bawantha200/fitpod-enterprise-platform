@@ -1,0 +1,78 @@
+.payment-receipt {
+  max-width: 800px;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.payment-receipt .pr-back, .payment-receipt button, .pr-paid {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+.payment-receipt .pr-back { min-height: 44px; color: #bbb; font-size: 14px }
+.payment-receipt header, .pr-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.payment-receipt header { margin: 12px 0 24px; min-height: 76px }
+.pr-brand { color: var(--lime); font-size: 16px; font-weight: 850; letter-spacing: -.04em }
+.payment-receipt h1 { font-size: clamp(28px, 4vw, 40px); font-weight: 800; letter-spacing: -.045em; line-height: 1.2 }
+.payment-receipt button {
+  background: var(--lime);
+  color: #090909;
+  font-weight: 750;
+  font-size: 14px;
+  min-height: 46px;
+  padding: 12px 18px;
+  border-radius: 14px;
+}
+.pr-state, .pr-document {
+  border: 1px solid #303030;
+  border-radius: 26px;
+  background: #101110;
+  overflow: hidden;
+}
+.pr-state { min-height: 300px; padding: 40px 24px; text-align: center }
+.pr-state svg { margin: 0 auto 16px; color: var(--lime) }
+.pr-state p { margin: 12px auto 20px; max-width: 44ch; color: #bbb }
+.pr-summary { background: #1b2110; padding: 30px 32px; font-size: 14px }
+.pr-summary strong { display: block; font-size: clamp(25px, 4vw, 38px); letter-spacing: -.04em; line-height: 1.3 }
+.pr-summary small { font-size: 13px; letter-spacing: .05em }
+.pr-paid { color: var(--lime); font-weight: 750 }
+.pr-document section { padding: 24px 32px; border-bottom: 1px dashed #3c3c3c }
+.payment-receipt h2 { font-size: 18px; font-weight: 750; letter-spacing: -.02em }
+.pr-document dl { margin-top: 14px; display: grid; gap: 13px }
+.pr-document dl div { display: grid; grid-template-columns: 32% 1fr; gap: 10px; font-size: 14px }
+.pr-document dt, .pr-document footer, .pr-document p { color: #b0b4b1 }
+.pr-document dd { text-align: right; font-weight: 600 }
+.pr-document footer { padding: 18px 32px; font-size: 12px }
+.pr-cancelled h2 { color: #ffdb9f }
+.pr-phone { display: flex; flex-direction: column; align-items: stretch }
+.pr-phone .pr-back { align-self: flex-start }
+.pr-phone header { display: contents }
+.pr-phone .pr-brand { display: none }
+.pr-phone h1 { margin: 8px 0 18px }
+.pr-phone .pr-print { order: 1; margin-top: 18px; min-height: 52px }
+.pr-phone .pr-summary, .pr-phone .pr-document section, .pr-phone .pr-document footer { padding: 18px }
+.pr-phone .pr-document dl div { grid-template-columns: 1fr; gap: 3px }
+.pr-phone .pr-document dt { font-size: 12px }
+.pr-phone .pr-document dd { text-align: left }
+@media print {
+  body:has(.payment-receipt) :is(.cp-bar, .phone-header, nav, .pr-back, .pr-print, .pr-state, dialog) { display: none !important }
+  body:has(.payment-receipt), body:has(.payment-receipt) :is(.customer-shell, .cp-body, .cp-content, .payment-receipt) {
+    margin: 0 !important; padding: 0 !important; min-height: 0; max-width: none; width: auto; background: white !important;
+  }
+  .payment-receipt, .payment-receipt * { color: black !important; background: white !important; border-color: #aaa !important }
+  .payment-receipt .pr-brand { display: block }
+  .payment-receipt header { min-height: 0; margin: 0 0 12px }
+  .payment-receipt .pr-document section, .payment-receipt .pr-summary, .payment-receipt .pr-document footer {
+    padding: 12px 18px; break-inside: avoid;
+  }
+  .payment-receipt .pr-document dl { gap: 6px }
+  .payment-receipt .pr-document dl div { grid-template-columns: 32% 1fr }
+  .payment-receipt .pr-document dd { text-align: right }
+}

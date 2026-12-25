@@ -238,7 +238,7 @@ const timeKey = (times) => times.map((time) => time.getTime()).join(',');
 
 export default function StealthTimePicker({
   startOptions, endOptions, selectedStart, selectedEnd, onSelectStart, onSelectEnd,
-  onBusyChange, loading, disabled, active, availabilityError, unavailableMessage,
+  onBusyChange, loading, disabled, active, availabilityError, unavailableMessage, retry,
 }) {
   const initialReduced = useReducedMotion();
   const [reduced, setReduced] = useState(initialReduced);
@@ -294,6 +294,9 @@ export default function StealthTimePicker({
           )}
         </View>
       </View>
+      {availabilityError && retry && <Pressable accessibilityRole="button" onPress={retry}>
+        <Text style={styles.notice}>Refresh booking options</Text>
+      </Pressable>}
       {availabilityError || unavailableMessage ? (
         <Text style={[styles.notice, availabilityError && styles.error]}>{availabilityError || unavailableMessage}</Text>
       ) : null}

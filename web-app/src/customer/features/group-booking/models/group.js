@@ -68,6 +68,6 @@ export function creationBody(slot, ids, quote, capacity) {
     || ids.length + 1 !== quote.participantCount || !(capacity >= quote.participantCount)
     || !ids.every(id => validId(id) && quote.friends.some(f => f.id === id && f.available === true))) return null;
   const { podId, durationId, startTime } = slot;
-  return { podId, durationId, startTime, inviteeCustomerProfileIds: ids,
+  return { podId, durationId, startTime, ...(slot.selectionKey && { selectionKey:slot.selectionKey }), inviteeCustomerProfileIds: ids,
     requestKey:quote.requestKey, amountCents:quote.organizerShareCents };
 }

@@ -4,3 +4,9 @@ dist/
 .expo/
 customer-mobile/android/
 AI_CONTEXT.md
+
+# Local browser captures and disposable benchmark reruns
+/web-app/artifacts/
+/qualification/m026/dense.json
+/qualification/m026/sparse.json
+/qualification/m026/repeat[12].json

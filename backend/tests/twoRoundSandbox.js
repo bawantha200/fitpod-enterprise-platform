@@ -2,7 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const bcrypt = require('bcryptjs');
-const { connectTestDatabase } = require('./testDatabaseSafety');
+const { openSandbox } = require('./legacyBookingSandbox');
 
 const schemaPattern = /^group_rounds_test_[a-f0-9]{32}$/;
 const fixtureTables = ['users', 'customer_profiles', 'wallets', 'payments', 'wallet_transactions', 'pods', 'bookings',
@@ -75,43 +75,23 @@ async function initializeSandboxFixtures(pool, schema, password) {
 
 const createTwoRoundSandbox = async (password, { attach = false } = {}) => {
   if (!attach && (typeof password !== 'string' || password.length < 12)) throw new Error('Use a test-only password of at least 12 characters.');
-  const { pool } = await connectTestDatabase();
-  let schema = `group_rounds_test_${randomUUID().replaceAll('-', '')}`;
-  let ownsSchema = false;
+  const executor = await openSandbox('group_rounds_test_', attach);
+  const { schema } = executor;
   const db = require('../src/shared/db/db');
   const original = { query: db.query, connect: db.connect };
   const previousJwt = process.env.JWT_SECRET;
-  const executor = {
-    async connect() {
-      const client = await pool.connect();
-      try { await client.query(`SET search_path TO ${schema}, public`); }
-      catch (error) { client.release(error); throw error; }
-      return client;
-    },
-    async query(...args) {
-      const client = await executor.connect();
-      try { return await client.query(...args); }
-      finally { client.release(); }
-    },
-  };
   const close = async () => {
     disposableExecutors.delete(executor);
     db.query = original.query;
     db.connect = original.connect;
     if (previousJwt === undefined) delete process.env.JWT_SECRET;
     else process.env.JWT_SECRET = previousJwt;
-    try { if (ownsSchema) await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`); }
-    finally { await pool.end(); }
+    await executor.end();
   };
   try {
     if (attach) {
-      const name = typeof attach === 'string' ? attach : null;
-      const { rows } = await pool.query(`SELECT nspname FROM pg_namespace
-        WHERE nspname ~ '^group_rounds_test_[a-f0-9]{32}$' AND ($1::text IS NULL OR nspname = $1)`, [name]);
-      if (rows.length !== 1 || !schemaPattern.test(rows[0].nspname)) throw new Error('Attach requires exactly one existing Two-Round sandbox schema.');
-      schema = rows[0].nspname;
-      const required = [...fixtureTables, ...groupTables, 'booking_payment_refunds'];
-      const { rowCount } = await pool.query(`SELECT table_name FROM information_schema.tables
+      const required = [...fixtureTables, ...groupTables, 'booking_payment_refunds', 'revoked_auth_sessions'];
+      const { rowCount } = await executor.query(`SELECT table_name FROM information_schema.tables
         WHERE table_schema = $1 AND table_type = 'BASE TABLE' AND table_name = ANY($2)`, [schema, required]);
       if (rowCount !== required.length) throw new Error('The existing sandbox schema is incomplete.');
       const { rows: users } = await executor.query('SELECT email FROM users ORDER BY email');
@@ -124,18 +104,23 @@ const createTwoRoundSandbox = async (password, { attach = false } = {}) => {
       db.connect = executor.connect;
       return { executor, close };
     }
-    await pool.query(`CREATE SCHEMA ${schema}`);
-    ownsSchema = true;
     // All writable tables reached by the sandbox routes live in this schema.
     await executor.query(fixtureTables.map((table) => `CREATE TABLE ${schema}.${table} (LIKE public.${table} INCLUDING ALL)`).join(';'));
     await executor.query(`
+      -- Restore the empty copy to the pre-Dec-9 shape before replaying that migration.
+      ALTER TABLE ${schema}.booking_participants DROP COLUMN IF EXISTS accepted_at;
+      -- Both Customer authentication paths consult this ledger. Keep it across restart attachment.
+      CREATE TABLE ${schema}.revoked_auth_sessions (
+        token_hash text PRIMARY KEY,
+        expires_at timestamptz NOT NULL
+      );
       CREATE TABLE ${schema}.customer_friend_requests AS
         SELECT sender_customer_id, receiver_customer_id, status, deleted_at FROM public.customer_friend_requests WITH NO DATA;
     `);
     for (const file of ['20261206_group_wallet_workflows.sql', '20261207_two_round_group_bookings.sql', '20261208_automatic_group_round_two.sql', '20261209_group_booking_shared_deadline.sql', '20261210_paid_booking_refunds.sql', '20261211_allow_wallet_refund_credits.sql']) {
       await executor.query(readFileSync(path.join(__dirname, '../migrations', file), 'utf8'));
     }
-    const { accounts, pod } = await initializeSandboxFixtures(pool, schema, password);
+    const { accounts, pod } = await initializeSandboxFixtures(executor, schema, password);
     process.env.JWT_SECRET = randomUUID() + randomUUID();
     db.query = executor.query;
     db.connect = executor.connect;
@@ -148,7 +133,7 @@ const createTwoRoundSandbox = async (password, { attach = false } = {}) => {
     const createUnrelatedCustomer = async () => {
       if (!disposableExecutors.has(executor)) throw new Error('The owned sandbox is closed.');
       const passwordHash = await bcrypt.hash(password, 10);
-      const { email } = await withFixtureTransaction(pool, schema,
+      const { email } = await withFixtureTransaction(executor, schema,
         (client) => insertFixtureAccount(client, schema, 'unrelated', passwordHash, 0));
       return auth.login({ email, password });
     };

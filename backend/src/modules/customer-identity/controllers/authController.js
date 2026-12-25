@@ -50,6 +50,7 @@ const login = async (req, res, next) => {
     const result = await authService.login({
       email,
       password,
+      customerOnly: req.app?.locals.customerAuthOnly === true,
     });
 
     return res.status(200).json(

@@ -1,3 +1,4 @@
+import { getAccessPassStatus } from '../../utils/accessPassStatus';
 import React from 'react';
 import { ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -74,7 +75,7 @@ const BookingConfirmationScreen = ({ navigation, route }) => {
       validOn: formatDate(startTime),
       accessTime: `${formatTime(startTime)}–${formatTime(endTime)}`,
       duration: `${formatDuration(startTime, endTime)} · ${bookingType}`,
-      status: booking.payment_status,
+      status: getAccessPassStatus(booking),
       paymentMethod: confirmedPaymentMethod,
       amount: booking.total_amount,
       otp: booking.access_passcode || '',

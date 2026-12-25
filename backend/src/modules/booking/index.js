@@ -1,4 +1,6 @@
 module.exports = {
+  get calendarSchedule() { return require('./repositories/bookingSchedule').calendarSchedule; },
+  get createAdminBookingRulesRouter() { return require('./routes/adminBookingRulesRoutes').createAdminBookingRulesRouter; },
   get bookingRouter() { return require('./routes/bookingRoutes'); },
   get groupBookingRouter() { return require('./routes/groupBookingRoutes'); },
   get podRouter() { return require('./routes/podRoutes'); },
