@@ -34,6 +34,8 @@ const {
   publicWebsiteContentRouter: publicWebsiteContentRoutes,
   bannerRouter: bannerRoutes,
 } = require("./modules/website-content/index");
+const { createChatbotModule } = require("./modules/chatbot");
+const websiteContentRepository = require("./modules/website-content/repositories/websiteContentRepository");
 
 const notFoundMiddleware = require("./shared/http/notFoundMiddleware");
 const errorMiddleware = require("./shared/http/errorMiddleware");
@@ -134,6 +136,10 @@ app.use("/api/admin/website-contents", (req, res, next) => {
   return next();
 });
 app.use("/api/admin/website-contents", express.json({ limit: "256kb" }));
+// Keep the chatbot's bounded body parser ahead of the global 10 MiB parser.
+const chatbotModule = createChatbotModule({ db: pool, websiteContentRepository, allowLiveInference: false, requireAdmin: requireAdminAuth });
+app.use("/api/chatbot", chatbotModule.router);
+app.use('/api/admin/chatbot', chatbotModule.adminRouter);
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 app.use(logRequest);

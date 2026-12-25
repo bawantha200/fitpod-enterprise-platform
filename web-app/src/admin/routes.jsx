@@ -22,6 +22,7 @@ import AdminMenuPage from './features/cafe-management/views/pages/AdminMenuPage'
 import AdminCategoriesPage from './features/cafe-management/views/pages/AdminCategoriesPage';
 import AdminOrdersPage from './features/order-management/views/pages/AdminOrdersPage';
 import AdminReportsPage from './features/reports/views/pages/AdminReportsPage';
+import ChatbotManagementPage from './features/chatbot/views/ChatbotManagementPage';
 
 function LegacyAvailabilityRedirect() {
   const { search } = useLocation();
@@ -52,6 +53,7 @@ export function getAdminRoutes() {
             <Route path="promotions" element={<PromotionManagementPage />} />
             <Route path="notifications" element={<PromotionManagementPage notificationsOnly />} />
             <Route path="page-settings" element={<PageSettingsPage />} />
+            <Route path="chatbot" element={<ChatbotManagementPage />} />
             <Route path="audit-logs" element={<AuditLogsPage />} />
             <Route path="cafe/dashboard" element={<CafeDashboardPage />} />
             <Route path="cafe" element={<CafeManagementLayout />}>

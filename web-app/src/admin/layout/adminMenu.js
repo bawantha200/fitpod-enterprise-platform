@@ -1,6 +1,26 @@
 import {
-  CalendarDays, ChartNoAxesCombined, ClipboardList, Coffee, CreditCard, Dumbbell, SlidersHorizontal,
-  Bell, LayoutDashboard, Megaphone, PanelsTopLeft, Package, ScrollText, Settings, ShieldCheck, ShoppingBag, Tags, UserRoundCog, Users, Wallet,
+  Bell,
+  Bot,
+  CalendarDays,
+  CalendarRange,
+  ChartNoAxesCombined,
+  ClipboardList,
+  Coffee,
+  CreditCard,
+  Dumbbell,
+  LayoutDashboard,
+  Megaphone,
+  Package,
+  PanelsTopLeft,
+  ScrollText,
+  Settings,
+  ShieldCheck,
+  ShoppingBag,
+  SlidersHorizontal,
+  Tags,
+  UserRoundCog,
+  Users,
+  Wallet,
 } from 'lucide-react';
 
 export const BOOKING_CALENDAR_HASH = '#booking-calendar-title';
@@ -46,6 +66,7 @@ export const commonAdminMenu = [
   { label: 'Profit & Loss', path: '/admin/profit-loss', icon: ChartNoAxesCombined },
   { label: 'Notifications', path: '/admin/notifications', icon: Bell },
   { label: 'Page Settings', path: '/admin/page-settings', icon: PanelsTopLeft },
+  { label: 'Chatbot Management', path: '/admin/chatbot', icon: Bot },
   { label: 'Audit Logs', path: '/admin/audit-logs', icon: ScrollText },
   { label: 'System Settings', path: '/admin/settings', icon: Settings },
 ];
