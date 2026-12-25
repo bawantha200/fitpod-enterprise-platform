@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { connectTestDatabase } = require('./testDatabaseSafety');
+const { openBookingSandbox } = require('./legacyBookingSandbox');
 const bookingRepository = require('../src/modules/booking/repositories/bookingRepository');
 const bookingService = require('../src/modules/booking/services/bookingService');
 
@@ -139,7 +139,8 @@ const cleanupTestRecords = async (pool, pods) => {
 const withTestFixture = async (podCount, run) => {
   // This guard reads only TEST_DATABASE_URL, validates distinct endpoint/database
   // identity and branch ID, and checks the required schema before fixture writes.
-  const { pool, identity } = await connectTestDatabase();
+  const pool = await openBookingSandbox();
+  const { identity } = pool;
   const pods = [];
   try {
     await createAvailablePods(pool, podCount, pods);

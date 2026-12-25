@@ -34,7 +34,7 @@ export const staffFeatures = [
     all: ['inventory.stock.read', 'inventory.movements.read'],
   }),
   feature('inventory-wastage', 'Wastage', 'inventory', 'wastage', Trash2, 60, { all: ['inventory.waste.read'] }),
-  feature('inventory-alerts', 'Alerts & Expiry', 'inventory', 'alerts', BellRing, 70, { all: ['inventory.alerts.read'] }),
+  feature('inventory-alerts', 'Stock alerts', 'inventory', 'alerts', BellRing, 70, { all: ['inventory.alerts.read'] }),
   feature('inventory-reports', 'Inventory Reports', 'inventory', 'reports', Receipt, 80, { all: ['operations.inventory_reports.read'] }),
 ];
 

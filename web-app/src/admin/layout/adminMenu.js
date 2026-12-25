@@ -1,6 +1,6 @@
 import {
-  CalendarDays, CalendarRange, ChartNoAxesCombined, ClipboardList, Coffee, CreditCard, Dumbbell,
-  LayoutDashboard, Megaphone, PanelsTopLeft, Package, ScrollText, Settings, ShieldCheck, ShoppingBag, Tags, UserRoundCog, Users, Wallet,
+  CalendarDays, ChartNoAxesCombined, ClipboardList, Coffee, CreditCard, Dumbbell, SlidersHorizontal,
+  Bell, LayoutDashboard, Megaphone, PanelsTopLeft, Package, ScrollText, Settings, ShieldCheck, ShoppingBag, Tags, UserRoundCog, Users, Wallet,
 } from 'lucide-react';
 
 export const BOOKING_CALENDAR_HASH = '#booking-calendar-title';
@@ -14,10 +14,10 @@ export const adminWorkspaces = {
     menu: [
       { label: 'Gym Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
       { label: 'Booking Management', path: '/admin/bookings', icon: CalendarDays },
-      { label: 'Availability & Schedule', path: '/admin/bookings' + BOOKING_CALENDAR_HASH, icon: CalendarRange },
       { label: 'Pod Management', path: '/admin/pods', icon: Dumbbell },
-      { label: 'Booking Pricing', path: '/admin/pricing', icon: Tags },
       { label: 'Access Management', path: '/admin/access-logs', icon: ClipboardList },
+      { label: 'Booking Pricing', path: '/admin/pricing', icon: Tags },
+      { label: 'Booking Settings', path: '/admin/booking-rules', icon: SlidersHorizontal },
       { label: 'Gym Reports', path: '/admin/reports', icon: ChartNoAxesCombined, end: true },
     ],
   },
@@ -44,6 +44,7 @@ export const commonAdminMenu = [
   { label: 'Payments & Refunds', path: '/admin/payments', icon: CreditCard },
   { label: 'Wallet Management', path: '/admin/wallets', icon: Wallet },
   { label: 'Profit & Loss', path: '/admin/profit-loss', icon: ChartNoAxesCombined },
+  { label: 'Notifications', path: '/admin/notifications', icon: Bell },
   { label: 'Page Settings', path: '/admin/page-settings', icon: PanelsTopLeft },
   { label: 'Audit Logs', path: '/admin/audit-logs', icon: ScrollText },
   { label: 'System Settings', path: '/admin/settings', icon: Settings },

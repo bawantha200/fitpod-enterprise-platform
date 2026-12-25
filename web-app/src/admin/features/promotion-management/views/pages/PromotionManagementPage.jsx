@@ -35,7 +35,7 @@ function targetLabels(promotion, categories, items) {
   return labels.length ? labels.join(', ') : 'Selected targets unavailable';
 }
 
-export default function PromotionManagementPage() {
+export default function PromotionManagementPage({ notificationsOnly = false } = {}) {
   const vm = usePromotionManagement();
   const updatePromotionField = (field, value) => vm.setPromotionForm((current) => ({ ...current, [field]: value }));
   const toggleSelection = (field, id) => updatePromotionField(field,
@@ -61,20 +61,22 @@ export default function PromotionManagementPage() {
     <div className="min-h-full space-y-5 text-white">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold leading-tight">Café promotions</h1>
+          <h1 className="text-2xl font-bold leading-tight">{notificationsOnly ? 'Notifications' : 'Café promotions'}</h1>
           <p className="mt-1 max-w-2xl text-sm text-adm-muted">
-            Configure persisted Café offers. The backend validates eligibility, limits and the final order discount.
+            {notificationsOnly
+              ? 'Compose announcement previews and review clearly labelled sample history.'
+              : 'Configure persisted Café offers. The backend validates eligibility, limits and the final order discount.'}
           </p>
         </div>
-        <button type="button" onClick={vm.openCreatePromotion} className="w-full rounded-lg bg-adm-lime px-4 py-3 text-sm font-semibold text-black hover:brightness-110 sm:w-auto">
+        {!notificationsOnly && <button type="button" onClick={vm.openCreatePromotion} className="w-full rounded-lg bg-adm-lime px-4 py-3 text-sm font-semibold text-black hover:brightness-110 sm:w-auto">
           + Create Café promotion
-        </button>
+        </button>}
       </header>
 
-      {vm.notice && <p role="status" className="rounded-lg border border-adm-line bg-adm-card px-4 py-3 text-sm text-adm-green">{vm.notice}</p>}
-      {vm.actionError && <p role="alert" className="rounded-lg border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-200">{vm.actionError}</p>}
+      {!notificationsOnly && vm.notice && <p role="status" className="rounded-lg border border-adm-line bg-adm-card px-4 py-3 text-sm text-adm-green">{vm.notice}</p>}
+      {!notificationsOnly && vm.actionError && <p role="alert" className="rounded-lg border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-200">{vm.actionError}</p>}
 
-      <section aria-labelledby="cafe-promotion-list-title" className="rounded-xl border border-adm-line bg-adm-card p-4 sm:p-5">
+      {!notificationsOnly && <section aria-labelledby="cafe-promotion-list-title" className="rounded-xl border border-adm-line bg-adm-card p-4 sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 id="cafe-promotion-list-title" className="text-base font-semibold">Saved Café promotions</h2>
@@ -129,10 +131,10 @@ export default function PromotionManagementPage() {
             ))}
           </div>
         )}
-      </section>
+      </section>}
 
-      {vm.isLoadingDetails && <p className="text-sm text-adm-muted" role="status">Loading promotion details…</p>}
-      {vm.detailsPromotion && (
+      {!notificationsOnly && vm.isLoadingDetails && <p className="text-sm text-adm-muted" role="status">Loading promotion details…</p>}
+      {!notificationsOnly && vm.detailsPromotion && (
         <AdminDialog labelledBy="promotion-details-title" onDismiss={vm.closePromotionDetails}>
           <div className="w-full max-w-xl rounded-xl border border-adm-line bg-adm-card p-5">
             <div className="flex items-start justify-between gap-3">
@@ -156,7 +158,7 @@ export default function PromotionManagementPage() {
         </AdminDialog>
       )}
 
-      <section className="grid gap-5 2xl:grid-cols-2">
+      {notificationsOnly && <section className="grid gap-5 2xl:grid-cols-2">
         <div className="min-w-0 rounded-xl border border-adm-line bg-adm-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div><h2 className="text-base font-semibold">Demo campaign placeholders</h2><p className="mt-1 text-xs text-adm-muted">Legacy sample content only; these rows are not Café promotion records.</p></div>
@@ -185,20 +187,20 @@ export default function PromotionManagementPage() {
             {vm.drafts.length > 0 && <p className="text-xs text-adm-muted">{vm.drafts.length} local draft(s) in this page session.</p>}
           </div>
         </div>
-      </section>
+      </section>}
 
-      <section className="rounded-xl border border-adm-line bg-adm-card p-4">
+      {notificationsOnly && <section className="rounded-xl border border-adm-line bg-adm-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-base font-semibold">Demo notification history</h2><p className="mt-1 text-xs text-adm-muted">Sample rows only. They do not represent delivery or consent records.</p></div><span className="rounded-md bg-adm-chip px-2 py-1 text-xs text-adm-muted">No delivery API</span></div>
         <AdminScrollRegion label="Demo notification history">
           <table className="mt-4 w-full min-w-[560px] text-left text-xs"><thead><tr className="bg-adm-chip text-adm-muted"><th className="rounded-l-lg px-3 py-3">Sample date</th><th className="px-3 py-3">Announcement</th><th className="px-3 py-3">Sample audience</th><th className="rounded-r-lg px-3 py-3">Sample delivery</th></tr></thead>
             <tbody>{vm.notifications.map((notification) => <tr key={notification.id} className="border-b border-adm-line"><td className="px-3 py-3">{notification.sent}</td><td className="px-3 py-3">{notification.title}</td><td className="px-3 py-3 text-adm-muted">{notification.audience}</td><td className="px-3 py-3 text-adm-muted">{notification.delivered}</td></tr>)}</tbody>
           </table>
         </AdminScrollRegion>
-      </section>
+      </section>}
 
-      {vm.showPreview && <AdminDialog labelledBy="announcement-preview-title" onDismiss={() => vm.setShowPreview(false)}><div className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-5"><h2 id="announcement-preview-title" className="text-lg font-semibold">Local announcement preview</h2><p className="mt-3 rounded-lg bg-adm-chip p-3 text-sm">{vm.form.message}</p><p className="mt-3 text-xs text-adm-muted">No notification will be sent. A shared delivery API is required.</p><button type="button" onClick={() => { vm.sendAnnouncement(); vm.setShowPreview(false); }} className="mt-4 w-full rounded-lg border border-adm-line px-3 py-2">Close preview</button></div></AdminDialog>}
+      {notificationsOnly && vm.showPreview && <AdminDialog labelledBy="announcement-preview-title" onDismiss={() => vm.setShowPreview(false)}><div className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-5"><h2 id="announcement-preview-title" className="text-lg font-semibold">Local announcement preview</h2><p className="mt-3 rounded-lg bg-adm-chip p-3 text-sm">{vm.form.message}</p><p className="mt-3 text-xs text-adm-muted">No notification will be sent. A shared delivery API is required.</p><button type="button" onClick={() => vm.setShowPreview(false)} className="mt-4 w-full rounded-lg border border-adm-line px-3 py-2">Close preview</button></div></AdminDialog>}
 
-      {vm.showPromotionForm && (
+      {!notificationsOnly && vm.showPromotionForm && (
         <AdminDialog labelledBy="promotion-editor-title" onDismiss={vm.closePromotionForm}>
           <form onSubmit={handleSavePromotion} className="w-full max-w-3xl space-y-4 rounded-xl border border-adm-line bg-adm-card p-4 text-white sm:p-6">
             <div className="flex items-start justify-between gap-3"><div><h2 id="promotion-editor-title" className="text-lg font-semibold">{vm.editingPromotion ? 'Edit Café promotion' : 'Create Café promotion'}</h2><p className="mt-1 text-xs text-adm-muted">The backend applies discounts to eligible items and calculates order totals.</p></div><button type="button" aria-label="Close promotion editor" onClick={vm.closePromotionForm} className="size-11 shrink-0 rounded-lg text-xl text-adm-muted hover:text-white">×</button></div>

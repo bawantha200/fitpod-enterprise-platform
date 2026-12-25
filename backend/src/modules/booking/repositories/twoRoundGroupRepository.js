@@ -37,8 +37,9 @@ const stageTwoRound = async (client, booking, request) => {
   await client.query(
     `INSERT INTO group_booking_workflows
       (booking_id, original_total, invitation_expires_at, confirmation_expires_at, protocol_version, request_key, request_fingerprint, single_deadline)
-      VALUES ($1, $2, $3, $3, 2, $4, $5, true)`,
-    [booking.id, booking.total_amount, booking.hold_expires_at, request.key, request.fingerprint]
+      SELECT id, total_amount, hold_expires_at, hold_expires_at, 2, $2, $3, true
+        FROM bookings WHERE id=$1`,
+    [booking.id, request.key, request.fingerprint]
   );
   const terms = await client.query(
     `INSERT INTO group_booking_participant_terms (participant_id, original_share)
@@ -202,16 +203,22 @@ const processTwoRound = (bookingId, executor) => inTransaction(async (client) =>
   const quote = await client.query('SELECT sum(segment_amount) AS total FROM booking_price_breakdowns WHERE booking_id = $1', [bookingId]);
   const total = toCents(booking.total_amount);
   const byCustomer = new Map(accepted.map((person) => [person.customer_id, person]));
+  const issued = booking.occupied_until != null;
+  const retirement = issued && (await client.query(
+    `SELECT ${require('./bookingReadiness').retirementAvailable} AS enabled`
+  )).rows[0]?.enabled === true;
   const pod = await client.query(
-    `SELECT p.id FROM pods p JOIN booking_settings s ON s.id = 1
+    `SELECT p.id FROM pods p ${issued ? '' : 'JOIN booking_settings s ON s.id = 1'}
       WHERE p.id = $1 AND p.status = 'AVAILABLE' AND p.deleted_at IS NULL AND p.capacity >= $5
         AND $3::timestamptz > clock_timestamp() AND NOT EXISTS (
           SELECT 1 FROM bookings b WHERE b.pod_id = p.id AND b.id <> $2 AND b.deleted_at IS NULL
+          ${retirement ? "AND NOT (b.status='COMPLETED' AND EXISTS (SELECT FROM public.m026_retired_ids() r(id) WHERE r.id=b.id))" : ''}
           AND ((b.status IN ('CONFIRMED', 'COMPLETED') AND b.payment_status = 'COMPLETED')
             OR (b.status = 'PENDING' AND b.hold_expires_at > clock_timestamp()))
-          AND b.start_time < $4::timestamptz + s.changeover_duration_minutes * interval '1 minute'
-          AND b.end_time + s.changeover_duration_minutes * interval '1 minute' > $3::timestamptz
-        )`, [booking.pod_id, bookingId, booking.start_time, booking.end_time, accepted.length]
+          AND b.start_time < $4::timestamptz ${issued ? '' : "+ s.changeover_duration_minutes * interval '1 minute'"}
+          AND ${issued ? "coalesce(b.occupied_until,'infinity'::timestamptz)" :
+            "b.end_time + s.changeover_duration_minutes * interval '1 minute'"} > $3::timestamptz
+        )`, [booking.pod_id, bookingId, booking.start_time, booking.occupied_until ?? booking.end_time, accepted.length]
   );
   if (!pod.rowCount || !friends.length || !byCustomer.has(booking.customer_id) || accepted.some((person) => person.status !== 'ACCEPTED')
     || !quote.rows[0]?.total || toCents(quote.rows[0].total) !== total || toCents(booking.original_total) !== total

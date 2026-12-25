@@ -4,7 +4,7 @@ import { createGroupInvitations, getBookingFriends, getFriendWalletEligibility, 
 import { searchBookingFriends, toggleBookingFriend } from '../utils/groupInvitations';
 
 export default function useGroupInvitationViewModel(booking, onCreated) {
-  const { selectedPodId: podId, selectedDateKey: date, durationId, startTime } = booking;
+  const { selectedPodId: podId, selectedDateKey: date, durationId, startTime, selectionKey } = booking;
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
   const [data, setData] = useState(null);
@@ -30,7 +30,7 @@ export default function useGroupInvitationViewModel(booking, onCreated) {
       .then(([friends, pod, availability, capabilities]) => {
         if (signal.aborted) return;
         const slot = availability.slots.find((item) => Date.parse(item.startTime) === Date.parse(startTime));
-        if (!pod || !slot) {
+        if (!pod || !slot || availability.selectionKey !== selectionKey) {
           setError('This session is no longer available. Choose another time.');
           return;
         }
@@ -47,7 +47,7 @@ export default function useGroupInvitationViewModel(booking, onCreated) {
         if (!signal.aborted) setError(requestError.response?.data?.message || 'Could not load accepted friends and verify the session. Check your connection and try again.');
       });
     return () => controller.abort();
-  }, [attempt, date, durationId, podId, startTime]));
+  }, [attempt, date, durationId, podId, startTime, selectionKey]));
 
   const count = selectedIds.length + 1;
   useFocusEffect(useCallback(() => {
@@ -88,7 +88,7 @@ export default function useGroupInvitationViewModel(booking, onCreated) {
     setSubmitError('');
     try {
       const result = await createGroupInvitations({
-        podId, durationId, startTime: data.slot.startTime,
+        podId, durationId, ...(selectionKey && { selectionKey }), startTime: data.slot.startTime,
         requestKey: currentQuote.requestKey, amountCents: currentQuote.organizerShareCents,
         inviteeCustomerProfileIds: selectedFriends.map((friend) => friend.id),
       });

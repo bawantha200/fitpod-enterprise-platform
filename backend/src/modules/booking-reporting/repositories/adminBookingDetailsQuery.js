@@ -6,8 +6,9 @@ const {
 const bookingDetailsQuery = `
   WITH booking AS MATERIALIZED (
     SELECT id, customer_id, pod_id, booking_type, status, payment_status, total_amount,
-      created_at, start_time, end_time, hold_expires_at, cancelled_at, cancellation_reason
-    FROM bookings
+      created_at, start_time, end_time, hold_expires_at, cancelled_at, cancellation_reason,
+      (to_jsonb(source)->>'occupied_until')::timestamptz AS occupied_until
+    FROM bookings source
     WHERE id = $1::uuid AND deleted_at IS NULL
   ), funding AS MATERIALIZED (
     SELECT candidate.id, candidate.customer_id, candidate.amount,
@@ -50,6 +51,8 @@ const bookingDetailsQuery = `
     'createdAt', ${utcTimestamp('b.created_at')},
     'sessionStart', ${utcTimestamp('b.start_time')},
     'sessionEnd', ${utcTimestamp('b.end_time')},
+    'occupiedUntil', ${utcTimestamp('b.occupied_until')},
+    'cleaningBufferMinutes', EXTRACT(EPOCH FROM b.occupied_until - b.end_time) / 60,
     'durationMinutes', EXTRACT(EPOCH FROM b.end_time - b.start_time) / 60,
     'totalAmount', b.total_amount::text,
     'currency', 'LKR',
@@ -153,6 +156,7 @@ const bookingDetailsQuery = `
           AND pass.valid_until > statement_timestamp() THEN 'ACTIVE'
       END,
       'validFrom', ${utcTimestamp('pass.valid_from')},
+      'issuedAt', ${utcTimestamp('pass.created_at')},
       'validUntil', ${utcTimestamp('pass.valid_until')}
     )
   ) AS details
