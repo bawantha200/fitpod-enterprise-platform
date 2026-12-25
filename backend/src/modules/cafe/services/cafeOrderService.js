@@ -49,6 +49,21 @@ function orderDto(row) {
       note: entry.note || '',
       changedBy: entry.changed_by,
     })),
+    promotion: row.promotion_redemption ? {
+      promotionId: row.promotion_redemption.promotion_id,
+      name: row.promotion_redemption.promotion_name_snapshot,
+      promoCode: row.promotion_redemption.promo_code_snapshot,
+      discountType: row.promotion_redemption.discount_type_snapshot,
+      discountValue: Number(row.promotion_redemption.discount_value_snapshot),
+      orderSubtotal: Number(row.promotion_redemption.order_subtotal_amount),
+      eligibleSubtotal: Number(row.promotion_redemption.eligible_subtotal_amount),
+      discountAmount: Number(row.promotion_redemption.discount_amount),
+      finalTotal: Number(row.promotion_redemption.final_total),
+      redemptionState: row.promotion_redemption.redemption_state,
+      createdAt: row.promotion_redemption.created_at,
+      redeemedAt: row.promotion_redemption.redeemed_at,
+      releasedAt: row.promotion_redemption.released_at,
+    } : null,
   };
 }
 
@@ -70,6 +85,8 @@ async function createCustomerOrder(customerId, input) {
     customerId,
     orderType: 'mobile',
     initialStatus: 'pending',
+    promoCode: input.promoCode || null,
+    promotionId: input.promotionId || null,
     paymentMethod: input.paymentMethod || null,
     pickupAt: input.pickupAt || null,
     notes: input.notes?.trim() || null,
@@ -89,6 +106,8 @@ async function createWalkInOrder(staffId, input) {
     guestPhone: input.customerPhone?.trim() || null,
     orderType: 'walk_in',
     initialStatus: 'accepted',
+    promoCode: input.promoCode || null,
+    promotionId: input.promotionId || null,
     notes: input.notes?.trim() || null,
     items: normalizeItems(input.items).map(({ menuItemId, quantity }) => ({ itemId: menuItemId, quantity })),
   });

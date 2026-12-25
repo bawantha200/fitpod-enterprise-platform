@@ -15,16 +15,24 @@ const optionalOrderFields = [
   body('notes').optional({ nullable: true }).isString().isLength({ max: 200 }).withMessage('notes must be 200 characters or fewer'),
   zonedInstant(body('pickupAt').optional({ nullable: true }), 'pickupAt'),
 ];
+const optionalPromotionFields = [
+  body('promoCode').optional({ nullable: true }).isString().trim().isLength({ max: 80 })
+    .withMessage('promoCode must be a string of 80 characters or fewer'),
+  body('promotionId').optional({ nullable: true }).isUUID()
+    .withMessage('promotionId must be a valid UUID'),
+];
 
 const customerOrderValidators = [
   ...orderItems,
   ...optionalOrderFields,
+  ...optionalPromotionFields,
   body('note').optional({ nullable: true }).isString().isLength({ max: 200 }).withMessage('note must be 200 characters or fewer'),
   body('paymentMethod').optional({ nullable: true }).isIn(['wallet', 'online']).withMessage('paymentMethod must be wallet or online'),
 ];
 
 const walkInOrderValidators = [
   ...orderItems,
+  ...optionalPromotionFields,
   body('customerName').isString().trim().notEmpty().isLength({ max: 40 }).withMessage('customerName is required and must be 40 characters or fewer'),
   body('customerPhone').optional({ nullable: true }).isString().isLength({ max: 30 }).withMessage('customerPhone must be 30 characters or fewer'),
   ...optionalOrderFields,

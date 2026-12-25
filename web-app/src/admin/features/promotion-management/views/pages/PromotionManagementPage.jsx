@@ -1,616 +1,238 @@
-
-import React from 'react';
 import usePromotionManagement from '../../viewmodels/usePromotionManagement';
 import AdminDialog from '../../../../../shared/components/Dialog';
 import AdminScrollRegion from '../../../../components/AdminScrollRegion';
 
-function StatusBadge({ status }) {
-  const styles = {
-    Active: 'bg-[#20301A] text-adm-green',
-    Pending: 'bg-[#352A1C] text-adm-orange',
-    Expired: 'bg-adm-chip text-adm-muted',
-  };
+const inputClass = 'w-full rounded-lg border border-adm-line bg-adm-chip px-3 py-2.5 text-sm text-white outline-none focus:border-adm-lime';
+const errorClass = 'mt-1 text-xs text-red-300';
 
-  return (
-    <span
-      className={`inline-flex rounded-md px-2.5 py-1 text-xs font-semibold ${
-        styles[status] || styles.Expired
-      }`}
-    >
-      ● {status}
-    </span>
-  );
+function FieldError({ children }) {
+  return children ? <p className={errorClass} role="alert">{children}</p> : null;
+}
+
+function PromotionStatus({ promotion }) {
+  const status = promotion.isActive ? 'Enabled' : 'Disabled';
+  const classes = promotion.isActive ? 'bg-[#20301A] text-adm-green' : 'bg-adm-chip text-adm-muted';
+  return <span className={`inline-flex rounded-md px-2.5 py-1 text-xs font-semibold ${classes}`}>{status}</span>;
+}
+
+function displayDate(value, timeZone) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Invalid date';
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium', timeStyle: 'short', timeZone,
+    }).format(date);
+  } catch {
+    return 'Timezone unavailable';
+  }
+}
+
+function targetLabels(promotion, categories, items) {
+  if (promotion.eligibilityScope === 'all_items') return 'All Café items';
+  const categoryNames = categories.filter((category) => promotion.categoryIds.includes(category.id)).map((category) => category.name);
+  const itemNames = items.filter((item) => promotion.productIds.includes(item.id)).map((item) => item.name);
+  const labels = [...itemNames, ...categoryNames];
+  return labels.length ? labels.join(', ') : 'Selected targets unavailable';
 }
 
 export default function PromotionManagementPage() {
-  const {
-    promotions,
-    campaigns,
-    notifications,
-    drafts,
-
-    form,
-    showPreview,
-    showPromotionForm,
-    editingPromotion,
-
-    audienceOptions,
-    channelOptions,
-    deliveryOptions,
-
-    updateForm,
-    setShowPreview,
-    setShowPromotionForm,
-
-    openCreatePromotion,
-    openEditPromotion,
-    savePromotion,
-
-    saveDraft,
-    sendAnnouncement,
-  } = usePromotionManagement();
-
-  const [promotionForm, setPromotionForm] = React.useState({
-    title: '',
-    type: 'Homepage banner',
-    validity: '',
-  });
-
-  const handlePromotionSubmit = (e) => {
-    e.preventDefault();
-
-    if (!promotionForm.title.trim() || !promotionForm.validity.trim()) {
-      return;
-    }
-
-    savePromotion(promotionForm);
-
-    setPromotionForm({
-      title: '',
-      type: 'Homepage banner',
-      validity: '',
-    });
+  const vm = usePromotionManagement();
+  const updatePromotionField = (field, value) => vm.setPromotionForm((current) => ({ ...current, [field]: value }));
+  const toggleSelection = (field, id) => updatePromotionField(field,
+    vm.promotionForm[field].includes(id)
+      ? vm.promotionForm[field].filter((value) => value !== id)
+      : [...vm.promotionForm[field], id]);
+  const handleSavePromotion = (event) => {
+    event.preventDefault();
+    void vm.savePromotion();
   };
-
-  const handleEditPromotion = (promotion) => {
-    setPromotionForm({
-      title: promotion.title,
-      type: promotion.type,
-      validity: promotion.validity,
-    });
-
-    openEditPromotion(promotion);
-  };
-
-  const handleCreatePromotion = () => {
-    setPromotionForm({
-      title: '',
-      type: 'Homepage banner',
-      validity: '',
-    });
-
-    openCreatePromotion();
-  };
-
   const handleSaveDraft = () => {
-    const saved = saveDraft();
-
-    if (saved) {
-      alert('Announcement saved as draft.');
-    } else {
-      alert('Please enter a title and message.');
-    }
+    alert(vm.saveDraft() ? 'Announcement draft saved in this page session.' : 'Please enter a title and message.');
   };
-
   const handlePreview = () => {
-    if (!form.title.trim() || !form.message.trim()) {
+    if (!vm.form.title.trim() || !vm.form.message.trim()) {
       alert('Please enter a title and message.');
       return;
     }
-
-    setShowPreview(true);
-  };
-
-  const handleSend = () => {
-    const sent = sendAnnouncement();
-
-    if (sent) {
-      alert('Demo announcement added to notification history.');
-    }
+    vm.setShowPreview(true);
   };
 
   return (
     <div className="min-h-full space-y-5 text-white">
-
-      {/* Page Heading */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold leading-tight">
-            Give your community a reason to return.
-          </h1>
-
-          <p className="mt-1 text-xs text-adm-muted">
-            Manage homepage banners, cafe offers and timely customer
-            announcements.
+          <h1 className="text-2xl font-bold leading-tight">Café promotions</h1>
+          <p className="mt-1 max-w-2xl text-sm text-adm-muted">
+            Configure persisted Café offers. The backend validates eligibility, limits and the final order discount.
           </p>
         </div>
-
-        <button
-          onClick={handleCreatePromotion}
-          className="w-full rounded-lg bg-adm-lime px-4 py-3 text-sm font-semibold text-black hover:brightness-110 sm:w-auto"
-        >
-          + Create promotion
+        <button type="button" onClick={vm.openCreatePromotion} className="w-full rounded-lg bg-adm-lime px-4 py-3 text-sm font-semibold text-black hover:brightness-110 sm:w-auto">
+          + Create Café promotion
         </button>
-      </div>
+      </header>
 
-      {/* Main Layout */}
-      <div className="grid grid-cols-1 items-start gap-5 2xl:grid-cols-[minmax(0,1fr)_342px]">
+      {vm.notice && <p role="status" className="rounded-lg border border-adm-line bg-adm-card px-4 py-3 text-sm text-adm-green">{vm.notice}</p>}
+      {vm.actionError && <p role="alert" className="rounded-lg border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-200">{vm.actionError}</p>}
 
-        {/* Left Column */}
-        <div className="min-w-0 space-y-5">
+      <section aria-labelledby="cafe-promotion-list-title" className="rounded-xl border border-adm-line bg-adm-card p-4 sm:p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 id="cafe-promotion-list-title" className="text-base font-semibold">Saved Café promotions</h2>
+            <p className="mt-1 text-xs text-adm-muted">Only promotions returned by the Café backend appear here.</p>
+          </div>
+          <button type="button" onClick={() => void vm.reloadPromotions()} disabled={vm.isLoading} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-sm font-semibold disabled:opacity-50">
+            {vm.isLoading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
 
-          {/* Promotion Cards */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-
-            {promotions.map((promotion) => (
-              <div
-                key={promotion.id}
-                className="min-w-0 rounded-xl border border-adm-line bg-adm-card p-4"
-              >
-                <img
-                  src={promotion.image}
-                  alt={promotion.title}
-                  className="mb-3 h-32 w-full rounded-lg object-cover"
-                />
-
+        {vm.isLoading && <p role="status" className="rounded-lg bg-adm-chip p-5 text-sm text-adm-muted">Loading Café promotions…</p>}
+        {!vm.isLoading && vm.loadError && (
+          <div className="rounded-lg border border-red-900 bg-red-950/30 p-4" role="alert">
+            <p className="text-sm text-red-200">{vm.loadError}</p>
+            <button type="button" onClick={() => void vm.reloadPromotions()} className="mt-3 rounded-lg bg-adm-lime px-3 py-2 text-sm font-semibold text-black">Try again</button>
+          </div>
+        )}
+        {!vm.isLoading && !vm.loadError && vm.promotions.length === 0 && (
+          <p className="rounded-lg border border-dashed border-adm-line p-6 text-center text-sm text-adm-muted">No Café promotions have been created yet.</p>
+        )}
+        {!vm.isLoading && !vm.loadError && vm.promotions.length > 0 && (
+          <div className="grid gap-3 lg:grid-cols-2">
+            {vm.promotions.map((promotion) => (
+              <article key={promotion.id} className="min-w-0 rounded-xl border border-adm-line bg-adm-chip p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h3 className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">
-                    {promotion.title}
-                  </h3>
-
-                  <StatusBadge status={promotion.status} />
+                  <div className="min-w-0">
+                    <h3 className="break-words text-base font-semibold">{promotion.name}</h3>
+                    <p className="mt-1 text-xs text-adm-muted">{promotion.discountType === 'percentage'
+                      ? `${promotion.discountValue}% discount`
+                      : `LKR ${promotion.discountValue} fixed discount`}</p>
+                  </div>
+                  <PromotionStatus promotion={promotion} />
                 </div>
-
-                <p className="mt-2 text-xs text-adm-muted">
-                  {promotion.type} · {promotion.validity}
-                </p>
-
-                <button
-                  onClick={() => handleEditPromotion(promotion)}
-                  className="mt-4 rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs font-semibold hover:bg-adm-line"
-                >
-                  {promotion.action}
-                </button>
-              </div>
+                {promotion.description && <p className="mt-3 whitespace-pre-wrap text-sm text-adm-muted">{promotion.description}</p>}
+                <dl className="mt-3 grid gap-x-3 gap-y-2 text-xs sm:grid-cols-2">
+                  <div><dt className="text-adm-muted">Promo code</dt><dd className="mt-0.5 font-semibold">{promotion.promoCode || 'No code'}</dd></div>
+                  <div><dt className="text-adm-muted">Audience</dt><dd className="mt-0.5">{promotion.audienceType === 'all_customers' ? 'All customers' : `${promotion.customerIds.length} selected customer(s)`}</dd></div>
+                  <div className="sm:col-span-2"><dt className="text-adm-muted">Eligible items (product OR category)</dt><dd className="mt-0.5 break-words">{targetLabels(promotion, vm.catalog.categories, vm.catalog.items)}</dd></div>
+                  <div><dt className="text-adm-muted">Starts</dt><dd className="mt-0.5">{displayDate(promotion.startsAt, promotion.timezoneName)}</dd></div>
+                  <div><dt className="text-adm-muted">Ends</dt><dd className="mt-0.5">{displayDate(promotion.endsAt, promotion.timezoneName)}</dd></div>
+                  <div><dt className="text-adm-muted">Global limit</dt><dd className="mt-0.5">{promotion.maxRedemptions ?? 'No limit'}</dd></div>
+                  <div><dt className="text-adm-muted">Per-customer limit</dt><dd className="mt-0.5">{promotion.perCustomerLimit ?? 'No limit'}</dd></div>
+                </dl>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => void vm.openPromotionDetails(promotion)} disabled={vm.isLoadingDetails} className="rounded-lg border border-adm-line px-3 py-2 text-xs font-semibold hover:bg-adm-line">View details</button>
+                  <button type="button" onClick={() => void vm.openEditPromotion(promotion)} disabled={vm.isLoadingDetails} className="rounded-lg border border-adm-line px-3 py-2 text-xs font-semibold hover:bg-adm-line">Edit</button>
+                  <button type="button" onClick={() => void vm.togglePromotionActive(promotion)} disabled={vm.busyPromotionId === promotion.id} className="rounded-lg bg-adm-lime px-3 py-2 text-xs font-semibold text-black disabled:opacity-50">
+                    {vm.busyPromotionId === promotion.id ? 'Saving…' : promotion.isActive ? 'Deactivate' : 'Activate'}
+                  </button>
+                </div>
+              </article>
             ))}
-
           </div>
+        )}
+      </section>
 
-          {/* Offers and Campaigns */}
-          <div className="rounded-xl border border-adm-line bg-adm-card p-4">
-
-            <h2 className="mb-4 text-base font-semibold">
-              Offers & seasonal campaigns
-            </h2>
-
-            <AdminScrollRegion label="Offers and campaigns table">
-              <table className="w-full min-w-[650px] text-left text-xs">
-
-                <thead>
-                  <tr className="bg-adm-chip text-adm-muted">
-                    <th className="rounded-l-lg px-3 py-3">Campaign</th>
-                    <th className="px-3 py-3">Audience</th>
-                    <th className="px-3 py-3">Validity</th>
-                    <th className="px-3 py-3">Status</th>
-                    <th className="rounded-r-lg px-3 py-3">Action</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {campaigns.map((campaign) => (
-                    <tr
-                      key={campaign.id}
-                      className="border-b border-adm-line"
-                    >
-                      <td className="px-3 py-4 font-semibold">
-                        {campaign.name}
-                      </td>
-
-                      <td className="px-3 py-4 text-adm-muted">
-                        {campaign.audience}
-                      </td>
-
-                      <td className="px-3 py-4 text-adm-muted">
-                        {campaign.validity}
-                      </td>
-
-                      <td className="px-3 py-4">
-                        <StatusBadge status={campaign.status} />
-                      </td>
-
-                      <td className="px-3 py-4">
-                        <button
-                          onClick={() =>
-                            alert(`Campaign: ${campaign.name}`)
-                          }
-                          className="font-medium text-adm-lime hover:underline"
-                        >
-                          {campaign.status === 'Expired'
-                            ? 'View ↗'
-                            : 'Edit ↗'}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-
-              </table>
-            </AdminScrollRegion>
-          </div>
-
-          {/* Notification History */}
-          <div className="rounded-xl border border-adm-line bg-adm-card p-4">
-
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold">
-                Notification history
-              </h2>
-
-              <span className="text-xs text-adm-muted">
-                Latest delivery events
-              </span>
+      {vm.isLoadingDetails && <p className="text-sm text-adm-muted" role="status">Loading promotion details…</p>}
+      {vm.detailsPromotion && (
+        <AdminDialog labelledBy="promotion-details-title" onDismiss={vm.closePromotionDetails}>
+          <div className="w-full max-w-xl rounded-xl border border-adm-line bg-adm-card p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div><h2 id="promotion-details-title" className="text-lg font-semibold">{vm.detailsPromotion.name}</h2><p className="mt-1 text-xs text-adm-muted">Backend promotion details</p></div>
+              <button type="button" aria-label="Close promotion details" onClick={vm.closePromotionDetails} className="size-11 shrink-0 rounded-lg text-xl text-adm-muted hover:text-white">×</button>
             </div>
-
-            <AdminScrollRegion label="Notification history table">
-              <table className="w-full min-w-[600px] text-left text-xs">
-
-                <thead>
-                  <tr className="bg-adm-chip text-adm-muted">
-                    <th className="rounded-l-lg px-3 py-3">Sent</th>
-                    <th className="px-3 py-3">Announcement</th>
-                    <th className="px-3 py-3">Audience</th>
-                    <th className="rounded-r-lg px-3 py-3">Delivered</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {notifications.map((notification) => (
-                    <tr
-                      key={notification.id}
-                      className="border-b border-adm-line"
-                    >
-                      <td className="px-3 py-4 font-semibold">
-                        {notification.sent}
-                      </td>
-
-                      <td className="px-3 py-4 text-adm-muted">
-                        {notification.title}
-                      </td>
-
-                      <td className="px-3 py-4 text-adm-muted">
-                        {notification.audience}
-                      </td>
-
-                      <td className="px-3 py-4 text-adm-muted">
-                        {notification.delivered}
-                      </td>
-                    </tr>
-                  ))}
-
-                  {notifications.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan="4"
-                        className="py-6 text-center text-adm-muted"
-                      >
-                        No notification history available.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-
-              </table>
-            </AdminScrollRegion>
+            <dl className="mt-4 grid gap-3 rounded-lg bg-adm-chip p-4 text-sm sm:grid-cols-2">
+              <div><dt className="text-xs text-adm-muted">Status</dt><dd className="mt-1"><PromotionStatus promotion={vm.detailsPromotion} /></dd></div>
+              <div><dt className="text-xs text-adm-muted">Promo code</dt><dd className="mt-1 font-semibold">{vm.detailsPromotion.promoCode || 'No code'}</dd></div>
+              <div><dt className="text-xs text-adm-muted">Discount</dt><dd className="mt-1">{vm.detailsPromotion.discountType === 'percentage' ? `${vm.detailsPromotion.discountValue}%` : `LKR ${vm.detailsPromotion.discountValue}`}</dd></div>
+              <div><dt className="text-xs text-adm-muted">Audience</dt><dd className="mt-1">{vm.detailsPromotion.audienceType === 'all_customers' ? 'All customers' : `${vm.detailsPromotion.customerIds.length} selected customer(s)`}</dd></div>
+              <div><dt className="text-xs text-adm-muted">Starts</dt><dd className="mt-1">{displayDate(vm.detailsPromotion.startsAt, vm.detailsPromotion.timezoneName)}</dd></div>
+              <div><dt className="text-xs text-adm-muted">Ends</dt><dd className="mt-1">{displayDate(vm.detailsPromotion.endsAt, vm.detailsPromotion.timezoneName)}</dd></div>
+              <div><dt className="text-xs text-adm-muted">Timezone</dt><dd className="mt-1">{vm.detailsPromotion.timezoneName}</dd></div>
+              <div><dt className="text-xs text-adm-muted">Global / per-customer limit</dt><dd className="mt-1">{vm.detailsPromotion.maxRedemptions ?? 'No limit'} / {vm.detailsPromotion.perCustomerLimit ?? 'No limit'}</dd></div>
+              <div className="sm:col-span-2"><dt className="text-xs text-adm-muted">Eligible items</dt><dd className="mt-1 break-words">{targetLabels(vm.detailsPromotion, vm.catalog.categories, vm.catalog.items)}</dd></div>
+              {vm.detailsPromotion.description && <div className="sm:col-span-2"><dt className="text-xs text-adm-muted">Description</dt><dd className="mt-1 whitespace-pre-wrap">{vm.detailsPromotion.description}</dd></div>}
+            </dl>
+            <p className="mt-3 text-xs text-adm-muted">This view shows promotion configuration only; redemption totals and order pricing remain backend-owned.</p>
           </div>
+        </AdminDialog>
+      )}
 
-          {/* Saved Drafts */}
-          {drafts.length > 0 && (
-            <div className="rounded-xl border border-adm-line bg-adm-card p-4">
-              <h2 className="mb-3 text-base font-semibold">
-                Saved drafts
-              </h2>
-
-              {drafts.map((draft) => (
-                <div
-                  key={draft.id}
-                  className="border-b border-adm-line py-3 last:border-0"
-                >
-                  <p className="text-sm font-semibold">
-                    {draft.title}
-                  </p>
-
-                  <p className="mt-1 text-xs text-adm-muted">
-                    Saved: {draft.savedAt}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-
-        </div>
-
-        {/* Right Column - Announcement Composer */}
+      <section className="grid gap-5 2xl:grid-cols-2">
         <div className="min-w-0 rounded-xl border border-adm-line bg-adm-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><h2 className="text-base font-semibold">Demo campaign placeholders</h2><p className="mt-1 text-xs text-adm-muted">Legacy sample content only; these rows are not Café promotion records.</p></div>
+            <span className="rounded-md bg-adm-chip px-2 py-1 text-xs text-adm-muted">Demo only</span>
+          </div>
+          <AdminScrollRegion label="Demo campaign placeholders">
+            <table className="mt-4 w-full min-w-[560px] text-left text-xs">
+              <thead><tr className="bg-adm-chip text-adm-muted"><th className="rounded-l-lg px-3 py-3">Campaign</th><th className="px-3 py-3">Audience</th><th className="px-3 py-3">Validity</th><th className="rounded-r-lg px-3 py-3">Sample status</th></tr></thead>
+              <tbody>{vm.campaigns.map((campaign) => <tr key={campaign.id} className="border-b border-adm-line"><td className="px-3 py-3 font-semibold">{campaign.name}</td><td className="px-3 py-3 text-adm-muted">{campaign.audience}</td><td className="px-3 py-3 text-adm-muted">{campaign.validity}</td><td className="px-3 py-3 text-adm-muted">{campaign.status}</td></tr>)}</tbody>
+            </table>
+          </AdminScrollRegion>
+        </div>
 
-          <h2 className="mb-4 text-base font-semibold">
-            Announcement composer
-          </h2>
-
-          <div className="space-y-4">
-
-            {/* Title */}
-            <div>
-              <label className="mb-2 block text-xs text-adm-muted">
-                Title
-              </label>
-
-              <input
-                type="text"
-                value={form.title}
-                onChange={(e) => updateForm('title', e.target.value)}
-                placeholder="Enter announcement title"
-                className="w-full rounded-lg border border-adm-line bg-adm-chip px-3 py-3 text-sm outline-none focus:border-adm-lime"
-              />
-            </div>
-
-            {/* Audience */}
-            <div>
-              <label className="mb-2 block text-xs text-adm-muted">
-                Audience
-              </label>
-
-              <select
-                value={form.audience}
-                onChange={(e) => updateForm('audience', e.target.value)}
-                className="w-full rounded-lg border border-adm-line bg-adm-chip px-3 py-3 text-sm outline-none"
-              >
-                {audienceOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Channel */}
-            <div>
-              <label className="mb-2 block text-xs text-adm-muted">
-                Channel
-              </label>
-
-              <select
-                value={form.channel}
-                onChange={(e) => updateForm('channel', e.target.value)}
-                className="w-full rounded-lg border border-adm-line bg-adm-chip px-3 py-3 text-sm outline-none"
-              >
-                {channelOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Message */}
-            <div>
-              <label className="mb-2 block text-xs text-adm-muted">
-                Message
-              </label>
-
-              <textarea
-                rows="5"
-                value={form.message}
-                onChange={(e) => updateForm('message', e.target.value)}
-                placeholder="Write your announcement..."
-                className="w-full resize-y rounded-lg border border-adm-line bg-adm-chip p-3 text-sm outline-none focus:border-adm-lime"
-              />
-            </div>
-
-            {/* Delivery */}
-            <div>
-              <label className="mb-2 block text-xs text-adm-muted">
-                Delivery
-              </label>
-
-              <select
-                value={form.delivery}
-                onChange={(e) => updateForm('delivery', e.target.value)}
-                className="w-full rounded-lg border border-adm-line bg-adm-chip px-3 py-3 text-sm outline-none"
-              >
-                {deliveryOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Preview Information */}
-            <div className="rounded-lg bg-adm-chip p-3">
-              <p className="text-xs font-semibold text-adm-muted">
-                Preview before sending
-              </p>
-
-              <p className="mt-1 text-xs leading-5 text-adm-muted">
-                This message reaches customers who opted into cafe offers.
-                Booking alerts remain separate.
-              </p>
-            </div>
-
-            {/* Actions */}
-            <button
-              onClick={handlePreview}
-              className="w-full rounded-lg bg-adm-lime px-4 py-3 text-sm font-semibold text-black hover:brightness-110"
-            >
-              Preview & send announcement
-            </button>
-
-            <button
-              onClick={handleSaveDraft}
-              className="w-full rounded-lg border border-adm-line bg-adm-chip px-4 py-3 text-sm font-semibold hover:bg-adm-line"
-            >
-              Save as draft
-            </button>
-
+        <div className="min-w-0 rounded-xl border border-adm-line bg-adm-card p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div><h2 className="text-base font-semibold">Announcement composer</h2><p className="mt-1 text-xs text-adm-muted">Notification delivery is not connected. Preview and drafts remain local only.</p></div>
+            <span className="rounded-md bg-adm-chip px-2 py-1 text-xs text-adm-muted">Integration placeholder</span>
+          </div>
+          <div className="mt-4 space-y-3">
+            <label className="block text-xs text-adm-muted">Title<input className={`${inputClass} mt-1`} value={vm.form.title} onChange={(event) => vm.updateForm('title', event.target.value)} /></label>
+            <label className="block text-xs text-adm-muted">Audience<select className={`${inputClass} mt-1`} value={vm.form.audience} onChange={(event) => vm.updateForm('audience', event.target.value)}>{vm.audienceOptions.map((option) => <option key={option}>{option}</option>)}</select></label>
+            <label className="block text-xs text-adm-muted">Channel<select className={`${inputClass} mt-1`} value={vm.form.channel} onChange={(event) => vm.updateForm('channel', event.target.value)}>{vm.channelOptions.map((option) => <option key={option}>{option}</option>)}</select></label>
+            <label className="block text-xs text-adm-muted">Message<textarea rows="4" className={`${inputClass} mt-1 resize-y`} value={vm.form.message} onChange={(event) => vm.updateForm('message', event.target.value)} /></label>
+            <label className="block text-xs text-adm-muted">Delivery<select className={`${inputClass} mt-1`} value={vm.form.delivery} onChange={(event) => vm.updateForm('delivery', event.target.value)}>{vm.deliveryOptions.map((option) => <option key={option}>{option}</option>)}</select></label>
+            <div className="flex flex-wrap gap-2"><button type="button" onClick={handlePreview} className="rounded-lg border border-adm-line px-3 py-2 text-sm">Preview only</button><button type="button" onClick={handleSaveDraft} className="rounded-lg border border-adm-line px-3 py-2 text-sm">Save local draft</button></div>
+            {vm.drafts.length > 0 && <p className="text-xs text-adm-muted">{vm.drafts.length} local draft(s) in this page session.</p>}
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Create / Edit Promotion Modal */}
-      {showPromotionForm && (
-        <AdminDialog labelledBy="promotion-editor-title" onDismiss={() => setShowPromotionForm(false)}>
+      <section className="rounded-xl border border-adm-line bg-adm-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-base font-semibold">Demo notification history</h2><p className="mt-1 text-xs text-adm-muted">Sample rows only. They do not represent delivery or consent records.</p></div><span className="rounded-md bg-adm-chip px-2 py-1 text-xs text-adm-muted">No delivery API</span></div>
+        <AdminScrollRegion label="Demo notification history">
+          <table className="mt-4 w-full min-w-[560px] text-left text-xs"><thead><tr className="bg-adm-chip text-adm-muted"><th className="rounded-l-lg px-3 py-3">Sample date</th><th className="px-3 py-3">Announcement</th><th className="px-3 py-3">Sample audience</th><th className="rounded-r-lg px-3 py-3">Sample delivery</th></tr></thead>
+            <tbody>{vm.notifications.map((notification) => <tr key={notification.id} className="border-b border-adm-line"><td className="px-3 py-3">{notification.sent}</td><td className="px-3 py-3">{notification.title}</td><td className="px-3 py-3 text-adm-muted">{notification.audience}</td><td className="px-3 py-3 text-adm-muted">{notification.delivered}</td></tr>)}</tbody>
+          </table>
+        </AdminScrollRegion>
+      </section>
 
-          <form
-            onSubmit={handlePromotionSubmit}
-            className="w-full max-w-md space-y-4 rounded-xl border border-adm-line bg-adm-card p-6"
-          >
-            <div className="flex items-center justify-between">
-              <h2 id="promotion-editor-title" className="text-lg font-semibold">
-                {editingPromotion ? 'Edit promotion' : 'Create promotion'}
-              </h2>
+      {vm.showPreview && <AdminDialog labelledBy="announcement-preview-title" onDismiss={() => vm.setShowPreview(false)}><div className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-5"><h2 id="announcement-preview-title" className="text-lg font-semibold">Local announcement preview</h2><p className="mt-3 rounded-lg bg-adm-chip p-3 text-sm">{vm.form.message}</p><p className="mt-3 text-xs text-adm-muted">No notification will be sent. A shared delivery API is required.</p><button type="button" onClick={() => { vm.sendAnnouncement(); vm.setShowPreview(false); }} className="mt-4 w-full rounded-lg border border-adm-line px-3 py-2">Close preview</button></div></AdminDialog>}
 
-              <button
-                type="button"
-                aria-label="Close promotion editor"
-                onClick={() => setShowPromotionForm(false)}
-                className="size-11 shrink-0 rounded-lg text-xl text-adm-muted hover:text-white focus-visible:outline-2 focus-visible:outline-adm-lime"
-              >
-                ×
-              </button>
+      {vm.showPromotionForm && (
+        <AdminDialog labelledBy="promotion-editor-title" onDismiss={vm.closePromotionForm}>
+          <form onSubmit={handleSavePromotion} className="w-full max-w-3xl space-y-4 rounded-xl border border-adm-line bg-adm-card p-4 text-white sm:p-6">
+            <div className="flex items-start justify-between gap-3"><div><h2 id="promotion-editor-title" className="text-lg font-semibold">{vm.editingPromotion ? 'Edit Café promotion' : 'Create Café promotion'}</h2><p className="mt-1 text-xs text-adm-muted">The backend applies discounts to eligible items and calculates order totals.</p></div><button type="button" aria-label="Close promotion editor" onClick={vm.closePromotionForm} className="size-11 shrink-0 rounded-lg text-xl text-adm-muted hover:text-white">×</button></div>
+
+            {vm.saveError && <p className="rounded-lg border border-red-900 bg-red-950/30 p-3 text-sm text-red-200" role="alert">{vm.saveError}</p>}
+            {vm.catalogError && <div className="rounded-lg border border-adm-line p-3 text-xs text-adm-orange" role="alert"><p>{vm.catalogError}</p><button type="button" onClick={() => void vm.reloadCatalog()} className="mt-2 underline">Retry product/category loading</button></div>}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs text-adm-muted sm:col-span-2">Promotion name<input className={`${inputClass} mt-1`} value={vm.promotionForm.name} maxLength={160} onChange={(event) => updatePromotionField('name', event.target.value)} /> <FieldError>{vm.formErrors.name}</FieldError></label>
+              <label className="text-xs text-adm-muted sm:col-span-2">Description<textarea rows="3" className={`${inputClass} mt-1 resize-y`} value={vm.promotionForm.description} maxLength={2000} onChange={(event) => updatePromotionField('description', event.target.value)} /></label>
+              <label className="text-xs text-adm-muted">Promo code (optional)<input className={`${inputClass} mt-1`} value={vm.promotionForm.promoCode} maxLength={80} onChange={(event) => updatePromotionField('promoCode', event.target.value)} /><FieldError>{vm.formErrors.promoCode}</FieldError></label>
+              <label className="text-xs text-adm-muted">Discount type<select className={`${inputClass} mt-1`} value={vm.promotionForm.discountType} onChange={(event) => updatePromotionField('discountType', event.target.value)}><option value="percentage">Percentage</option><option value="fixed_amount">Fixed amount (LKR)</option></select></label>
+              <label className="text-xs text-adm-muted">Discount value<input className={`${inputClass} mt-1`} type="number" min="0.01" max={vm.promotionForm.discountType === 'percentage' ? '100' : undefined} step="0.01" value={vm.promotionForm.discountValue} onChange={(event) => updatePromotionField('discountValue', event.target.value)} /><FieldError>{vm.formErrors.discountValue}</FieldError></label>
+              <label className="text-xs text-adm-muted">Timezone<input className={`${inputClass} mt-1`} value={vm.promotionForm.timezoneName} onChange={(event) => updatePromotionField('timezoneName', event.target.value)} placeholder="Asia/Colombo" /><FieldError>{vm.formErrors.timezoneName}</FieldError></label>
+              <label className="text-xs text-adm-muted">Starts at<input className={`${inputClass} mt-1`} type="datetime-local" value={vm.promotionForm.startsAt} onChange={(event) => updatePromotionField('startsAt', event.target.value)} /><FieldError>{vm.formErrors.startsAt}</FieldError></label>
+              <label className="text-xs text-adm-muted">Ends at<input className={`${inputClass} mt-1`} type="datetime-local" value={vm.promotionForm.endsAt} onChange={(event) => updatePromotionField('endsAt', event.target.value)} /><FieldError>{vm.formErrors.endsAt}</FieldError></label>
+              <label className="text-xs text-adm-muted">Global redemption limit (optional)<input className={`${inputClass} mt-1`} type="number" min="1" step="1" value={vm.promotionForm.maxRedemptions} onChange={(event) => updatePromotionField('maxRedemptions', event.target.value)} /><FieldError>{vm.formErrors.maxRedemptions}</FieldError></label>
+              <label className="text-xs text-adm-muted">Per-customer limit (optional)<input className={`${inputClass} mt-1`} type="number" min="1" step="1" value={vm.promotionForm.perCustomerLimit} onChange={(event) => updatePromotionField('perCustomerLimit', event.target.value)} /><FieldError>{vm.formErrors.perCustomerLimit}</FieldError></label>
             </div>
 
-            <div>
-              <label className="mb-2 block text-xs text-adm-muted">
-                Promotion title
-              </label>
+            <fieldset className="rounded-lg border border-adm-line p-3"><legend className="px-1 text-xs font-semibold">Item eligibility</legend><div className="flex flex-wrap gap-4 text-sm"><label className="flex items-center gap-2"><input type="radio" name="eligibilityScope" value="all_items" checked={vm.promotionForm.eligibilityScope === 'all_items'} onChange={() => updatePromotionField('eligibilityScope', 'all_items')} />All items</label><label className="flex items-center gap-2"><input type="radio" name="eligibilityScope" value="selected_targets" checked={vm.promotionForm.eligibilityScope === 'selected_targets'} onChange={() => updatePromotionField('eligibilityScope', 'selected_targets')} />Selected products/categories</label></div><p className="mt-2 text-xs text-adm-muted">A line qualifies when its selected product OR selected category matches. The backend discounts eligible lines only.</p>
+              {vm.promotionForm.eligibilityScope === 'selected_targets' && <div className="mt-3 grid gap-3 md:grid-cols-2"><fieldset><legend className="mb-1 text-xs text-adm-muted">Products</legend><div className="max-h-36 space-y-1 overflow-auto rounded-lg bg-adm-chip p-2">{vm.catalog.items.map((item) => <label key={item.id} className="flex items-start gap-2 py-1 text-xs"><input type="checkbox" checked={vm.promotionForm.productIds.includes(item.id)} onChange={() => toggleSelection('productIds', item.id)} /><span>{item.name} {item.isAvailable ? '' : '(unavailable)'}</span></label>)}{vm.catalog.items.length === 0 && <p className="text-xs text-adm-muted">No Café products loaded.</p>}</div></fieldset><fieldset><legend className="mb-1 text-xs text-adm-muted">Categories</legend><div className="max-h-36 space-y-1 overflow-auto rounded-lg bg-adm-chip p-2">{vm.catalog.categories.map((category) => <label key={category.id} className="flex items-start gap-2 py-1 text-xs"><input type="checkbox" checked={vm.promotionForm.categoryIds.includes(category.id)} onChange={() => toggleSelection('categoryIds', category.id)} /><span>{category.name} {category.isActive ? '' : '(inactive)'}</span></label>)}{vm.catalog.categories.length === 0 && <p className="text-xs text-adm-muted">No Café categories loaded.</p>}</div></fieldset></div>}
+              <FieldError>{vm.formErrors.targets}</FieldError>
+            </fieldset>
 
-              <input
-                required
-                value={promotionForm.title}
-                onChange={(e) =>
-                  setPromotionForm({
-                    ...promotionForm,
-                    title: e.target.value,
-                  })
-                }
-                className="w-full rounded-lg border border-adm-line bg-adm-chip px-3 py-3 text-sm outline-none"
-                placeholder="Enter promotion title"
-              />
-            </div>
+            <fieldset className="rounded-lg border border-adm-line p-3"><legend className="px-1 text-xs font-semibold">Customer audience</legend><div className="flex flex-wrap gap-4 text-sm"><label className="flex items-center gap-2"><input type="radio" name="audienceType" value="all_customers" checked={vm.promotionForm.audienceType === 'all_customers'} onChange={() => updatePromotionField('audienceType', 'all_customers')} />All customers</label><label className="flex items-center gap-2"><input type="radio" name="audienceType" value="selected_customers" checked={vm.promotionForm.audienceType === 'selected_customers'} onChange={() => updatePromotionField('audienceType', 'selected_customers')} />Selected customers</label></div>
+              {vm.promotionForm.audienceType === 'selected_customers' && <label className="mt-3 block text-xs text-adm-muted">Customer profile UUIDs (one per line or comma separated)<textarea rows="3" className={`${inputClass} mt-1`} value={vm.promotionForm.customerIdsText} onChange={(event) => updatePromotionField('customerIdsText', event.target.value)} placeholder="Paste customer profile UUIDs" /><span className="mt-1 block">There is no customer search API in the current Admin contract; use verified customer profile IDs.</span><FieldError>{vm.formErrors.customerIdsText}</FieldError></label>}
+            </fieldset>
 
-            <div>
-              <label className="mb-2 block text-xs text-adm-muted">
-                Promotion type
-              </label>
-
-              <select
-                value={promotionForm.type}
-                onChange={(e) =>
-                  setPromotionForm({
-                    ...promotionForm,
-                    type: e.target.value,
-                  })
-                }
-                className="w-full rounded-lg border border-adm-line bg-adm-chip px-3 py-3 text-sm outline-none"
-              >
-                <option>Homepage banner</option>
-                <option>Cafe discount</option>
-                <option>Seasonal campaign</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-2 block text-xs text-adm-muted">
-                Validity
-              </label>
-
-              <input
-                required
-                value={promotionForm.validity}
-                onChange={(e) =>
-                  setPromotionForm({
-                    ...promotionForm,
-                    validity: e.target.value,
-                  })
-                }
-                placeholder="e.g. 01–30 Dec 2026"
-                className="w-full rounded-lg border border-adm-line bg-adm-chip px-3 py-3 text-sm outline-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-adm-lime px-4 py-3 text-sm font-semibold text-black"
-            >
-              {editingPromotion ? 'Save changes' : 'Create promotion'}
-            </button>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={vm.promotionForm.isActive} onChange={(event) => updatePromotionField('isActive', event.target.checked)} />Create/update as active</label>
+            <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={vm.closePromotionForm} className="rounded-lg border border-adm-line px-4 py-2 text-sm">Cancel</button><button type="submit" disabled={vm.isSaving} className="rounded-lg bg-adm-lime px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">{vm.isSaving ? 'Saving…' : vm.editingPromotion ? 'Save changes' : 'Create promotion'}</button></div>
           </form>
         </AdminDialog>
       )}
-
-      {/* Announcement Preview Modal */}
-      {showPreview && (
-        <AdminDialog labelledBy="announcement-preview-title" onDismiss={() => setShowPreview(false)}>
-
-          <div className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-6">
-
-            <div className="mb-5 flex items-center justify-between">
-              <h2 id="announcement-preview-title" className="text-lg font-semibold">
-                Announcement preview
-              </h2>
-
-              <button
-                type="button"
-                aria-label="Close announcement preview"
-                onClick={() => setShowPreview(false)}
-                className="size-11 shrink-0 rounded-lg text-xl text-adm-muted hover:text-white focus-visible:outline-2 focus-visible:outline-adm-lime"
-              >
-                ×
-              </button>
-            </div>
-
-            <div className="space-y-3 rounded-lg border border-adm-line bg-adm-chip p-4">
-              <h3 className="font-semibold [overflow-wrap:anywhere]">{form.title}</h3>
-
-              <p className="whitespace-pre-wrap text-sm leading-6 text-adm-muted [overflow-wrap:anywhere]">
-                {form.message}
-              </p>
-
-              <div className="border-t border-adm-line pt-3 text-xs text-adm-muted">
-                <p>Audience: {form.audience}</p>
-                <p className="mt-1">Channel: {form.channel}</p>
-                <p className="mt-1">Delivery: {form.delivery}</p>
-              </div>
-            </div>
-
-            <button
-              onClick={handleSend}
-              className="mt-5 w-full rounded-lg bg-adm-lime px-4 py-3 text-sm font-semibold text-black"
-            >
-              Confirm & send
-            </button>
-
-            <button
-              onClick={() => setShowPreview(false)}
-              className="mt-2 w-full rounded-lg border border-adm-line bg-adm-chip px-4 py-3 text-sm font-semibold"
-            >
-              Back to edit
-            </button>
-
-          </div>
-        </AdminDialog>
-      )}
-
     </div>
   );
 }

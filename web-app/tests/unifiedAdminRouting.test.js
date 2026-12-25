@@ -27,6 +27,7 @@ test('Cafe management and Gym bookings share the Admin shell and sidebar destina
     ['/admin/cafe/menu', ['CafeManagementLayout', 'AdminMenuPage']],
     ['/admin/cafe/categories', ['CafeManagementLayout', 'AdminCategoriesPage']],
     ['/admin/orders', ['AdminOrdersPage']],
+    ['/admin/promotions', ['PromotionManagementPage']],
     ['/admin/reports/cafe', ['AdminReportsPage']],
     ['/admin/inventory', ['ComingSoonPage']],
     ['/admin/website', ['ComingSoonPage']],
@@ -43,6 +44,20 @@ test('Cafe management and Gym bookings share the Admin shell and sidebar destina
   assert.equal(commonAdminMenu.find(item => item.path === '/admin/page-settings')?.label, 'Page Settings');
   assert.equal(commonAdminMenu.find(item => item.path === '/admin/staff')?.label, 'Staff Management');
   assert.equal(commonAdminMenu.find(item => item.path === '/admin/roles')?.label, 'Roles & Permissions');
+});
+
+test('Promotions & Notifications appears once under Café Management and keeps its route', () => {
+  const item = { label: 'Promotions & Notifications', path: '/admin/promotions' };
+  const cafeEntries = adminWorkspaces.cafe.menu.filter(({ label, path }) => label === item.label || path === item.path);
+  const commonEntries = commonAdminMenu.filter(({ label, path }) => label === item.label || path === item.path);
+
+  assert.equal(adminWorkspaces.cafe.label, 'Café');
+  assert.equal(cafeEntries.length, 1);
+  assert.equal(cafeEntries[0].label, item.label);
+  assert.equal(cafeEntries[0].path, item.path);
+  assert.equal(commonEntries.length, 0);
+  assert.equal(findAdminNavItem(item.path).label, item.label);
+  assert.equal(resolveAdminWorkspace(item.path), 'cafe');
 });
 
 test('admin navigation derives workspace from deep links and preserves common page history context', () => {
