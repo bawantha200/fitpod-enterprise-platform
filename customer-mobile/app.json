@@ -22,6 +22,7 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      "./plugins/withUsbDebugTrust.js",
       "@react-native-community/datetimepicker",
       "expo-status-bar",
       "expo-font",

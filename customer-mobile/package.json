@@ -36,7 +36,7 @@
     "react-native-worklets": "0.13.0"
   },
   "scripts": {
-    "start": "expo start",
+    "start": "expo start --dev-client --localhost --port 8098",
     "lint": "node ./scripts/checkSource.cjs",
     "test": "node --test test/trackB2.test.cjs \"tests/*.test.js\" \"tests/*.test.cjs\"",
     "test:track-b2": "node ./test/trackB2.test.cjs",

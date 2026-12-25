@@ -45,7 +45,7 @@ test('shared gate distinguishes an absent order extension from drift and invalid
     bypass:false,applied:3,expanded_authorization:true,staff_api:true,orders:null,registered:0,usable:0 };
   let state;
   let gate;
-  const app = { use(route,fn) { if (route === '/api/staff') gate=fn; } };
+  const app = { locals: {}, use(route,fn) { if (route === '/api/staff') gate=fn; } };
   const db = { connection:{stream:{authorized:true}}, query:async()=>({rows:[state]}),release(){} };
   mountSharedStaffPortal(app,{
     FITPOD_SHARED_STAFF_API:'true', FITPOD_SHARED_STAFF_RBAC:'true',

@@ -50,11 +50,14 @@ function runtimeGateFailure(state) {
   if (!state.runtime) return 'runtime-role-missing';
   if (state.owner_member) return 'owner-role-membership';
   if (state.bypass) return 'elevated-database-privilege';
-  if (state.applied !== 4) return 'migration-ledger-mismatch';
+  // The three core Staff migrations are required. Cafe orders are an optional
+  // extension and are validated independently below, including its rollback.
+  if (state.applied !== 3) return 'migration-ledger-mismatch';
   if (!state.expanded_authorization) return 'expanded-authorization-disabled';
 }
 
-function mountSharedStaffPortal(app, env = process.env, createPool = options => new Pool(options), { cafeOrderOperations } = {}) {
+function mountSharedStaffPortal(app, env = process.env, createPool = options => new Pool(options),
+  { cafeOrderOperations, readSamples, readInventory } = {}) {
   if (env.FITPOD_SHARED_STAFF_API !== 'true' && env.FITPOD_SHARED_STAFF_MANAGEMENT !== 'true') return;
   const staffEnabled = env.FITPOD_SHARED_STAFF_API === 'true';
   const managementEnabled = env.FITPOD_SHARED_STAFF_MANAGEMENT === 'true';
@@ -98,9 +101,17 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
           + " (SELECT count(*)::int FROM public.permissions WHERE code IN ('cafe.orders.accept','cafe.orders.reject')"
           + " AND module='cafe' AND is_active AND deactivated_at IS NULL AND is_operationally_assignable) AS usable,"
           + " staff_api,expanded_authorization,management_reads,expanded_writers FROM public.fitpod_staff_activation WHERE singleton",
-          [manifest.portal.sha256, manifest.management.sha256, manifest.catalogue.sha256, manifest.cafeOrders.sha256]);
+          [manifest.portal.sha256, manifest.management.sha256, manifest.catalogue.sha256,
+            manifest.cafeOrders.sha256, manifest.cafeOrdersRollback.sha256]);
         const failure = runtimeGateFailure(state) || checkFailure(state);
         if (failure) return reject(res, failure);
+        const cafeOrdersReady = state.orders === 'active' && state.registered === 2 && state.usable === 2;
+        if (!cafeOrdersReady) {
+          if ((state.orders !== null && state.orders !== 'rolled_back') || state.registered !== 0) {
+            return reject(res, 'cafe-orders-integrity-mismatch');
+          }
+          res.locals.cafeOrdersUnavailable = true;
+        }
       } catch (error) {
         return reject(res, errorReason, error);
       } finally {
@@ -118,7 +129,7 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
     ? createStaffManagementRoutes({ pool, origin: adminOrigin, shared: true, authorizeWrite })
     : null;
   app.use('/api/staff', gate('staff-api', state => state.staff_api ? undefined : 'staff-api-disabled'), createOperationalStaffRouter({
-    pool, origin: staffOrigin, shared: true, setup: management?.setup, cafeOrderOperations,
+    pool, origin: staffOrigin, shared: true, setup: management?.setup, cafeOrderOperations, readSamples, readInventory,
   }));
   if (management) {
     const readGate = gate('management-read', state => state.management_reads ? undefined : 'management-reads-disabled');

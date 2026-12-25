@@ -4,7 +4,7 @@ const { readFileSync } = require('node:fs');
 const { createServer: createHttpServer } = require('node:http');
 const { createServer: createHttpsServer } = require('node:https');
 const { join } = require('node:path');
-const { networkInterfaces } = require('node:os');
+const { validMobileHost, createUsbCustomerApi } = require('./config/localCustomerApi');
 const { X509Certificate } = require('node:crypto');
 const express = require('express');
 const localDevelopment = require.main === module && process.argv.includes('--local-development');
@@ -38,16 +38,14 @@ if (localDevelopment) {
       localTls = { cert: readFileSync(certPath), key: readFileSync(keyPath) };
       if (process.env.FITPOD_LOCAL_MOBILE_TLS_HOST) {
         localMobileHost = process.env.FITPOD_LOCAL_MOBILE_TLS_HOST;
-        if (!/^(?:192\.168\.|10\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(localMobileHost) ||
-            !Object.values(networkInterfaces()).flat().some(item =>
-              item?.family === 'IPv4' && !item.internal && item.address === localMobileHost)) {
-          throw new Error('Mobile HTTPS must bind to a local private IPv4 address.');
+        if (!validMobileHost(localMobileHost)) {
+          throw new Error('Mobile HTTPS requires 127.0.0.1 or a local private IPv4 address.');
         }
         const cert = readFileSync(process.env.FITPOD_LOCAL_MOBILE_TLS_CERT);
         const key = readFileSync(process.env.FITPOD_LOCAL_MOBILE_TLS_KEY);
         const leaf = new X509Certificate(cert);
         if (!leaf.checkIP(localMobileHost) || Date.parse(leaf.validFrom)>Date.now() ||
-            Date.parse(leaf.validTo)<=Date.now()) throw new Error('Mobile HTTPS certificate does not match the LAN endpoint.');
+            Date.parse(leaf.validTo)<=Date.now()) throw new Error('Mobile HTTPS certificate is invalid for the configured endpoint.');
         localMobileTls = { cert, key, minVersion: 'TLSv1.2' };
       }
       localApiPort = Number(process.env.FITPOD_LOCAL_API_TLS_PORT || 5001);
@@ -126,9 +124,13 @@ async function startServer(port = PORT, host) {
   let mobileApp = app;
   let webServer;
   if (localTls) {
-    mobileApp = express();
-    mobileApp.use(/^\/api\/(?:admin|staff|cafe\/(?:admin|auth))(?=\/|$)/i, (_req, res) => res.sendStatus(404));
-    mobileApp.use(app);
+    if (localMobileHost === '127.0.0.1') {
+      mobileApp = createUsbCustomerApi(app);
+    } else {
+      mobileApp = express();
+      mobileApp.use(/^\/api\/(?:admin|staff|cafe\/(?:admin|auth))(?=\/|$)/i, (_req, res) => res.sendStatus(404));
+      mobileApp.use(app);
+    }
     webServer = createHttpsServer(localTls, app);
   }
   const server = localMobileTls ? createHttpsServer(localMobileTls, mobileApp) : createHttpServer(mobileApp);
@@ -177,7 +179,7 @@ if (require.main === module) {
     });
     process.once('SIGINT', shutdown);
     process.once('SIGTERM', shutdown);
-    if (secureDevelopment) console.log(`Customer mobile transport: ${localMobileTls ? 'LAN HTTPS' : 'HTTP'}. Secure web API is on 127.0.0.1:${localApiPort} for ${process.env.ADMIN_SESSION_ORIGIN}.`);
+    if (secureDevelopment) console.log(`Customer mobile transport: ${localMobileTls ? 'HTTPS' : 'HTTP'}. Secure web API is on 127.0.0.1:${localApiPort} for ${process.env.ADMIN_SESSION_ORIGIN}.`);
     if (localDevelopment) console.log(localStaff ? 'Shared Staff routes registered.' : 'Shared Staff routes disabled. Secure development and FITPOD_SHARED_STAFF_DATABASE_URL are required.');
   }).catch(async (error) => {
     console.error('Backend startup failed.', error.code || error.message);

@@ -1,0 +1,49 @@
+-- Prepared, commented privilege proposal. Review and execute separately from
+-- the migration. No role membership, ownership, write, sequence or grant
+-- privilege is changed here.
+--
+-- The app-level /api/staff/inventory/samples reader uses DATABASE_URL
+-- (fitpod_shared_runtime). The /api/staff/inventory/recipes service uses the
+-- Staff pool (fitpod_staff_runtime). Keep these database roles separate;
+-- application RBAC remains the gate for each page and operation.
+--
+-- GRANT USAGE ON SCHEMA public TO fitpod_shared_runtime;
+-- GRANT SELECT (id,name,unit,current_quantity,minimum_quantity,is_active)
+--   ON public.raw_materials TO fitpod_shared_runtime;
+-- GRANT SELECT (material_id,legacy_id,source_category,source_unit_cost)
+--   ON public.inventory_material_map TO fitpod_shared_runtime;
+-- GRANT SELECT (id,name,category_id,category,description,selling_price,image_url,is_available,deleted_at,created_at,updated_at)
+--   ON public.cafe_items TO fitpod_shared_runtime;
+-- GRANT SELECT (id,name,is_active)
+--   ON public.cafe_categories TO fitpod_shared_runtime;
+-- GRANT SELECT (id,material_id,kind,reference,occurred_at,quantity,detail,note,recorded_by,recorded_unit_cost)
+--   ON public.inventory_movements TO fitpod_shared_runtime;
+-- GRANT SELECT (id,cafe_item_id,raw_material_id,quantity_required)
+--   ON public.recipe_items TO fitpod_shared_runtime;
+--
+-- Staff recipe reads and writes use fitpod_staff_runtime. Existing Staff
+-- migrations already grant the Cafe catalogue reads; these statements add only
+-- the M05 columns queried by recipeRepository/liveInventory.
+-- GRANT USAGE ON SCHEMA public TO fitpod_staff_runtime;
+-- GRANT SELECT (id,name,unit,current_quantity,minimum_quantity,is_active)
+--   ON public.raw_materials TO fitpod_staff_runtime;
+-- GRANT SELECT (material_id,legacy_id,source_category,source_unit_cost)
+--   ON public.inventory_material_map TO fitpod_staff_runtime;
+-- GRANT SELECT (id,material_id,kind,reference,occurred_at,quantity,detail,note,recorded_by,recorded_unit_cost)
+--   ON public.inventory_movements TO fitpod_staff_runtime;
+-- GRANT SELECT (id,cafe_item_id,raw_material_id,quantity_required)
+--   ON public.recipe_items TO fitpod_staff_runtime;
+-- GRANT INSERT (id,cafe_item_id,raw_material_id,quantity_required)
+--   ON public.recipe_items TO fitpod_staff_runtime;
+-- recipeRepository also reads cafe_items(id,name,category_id,deleted_at) and
+-- cafe_categories(id,name,is_active); those catalogue SELECT grants already
+-- come from the Staff portal migration and are intentionally not widened here.
+--
+-- Do not grant the candidate table, source schema, source provenance columns,
+-- migration marker, category/unit audit tables, or any INSERT/UPDATE/DELETE.
+-- Do not alter fitpod_staff_app membership. No ALTER DEFAULT PRIVILEGES is
+-- included: inspect pg_default_acl for the projection owner and keep future
+-- tables from inheriting runtime access unless separately reviewed.
+-- Example read-only review:
+-- SELECT defaclnamespace::regnamespace, defaclrole::regrole, defaclobjtype, defaclacl
+-- FROM pg_default_acl WHERE defaclnamespace = 'public'::regnamespace;
