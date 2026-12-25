@@ -15,6 +15,7 @@ function createUsbCustomerApi(app) {
   mobile.get([
     '/api/auth/me', '/api/pods', '/api/banners/active',
     '/api/website-contents', '/api/website-contents/:key',
+    '/api/chatbot/settings',
     '/api/cafe/menu', '/api/cafe/categories', '/api/cafe/orders/:id',
     '/api/wallet', '/api/wallet/transactions', '/api/wallet/topups/:id',
     '/api/bookings/:id', '/api/bookings/:id/payhere-status',
@@ -24,6 +25,7 @@ function createUsbCustomerApi(app) {
   mobile.post([
     '/api/auth/register', '/api/auth/login', '/api/auth/logout',
     '/api/auth/google', '/api/auth/google/link', '/api/auth/google/nonce',
+    '/api/chatbot/messages',
     '/api/cafe/orders', '/api/wallet/topups', '/api/bookings',
     '/api/bookings/:id/pay-wallet', '/api/bookings/:id/cancel',
     '/api/bookings/:id/cancel-paid', '/api/bookings/:id/payhere',

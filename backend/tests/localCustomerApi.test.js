@@ -31,12 +31,14 @@ test('USB forwards Customer requests intact and rejects other requests before th
   const base = 'http://127.0.0.1:' + server.address().port;
   const allowed = {
     GET: ['auth/me', 'pods', 'banners/active', 'website-contents', 'website-contents/home',
+      'chatbot/settings',
       'cafe/menu', 'cafe/categories', 'cafe/orders/my', 'cafe/orders/1',
       'wallet', 'wallet/transactions', 'wallet/topups/1', 'bookings/durations',
       'bookings/availability?date=2026-12-25', 'bookings/my', 'bookings/1', 'bookings/1/payhere-status',
       'group-bookings/capabilities', 'group-bookings/friends', 'group-bookings/invitations',
       'group-bookings/invitations/1', 'group-bookings/1', 'friends', 'friends/search', 'friends/received', 'friends/sent'],
     POST: ['auth/register', 'auth/login', 'auth/logout', 'auth/google', 'auth/google/link', 'auth/google/nonce',
+      'chatbot/messages',
       'cafe/orders', 'wallet/topups', 'bookings', 'bookings/1/pay-wallet', 'bookings/1/cancel',
       'bookings/1/cancel-paid', 'bookings/1/payhere', 'group-bookings', 'group-bookings/friends/eligibility',
       'group-bookings/1/invitations/respond', 'group-bookings/1/invitations/2/cancel',
