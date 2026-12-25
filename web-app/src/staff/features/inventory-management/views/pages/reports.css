@@ -1,0 +1,26 @@
+@media print {
+  body:has(.inventory-report) #staff-desktop-sidebar,
+  body:has(.inventory-report) header,
+  .inventory-report button,
+  .inventory-report details,
+  .inventory-report .print\:hidden { display: none !important; }
+
+  body:has(.inventory-report),
+  #root:has(.inventory-report) .bg-black,
+  .inventory-report section,
+  .inventory-report .bg-adm-card,
+  .inventory-report thead tr { background: white !important; }
+
+  #root:has(.inventory-report) > div,
+  #root:has(.inventory-report) main { display: block; padding: 0; }
+  .inventory-report { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .inventory-report * { color: #171717 !important; }
+  .inventory-report .overflow-x-auto,
+  .inventory-report .overflow-y-auto { overflow: visible; max-height: none; }
+  .inventory-report table { min-width: 0; table-layout: fixed; font-size: 9pt; }
+  .inventory-report th, .inventory-report td { white-space: normal; overflow-wrap: anywhere; padding: 5px; }
+  .inventory-report tr, .inventory-report .report-charts section { break-inside: avoid; }
+  .inventory-report .report-charts { grid-template-columns: 1fr 1fr; }
+  .inventory-report .report-charts .report-wide { grid-column: 1 / -1; }
+  .inventory-report .report-charts { --color-adm-lime: #477300; }
+}

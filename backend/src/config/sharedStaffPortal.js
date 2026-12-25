@@ -27,7 +27,7 @@ function unavailable(res) {
   return res.set('Cache-Control', 'no-store').status(503).json({ message: 'Staff operations are unavailable.' });
 }
 
-function mountSharedStaffPortal(app, env = process.env, createPool = options => new Pool(options), { cafeOrderOperations } = {}) {
+function mountSharedStaffPortal(app, env = process.env, createPool = options => new Pool(options), { cafeOrderOperations, readSamples } = {}) {
   if (env.FITPOD_SHARED_STAFF_API !== 'true' && env.FITPOD_SHARED_STAFF_MANAGEMENT !== 'true') return;
   const staffEnabled = env.FITPOD_SHARED_STAFF_API === 'true';
   const managementEnabled = env.FITPOD_SHARED_STAFF_MANAGEMENT === 'true';
@@ -98,7 +98,7 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
     ? createStaffManagementRoutes({ pool, origin: adminOrigin, shared: true, authorizeWrite })
     : null;
   app.use('/api/staff', gate(state => state.staff_api), createOperationalStaffRouter({
-    pool, origin: staffOrigin, shared: true, setup: management?.setup, cafeOrderOperations,
+    pool, origin: staffOrigin, shared: true, setup: management?.setup, cafeOrderOperations, readSamples,
   }));
   if (management) {
     const readGate = gate(state => state.management_reads);

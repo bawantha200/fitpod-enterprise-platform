@@ -89,6 +89,15 @@ export default function AdminCategoriesPage() {
                           <button type="button" className={iconButtonClass} aria-label={`Rename ${category.name}`} disabled={isBusy} onClick={() => vm.openEditForm(category)}>
                             <Pencil size={16} aria-hidden="true" />
                           </button>
+                          <button
+                            type="button"
+                            className={iconButtonClass}
+                            aria-label={`${category.isActive ? 'Deactivate' : 'Activate'} ${category.name}`}
+                            disabled={isBusy}
+                            onClick={() => vm.toggleCategoryActive(category)}
+                          >
+                            {category.isActive ? 'Deactivate' : 'Activate'}
+                          </button>
                           <button type="button" className={`${iconButtonClass} hover:!border-[#ff6b6b] hover:text-[#ff6b6b]`} aria-label={`Remove ${category.name}`} disabled={isBusy} onClick={() => vm.requestRemove(category)}>
                             <Trash2 size={16} aria-hidden="true" />
                           </button>
