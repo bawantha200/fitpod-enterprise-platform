@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import authService from '../../shared/services/auth/authService';
 import GoogleSignIn from './GoogleSignIn.jsx';
+import { requestedCustomerReturnPath } from './returnPath';
 
 const LoginPage = () => {
   const navigate = useNavigate();
@@ -26,12 +27,7 @@ const LoginPage = () => {
       if (session.user.userType !== 'CUSTOMER') throw new Error('Please sign in with a customer account.');
       authService.saveSession(session.token, session.user);
 
-      const requestedPath = new URLSearchParams(location.search).get('next');
-      const nextPath = requestedPath?.startsWith('/') && !/[\\\p{Cc}]/u.test(requestedPath)
-        && !requestedPath.startsWith('//')
-        && !new URL(requestedPath, window.location.origin).pathname.startsWith('//')
-        ? requestedPath
-        : '/customer/home';
+      const nextPath = requestedCustomerReturnPath(location.search);
       navigate(nextPath, { replace: true });
     } catch (loginError) {
       setError(loginError.response?.data?.message

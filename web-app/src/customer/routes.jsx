@@ -3,6 +3,7 @@ import Invitations from './features/group-booking/views/Invitations';
 import BookingConfirmation from './features/bookings/views/BookingConfirmation';
 import BookingPayment from './features/payment/views/BookingPayment';
 import PaymentReceipt from './features/payment/views/PaymentReceipt';
+import PaymentHistory from './features/payment/views/PaymentHistory';
 import NewBooking from './features/new-booking/views/NewBooking';
 import { Route } from 'react-router-dom';
 import HomePage from '../customer/features/website/views/pages/HomePage';
@@ -38,7 +39,6 @@ export function getCustomerRoutes() {
           <Route path="/contact" element={<ContactUsPage />} />
           <Route path="/faq" element={<FAQPage />} />
           <Route path="/cafe" element={<CafePage />} />
-          <Route path="/cafe-order/*" element={<CafeCustomerRoutes />} />
         </Route>
         <Route path="/customer/login" element={<LegacyCustomerLogin />} />
         <Route path="/login" element={<LoginPage />} />
@@ -47,6 +47,9 @@ export function getCustomerRoutes() {
       <Route path="/reset-password" element={<PasswordRecovery key="reset" reset />} />
       <Route element={<CustomerWebsiteContentBoundary />}>
         <Route path="/register" element={<RegistrationPage />} />
+      </Route>
+      <Route element={<CustomerLayout />}>
+        <Route path="/cafe-order/*" element={<CafeCustomerRoutes />} />
       </Route>
       <Route element={<CustomerLayout />}>
         <Route path="/customer/booking/new" element={<NewBooking />} />
@@ -61,6 +64,7 @@ export function getCustomerRoutes() {
         <Route path="/wallet" element={<WalletPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/friends" element={<Friends />} />
+        <Route path="/wallet/history" element={<PaymentHistory />} />
       </Route>
     </>
   );

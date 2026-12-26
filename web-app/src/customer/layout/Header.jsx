@@ -42,33 +42,33 @@ const Header = () => {
 
   return (
     <header className="absolute inset-x-0 top-0 z-50 border-b border-white/10 bg-[#080908]/95 text-white shadow-[0_12px_35px_rgba(0,0,0,0.22)] backdrop-blur-xl">
-      <div className="mx-auto flex h-[82px] max-w-[1440px] items-center justify-between gap-5 px-5 sm:px-8 xl:px-12">
+      <div className="mx-auto flex h-[82px] min-w-0 max-w-[1440px] items-center justify-between gap-3 overflow-hidden px-5 sm:gap-5 sm:px-8 xl:px-12">
         <Link
           to="/"
           onClick={closeMobileMenu}
           aria-label="FitPod home"
-          className="inline-flex shrink-0 items-center gap-2.5"
+          className="inline-flex min-w-0 shrink items-center gap-2.5"
         >
           <img
             src={brand?.logoReference || '/images/fitpod-logo.jpg'}
             alt=""
             className="h-10 w-10 rounded-full border border-[#B6FF00]/70 object-cover shadow-[0_0_18px_rgba(182,255,0,0.12)]"
           />
-          <span className="text-[25px] font-extrabold tracking-[-1.4px] text-white sm:text-[27px]">
+          <span className="min-w-0 break-words [overflow-wrap:anywhere] text-[25px] font-extrabold tracking-[-1.4px] text-white sm:text-[27px]">
             {brand?.wordmark || 'fitpod'}<span className="ml-0.5 text-[#B6FF00]">.</span>
           </span>
         </Link>
 
         <nav
           aria-label="Main navigation"
-          className="hidden items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.035] p-1 xl:flex"
+          className="hidden min-w-0 max-w-[52vw] items-center gap-0.5 overflow-x-auto rounded-full border border-white/[0.08] bg-white/[0.035] p-1 xl:flex"
         >
           {navLinks.map(({ label, href, end, id }) => (
             <NavLink
               key={label}
               to={href}
               end={end}
-              className={linkClasses}
+              className={(state) => `${linkClasses(state)} shrink-0 whitespace-nowrap`}
             >
               {navigationLabels[id] || label}
             </NavLink>

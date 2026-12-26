@@ -1,5 +1,16 @@
-import { Fragment, useLayoutEffect, useSyncExternalStore } from 'react';
-import { Navigate, Routes, useLocation } from 'react-router-dom';
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useSyncExternalStore,
+} from 'react';
+
+import {
+  Navigate,
+  Routes,
+  useLocation,
+} from 'react-router-dom';
 import { getAppRouteElements } from './routeElements';
 import { restore, snapshot, subscribe } from '../shared/services/auth/customerSession';
 
@@ -19,16 +30,41 @@ function CustomerSessionGate({ guestOnly, children }) {
   return <Fragment key={session.user?.id ?? 'guest'}>{children}</Fragment>;
 }
 
+const CustomerChatbotHost = lazy(() => import('../customer/features/chatbot/views/components/CustomerChatbotHost'));
+
 export default function AppRoutes() {
   const { pathname } = useLocation();
-  useLayoutEffect(() => {
-    window.syncPortalDocument?.();
-    if (import.meta.env.MODE === 'customer-test') document.title = 'FitPod · Neon test';
-  }, [pathname]);
-  const routes = <Routes>{getAppRouteElements()}</Routes>;
-  const guestOnly = /^\/(login|register|customer\/login)\/?$/i.test(pathname);
-  if (guestOnly || /^\/(customer|profile|friends|wallet|cafe-order|contact)(?:\/|$)/i.test(pathname)) {
-    return <CustomerSessionGate guestOnly={guestOnly}>{routes}</CustomerSessionGate>;
+useLayoutEffect(() => {
+  window.syncPortalDocument?.();
+
+  if (import.meta.env.MODE === 'customer-test') {
+    document.title = 'FitPod · Neon test';
   }
-  return routes;
+}, [pathname]);
+
+const guestOnly =
+  /^\/(login|register|customer\/login)\/?$/i.test(pathname);
+
+const routes = (
+  <>
+    <Routes>{getAppRouteElements()}</Routes>
+
+    <Suspense fallback={null}>
+      <CustomerChatbotHost pathname={pathname} />
+    </Suspense>
+  </>
+);
+
+if (
+  guestOnly ||
+  /^\/(customer|profile|friends|wallet|cafe-order|contact)(?:\/|$)/i.test(pathname)
+) {
+  return (
+    <CustomerSessionGate guestOnly={guestOnly}>
+      {routes}
+    </CustomerSessionGate>
+  );
+}
+
+return routes;
 }

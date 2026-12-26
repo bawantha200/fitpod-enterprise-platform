@@ -1,4 +1,4 @@
-const { body, param, validationResult } = require('express-validator');
+const { body, param, query, validationResult } = require('express-validator');
 
 const editableFields = ['rule_name', 'start_time', 'end_time', 'price_per_hour', 'applicable_days'];
 const isValidConcurrencyTimestamp = (value) => {
@@ -49,6 +49,7 @@ const validatePricingRequest = (req, res, next) => {
 };
 
 const validatePricingRuleId = [param('id').isUUID().withMessage('id must be a valid UUID.')];
+const validatePricingPodQuery = [query('podId').optional().isUUID().withMessage('podId must be a valid UUID.')];
 
 const validateRuleFields = ({ requireAll }) => {
   const field = (name) => {
@@ -110,6 +111,7 @@ module.exports = {
   validatePricingRequest,
   rejectUnknownFields,
   validatePricingRuleId,
+  validatePricingPodQuery,
   validateCreatePricingRule,
   validateUpdatePricingRule,
   validatePricingActivation,

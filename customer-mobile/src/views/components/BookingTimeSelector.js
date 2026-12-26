@@ -52,7 +52,7 @@ const BookingTimeSelector = ({
     <View className="bg-[#171717] border border-[#303030] rounded-xl p-4">
       <View className="flex-row items-center justify-between mb-3">
         <Text className="text-white text-sm font-semibold">Select Starting Time</Text>
-        <Text className="text-[#A0A0A0] text-[10px]">15-minute intervals</Text>
+        <Text className="text-[#A0A0A0] text-[10px]">Available start times</Text>
       </View>
 
       <View className="flex-row bg-[#222222] border border-[#303030] rounded-lg p-1 mb-4">

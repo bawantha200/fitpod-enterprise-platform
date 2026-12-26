@@ -4,6 +4,7 @@ import { House, Users, CalendarDays, Plus, Coffee, Wallet, User, Headphones, Bel
 import auth from '../../shared/services/auth/authService';
 import './customer.css';
 import CustomerMobileLayout from './CustomerMobileLayout';
+import { customerLoginPath } from '../auth/returnPath';
 
 const phoneQuery = '(max-width: 767px), (max-height: 500px) and (max-width: 960px) and (pointer: coarse)';
 const media = typeof window !== 'undefined' && window.matchMedia(phoneQuery);
@@ -23,6 +24,7 @@ const items = [
 export default function CustomerLayout({ guest }) {
   const { pathname, search, hash } = useLocation();
   const bookings = /^\/customer\/bookings(?:\/|$)/i.test(pathname);
+  const cafe = pathname === '/cafe-order' || pathname.startsWith('/cafe-order/');
   const mobile = useSyncExternalStore(subscribe, isPhone, () => false);
   const [compact, setCompact] = useState(false);
   const [panel, setPanel] = useState('');
@@ -46,8 +48,7 @@ export default function CustomerLayout({ guest }) {
   }, [panel]);
 
   if (!auth.getToken() || user?.userType !== 'CUSTOMER') {
-    if (guest) return guest;
-    return <Navigate replace to={'/login?next=' + encodeURIComponent(pathname + search + hash)} />;
+    return <Navigate replace to={customerLoginPath(pathname + search + hash)} />;
   }
   function show(title) {
     setPanel(title);
@@ -65,7 +66,7 @@ export default function CustomerLayout({ guest }) {
           const content = <><Icon size={20} /><span>{label}</span></>;
           const props = { title: label, 'aria-label': label };
           return to ? <Link key={label} {...props} to={to}
-            aria-current={item === current ? 'page' : undefined}>{content}</Link>
+            aria-current={(bookings ? to === '/customer/bookings' : cafe ? to === '/cafe-order' : to === pathname + hash) ? 'page' : undefined}>{content}</Link>
             : <button key={label} {...props} onClick={() => show(label)}>{content}</button>;
         })}
       </nav>)}
@@ -73,7 +74,7 @@ export default function CustomerLayout({ guest }) {
         {mobile ? <CustomerMobileLayout panel={panel} /> : <header className="cp-bar">
           <button className="cp-toggle" aria-label="Toggle sidebar" aria-expanded={!compact}
             onClick={() => setCompact(!compact)}><PanelLeft size={19} /></button>
-          <strong>{pathname === '/friends' ? 'Friends' : current?.[0]}</strong>
+          <strong>{pathname.startsWith('/customer/invitations') ? 'Invitations' : bookings ? 'My Bookings' : pathname === '/customer/booking/new' ? 'New Booking' : pathname === '/wallet' ? 'Wallet' : cafe ? 'Café' : 'Home'}</strong>
           <Link className="ml-auto" to="/wallet" aria-label="Wallet"><Wallet size={20} /></Link>
           <button aria-label="Notifications" onClick={() => show('Notifications')}><Bell size={20} /></button>
           <Link to="/profile" className="cp-avatar" aria-label="Open profile">{name[0].toUpperCase()}</Link>

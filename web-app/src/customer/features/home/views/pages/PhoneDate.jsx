@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 
-export default function PhoneDate({ date, setDate, today, inline = false }) {
+export default function PhoneDate({ date, setDate, today, lastDate, inline = false }) {
   const [month, setMonth] = useState(null);
+  if (!today) return null;
   const value = new Date((date || today) + 'T12:00');
   const first = month ?? new Date(value.getFullYear(), value.getMonth(), 1);
   const year = first.getFullYear();
@@ -25,7 +26,7 @@ export default function PhoneDate({ date, setDate, today, inline = false }) {
         const day = new Date(year, index, i + 1).toLocaleDateString('sv-SE');
         return <button key={day} style={i ? undefined : { gridColumnStart: first.getDay() + 1 }}
           aria-label={day} aria-current={day === today ? 'date' : undefined} aria-pressed={date === day}
-          disabled={day < today} onClick={() => { setDate(day); setMonth(null); }}><span>{i + 1}</span></button>;
+          disabled={day < today || Boolean(lastDate && day > lastDate)} onClick={() => { setDate(day); setMonth(null); }}><span>{i + 1}</span></button>;
       })}
     </div>}
   </>;

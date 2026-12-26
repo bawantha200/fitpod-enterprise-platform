@@ -28,7 +28,15 @@ const createAdminPodService = (repository = podRepository) => {
       }
     },
     async updatePod(id, fields) {
-      await requirePod(id);
+      const existing = await requirePod(id);
+      if (Object.hasOwn(fields, 'capacity') && Number(fields.capacity) !== Number(existing.capacity)) {
+        const evidence = await repository.getPodMutationEvidence?.(id);
+        if (evidence?.has_active_bookings || evidence?.has_issued_booking_snapshots) {
+          const error = new Error('Capacity cannot change while this pod has active bookings or issued booking snapshots.');
+          error.statusCode = 409;
+          throw error;
+        }
+      }
       try {
         const pod = await repository.updatePod(id, fields);
         if (!pod) {
@@ -40,6 +48,18 @@ const createAdminPodService = (repository = podRepository) => {
       } catch (error) {
         throw mapDatabaseError(error);
       }
+    },
+    async setMaintenance(id, maintenance) {
+      try {
+        await requirePod(id);
+        const pod = await repository.setOperationalMaintenance?.(id, maintenance);
+        if (!pod) {
+          const error = new Error('Pod is occupied or unavailable for this operation.');
+          error.statusCode = 409;
+          throw error;
+        }
+        return normalizePod(pod);
+      } catch (error) { throw mapDatabaseError(error); }
     },
   };
 };

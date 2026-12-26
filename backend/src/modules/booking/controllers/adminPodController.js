@@ -18,6 +18,10 @@ const createAdminPodController = (service = createAdminPodService()) => ({
     try { return successResponse(res, 'Pod updated successfully.', await service.updatePod(req.params.id, req.body)); }
     catch (error) { return next(error); }
   },
+  maintenance: async (req, res, next) => {
+    try { return successResponse(res, req.body.maintenance ? 'Pod placed in maintenance.' : 'Pod reopened.', await service.setMaintenance(req.params.id, req.body.maintenance)); }
+    catch (error) { return next(error); }
+  },
 });
 
 module.exports = { ...createAdminPodController(), createAdminPodController };

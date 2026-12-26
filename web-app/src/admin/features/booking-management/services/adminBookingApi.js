@@ -66,8 +66,9 @@ export function calendarDays(calendar) {
     const blocks = (items, kind) => items.map((item, index) => ({
       id: `${kind}-${index}`, kind, start: item.startTime, end: item.endTime, label: item.description,
     }));
+    const events = day.events.filter(event => event.status !== 'CANCELLED');
     const intervals = [
-      ...day.events.map(event => ({
+      ...events.map(event => ({
         id: event.id, booking: event, start: event.sessionStart, end: event.sessionEnd,
         kind: event.effectiveState === 'ACTIVE_HOLD' ? 'hold' : event.status === 'COMPLETED' ? 'completed'
           : event.status === 'CONFIRMED' ? (event.bookingType === 'SHARED' ? 'group' : 'individual') : 'pending',
@@ -76,7 +77,7 @@ export function calendarDays(calendar) {
       ...blocks(day.cleaningWindows, 'cleaning'), ...blocks(day.changeoverBuffers, 'buffer'),
       ...blocks(day.unavailableIntervals, 'unavailable'),
     ].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
-    return { ...day, label: formatDay(day.date), bookingCount: day.events.length, intervals,
+    return { ...day, events, label: formatDay(day.date), bookingCount: events.length, intervals,
       slots: [...slots.values()].sort((a, b) => Date.parse(a.start) - Date.parse(b.start)) };
   });
 }

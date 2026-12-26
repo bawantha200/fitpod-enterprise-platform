@@ -59,9 +59,9 @@ export default function useBookingFlow(navigation, booking, ready) {
   const checkingAvailability = !ready || booking.availabilityLoading || booking.podsLoading || booking.durationsLoading;
   const availabilityError = booking.availabilityError || booking.podsError || booking.durationsError;
   const needsSelection = !holdingTime && !checkingAvailability && !availabilityError
-    && !booking.selectedTime && !booking.has60MinuteStart;
+    && !booking.selectedTime;
   const unavailableMessage = booking.startOptions.length
-    ? 'No 60-minute session available. Choose an available start time.'
+    ? booking.selectionNotice || 'Choose an available start time.'
     : 'No sessions available for this date.';
   const canContinue = !creatingHold && (holdingTime || (isFocused && booking.isSelectedSlotCurrent()
     && !pickerBusy && !checkingAvailability && booking.selectedPodId && !booking.podsError));
@@ -138,6 +138,8 @@ export default function useBookingFlow(navigation, booking, ready) {
       setActiveHold(heldBooking);
       (navigation.getParent() ?? navigation).navigate('Payment', { ...bookingParams, bookingHold: heldBooking });
     } catch (error) {
+      clearSelectedTime();
+      refreshAvailability();
       Alert.alert(
         error.response?.status === 409 ? 'Time slot no longer available' : 'Unable to reserve this time',
         error.response?.data?.message || error.message || 'Please choose another available time and try again.'
@@ -163,6 +165,7 @@ export default function useBookingFlow(navigation, booking, ready) {
     disabled: holdingTime || creatingHold || !isFocused,
     active: isFocused,
     availabilityError,
+    retry: refreshAvailability,
     unavailableMessage: needsSelection ? unavailableMessage : null,
   };
 

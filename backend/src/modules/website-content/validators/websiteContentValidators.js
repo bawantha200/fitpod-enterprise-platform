@@ -90,7 +90,8 @@ const validateNode = (contentKey, value, expected, path, errors) => {
       return;
     }
     const leaf = path.split('.').at(-1);
-    if (['image', 'backgroundImage', 'logoReference'].includes(leaf) && !isSafeImageReference(value)) {
+    if (['image', 'backgroundImage', 'logoReference'].includes(leaf)
+      && (!isSafeImageReference(value) || (leaf === 'logoReference' && /%(?![0-9a-f]{2})/i.test(value)))) {
       addError(errors, path, 'Use an http(s) URL or a safe root-relative image path.');
       return;
     }

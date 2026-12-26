@@ -12,6 +12,7 @@ const {
   invitationResponseValidators,
 } = require('../validators/groupBookingValidators');
 
+const fields = require('../validators/customerFields');
 const router = express.Router();
 
 router.use(requireCustomerAuth);
@@ -21,15 +22,15 @@ router.use(async (req, res, next) => {
   }
   return next();
 });
-router.post('/', requireFinancialAvailability, createGroupBookingValidators, validateRequest, groupBookingController.createGroupBooking);
-router.get('/capabilities', groupBookingController.capabilities);
-router.get('/friends', groupBookingController.listAcceptedFriends);
-router.post('/friends/eligibility', requireFinancialAvailability, groupEligibilityValidators, validateRequest, groupBookingController.getFriendWalletEligibility);
-router.get('/invitations', groupBookingController.listInvitations);
-router.get('/invitations/:invitationId', invitationIdValidator, validateRequest, groupBookingController.getReceivedInvitation);
-router.post('/:bookingId/invitations/respond', requireFinancialAvailability, invitationResponseValidators, validateRequest, groupBookingController.respondToInvitation);
-router.post('/:bookingId/invitations/:invitationId/cancel', requireFinancialAvailability, bookingIdValidator, invitationIdValidator, validateRequest, groupBookingController.cancelGroupInvitation);
-router.post('/:bookingId/cancel', requireFinancialAvailability, bookingIdValidator, validateRequest, groupBookingController.cancelGroupBooking);
-router.get('/:bookingId', bookingIdValidator, validateRequest, groupBookingController.getGroupBooking);
+router.post('/', fields.group, createGroupBookingValidators, validateRequest, groupBookingController.createGroupBooking);
+router.get('/capabilities', fields.empty, groupBookingController.capabilities);
+router.get('/friends', fields.empty, groupBookingController.listAcceptedFriends);
+router.post('/friends/eligibility', fields.eligibility, groupEligibilityValidators, validateRequest, groupBookingController.getFriendWalletEligibility);
+router.get('/invitations', fields.empty, groupBookingController.listInvitations);
+router.get('/invitations/:invitationId', invitationIdValidator, validateRequest, fields.empty, groupBookingController.getReceivedInvitation);
+router.post('/:bookingId/invitations/respond', fields.response, invitationResponseValidators, validateRequest, groupBookingController.respondToInvitation);
+router.post('/:bookingId/invitations/:invitationId/cancel', bookingIdValidator, invitationIdValidator, validateRequest, fields.empty, groupBookingController.cancelGroupInvitation);
+router.post('/:bookingId/cancel', bookingIdValidator, validateRequest, fields.empty, groupBookingController.cancelGroupBooking);
+router.get('/:bookingId', bookingIdValidator, validateRequest, fields.empty, groupBookingController.getGroupBooking);
 
 module.exports = router;

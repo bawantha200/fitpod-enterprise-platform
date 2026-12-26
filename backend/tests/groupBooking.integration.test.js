@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { connectTestDatabase } = require('./testDatabaseSafety');
+const { openBookingSandbox } = require('./legacyBookingSandbox');
 
 const TEST_NAME_PREFIX = 'fitpod_group_stage1_it_';
 
@@ -44,7 +44,7 @@ const createPod = async (pool, pods, suffix = 'group') => {
 const getContext = async (pool, bookingRepository) => {
   const customers = await pool.query(`
     SELECT cp.id AS customer_id, cp.user_id
-      FROM public.customer_profiles cp JOIN public.users u ON u.id = cp.user_id
+      FROM customer_profiles cp JOIN users u ON u.id = cp.user_id
      WHERE u.user_type = 'CUSTOMER' AND u.deleted_at IS NULL
      ORDER BY cp.id LIMIT 3
   `);
@@ -121,46 +121,12 @@ const readBookingAndParticipants = async (pool, bookingId) => {
 };
 
 const withFixture = async (run) => {
-  // This guard validates TEST_DATABASE_URL, its separation from DATABASE_URL,
-  // the connected database identity, Neon branch ID, and required schema.
-  const { pool: guardedPool } = await connectTestDatabase();
-  const schema = `group_booking_test_${randomUUID().replaceAll('-', '')}`;
-  const pool = {
-    async connect() {
-      const client = await guardedPool.connect();
-      try { await client.query(`SET search_path TO ${schema}, public`); }
-      catch (error) { client.release(error); throw error; }
-      return client;
-    },
-    async query(...args) {
-      const client = await this.connect();
-      try { return await client.query(...args); }
-      finally { client.release(); }
-    },
-  };
+  const pool = await openBookingSandbox();
   const pods = [];
   let db;
   let originalQuery;
   let originalConnect;
   try {
-    await guardedPool.query(`
-      CREATE SCHEMA ${schema};
-      CREATE TABLE ${schema}.pods (LIKE public.pods INCLUDING ALL);
-      CREATE TABLE ${schema}.bookings (LIKE public.bookings INCLUDING ALL);
-      CREATE TABLE ${schema}.booking_participants (LIKE public.booking_participants INCLUDING ALL);
-      CREATE TABLE ${schema}.booking_price_breakdowns (LIKE public.booking_price_breakdowns INCLUDING ALL);
-      ALTER TABLE ${schema}.bookings
-        ADD FOREIGN KEY (pod_id) REFERENCES ${schema}.pods(id),
-        ADD FOREIGN KEY (customer_id) REFERENCES public.customer_profiles(id);
-      ALTER TABLE ${schema}.booking_participants
-        ADD FOREIGN KEY (booking_id) REFERENCES ${schema}.bookings(id),
-        ADD FOREIGN KEY (customer_id) REFERENCES public.customer_profiles(id);
-      ALTER TABLE ${schema}.booking_price_breakdowns
-        ADD FOREIGN KEY (booking_id) REFERENCES ${schema}.bookings(id);
-      CREATE TABLE ${schema}.customer_friend_requests AS
-        SELECT sender_customer_id, receiver_customer_id, status, deleted_at
-          FROM public.customer_friend_requests WITH NO DATA;
-    `);
     // Import the existing implementation after the test-only DB guard. Its
     // non-injected lifecycle methods use the shared pool object; route that
     // object to the guarded test pool for the duration of this fixture.
@@ -176,15 +142,11 @@ const withFixture = async (run) => {
     const context = await getContext(pool, bookingRepository);
     return await run({ pool, pods, context, bookingRepository, bookingService, groupBookingService });
   } finally {
-    try {
-      await guardedPool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-    } finally {
-      if (db) {
-        db.query = originalQuery;
-        db.connect = originalConnect;
-      }
-      await guardedPool.end();
+    if (db) {
+      db.query = originalQuery;
+      db.connect = originalConnect;
     }
+    await pool.end();
   }
 };
 

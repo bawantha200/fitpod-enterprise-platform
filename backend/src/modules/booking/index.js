@@ -1,7 +1,11 @@
 module.exports = {
+  get calendarSchedule() { return require('./repositories/bookingSchedule').calendarSchedule; },
+  get createAdminBookingRulesRouter() { return require('./routes/adminBookingRulesRoutes').createAdminBookingRulesRouter; },
   get bookingRouter() { return require('./routes/bookingRoutes'); },
   get groupBookingRouter() { return require('./routes/groupBookingRoutes'); },
   get podRouter() { return require('./routes/podRoutes'); },
+  get createAdminPodRouter() { return require('./routes/adminPodRoutes').createAdminPodRouter; },
+  get createPodBookingConfigurationRouter() { return require('./routes/podBookingConfigurationRoutes').createPodBookingConfigurationRouter; },
   get createAdminBookingPricingRouter() { return require('./routes/adminBookingPricingRoutes').createAdminBookingPricingRouter; },
   get processVerifiedBookingNotification() { return require('./repositories/bookingPayhereRepository').processNotification; },
   get prepareGroupBookingRuntime() { return require('./config/groupBookingRuntime').prepareGroupBookingRuntime; },

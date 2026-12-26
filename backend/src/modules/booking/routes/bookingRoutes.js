@@ -7,6 +7,7 @@ const { requireCustomerAuth } = require('../../customer-identity/index');
 const { requireFinancialAvailability } = require('../../../shared/http/financialMaintenance');
 
 
+const fields = require('../validators/customerFields');
 const router = express.Router();
 
 // Customer -> backend
@@ -19,32 +20,33 @@ router.post(
 );
 
 // Read-only list of active booking durations.
-router.get('/durations', bookingController.getBookingDurations);
+router.get('/durations', fields.durations, bookingController.getBookingDurations);
 
 // Read-only availability for an exact date, pod, and configured duration.
 router.get(
   '/availability',
+  fields.availability,
   availabilityQueryValidators,
   validateRequest,
   bookingController.getAvailability
 );
 
 // Create booking hold (Authenticated customer)
-router.post('/', requireCustomerAuth, requireFinancialAvailability, createBookingValidators, validateRequest, bookingController.createBooking);
+router.post('/', requireCustomerAuth, fields.solo, createBookingValidators, validateRequest, bookingController.createBooking);
 
 // Charge an existing booking hold to the authenticated customer's wallet.
-router.post('/:bookingId/pay-wallet', requireCustomerAuth, requireFinancialAvailability, bookingController.payWithWallet);
-router.post('/:bookingId/cancel', requireCustomerAuth, requireFinancialAvailability, bookingController.cancelBooking);
-router.post('/:bookingId/cancel-paid', requireCustomerAuth, requireFinancialAvailability, bookingController.cancelPaid);
+router.post('/:bookingId/pay-wallet', requireCustomerAuth, fields.empty, bookingController.payWithWallet);
+router.post('/:bookingId/cancel', requireCustomerAuth, fields.empty, bookingController.cancelBooking);
+router.post('/:bookingId/cancel-paid', requireCustomerAuth, fields.empty, bookingController.cancelPaid);
 
 // Create or resume the PayHere checkout for an existing booking hold.
-router.post('/:bookingId/payhere', requireCustomerAuth, requireFinancialAvailability, bookingPayhereController.createCheckout);
-router.get('/:bookingId/payhere-status', requireCustomerAuth, requireFinancialAvailability, bookingPayhereController.getCheckoutStatus);
+router.post('/:bookingId/payhere', requireCustomerAuth, fields.empty, bookingPayhereController.createCheckout);
+router.get('/:bookingId/payhere-status', requireCustomerAuth, fields.paymentStatus, bookingPayhereController.getCheckoutStatus);
 
 // Get logged-in customer's bookings
-router.get('/my', requireCustomerAuth, bookingController.getMyBookings);
+router.get('/my', requireCustomerAuth, fields.empty, bookingController.getMyBookings);
 
 // Get booking details (Authenticated customer)
-router.get('/:bookingId', requireCustomerAuth, bookingController.getBookingById);
+router.get('/:bookingId', requireCustomerAuth, fields.empty, bookingController.getBookingById);
 
 module.exports = router;

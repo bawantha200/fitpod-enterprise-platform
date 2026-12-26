@@ -8,8 +8,11 @@ const tabs = [
   ['Create booking', Plus, '/customer/booking/new'], ['Cafe', Coffee, '/cafe-order'], ['Profile', User, '/profile'],
 ];
 
-export default function CustomerMobileLayout({ panel }) {
-  const { pathname } = useLocation();
+export default function CustomerMobileLayout({ show, panel }) {
+  const { pathname, hash } = useLocation();
+  const bookings = /^\/customer\/bookings(?:\/|$)/i.test(pathname);
+  const cafe = pathname === '/cafe-order' || pathname.startsWith('/cafe-order/');
+  const wallet = pathname === '/wallet';
   return <>
     <header className="phone-header">
       <Link to={home} className="phone-brand"><span>.</span>FitPod</Link>
@@ -21,8 +24,7 @@ export default function CustomerMobileLayout({ panel }) {
       {tabs.map(([label, Icon, to]) => {
         const create = Icon === Plus;
         return <Link key={label} to={to} aria-label={label}
-          aria-current={!panel && (pathname === to || pathname.startsWith(to + '/') ||
-            (pathname === '/friends' && to === '/profile')) ? 'page' : undefined}>
+          aria-current={(bookings ? to === '/customer/bookings' : cafe ? to === '/cafe-order' : to === pathname + hash) && !panel ? 'page' : undefined}>
           {create ? <span><Icon /></span> : <><Icon />{label}</>}
         </Link>;
       })}

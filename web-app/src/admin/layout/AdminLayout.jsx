@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, LogOut, PanelLeftClose, PanelLeftOpen, Menu, X } from 'lucide-react';
+import { Bell, ChevronDown, LogOut, PanelLeftClose, PanelLeftOpen, Menu, X } from 'lucide-react';
 import {
   adminWorkspaces, commonAdminMenu, findAdminNavItem, readAdminWorkspace,
   rememberAdminWorkspace, resolveAdminWorkspace,
@@ -15,16 +15,19 @@ const iconButton = 'grid size-11 shrink-0 place-items-center rounded-lg text-adm
 const { wordmark, logoReference } = createInitialHeaderContent().sections.brand;
 const sidebarPreferenceKey = 'fitpod.admin.sidebar-collapsed';
 
-function Sidebar({ user, workspace, activePath, onLogout, onClose, collapsed = false, onToggle, commonScrollPositionRef }) {
+export function Sidebar({ user, workspace, activePath, onLogout, onClose, collapsed = false, onToggle,
+  commonExpanded, onToggleCommon, scrollPositionRef }) {
   const drawer = Boolean(onClose);
-  const commonNavigation = useRef(null);
+  const navigation = useRef(null);
+  const commonId = useId();
+  const commonActive = commonAdminMenu.some(item => item.path === activePath);
   const toggleLabel = collapsed ? 'Expand admin sidebar' : 'Collapse admin sidebar';
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const staffManagementBrand = activePath === '/admin/staff' || activePath === '/admin/roles';
 
   useEffect(() => {
-    if (commonScrollPositionRef) commonNavigation.current.scrollTop = commonScrollPositionRef.current;
-  }, [commonScrollPositionRef]);
+    if (scrollPositionRef) navigation.current.scrollTop = scrollPositionRef.current;
+  }, [scrollPositionRef]);
 
   const menuLinks = (items, state) => items.map(({ label, path, icon: Icon }) => {
     const isActive = activePath === path;
@@ -82,23 +85,31 @@ function Sidebar({ user, workspace, activePath, onLogout, onClose, collapsed = f
           ))}
         </nav>
       </header>
-      <div className="admin-sidebar-menu flex min-h-0 flex-1 flex-col">
-        <section className={`admin-workspace-section flex min-h-0 flex-col ${collapsed ? '' : 'gap-1'}`}>
+      <nav ref={navigation} aria-label="Admin navigation" className="admin-sidebar-menu admin-sidebar-nav min-h-0 flex-1"
+        onScroll={scrollPositionRef ? event => { scrollPositionRef.current = event.currentTarget.scrollTop; } : undefined}>
+        <section className={`flex flex-col ${collapsed ? '' : 'gap-1'}`}>
           <h2 className={collapsed ? 'sr-only' : 'shrink-0 px-2 text-[10px] leading-4 font-semibold uppercase tracking-wide text-adm-muted'}>
             {adminWorkspaces[workspace].label} Management
           </h2>
-          <nav key={workspace} aria-label="Admin navigation" className="admin-sidebar-nav admin-workspace-nav min-h-0 flex-1 space-y-1">
+          <div className="admin-workspace-nav space-y-1">
             {menuLinks(adminWorkspaces[workspace].menu)}
-          </nav>
+          </div>
         </section>
-        <section className="mt-4 flex min-h-0 flex-col gap-1 border-t border-adm-line pt-3 [@media(max-height:580px)]:mt-2 [@media(max-height:580px)]:pt-2">
-          <h2 className={collapsed ? 'sr-only' : 'shrink-0 px-2 text-[10px] font-semibold uppercase tracking-wide text-adm-muted'}>Common Administration</h2>
-          <nav ref={commonNavigation} aria-label="Common Administration" className="admin-sidebar-nav min-h-0 space-y-1"
-            onScroll={commonScrollPositionRef ? (event) => { commonScrollPositionRef.current = event.currentTarget.scrollTop; } : undefined}>
+        <section className="mt-4 flex flex-col gap-1 border-t border-adm-line pt-3 [@media(max-height:580px)]:mt-2 [@media(max-height:580px)]:pt-2">
+          <h2>
+            <button type="button" aria-expanded={commonExpanded} aria-controls={commonId}
+              title={collapsed ? 'Common Administration' : undefined} onClick={onToggleCommon}
+              className={`flex w-full items-center rounded-md px-2 text-[10px] font-semibold uppercase tracking-wide hover:bg-adm-chip hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-adm-lime
+                ${collapsed ? 'min-h-11 justify-center' : 'min-h-9 justify-between gap-2 text-left'} ${commonActive ? 'text-adm-lime' : 'text-adm-muted'}`}>
+              <span className={collapsed ? 'sr-only' : undefined}>Common Administration</span>
+              <ChevronDown aria-hidden="true" size={15} className={commonExpanded ? 'shrink-0 rotate-180' : 'shrink-0'} />
+            </button>
+          </h2>
+          <div id={commonId} role="group" aria-label="Common Administration" hidden={!commonExpanded} className="space-y-1">
             {menuLinks(commonAdminMenu, { adminWorkspace: workspace })}
-          </nav>
+          </div>
         </section>
-      </div>
+      </nav>
       <footer className="mt-4 shrink-0 border-t border-adm-line pt-4 [@media(max-height:580px)]:mt-2 [@media(max-height:580px)]:pt-2">
         {!collapsed && <p className="mb-3 px-1 text-[10px] text-adm-muted [@media(max-height:580px)]:mb-1">One pod. Your space.</p>}
         <button type="button" onClick={onLogout} title={collapsed ? 'Logout' : undefined}
@@ -123,7 +134,9 @@ function AdminLayout() {
       return false;
     }
   });
-  const drawerCommonScrollPositionRef = useRef(0);
+  const [commonExpanded, setCommonExpanded] = useState(false);
+  const toggleCommon = () => setCommonExpanded(open => !open);
+  const drawerScrollPositionRef = useRef(0);
   const currentPage = findAdminNavItem(pathname, hash);
   const workspace = resolveAdminWorkspace(pathname, state?.adminWorkspace, readAdminWorkspace());
   const today = new Date().toLocaleDateString('en-GB', {
@@ -167,13 +180,14 @@ function AdminLayout() {
   return (
     <div className="admin-shell flex min-h-screen bg-black text-white">
       <aside id="admin-desktop-sidebar" className={`sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-adm-line bg-adm-side py-5 [@media(max-height:580px)]:py-2 xl:flex ${collapsed ? 'admin-sidebar-rail w-18 px-2' : 'w-56 px-4'}`}>
-        <Sidebar user={user} workspace={workspace} activePath={currentPage?.path} onLogout={session.logout} collapsed={collapsed} onToggle={toggleSidebar} />
+        <Sidebar user={user} workspace={workspace} activePath={currentPage?.path} onLogout={session.logout} collapsed={collapsed} onToggle={toggleSidebar}
+          commonExpanded={commonExpanded} onToggleCommon={toggleCommon} />
       </aside>
       {drawerOpen && (
         <AdminDialog id="admin-drawer" labelledBy="admin-drawer-title" onDismiss={closeDrawer} className="inset-y-0 right-auto left-0 m-0 h-dvh max-h-none w-[min(20rem,calc(100%-2rem))] overflow-hidden">
           <div className="flex h-full min-h-0 flex-col overflow-hidden border-r border-adm-line bg-adm-side p-4 [@media(max-height:580px)]:py-2">
             <Sidebar user={user} workspace={workspace} activePath={currentPage?.path} onLogout={session.logout} onClose={closeDrawer}
-              commonScrollPositionRef={drawerCommonScrollPositionRef} />
+              commonExpanded={commonExpanded} onToggleCommon={toggleCommon} scrollPositionRef={drawerScrollPositionRef} />
           </div>
         </AdminDialog>
       )}

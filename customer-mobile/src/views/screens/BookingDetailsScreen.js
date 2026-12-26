@@ -1,3 +1,4 @@
+import { getAccessPassStatus } from '../../utils/accessPassStatus';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -188,26 +189,9 @@ const BookingDetailsScreen = ({ navigation, route }) => {
     : booking?.booking_type === 'SHARED'
       ? 'Group'
       : booking?.booking_type || '—';
-  const passcodeStatus = String(booking?.access_passcode_status || '').toUpperCase();
-  const passcodeExpiry = booking?.passcode_valid_until
-    ? new Date(booking.passcode_valid_until).getTime()
-    : null;
-  const paymentComplete = booking?.payment_status === 'COMPLETED'
-    && !['CANCELLED', 'EXPIRED'].includes(booking?.status);
-  const passExpired = paymentComplete && (
-    passcodeStatus === 'EXPIRED'
-    || (passcodeExpiry !== null && !Number.isNaN(passcodeExpiry) && passcodeExpiry <= now + serverClockOffsetMs)
-  );
-  const passIsActive = paymentComplete
-    && booking?.status === 'CONFIRMED'
-    && !passExpired
-    && passcodeStatus === 'ACTIVE'
-    && Boolean(booking?.access_passcode);
-  const accessPassStatus = passExpired
-    ? 'EXPIRED'
-    : passIsActive
-      ? 'ACTIVE'
-      : 'UNAVAILABLE';
+  const accessPassStatus = getAccessPassStatus(booking, now + serverClockOffsetMs);
+  const passExpired = accessPassStatus === 'EXPIRED';
+  const passIsActive = accessPassStatus === 'ACTIVE';
   const bookingDisplayStatus = booking?.status === 'COMPLETED' && booking?.payment_status !== 'COMPLETED'
     ? 'PENDING'
     : booking?.payment_status === 'COMPLETED' && (

@@ -1,0 +1,519 @@
+{
+  "node": "v22.16.0",
+  "platform": "Windows 11 Pro",
+  "cpu": "13th Gen Intel(R) Core(TM) i5-13420H",
+  "logical": 12,
+  "memory": 8300388352,
+  "pg": "18.3",
+  "rows": "4380",
+  "results": [
+    {
+      "serverLogEntries": 924,
+      "serverMs": 179.1889999999999,
+      "profile": {
+        "otherSQL": {
+          "calls": 440,
+          "ms": 30531.335
+        },
+        "catalogSQL": {
+          "calls": 44,
+          "ms": 318.951
+        },
+        "getZonedParts": {
+          "calls": 91920,
+          "ms": 16413.731
+        },
+        "localDateTimeToUtc": {
+          "calls": 9840,
+          "ms": 3859
+        },
+        "intervalsOverlap": {
+          "calls": 24084,
+          "ms": 4.66
+        },
+        "calculateBookingPricing": {
+          "calls": 940,
+          "ms": 13434.404
+        },
+        "calculateAvailableSlots": {
+          "calls": 44,
+          "ms": 17378.406
+        },
+        "serialize": {
+          "calls": 44,
+          "ms": 3.026
+        }
+      },
+      "heapBefore": 10567496,
+      "heapAfter": 14190912,
+      "candidates": 4224,
+      "mode": "legacy",
+      "operation": "availability",
+      "step": 10,
+      "concurrency": 4,
+      "n": 44,
+      "warm": 12,
+      "ms": 18155.98,
+      "median": 902.44,
+      "p95": 2211.36,
+      "p99": 2753.56,
+      "queries": 484,
+      "errors": 0,
+      "loopP99ms": 1959.79,
+      "rssBefore": 90402816,
+      "rssAfter": 122261504,
+      "serviceHash": "89965fabd84c68742d33aab8d2d9354c9a78ebae2ac2bf5c89d39a79be248f9c",
+      "responseHash": "75f1ea24bd818d2d7881c17c3662088028d82e357c48afb00b83444f76c623ef"
+    },
+    {
+      "serverLogEntries": 924,
+      "serverMs": 96.10300000000022,
+      "profile": {
+        "otherSQL": {
+          "calls": 440,
+          "ms": 11405.84
+        },
+        "catalogSQL": {
+          "calls": 44,
+          "ms": 153.957
+        },
+        "getZonedParts": {
+          "calls": 58746,
+          "ms": 5936.463
+        },
+        "localDateTimeToUtc": {
+          "calls": 5478,
+          "ms": 1209.211
+        },
+        "intervalsOverlap": {
+          "calls": 12578,
+          "ms": 0.922
+        },
+        "calculateBookingPricing": {
+          "calls": 572,
+          "ms": 4950.927
+        },
+        "calculateAvailableSlots": {
+          "calls": 44,
+          "ms": 6184.374
+        },
+        "serialize": {
+          "calls": 44,
+          "ms": 2.117
+        }
+      },
+      "heapBefore": 9769944,
+      "heapAfter": 11614848,
+      "candidates": 2288,
+      "mode": "legacy",
+      "operation": "availability",
+      "step": 15,
+      "concurrency": 4,
+      "n": 44,
+      "warm": 12,
+      "ms": 6810.14,
+      "median": 346.4,
+      "p95": 717.84,
+      "p99": 833.68,
+      "queries": 484,
+      "errors": 0,
+      "loopP99ms": 596.12,
+      "rssBefore": 133414912,
+      "rssAfter": 192856064,
+      "serviceHash": "89965fabd84c68742d33aab8d2d9354c9a78ebae2ac2bf5c89d39a79be248f9c",
+      "responseHash": "2224d4a1ba45db94bea102655ab2ab085b428b60490647a2ca02113cd4e6ee6a"
+    },
+    {
+      "serverLogEntries": 924,
+      "serverMs": 90.84800000000016,
+      "profile": {
+        "otherSQL": {
+          "calls": 440,
+          "ms": 4733.861
+        },
+        "catalogSQL": {
+          "calls": 44,
+          "ms": 210.829
+        },
+        "getZonedParts": {
+          "calls": 23040,
+          "ms": 2171.577
+        },
+        "localDateTimeToUtc": {
+          "calls": 3240,
+          "ms": 631.531
+        },
+        "intervalsOverlap": {
+          "calls": 7788,
+          "ms": 0.538
+        },
+        "calculateBookingPricing": {
+          "calls": 228,
+          "ms": 1617.723
+        },
+        "calculateAvailableSlots": {
+          "calls": 44,
+          "ms": 2261.563
+        },
+        "serialize": {
+          "calls": 44,
+          "ms": 1.459
+        }
+      },
+      "heapBefore": 17419208,
+      "heapAfter": 17643704,
+      "candidates": 1408,
+      "mode": "legacy",
+      "operation": "availability",
+      "step": 30,
+      "concurrency": 4,
+      "n": 44,
+      "warm": 12,
+      "ms": 2619.01,
+      "median": 151.18,
+      "p95": 290.6,
+      "p99": 350.62,
+      "queries": 484,
+      "errors": 0,
+      "loopP99ms": 179.83,
+      "rssBefore": 129101824,
+      "rssAfter": 142417920,
+      "serviceHash": "89965fabd84c68742d33aab8d2d9354c9a78ebae2ac2bf5c89d39a79be248f9c",
+      "responseHash": "890403f895250cc61f0e2979307ee4b5761bb46f01763baf3750a20b00b9d255"
+    },
+    {
+      "serverLogEntries": 960,
+      "serverMs": 8629.368000000002,
+      "profile": {
+        "otherSQL": {
+          "calls": 432,
+          "ms": 9446.406
+        },
+        "catalogSQL": {
+          "calls": 48,
+          "ms": 38.8
+        },
+        "getZonedParts": {
+          "calls": 52131,
+          "ms": 4847.941
+        },
+        "localDateTimeToUtc": {
+          "calls": 1794,
+          "ms": 359.074
+        },
+        "intervalsOverlap": {
+          "calls": 964,
+          "ms": 0.136
+        },
+        "calculateBookingPricing": {
+          "calls": 529,
+          "ms": 4643.106
+        },
+        "calculateAvailableSlots": {
+          "calls": 24,
+          "ms": 5016.184
+        }
+      },
+      "heapBefore": 12594920,
+      "heapAfter": 17747616,
+      "candidates": 768,
+      "mode": "legacy",
+      "operation": "create",
+      "step": 30,
+      "concurrency": 4,
+      "n": 24,
+      "warm": 4,
+      "ms": 5895.66,
+      "median": 574.05,
+      "p95": 1131.29,
+      "p99": 1224.13,
+      "queries": 480,
+      "errors": 0,
+      "loopP99ms": 306.45,
+      "rssBefore": 78798848,
+      "rssAfter": 105414656,
+      "serviceHash": "89965fabd84c68742d33aab8d2d9354c9a78ebae2ac2bf5c89d39a79be248f9c",
+      "responseHash": "995cf600177e9c95eb6a234aba4e901e70782dfc5a7dc86ae3d6be27a4a951f9",
+      "persistedRows": 28,
+      "persistedHash": "8b4ac7799c4a8c19330156f07c394477ae16d2d12d0ca7ae63f01848bd9a7aeb"
+    },
+    {
+      "serverLogEntries": 660,
+      "serverMs": 351.94999999999976,
+      "profile": {
+        "otherSQL": {
+          "calls": 396,
+          "ms": 19889.249
+        },
+        "catalogSQL": {
+          "calls": 44,
+          "ms": 883.249
+        },
+        "historySQL": {
+          "calls": 44,
+          "ms": 111.967
+        },
+        "reconstruct": {
+          "calls": 44,
+          "ms": 18.958
+        },
+        "resolve": {
+          "calls": 44,
+          "ms": 3.571
+        },
+        "getZonedParts": {
+          "calls": 87330,
+          "ms": 10359.48
+        },
+        "localDateTimeToUtc": {
+          "calls": 9840,
+          "ms": 2400.734
+        },
+        "intervalsOverlap": {
+          "calls": 23688,
+          "ms": 1.784
+        },
+        "calculateBookingPricing": {
+          "calls": 888,
+          "ms": 8371.441
+        },
+        "calculateAvailableSlots": {
+          "calls": 44,
+          "ms": 10810.003
+        },
+        "serialize": {
+          "calls": 44,
+          "ms": 2.888
+        }
+      },
+      "heapBefore": 17736880,
+      "heapAfter": 21915912,
+      "candidates": 4224,
+      "mode": "versioned",
+      "operation": "availability",
+      "step": 10,
+      "concurrency": 4,
+      "n": 44,
+      "warm": 12,
+      "ms": 12213.88,
+      "median": 620.94,
+      "p95": 1254.55,
+      "p99": 1995.34,
+      "queries": 484,
+      "errors": 0,
+      "loopP99ms": 808.45,
+      "rssBefore": 265621504,
+      "rssAfter": 281526272,
+      "serviceHash": "89965fabd84c68742d33aab8d2d9354c9a78ebae2ac2bf5c89d39a79be248f9c",
+      "responseHash": "813ce71eb9f7893caa42efe78065001fbffae45c788aba9d219200cfee34c1c3"
+    },
+    {
+      "serverLogEntries": 660,
+      "serverMs": 236.38900000000012,
+      "profile": {
+        "otherSQL": {
+          "calls": 396,
+          "ms": 11028.556
+        },
+        "catalogSQL": {
+          "calls": 44,
+          "ms": 665.173
+        },
+        "historySQL": {
+          "calls": 44,
+          "ms": 47.581
+        },
+        "reconstruct": {
+          "calls": 44,
+          "ms": 15.748
+        },
+        "resolve": {
+          "calls": 44,
+          "ms": 2.813
+        },
+        "getZonedParts": {
+          "calls": 54156,
+          "ms": 5844.261
+        },
+        "localDateTimeToUtc": {
+          "calls": 5478,
+          "ms": 1193.243
+        },
+        "intervalsOverlap": {
+          "calls": 10502,
+          "ms": 0.838
+        },
+        "calculateBookingPricing": {
+          "calls": 520,
+          "ms": 4877.495
+        },
+        "calculateAvailableSlots": {
+          "calls": 44,
+          "ms": 6087.143
+        },
+        "serialize": {
+          "calls": 44,
+          "ms": 2.279
+        }
+      },
+      "heapBefore": 19520544,
+      "heapAfter": 25693288,
+      "candidates": 2288,
+      "mode": "versioned",
+      "operation": "availability",
+      "step": 15,
+      "concurrency": 4,
+      "n": 44,
+      "warm": 12,
+      "ms": 6923.63,
+      "median": 362.01,
+      "p95": 793.39,
+      "p99": 1076.53,
+      "queries": 484,
+      "errors": 0,
+      "loopP99ms": 447.74,
+      "rssBefore": 250490880,
+      "rssAfter": 240435200,
+      "serviceHash": "89965fabd84c68742d33aab8d2d9354c9a78ebae2ac2bf5c89d39a79be248f9c",
+      "responseHash": "3fa14adac1dc274ea22c80af3bf58184d83985514934b2ea6aa99d23d12a971e"
+    },
+    {
+      "serverLogEntries": 660,
+      "serverMs": 253.97700000000006,
+      "profile": {
+        "otherSQL": {
+          "calls": 396,
+          "ms": 4545.04
+        },
+        "catalogSQL": {
+          "calls": 44,
+          "ms": 877.902
+        },
+        "historySQL": {
+          "calls": 44,
+          "ms": 44.545
+        },
+        "reconstruct": {
+          "calls": 44,
+          "ms": 13.208
+        },
+        "resolve": {
+          "calls": 44,
+          "ms": 2.584
+        },
+        "getZonedParts": {
+          "calls": 23040,
+          "ms": 2551.992
+        },
+        "localDateTimeToUtc": {
+          "calls": 3240,
+          "ms": 782.175
+        },
+        "intervalsOverlap": {
+          "calls": 6616,
+          "ms": 0.613
+        },
+        "calculateBookingPricing": {
+          "calls": 228,
+          "ms": 1873.016
+        },
+        "calculateAvailableSlots": {
+          "calls": 44,
+          "ms": 2665.913
+        },
+        "serialize": {
+          "calls": 44,
+          "ms": 1.378
+        }
+      },
+      "heapBefore": 15137520,
+      "heapAfter": 24174168,
+      "candidates": 1408,
+      "mode": "versioned",
+      "operation": "availability",
+      "step": 30,
+      "concurrency": 4,
+      "n": 44,
+      "warm": 12,
+      "ms": 3041.54,
+      "median": 168.96,
+      "p95": 339.25,
+      "p99": 367.18,
+      "queries": 484,
+      "errors": 0,
+      "loopP99ms": 204.73,
+      "rssBefore": 224694272,
+      "rssAfter": 220606464,
+      "serviceHash": "89965fabd84c68742d33aab8d2d9354c9a78ebae2ac2bf5c89d39a79be248f9c",
+      "responseHash": "d20cddf53d9ded8e32bbe33f02484d516fbd0b2bb9c6bd677c9f9ac9e754911a"
+    },
+    {
+      "serverLogEntries": 888,
+      "serverMs": 14317.864000000001,
+      "profile": {
+        "otherSQL": {
+          "calls": 480,
+          "ms": 15389.601
+        },
+        "catalogSQL": {
+          "calls": 48,
+          "ms": 44.203
+        },
+        "getZonedParts": {
+          "calls": 52131,
+          "ms": 7461.602
+        },
+        "historySQL": {
+          "calls": 24,
+          "ms": 16.914
+        },
+        "reconstruct": {
+          "calls": 24,
+          "ms": 13.142
+        },
+        "resolve": {
+          "calls": 24,
+          "ms": 2.235
+        },
+        "localDateTimeToUtc": {
+          "calls": 1794,
+          "ms": 540.066
+        },
+        "intervalsOverlap": {
+          "calls": 876,
+          "ms": 0.536
+        },
+        "calculateBookingPricing": {
+          "calls": 529,
+          "ms": 7198.293
+        },
+        "calculateAvailableSlots": {
+          "calls": 24,
+          "ms": 7761.649
+        }
+      },
+      "heapBefore": 15470464,
+      "heapAfter": 11099488,
+      "candidates": 768,
+      "mode": "versioned",
+      "operation": "create",
+      "step": 30,
+      "concurrency": 4,
+      "n": 24,
+      "warm": 4,
+      "ms": 9288.09,
+      "median": 777.53,
+      "p95": 2116.9,
+      "p99": 2647.73,
+      "queries": 552,
+      "errors": 0,
+      "loopP99ms": 647.5,
+      "rssBefore": 221020160,
+      "rssAfter": 223309824,
+      "serviceHash": "89965fabd84c68742d33aab8d2d9354c9a78ebae2ac2bf5c89d39a79be248f9c",
+      "responseHash": "e6c3cbab7d658037cd21e021ee6bb00f2b5b9c49ac917b38df4bf0e71f11556d",
+      "persistedRows": 28,
+      "persistedHash": "8b4ac7799c4a8c19330156f07c394477ae16d2d12d0ca7ae63f01848bd9a7aeb"
+    }
+  ]
+}

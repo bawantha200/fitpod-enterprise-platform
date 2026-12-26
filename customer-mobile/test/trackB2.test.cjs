@@ -45,6 +45,7 @@ function loadNativeAuthForUrl(baseUrl, { dev = false, optIn, fetchStub, bridge }
     expo: { requireOptionalNativeModule: () => bridge },
     "react-native": { Platform: { OS: "android" } },
     "../config/api": { API_BASE_URL: baseUrl },
+    "../config/apiUrl.cjs": require("../src/config/apiUrl.cjs"),
     "./directSocialAuth": social,
   }, fetchStub, dev, {
     EXPO_PUBLIC_ALLOW_INSECURE_DEV_LAN: optIn,
@@ -91,7 +92,9 @@ test("native auth requires exact development opt-in for private IPv4 HTTP and HT
   }
   for (const host of ["localhost", "127.0.0.1"]) {
     const url = `http://${host}:5000/api`;
-    assert.doesNotThrow(loadNativeAuthForUrl(url, { dev: true }), url);
+    assert.throws(loadNativeAuthForUrl(url, { dev: true }), unsafeUrl, url);
+    assert.doesNotThrow(loadNativeAuthForUrl(url, { dev: true, optIn: "true" }), url);
+    assert.throws(loadNativeAuthForUrl("http://" + host + "/api", { dev: true, optIn: "true" }), unsafeUrl);
     assert.throws(loadNativeAuthForUrl(url, { optIn: "true" }), unsafeUrl, url);
   }
   assert.doesNotThrow(loadNativeAuthForUrl("https://fitpod.example.invalid/api"));

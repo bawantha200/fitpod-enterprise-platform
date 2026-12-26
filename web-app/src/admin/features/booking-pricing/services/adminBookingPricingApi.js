@@ -10,6 +10,16 @@ export class BookingPricingApiError extends Error {
   }
 }
 
+function debugPricingFailure(stage, error) {
+  if (import.meta.env?.DEV) {
+    console.debug('[Admin Booking Pricing]', {
+      stage,
+      kind: error?.kind || error?.name || 'unknown',
+      status: error?.status,
+    });
+  }
+}
+
 export function bookingPricingErrorMessage(error) {
   if (error?.kind === 'cancelled') return '';
   if (error?.status === 400 || error?.kind === 'input') return 'Review the rule fields and correct any invalid values.';
@@ -44,34 +54,36 @@ function unwrap(response, list = false) {
 }
 
 export function createAdminBookingPricingApi(request) {
-  async function send(path, method = 'GET', data, signal) {
+  async function send(path, method = 'GET', data, signal, podId) {
     try {
-      return (await request({ path, method, data, signal })).data;
+      return (await request({ path, method, data, signal, ...(podId ? { params: { podId } } : {}) })).data;
     } catch (error) {
       if (error?.kind === 'cancelled') throw error;
+      debugPricingFailure('transport-request', error);
       throw new BookingPricingApiError(error?.kind ?? 'unavailable', error?.status);
     }
   }
 
   return {
-    async listPricingRules(signal) {
-      return unwrap(await send('/booking-pricing', 'GET', undefined, signal), true);
+    async listPricingRules(signal, podId) {
+      try { return unwrap(await send('/booking-pricing', 'GET', undefined, signal, podId), true); }
+      catch (error) { debugPricingFailure('list-pricing-rules', error); throw error; }
     },
-    async getPricingRule(id, signal) {
-      return unwrap(await send(`/booking-pricing/${encodeURIComponent(id)}`, 'GET', undefined, signal));
+    async getPricingRule(id, signal, podId) {
+      return unwrap(await send(`/booking-pricing/${encodeURIComponent(id)}`, 'GET', undefined, signal, podId));
     },
-    async createPricingRule(fields, signal) {
-      return unwrap(await send('/booking-pricing', 'POST', fields, signal));
+    async createPricingRule(fields, signal, podId) {
+      return unwrap(await send('/booking-pricing', 'POST', fields, signal, podId));
     },
-    async updatePricingRule(id, fields, expectedUpdatedAt, signal) {
+    async updatePricingRule(id, fields, expectedUpdatedAt, signal, podId) {
       return unwrap(await send(`/booking-pricing/${encodeURIComponent(id)}`, 'PATCH', {
         ...fields, expected_updated_at: expectedUpdatedAt,
-      }, signal));
+      }, signal, podId));
     },
-    async setPricingRuleActivation(id, isActive, expectedUpdatedAt, signal) {
+    async setPricingRuleActivation(id, isActive, expectedUpdatedAt, signal, podId) {
       return unwrap(await send(`/booking-pricing/${encodeURIComponent(id)}/activation`, 'PATCH', {
         is_active: isActive, expected_updated_at: expectedUpdatedAt,
-      }, signal));
+      }, signal, podId));
     },
   };
 }
