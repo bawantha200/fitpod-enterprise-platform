@@ -18,7 +18,7 @@ const { requireAdminAuth } = require('./modules/staff/index');
 const { createDirectSocialComposition } = require("./modules/customer-identity/index");
 const { createWalletRouter } = require("./modules/payments/index");
 const { processVerifiedBookingNotification } = require("./modules/booking");
-const { bookingRouter: bookingRoutes, createAdminBookingPricingRouter, createAdminBookingRulesRouter } = require("./modules/booking/index");
+const { bookingRouter: bookingRoutes, createAdminBookingPricingRouter, createAdminBookingRulesRouter, createAdminPodRouter, createPodBookingConfigurationRouter } = require("./modules/booking/index");
 const { cafeRouter: cafeRoutes } = require("./modules/cafe/index");
 const cafeOrderOperations = {
   controller: require("./modules/cafe/controllers/cafeOrderController"),
@@ -185,6 +185,8 @@ app.get("/api/health", async (req, res, next) => {
 // API Routes
 app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth }));
 app.use('/api/admin/booking-pricing', createAdminBookingPricingRouter({ verifiedAdminMiddleware: requireAdminAuth }));
+app.use('/api/admin/pods', createAdminPodRouter({ verifiedAdminMiddleware: requireAdminAuth }));
+app.use('/api/admin/pod-booking-configurations', createPodBookingConfigurationRouter({ verifiedAdminMiddleware: requireAdminAuth }));
 app.use('/api/admin/website-contents', createAdminWebsiteContentRouter({ requireAdmin: requireAdminAuth }));
 app.use("/api/wallet", createWalletRouter({ processBookingNotification: processVerifiedBookingNotification }));
 app.use("/api/bookings", bookingRoutes);

@@ -39,6 +39,28 @@ test('pricing service uses Admin relative paths and preserves decimal and micros
   assert.deepEqual(calls[4].data, { is_active: false, expected_updated_at: updatedAt });
 });
 
+test('pod selection, retry and switching use transport params and populate each response', async () => {
+  const calls = [];
+  const podA = '11111111-1111-4111-8111-111111111111';
+  const podB = '22222222-2222-4222-8222-222222222222';
+  const api = createAdminBookingPricingApi(async options => {
+    calls.push(options);
+    const selected = options.params.podId === podA ? 'Pod A default' : 'Pod B default';
+    return { data: { success: true, data: [rule({ rule_name: selected })] } };
+  });
+  const first = await api.listPricingRules(undefined, podA);
+  const retry = await api.listPricingRules(undefined, podA);
+  const switched = await api.listPricingRules(undefined, podB);
+  assert.equal(first[0].rule_name, 'Pod A default');
+  assert.equal(retry[0].rule_name, 'Pod A default');
+  assert.equal(switched[0].rule_name, 'Pod B default');
+  assert.deepEqual(calls.map(call => [call.method, call.path, call.params]), [
+    ['GET', '/booking-pricing', { podId: podA }],
+    ['GET', '/booking-pricing', { podId: podA }],
+    ['GET', '/booking-pricing', { podId: podB }],
+  ]);
+});
+
 test('service rejects invalid or imprecise responses instead of treating them as empty data', async () => {
   const badList = createAdminBookingPricingApi(async () => ({ data: { success: true, data: [] } }));
   assert.deepEqual(await badList.listPricingRules(), []);

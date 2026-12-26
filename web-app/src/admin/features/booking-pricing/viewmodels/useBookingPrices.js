@@ -26,6 +26,11 @@ export default function useBookingPrices() {
   const [dataApi, setDataApi] = useState(api);
   const [formApi, setFormApi] = useState(api);
   const [rules, setRules] = useState([]);
+  const [pods, setPods] = useState([]);
+  const [podId, setPodId] = useState('');
+  const [podLoadStatus, setPodLoadStatus] = useState('loading');
+  const [podLoadError, setPodLoadError] = useState('');
+  const [podRetryVersion, setPodRetryVersion] = useState(0);
   const [loadStatus, setLoadStatus] = useState('loading');
   const [loadError, setLoadError] = useState('');
   const [refreshError, setRefreshError] = useState('');
@@ -63,7 +68,7 @@ export default function useBookingPrices() {
       setLoadError('');
     }
     try {
-      const result = await api.listPricingRules(controller.signal);
+      const result = await api.listPricingRules(controller.signal, podId || undefined);
       if (controller.signal.aborted || requestId !== loadRequestId.current) return false;
       setDataApi(api);
       setRules(orderRules(result));
@@ -74,6 +79,9 @@ export default function useBookingPrices() {
       return true;
     } catch (error) {
       if (controller.signal.aborted || requestId !== loadRequestId.current || error?.kind === 'cancelled') return false;
+      if (import.meta.env?.DEV) console.debug('[Admin Booking Pricing]', {
+        stage: 'load-rules', kind: error?.kind || error?.name || 'unknown', status: error?.status,
+      });
       const message = bookingPricingErrorMessage(error);
       if (hadData) {
         setLoadStatus('ready');
@@ -86,9 +94,28 @@ export default function useBookingPrices() {
     } finally {
       if (requestId === loadRequestId.current) loadController.current = null;
     }
-  }, [api]);
+  }, [api, podId]);
 
   useEffect(() => {
+    let active = true;
+    session.request({ path: '/pods', method: 'GET' }).then((response) => {
+      if (!active) return;
+      const list = response?.data?.success === true && Array.isArray(response.data.data) ? response.data.data : null;
+      if (!list) { setPodLoadStatus('error'); setPodLoadError('Could not load pods for booking pricing.'); return; }
+      setPods(list);
+      setPodId((current) => current && list.some(pod => pod.id === current) ? current : list[0]?.id || '');
+      setPodLoadStatus(list.length ? 'ready' : 'empty');
+    }).catch((error) => {
+      if (active && error?.kind !== 'cancelled') {
+        setPodLoadStatus('error');
+        setPodLoadError(error?.status === 401 ? 'Your Admin session has expired. Sign in again to continue.' : 'Could not load pods for booking pricing.');
+      }
+    });
+    return () => { active = false; };
+  }, [session, podRetryVersion]);
+
+  useEffect(() => {
+    if (podLoadStatus !== 'ready' || !podId) return undefined;
     const timer = window.setTimeout(() => {
       if (lastApi.current !== api) {
         lastApi.current = api;
@@ -116,7 +143,7 @@ export default function useBookingPrices() {
       loadController.current?.abort();
       loadRequestId.current += 1;
     };
-  }, [api, loadRules, retryVersion]);
+  }, [api, loadRules, retryVersion, podLoadStatus, podId]);
 
   const sessionReady = dataApi === api;
   const sessionRules = sessionReady ? rules : EMPTY_RULES;
@@ -203,8 +230,8 @@ export default function useBookingPrices() {
     };
     try {
       const rule = editingId
-        ? await api.updatePricingRule(editingId, fields, editingVersion)
-        : await api.createPricingRule(fields);
+        ? await api.updatePricingRule(editingId, fields, editingVersion, undefined, podId || undefined)
+        : await api.createPricingRule(fields, undefined, podId || undefined);
       setDataApi(api);
       setRules((current) => replaceRule(current, rule));
       setLoadStatus('ready');
@@ -239,7 +266,7 @@ export default function useBookingPrices() {
     loadRequestId.current += 1;
     const target = activationTarget;
     try {
-      const rule = await api.setPricingRuleActivation(target.id, !target.is_active, target.updated_at);
+      const rule = await api.setPricingRuleActivation(target.id, !target.is_active, target.updated_at, undefined, podId || undefined);
       setDataApi(api);
       setRules((current) => replaceRule(current, rule));
       setLoadStatus('ready');
@@ -257,6 +284,7 @@ export default function useBookingPrices() {
   };
 
   const retry = () => setRetryVersion((version) => version + 1);
+  const retryPods = () => setPodRetryVersion((version) => version + 1);
   const refreshRules = () => loadRules();
   const clearFilters = () => { setSearch(''); setStatusFilter('all'); setTypeFilter('all'); };
 
@@ -272,7 +300,7 @@ export default function useBookingPrices() {
     activationTarget: sessionReady ? activationTarget : null, requestActivationChange, confirmActivationChange,
     activationError: sessionReady ? activationError : '',
     cancelActivationChange: () => { if (!mutationLock.current) { setActivationTarget(null); setActivationError(''); } },
-    notice, clearNotice: () => setNotice(''),
+    notice, clearNotice: () => setNotice(''), pods, podId, setPodId, podLoadStatus, podLoadError, retryPods,
     integrationAvailable: sessionReady && loadStatus === 'ready',
   };
 }

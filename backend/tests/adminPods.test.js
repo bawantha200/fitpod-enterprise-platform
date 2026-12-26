@@ -64,13 +64,16 @@ test('updates editable fields with parameters and updated_at, and never interpol
   assert.doesNotMatch(captured.sql, /New Name|123\.45/);
 });
 
-test('validation accepts supported fields and rejects bad UUID, capacity, rate, and protected fields', async () => {
+test('validation accepts supported fields and rejects bad UUID, capacity, canonical pricing edits, and protected fields', async () => {
   assert.equal((await runValidation(validatePodId, { params: { id: ID } })).length, 0);
   assert.ok((await runValidation(validatePodId, { params: { id: 'POD-1' } })).length);
-  assert.equal((await runValidation(validateCreatePod, { body: { name: 'Studio', capacity: '2', equipment: ['Rack'], hourly_rate: '99.50' } })).length, 0);
-  assert.ok((await runValidation(validateCreatePod, { body: { name: '', capacity: '0', hourly_rate: '-1' } })).length >= 3);
+  assert.equal((await runValidation(validateCreatePod, { body: { name: 'Studio', capacity: '2', equipment: ['Rack'] } })).length, 0);
+  assert.ok((await runValidation(validateCreatePod, { body: { name: '', capacity: '0', hourly_rate: '-1' } })).length >= 2);
   assert.ok((await runValidation(validateUpdatePod, { body: { name: 'x'.repeat(101) } })).length);
   assert.ok((await runValidation(validateUpdatePod, { body: {} })).length);
+  let pricingStatus;
+  rejectUnsupportedFields({ body: { hourly_rate: '99.50' } }, { status(code) { pricingStatus = code; return this; }, json() {} }, () => assert.fail('pod hourly rate passed'));
+  assert.equal(pricingStatus, 400);
   let statusCode;
   rejectUnsupportedFields({ body: { status: 'OCCUPIED' } }, { status(code) { statusCode = code; return this; }, json() {} }, () => assert.fail('unsupported field passed'));
   assert.equal(statusCode, 400);

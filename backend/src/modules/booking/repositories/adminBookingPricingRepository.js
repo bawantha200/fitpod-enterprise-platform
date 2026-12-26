@@ -18,42 +18,62 @@ const fieldColumns = {
 };
 
 const createAdminBookingPricingRepository = (executor = pool) => ({
-  async listPricingRules() {
+  async listPricingRules(podId = null) {
     const result = await executor.query(
-      `SELECT ${SELECT_COLUMNS} FROM booking_pricing_rules
-        ORDER BY is_default DESC, created_at ASC, id ASC`
+      podId == null
+        ? `SELECT ${SELECT_COLUMNS} FROM booking_pricing_rules ORDER BY is_default DESC, created_at ASC, id ASC`
+        : `SELECT ${SELECT_COLUMNS} FROM booking_pricing_rules WHERE pod_id = $1::uuid ORDER BY is_default DESC, created_at ASC, id ASC`,
+      podId == null ? undefined : [podId]
     );
     return result.rows;
   },
 
-  async getPricingRuleById(id) {
+  async getPricingRuleById(id, podId = null) {
     const result = await executor.query(
-      `SELECT ${SELECT_COLUMNS} FROM booking_pricing_rules WHERE id = $1 LIMIT 1`, [id]
+      podId == null
+        ? `SELECT ${SELECT_COLUMNS} FROM booking_pricing_rules WHERE id = $1 LIMIT 1`
+        : `SELECT ${SELECT_COLUMNS} FROM booking_pricing_rules WHERE id = $1 AND pod_id = $2::uuid LIMIT 1`,
+      podId == null ? [id] : [id, podId]
     );
     return result.rows[0] || null;
   },
 
-  async getPricingRulesForUpdate() {
+  async getPricingRulesForUpdate(podId = null) {
     const result = await executor.query(
-      `SELECT ${SELECT_COLUMNS} FROM booking_pricing_rules ORDER BY id ASC FOR UPDATE`
+      podId == null
+        ? `SELECT ${SELECT_COLUMNS} FROM booking_pricing_rules ORDER BY id ASC FOR UPDATE`
+        : `SELECT ${SELECT_COLUMNS} FROM booking_pricing_rules WHERE pod_id = $1::uuid ORDER BY id ASC FOR UPDATE`,
+      podId == null ? undefined : [podId]
     );
     return result.rows;
   },
 
   async createPricingRule(fields) {
+    if (fields.pod_id == null) {
+      const result = await executor.query(
+        `INSERT INTO booking_pricing_rules
+           (rule_name, start_time, end_time, price_per_hour, is_default, is_active,
+            applicable_days, created_at, updated_at)
+         VALUES ($1, $2::time, $3::time, $4::numeric(10,2), FALSE, TRUE, $5::smallint[],
+                 clock_timestamp(), clock_timestamp())
+         RETURNING ${SELECT_COLUMNS}`,
+        [fields.rule_name, fields.start_time, fields.end_time, fields.price_per_hour, fields.applicable_days]
+      );
+      return result.rows[0] || null;
+    }
     const result = await executor.query(
       `INSERT INTO booking_pricing_rules
          (rule_name, start_time, end_time, price_per_hour, is_default, is_active,
-          applicable_days, created_at, updated_at)
+          applicable_days, created_at, updated_at, pod_id)
        VALUES ($1, $2::time, $3::time, $4::numeric(10,2), FALSE, TRUE, $5::smallint[],
-               clock_timestamp(), clock_timestamp())
+               clock_timestamp(), clock_timestamp(), $6::uuid)
        RETURNING ${SELECT_COLUMNS}`,
-      [fields.rule_name, fields.start_time, fields.end_time, fields.price_per_hour, fields.applicable_days]
+      [fields.rule_name, fields.start_time, fields.end_time, fields.price_per_hour, fields.applicable_days, fields.pod_id || null]
     );
     return result.rows[0] || null;
   },
 
-  async updatePricingRule(id, fields, expectedUpdatedAt) {
+  async updatePricingRule(id, fields, expectedUpdatedAt, podId = null) {
     const values = [];
     const assignments = Object.entries(fields).map(([field, value]) => {
       const column = fieldColumns[field];
@@ -64,22 +84,27 @@ const createAdminBookingPricingRepository = (executor = pool) => ({
     });
     assignments.push("updated_at = GREATEST(clock_timestamp(), updated_at + INTERVAL '1 microsecond')");
     values.push(expectedUpdatedAt, id);
+    if (podId != null) values.push(podId);
+    const idPlaceholder = values.length - (podId == null ? 0 : 1);
+    const timePlaceholder = idPlaceholder - 1;
     const result = await executor.query(
       `UPDATE booking_pricing_rules SET ${assignments.join(', ')}
-        WHERE id = $${values.length} AND updated_at = $${values.length - 1}::timestamptz
+        WHERE id = $${idPlaceholder} AND updated_at = $${timePlaceholder}::timestamptz
+        ${podId == null ? '' : `AND pod_id = $${values.length}::uuid`}
         RETURNING ${SELECT_COLUMNS}`,
       values
     );
     return result.rows[0] || null;
   },
 
-  async setPricingRuleActive(id, isActive, expectedUpdatedAt) {
+  async setPricingRuleActive(id, isActive, expectedUpdatedAt, podId = null) {
+    const scope = podId == null ? '' : ' AND pod_id = $4::uuid';
     const result = await executor.query(
       `UPDATE booking_pricing_rules SET is_active = $1,
               updated_at = GREATEST(clock_timestamp(), updated_at + INTERVAL '1 microsecond')
-        WHERE id = $2 AND updated_at = $3::timestamptz
+        WHERE id = $2 AND updated_at = $3::timestamptz${scope}
         RETURNING ${SELECT_COLUMNS}`,
-      [isActive, id, expectedUpdatedAt]
+      podId == null ? [isActive, id, expectedUpdatedAt] : [isActive, id, expectedUpdatedAt, podId]
     );
     return result.rows[0] || null;
   },

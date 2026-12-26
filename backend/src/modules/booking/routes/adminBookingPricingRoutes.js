@@ -4,6 +4,7 @@ const {
   rejectUnknownFields,
   validatePricingRequest,
   validatePricingRuleId,
+  validatePricingPodQuery,
   validateCreatePricingRule,
   validateUpdatePricingRule,
   validatePricingActivation,
@@ -24,13 +25,13 @@ const createAdminBookingPricingRouter = ({ verifiedAdminMiddleware, handlers = c
     return next();
   });
   router.use(typeof verifiedAdminMiddleware === 'function' ? verifiedAdminMiddleware : failClosedAdminPricing);
-  router.get('/', handlers.list);
-  router.get('/:id', validatePricingRuleId, validatePricingRequest, handlers.get);
+  router.get('/', validatePricingPodQuery, validatePricingRequest, handlers.list);
+  router.get('/:id', validatePricingPodQuery, validatePricingRuleId, validatePricingRequest, handlers.get);
   router.post('/', rejectUnknownFields(['rule_name', 'start_time', 'end_time', 'price_per_hour', 'applicable_days']),
-    validateCreatePricingRule, validatePricingRequest, handlers.create);
-  router.patch('/:id/activation', validatePricingRuleId, validatePricingRequest,
+    validatePricingPodQuery, validateCreatePricingRule, validatePricingRequest, handlers.create);
+  router.patch('/:id/activation', validatePricingPodQuery, validatePricingRuleId, validatePricingRequest,
     rejectUnknownFields(['is_active', 'expected_updated_at']), validatePricingActivation, validatePricingRequest, handlers.activation);
-  router.patch('/:id', validatePricingRuleId, validatePricingRequest,
+  router.patch('/:id', validatePricingPodQuery, validatePricingRuleId, validatePricingRequest,
     rejectUnknownFields(['rule_name', 'start_time', 'end_time', 'price_per_hour', 'applicable_days', 'expected_updated_at']),
     validateUpdatePricingRule, validatePricingRequest, handlers.update);
   return router;
