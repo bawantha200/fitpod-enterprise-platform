@@ -143,7 +143,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-snap-type: y mandatory;
-  scrollbar-width: none;
   padding-block: 49px;
   mask-image: linear-gradient(transparent,black 33%,black 67%,transparent);
 }

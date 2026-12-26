@@ -1,15 +1,3 @@
-﻿/* Use the document scroll for this workspace so the global sidebar remains independent. */
-:root:has(.booking-settings-workspace) {
-  scrollbar-color: var(--color-adm-lime) transparent;
-  scrollbar-width: thin;
-}
-@supports selector(::-webkit-scrollbar) {
-  :root:has(.booking-settings-workspace) { scrollbar-color: auto; scrollbar-width: auto; }
-  :root:has(.booking-settings-workspace)::-webkit-scrollbar { width: 5px; height: 5px; }
-  :root:has(.booking-settings-workspace)::-webkit-scrollbar-thumb { background: var(--color-adm-lime); border-radius: 9999px; }
-  :root:has(.booking-settings-workspace)::-webkit-scrollbar-track { background: transparent; }
-}
-
 .gym-rules {
   --rules-panel: #1b1b1b;
   --rules-input: #252525;
@@ -217,11 +205,6 @@
   border: 1px solid var(--color-adm-line) !important;
   border-radius: 12px;
   background: #141414 !important;
-}
-.rules-dialog.portal-scrollbar::-webkit-scrollbar-thumb,
-.rules-dialog.portal-scrollbar:hover::-webkit-scrollbar-thumb { background-color: var(--color-adm-lime); }
-@supports not selector(::-webkit-scrollbar) {
-  .rules-dialog.portal-scrollbar, .rules-dialog.portal-scrollbar:hover { scrollbar-color: var(--color-adm-lime) transparent; }
 }
 .rules-dialog-wide { width: min(680px, calc(100% - 24px)); }
 .gym-rules.dialog-content { padding: clamp(12px, 2vw, 20px); }

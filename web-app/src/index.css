@@ -18,6 +18,73 @@
   --color-adm-bar: #526d24;
 }
 
+:root {
+  --scrollbar-thumb: #536d25;
+  --scrollbar-thumb-hover: #8dbf24;
+  --scrollbar-track: transparent;
+  --scrollbar-size: 8px;
+}
+
+/* Keep application-controlled scrollbars consistent without changing which
+   elements scroll or adding gutters to otherwise stable layouts. */
+*,
+*::before,
+*::after {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  *,
+  *::before,
+  *::after {
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+  }
+}
+*::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: var(--scrollbar-track);
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border: 0;
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+@media (forced-colors: active) {
+  *,
+  *::before,
+  *::after {
+    scrollbar-color: auto;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: ButtonText;
+  }
+
+  *::-webkit-scrollbar-track,
+  *::-webkit-scrollbar-corner {
+    background-color: Canvas;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
