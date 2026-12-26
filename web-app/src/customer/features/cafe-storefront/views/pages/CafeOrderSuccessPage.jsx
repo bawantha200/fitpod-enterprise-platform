@@ -13,6 +13,7 @@ import { CAFE_ORDER_PATHS } from '../../constants/cafeCustomerConfig';
 import { formatOrderCode, ORDER_STATUS_PILLS } from '../../models/customerOrder';
 import { formatPickup } from '../../../../../shared/utils/cafeTime.js';
 import { formatCurrency } from '../../../../../shared/utils/cafeFormatters.js';
+import CafeOrderPromotionSummary from '../../../../../shared/components/cafe/CafeOrderPromotionSummary.jsx';
 
 function ReceiptRow({ label, value, valueClass = '' }) {
   return (
@@ -67,6 +68,7 @@ export default function CafeOrderSuccessPage() {
           <ReceiptRow label="Order status" value={ORDER_STATUS_PILLS[order.status]?.label || order.status} valueClass="text-[#b6ff00]" />
           {order.pickupAt && <ReceiptRow label="Pickup" value={formatPickup(order.pickupAt)} />}
         </dl>
+        <CafeOrderPromotionSummary order={order} />
       </div>
 
       <div className="mt-8 w-full">

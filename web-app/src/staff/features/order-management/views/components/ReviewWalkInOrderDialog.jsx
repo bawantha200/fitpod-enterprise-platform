@@ -7,7 +7,7 @@ import { useEffect } from 'react';
 import { cafeTheme } from '../../../../../shared/constants/cafeTheme';
 import { formatCurrency } from '../../../../../shared/utils/cafeFormatters';
 
-export default function ReviewWalkInOrderDialog({ lines, total, customerName, notes, isSubmitting, error, onBack, onSubmit }) {
+export default function ReviewWalkInOrderDialog({ lines, total, customerName, notes, promoCode = '', onPromoCodeChange, isSubmitting, error, onBack, onSubmit }) {
   // Escape goes back to editing (but not while the order is being sent).
   useEffect(() => {
     const handleKey = (event) => {
@@ -41,10 +41,25 @@ export default function ReviewWalkInOrderDialog({ lines, total, customerName, no
             </li>
           ))}
           <li className="flex justify-between p-3 text-sm font-bold">
-            <span>Total</span>
+            <span>{promoCode.trim() ? 'Estimated total before promotion validation' : 'Estimated total'}</span>
             <span>{formatCurrency(total)}</span>
           </li>
         </ul>
+
+        <label htmlFor="walk-in-promo-code" className="mt-4 block text-sm font-semibold">Promotion code (optional)</label>
+        <input
+          id="walk-in-promo-code"
+          type="text"
+          autoComplete="off"
+          maxLength={80}
+          value={promoCode}
+          onChange={(event) => onPromoCodeChange?.(event.target.value)}
+          disabled={isSubmitting}
+          placeholder="Enter a promo code"
+          className={`${cafeTheme.input} mt-2`}
+        />
+        <p className={`${cafeTheme.muted} mt-2 text-xs`}>The Café service validates the code and calculates the final total when the order is submitted.</p>
+        <p className={`${cafeTheme.muted} mt-1 text-xs`}>Anonymous walk-in orders can use general promotions only. Customer-targeted or per-customer-limited promotions require an identified customer profile.</p>
 
         {notes.trim() && <p className="mt-3 rounded-lg bg-[#0a0a0a] p-3 text-sm text-[#a0a0a0]">Note: {notes.trim()}</p>}
 

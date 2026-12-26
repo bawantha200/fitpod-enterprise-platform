@@ -16,6 +16,7 @@ export default function useWalkInOrderViewModel() {
   const [cart, setCart] = useState([]);
   const [customerName, setCustomerName] = useState('');
   const [notes, setNotes] = useState('');
+  const [promoCode, setPromoCode] = useState('');
   const [isReviewing, setIsReviewing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -37,6 +38,7 @@ export default function useWalkInOrderViewModel() {
     setCart([]);
     setCustomerName('');
     setNotes('');
+    setPromoCode('');
     setSubmitError('');
   };
   const startReview = () => {
@@ -48,6 +50,10 @@ export default function useWalkInOrderViewModel() {
     setIsReviewing(false);
     setSubmitError('');
   }, []);
+  const updatePromoCode = (value) => {
+    setPromoCode(value);
+    setSubmitError('');
+  };
 
   const submitOrder = async () => {
     if (!canSubmit || isSubmitting) return false;
@@ -62,6 +68,7 @@ export default function useWalkInOrderViewModel() {
         items: cart.map(({ menuItemId, quantity }) => ({ menuItemId, quantity })),
         customerName: customerName.trim(),
         notes: notes.trim(),
+        promoCode: promoCode.trim(),
       });
       setCreatedOrder(order);
       setIsReviewing(false);
@@ -102,7 +109,7 @@ export default function useWalkInOrderViewModel() {
   return {
     categories, categoryNames, visibleMenuItems, isLoadingMenu, menuError, categoriesError, selectedCategoryId, searchText,
     setSelectedCategoryId, setSearchText, reloadMenu, orderLines, orderTotal, canReview,
-    customerName, notes, setCustomerName, setNotes, quantityInOrder, addItem, changeQuantity,
+    customerName, notes, promoCode, setPromoCode: updatePromoCode, setCustomerName, setNotes, quantityInOrder, addItem, changeQuantity,
     removeItem, clearOrder, isReviewing, isSubmitting, canSubmit, submitError, createdOrder,
     startReview, backToEditing, submitOrder, startNewOrder,
   };

@@ -16,6 +16,7 @@ import WalkInOrderSummary from '../components/WalkInOrderSummary';
 import ReviewWalkInOrderDialog from '../components/ReviewWalkInOrderDialog';
 import { cafeTheme } from '../../../../../shared/constants/cafeTheme';
 import { formatCurrency } from '../../../../../shared/utils/cafeFormatters';
+import CafeOrderPromotionSummary from '../../../../../shared/components/cafe/CafeOrderPromotionSummary.jsx';
 
 /** Shown after an order was submitted successfully. */
 function OrderCreatedMessage({ order, onNewOrder }) {
@@ -50,6 +51,7 @@ function OrderCreatedMessage({ order, onNewOrder }) {
             <span>{item.quantity} × {item.name}</span><span>{formatCurrency(item.unitPrice * item.quantity)}</span>
           </li>)}
         </ul>
+        <CafeOrderPromotionSummary order={order} />
         <p className="mt-4 rounded-xl bg-[#101010] p-4 text-sm leading-6 text-[#a0a0a0]">
           Payment is handled separately at the counter. This order confirmation does not record or verify payment.
         </p>
@@ -163,6 +165,8 @@ export default function StaffWalkInOrderPage() {
           canReview={vm.canReview}
           customerName={vm.customerName}
           notes={vm.notes}
+          promoCode={vm.promoCode}
+          onPromoCodeChange={vm.setPromoCode}
           onCustomerNameChange={vm.setCustomerName}
           onNotesChange={vm.setNotes}
           onChangeQuantity={vm.changeQuantity}
@@ -178,6 +182,8 @@ export default function StaffWalkInOrderPage() {
           total={vm.orderTotal}
           customerName={vm.customerName}
           notes={vm.notes}
+          promoCode={vm.promoCode}
+          onPromoCodeChange={vm.setPromoCode}
           isSubmitting={vm.isSubmitting}
           error={vm.submitError}
           onBack={vm.backToEditing}

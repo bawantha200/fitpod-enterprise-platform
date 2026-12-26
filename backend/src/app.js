@@ -24,6 +24,11 @@ const cafeOrderOperations = {
   controller: require("./modules/cafe/controllers/cafeOrderController"),
   validators: require("./modules/cafe/validators/cafeOrderValidators"),
   validateRequest: require("./shared/http/validateRequest"),
+  reports: {
+    controller: require("./modules/cafe/controllers/cafeStaffReportController"),
+    validators: require("./modules/cafe/validators/cafeStaffReportValidators"),
+    validateRequest: require("./shared/http/validateRequest"),
+  },
 };
 const { friendRouter: friendRoutes } = require("./modules/customer-identity/index");
 const { groupBookingRouter: groupBookingRoutes } = require("./modules/booking/index");

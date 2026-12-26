@@ -22,6 +22,7 @@ export default function useCafeReviewPaymentViewModel() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [promoCode, setPromoCode] = useState('');
 
   const isValidMethod = Object.values(PAYMENT_METHODS).includes(paymentMethod);
   const canConfirm = lines.length > 0 && !!pickupAt && isValidMethod && !isSubmitting;
@@ -39,6 +40,7 @@ export default function useCafeReviewPaymentViewModel() {
         pickupAt,
         paymentMethod,
         note,
+        promoCode: promoCode.trim(),
       });
       cafeCartStore.clear();
       cafeCheckoutStore.clear();
@@ -58,6 +60,11 @@ export default function useCafeReviewPaymentViewModel() {
     itemCount,
     pickupAt,
     paymentMethod,
+    promoCode,
+    setPromoCode: (value) => {
+      setPromoCode(value);
+      setError('');
+    },
     note,
     isSubmitting,
     error,

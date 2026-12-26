@@ -73,10 +73,23 @@ export default function CafeReviewPaymentPage() {
           {vm.note.trim() !== '' && <DetailRow label="Note" value={vm.note.trim()} />}
         </dl>
 
+        <label htmlFor="cafe-promo-code" className="mt-4 block text-sm font-semibold">Promotion code (optional)</label>
+        <input
+          id="cafe-promo-code"
+          type="text"
+          autoComplete="off"
+          maxLength={80}
+          value={vm.promoCode}
+          onChange={(event) => vm.setPromoCode(event.target.value)}
+          placeholder="Enter a promo code"
+          className="mt-2 h-11 w-full rounded-lg border border-[#303030] bg-black px-3 text-sm text-white placeholder:text-[#777] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b6ff00]"
+        />
+        <p className="mt-2 text-xs text-[#a0a0a0]">The Café service validates the code and calculates any discount when you submit the order.</p>
+
         <div className="my-4 h-px bg-[#292929]" />
 
         <div className="flex items-center justify-between">
-          <span className="text-sm font-bold">Estimated total</span>
+          <span className="text-sm font-bold">{vm.promoCode.trim() ? 'Estimated total before promotion validation' : 'Estimated total'}</span>
           <span className="text-base font-extrabold text-[#b6ff00]">{formatCurrency(vm.total)}</span>
         </div>
       </div>

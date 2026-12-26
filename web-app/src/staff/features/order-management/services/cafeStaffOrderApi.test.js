@@ -32,6 +32,28 @@ test('creates walk-in orders with UUID item IDs and quantities using the cookie 
   assert.equal(calls[0].path, '/cafe/orders/walk-in');
   assert.equal(calls[0].options.method, 'POST');
   assert.deepEqual(calls[0].options.body.items, [{ menuItemId: 'item-uuid', quantity: 2 }]);
+  assert.equal(Object.hasOwn(calls[0].options.body, 'promoCode'), false);
+});
+
+test('creates walk-in orders with the entered promo code through the same cookie transport', async () => {
+  const calls = [];
+  const api = createCafeStaffOrderApi(async (path, options) => {
+    calls.push({ path, options });
+    return { ...order, total: 850, promotion: { promoCode: 'SAVE10', discountAmount: 150, finalTotal: 850 } };
+  });
+
+  const result = await api.createWalkInOrder({
+    customerName: 'Counter guest', notes: '', promoCode: ' SAVE10 ',
+    items: [{ menuItemId: 'item-uuid', quantity: 2 }],
+  });
+
+  assert.equal(calls[0].path, '/cafe/orders/walk-in');
+  assert.equal(calls[0].options.body.promoCode, 'SAVE10');
+  assert.equal(Object.hasOwn(calls[0].options.body, 'discountAmount'), false);
+  assert.equal(result.total, 850);
+  assert.equal(result.promotion.promoCode, 'SAVE10');
+  assert.equal(result.promotion.discountAmount, 150);
+  assert.equal(result.promotion.finalTotal, 850);
 });
 
 test('maps details and status updates to operational Staff order paths', async () => {
@@ -54,4 +76,13 @@ test('maps Staff transport errors without adding another credential mechanism', 
   const api = createCafeStaffOrderApi(async () => { throw Object.assign(new Error('Staff access denied.'), { status: 403 }); });
 
   await assert.rejects(api.getStaffOrder('order-uuid'), error => error.status === 403 && /access denied/i.test(error.message));
+});
+
+test('Staff adapter preserves backend promo-code validation errors', async () => {
+  const api = createCafeStaffOrderApi(async () => {
+    throw Object.assign(new Error('Promotion redemption limit has been reached.'), { status: 409 });
+  });
+
+  await assert.rejects(api.createWalkInOrder({ customerName: 'Counter guest', items: [{ menuItemId: 'item-uuid', quantity: 1 }], promoCode: 'SAVE10' }),
+    error => error.status === 409 && /redemption limit/.test(error.message));
 });
