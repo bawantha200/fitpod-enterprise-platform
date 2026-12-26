@@ -18,7 +18,7 @@ const Footer = ({ legalLinks } = {}) => {
   ];
   const footerRoutes = {
     home: '/', about: '/about', services: '/services', ourPod: '/our-pod',
-    cafe: '/cafe', contact: '/contact', booking: '/booking', login: '/login',
+    cafe: '/cafe', contact: '/contact', booking: '/our-pod', login: '/login',
   };
   const messageLines = sections?.getInTouch?.messageLines || [
     'Have questions about FitPod?', "We'd love to hear from you.",

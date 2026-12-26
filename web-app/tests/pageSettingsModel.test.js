@@ -110,7 +110,7 @@ test('Footer routes are application-controlled and cannot be overridden through 
   const footer = createInitialFooterContent();
   assert.deepEqual(footerRouteMap, {
     home: '/', about: '/about', services: '/services', ourPod: '/our-pod',
-    cafe: '/cafe', contact: '/contact', booking: '/booking', login: '/login',
+    cafe: '/cafe', contact: '/contact', booking: '/our-pod', login: '/login',
   });
   assert.ok(footer.sections.explore.links.every((link) => !Object.hasOwn(link, 'route')));
   footer.sections.discover.links[2].route = '/admin';
@@ -294,8 +294,9 @@ test('new page validation rejects unsafe images, manipulated repeated structures
   assert.ok(validateCustomerPageContent('about', about)['hero.image']);
 
   const faq = createInitialFaqContent();
-  faq.sections.questions.items.reverse();
-  assert.ok(validateCustomerPageContent('faq', faq)['questions.items.0.id']);
+  faq.sections.questions.items[1].id = faq.sections.questions.items[0].id;
+  const faqErrors = validateCustomerPageContent('faq', faq);
+  assert.ok(faqErrors['questions.items.1.id']);
 
   const pod = createInitialOurPodContent();
   pod.sections.equipmentFeatures.cards[0].icon = 'Zap';

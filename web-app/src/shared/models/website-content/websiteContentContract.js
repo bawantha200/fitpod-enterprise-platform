@@ -574,6 +574,30 @@ export const validateCustomerPageContent = (targetId, content) => {
   if (!hasExactKeys(content, ['contentId', 'sections']) || content.contentId !== contentKey) {
     return { structure: 'Content identifier or structure is invalid.' };
   }
+  if (targetId === 'faq') {
+    const errors = {};
+    const questions = content.sections?.questions;
+    if (!questions || !Array.isArray(questions.categories) || !Array.isArray(questions.items)) return { 'questions.structure': 'FAQ categories and items are required.' };
+    const categoryIds = new Set();
+    questions.categories.forEach((category, index) => {
+      if (!category || typeof category.id !== 'string' || !category.id.trim() || categoryIds.has(category.id)) errors[`questions.categories.${index}.id`] = 'Category IDs must be unique and non-empty.';
+      else categoryIds.add(category.id);
+      if (typeof category?.label !== 'string' || !category.label.trim() || category.label.length > 120) errors[`questions.categories.${index}.label`] = 'Enter a category label of 120 characters or fewer.';
+    });
+    const itemIds = new Set();
+    questions.items.forEach((item, index) => {
+      if (!item || typeof item.id !== 'string' || !item.id.trim() || itemIds.has(item.id)) errors[`questions.items.${index}.id`] = 'Question IDs must be unique and non-empty.';
+      else itemIds.add(item.id);
+      if (typeof item?.question !== 'string' || !item.question.trim() || item.question.length > 500) errors[`questions.items.${index}.question`] = 'Enter a question of 500 characters or fewer.';
+      if (typeof item?.answer !== 'string' || !item.answer.trim() || item.answer.length > 2000) errors[`questions.items.${index}.answer`] = 'Enter an answer of 2,000 characters or fewer.';
+      if (typeof item?.categoryId !== 'string' || !categoryIds.has(item.categoryId)) errors[`questions.items.${index}.categoryId`] = 'Choose an existing category.';
+    });
+    const otherErrors = {};
+    const sections = { ...content.sections, questions: createInitialFaqContent().sections.questions };
+    validateAgainstPageDefaults(otherErrors, { ...content.sections, questions: sections.questions }, defaults.sections, '', targetId);
+    Object.keys(otherErrors).filter((key) => !key.startsWith('questions.')).forEach((key) => { errors[key] = otherErrors[key]; });
+    return errors;
+  }
   validateAgainstPageDefaults(errors, content.sections, defaults.sections, '', targetId);
   return errors;
 };

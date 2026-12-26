@@ -156,6 +156,11 @@ export default function usePageSettings() {
     }));
   };
 
+  const updateSectionCollection = (collection, value) => {
+    clearFieldError(collection);
+    updateSection(selectedSection.id, (current) => ({ ...current, [collection]: value }));
+  };
+
   const setImageReferenceForTarget = (targetId, fieldPath, value) => {
     const segments = pathSegments(fieldPath);
     editedTargetsRef.current.add(targetId);
@@ -499,6 +504,7 @@ export default function usePageSettings() {
     selectSection,
     updateField,
     updateItemField,
+    updateSectionCollection,
     getImageFieldPath: (sectionId, fieldKey, index) => getPageSettingsImageFieldPath(selectedTarget.id, sectionId, fieldKey, index),
     updateImageReference,
     resetImageReference,

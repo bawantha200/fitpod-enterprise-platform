@@ -70,6 +70,22 @@ test('public API accepts validated published content for all nine targets and ca
   assert.deepEqual(calls, ['/website-contents']);
 });
 
+test('published content retries after an initial failure and preserves last-known-good content', async () => {
+  const home = createInitialContentForTarget('home');
+  let attempts = 0;
+  const api = apiFactory({ get: async () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error('temporary outage');
+    if (attempts === 2) return publishedResponse({ home });
+    throw new Error('later outage');
+  } });
+  assert.deepEqual(await api.getPublishedContents(), {});
+  assert.equal((await api.getPublishedContents()).home.pageId, 'home');
+  const retained = await api.refreshPublishedContents();
+  assert.equal(retained.home.pageId, 'home');
+  assert.equal(attempts, 3);
+});
+
 test('only the public content field is consumed and no Admin endpoint is requested', async () => {
   const content = createInitialContentForTarget('home');
   content.sections.hero.eyebrow = 'PUBLISHED_ONLY';

@@ -10,6 +10,12 @@ The eight approved batches below use the [Page Settings audit](page-settings-aud
 - Extend the existing CMS for dynamic FAQ, use a server-side email integration for Contact, and continue using the centralized Cloudinary storage and operation tracking.
 - Keep work reviewable by batch. Production database changes, shared database writes, live Cloudinary mutations and live external email are outside the authorized test scope. Migration execution, deployment, commits and pushes require separate approval. Preserve existing database grants and authentication rules throughout.
 
+### Module ownership decisions
+
+- Module 06 owns Page Settings CMS contracts, editor behavior, publication, Header/Footer content and FAQ/Contact content management.
+- Module 04 owns Café promotions and operational catalogue/order behavior. Page Settings will not introduce a separate promotion engine.
+- Module 01 owns email infrastructure and provider delivery. Page Settings will not implement email delivery; Contact submission remains an external dependency until that contract is approved.
+
 ## Audit finding ownership
 
 | Finding | Primary batch | Coordinated work |
@@ -175,6 +181,32 @@ Staging uses its own disposable data. Shared or production environment writes, p
 
 ## Remaining decisions and approvals
 
+### CMS closure review
+
+| Finding | Closure classification | Current evidence / dependency |
+| --- | --- | --- |
+| PS-01 | Fixed and verified | Isolated 18-operation mutation probe and backend regression coverage pass. |
+| PS-02 | Implemented, external dependency remains | Public Café marketing fields render; promotion behavior remains Module 04-owned and is not implemented here. |
+| PS-03 | Fixed and verified | Conflict review preserves local edits and prevents silent stale overwrites in Batch 02 fixtures. |
+| PS-04 | Fixed and verified | Versioned browser recovery requires explicit import/review; stale drafts are not auto-applied. |
+| PS-05 | Fixed and verified in isolated browser fixtures | Header long-copy stress behavior is covered; deployed cross-browser verification remains Batch 08. |
+| PS-06 | Implemented and verified locally; staging pending | Published API now uses a bounded 30-second revalidation window, shared in-flight requests, last-known-good fallback and retry after failure. |
+| PS-07 | External Module 01 dependency | Contact content remains editable and publishable; inquiry delivery is intentionally not claimed until the approved mail contract exists. |
+| PS-08 | Fixed and verified | Target-level availability and retry isolate missing or invalid records. |
+| PS-09 | Fixed and verified | Field and upload feedback is associated with controls in Batch 03 coverage. |
+| PS-10 | Fixed and verified | Frontend/backend validation parity and deterministic failure recovery are covered by targeted tests. |
+| PS-11 | Fixed and verified in isolated browser fixtures | Admin responsive layout and reachable actions were verified at 390, 768 and 1440 px. |
+| PS-12 | Fixed and verified | Reset, discard and navigation-loss protections are covered by Batch 02/03 fixtures. |
+| PS-13 | Fixed locally; route-owner confirmation remains | Shared surfaces are documented and Footer booking now uses the existing `/our-pod` route; no `/booking` route is invented. |
+| PS-14 | Fixed and verified | Publication status and unchanged-publication behavior were corrected in Batch 03. |
+| PS-15 | Explicitly deferred to Batch 07 | No destructive cleanup or reconciliation was enabled without retention and reference policy approval. |
+| PS-16 | Implemented in existing upload workflow; provider qualification pending | Upload classifications and stale-version handling are covered with mocks; live provider behavior remains blocked. |
+| PS-17 | Explicitly deferred to Batch 07 | URL host policy, legacy media inventory and cross-environment identity require media-owner approval. |
+| PS-18 | Explicitly deferred to Batch 08 | Isolated PostgreSQL schema, grants and environment qualification were not performed. |
+| PS-19 | Fixed and verified | FAQ integration coverage uses an explicit FAQ page reference and passes targeted frontend tests. |
+
+**M06 readiness:** The local CMS implementation is ready for final isolated staging qualification, not production readiness. Dynamic FAQ entry lifecycle (Batch 05), Contact email delivery (Module 01/Batch 06), managed-media reconciliation (Batch 07), promotion integration (Module 04) and live browser/database/provider qualification (Batch 08) remain explicitly outside the completed local scope.
+
 | Decision or approval | Needed for |
 | --- | --- |
 | Café and identity owner coordination, including file ownership and merge order, approved banner source/editor scope, promotion visibility, and the existing login/registration handoff | Batch 04 integration. Confirm shared Header/Footer booking label and destination separately with their owners. |
@@ -183,3 +215,17 @@ Staging uses its own disposable data. Shared or production environment writes, p
 | Approved business recipient, sender/domain, transport, spam controls, message retention and public contact details | Batch 06 implementation and later live delivery approval. |
 | Cloudinary account/environment model, approved external URL policy, legacy treatment, retention and cross-module reference checks | Batch 07 migration design and read-only cleanup review. Separately authorize any destructive cleanup. |
 | Dedicated isolated staging, credentials or mocks, mail sink, migration/rehearsal execution and release approval | Batch 08. Approve deployment, any migration execution, commit or push explicitly. |
+
+### Batch 05 status
+
+Implemented locally with isolated fixtures; staging qualification pending. The FAQ editor supports dynamic categories and questions, add/edit/delete, category assignment, keyboard-accessible reordering, validation and the existing Save Draft/Publish workflow. Legacy FAQ content remains compatible and public rendering consumes the published dynamic collection. No FAQ migration was applied; the existing JSON content columns remain the storage boundary.
+
+### Batch 07 media status
+
+The existing centralized Cloudinary path, allowlists, Sharp validation, canonical response checks, persisted operation claims and draft/published reference transactions remain in use. Destructive asset deletion is now disabled by default in the lifecycle service; no asset is treated as deletable solely from the absence of an M06 reference. Uncertain operations remain observable and require reconciliation rather than blind retry. Cross-module reference safety, legacy URL inventory, provider account/environment qualification and retention policy remain staging/media-owner work. The storage folder map and operation repository still use the backward-compatible `development` namespace by default; changing that namespace requires an explicitly reviewed environment migration and is not performed locally.
+
+### Final M06 CMS closure status
+
+Core M06 Page Settings CMS development implemented and locally verified. The final interface pass removes the development-only browser-draft panel from normal production mode and replaces internal database-oriented action labels with concise business-facing wording while preserving Save Draft, Publish, preview, validation, conflict review, recovery safeguards and explicit confirmations. The nine CMS targets, dynamic FAQ workflow, published-content revalidation, Café route separation and managed-media safety protections remain covered by the existing targeted regression evidence.
+
+Verification for this closure: frontend Page Settings/content tests 47 passed; backend CMS/media tests 152 passed; production frontend build passed with existing chunk-size warnings; changed-file ESLint passed; `git diff --check` passed. Chromium CDP browser verification remains unavailable in this environment, and PostgreSQL/Cloudinary staging qualification remains pending. Module 01 email delivery and Module 04 Café promotions remain external dependencies. Destructive media cleanup remains disabled and requires separately approved retention, cross-module reference and reconciliation policy before any cleanup is considered.

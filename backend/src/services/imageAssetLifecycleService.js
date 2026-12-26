@@ -4,7 +4,7 @@ const { getCloudinaryAccountIdentity } = require('../config/cloudinary');
 
 const createImageAssetLifecycleService = ({ db, assetRepository, operationRepository, referenceRepository,
   storage = createImageStorageService(), getAccount = getCloudinaryAccountIdentity,
-  generateOperationId = randomUUID, generatePublicId = randomUUID } = {}) => {
+  generateOperationId = randomUUID, generatePublicId = randomUUID, enableDestructiveDeletion = false } = {}) => {
   if (!db || typeof db.connect !== 'function' || !assetRepository || !operationRepository) {
     throw new TypeError('Database and image repositories are required.');
   }
@@ -57,6 +57,7 @@ const createImageAssetLifecycleService = ({ db, assetRepository, operationReposi
   };
 
   const markUnattachedAssetForDeletion = async ({ assetId } = {}) => {
+    if (!enableDestructiveDeletion) return null;
     const prepared = await transaction(async (client) => {
       const asset = await assetRepository.findById(assetId, client, { forUpdate: true });
       if (!asset || asset.lifecycle_status !== 'unattached') return null;

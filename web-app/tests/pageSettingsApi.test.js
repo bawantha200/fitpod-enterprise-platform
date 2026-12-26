@@ -392,9 +392,9 @@ test('UI requires explicit publish confirmation and keeps browser draft actions 
   assert.match(page, /publishDatabaseDraft\(publishConfirmation\)/);
   assert.match(page, /Publish now/);
   assert.match(page, /Review saved browser draft/);
-  assert.match(page, /Retry database loading/);
+  assert.match(page, /Retry loading/);
   assert.match(page, /to the public website/);
-  assert.match(page, /Save database draft/);
+  assert.match(page, /Save draft/);
   assert.match(page, /ImageReferencePreview src=\{value\}/);
   assert.match(page, /Replace Image/);
   assert.match(page, /Reset to Default/);
