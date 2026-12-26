@@ -1,4 +1,4 @@
-﻿require("dotenv").config();
+require("dotenv").config();
 
 const { readFileSync } = require('node:fs');
 const { createServer: createHttpServer } = require('node:http');
@@ -191,4 +191,3 @@ if (require.main === module) {
 }
 
 module.exports = { startServer };
-
