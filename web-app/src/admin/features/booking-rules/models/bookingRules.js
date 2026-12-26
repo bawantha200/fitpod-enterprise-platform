@@ -6,6 +6,43 @@ export const labels = {
   durations: 'Booking durations', hours: 'Operating hours', cleaning: 'Recurring cleaning', exceptions: 'Schedule exceptions',
 };
 export const policies = ['soloHoldMinutes','groupSharedDeadlineMinutes','paidCancellationWindowMinutes','maxAdvanceBookingDays'];
+export const podSectionFields = {
+  'operating-hours': ['hours'],
+  'cleaning-management': ['cleaning', 'changeoverDurationMinutes'],
+  'schedule-exceptions': ['exceptions'],
+};
+
+export function normalizeClockValue(value) {
+  if (typeof value !== 'string') return value;
+  const match = value.match(/^((?:[01]\d|2[0-3]):[0-5]\d|24:00):([0-5]\d)(?:\.\d+)?$/);
+  return match && Number(match[2]) === 0 ? match[1] : value;
+}
+
+export function normalizePeriod(period) {
+  return Array.isArray(period) ? period.map(normalizeClockValue) : period;
+}
+
+export function formatClock(value) {
+  if (value === '24:00') return '12:00 AM (End of day)';
+  if (typeof value !== 'string' || !/^\d{2}:\d{2}$/.test(value)) return value;
+  const [rawHour, minute] = value.split(':').map(Number);
+  const suffix = rawHour >= 12 ? 'PM' : 'AM';
+  const hour = rawHour % 12 || 12;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} ${suffix}`;
+}
+
+export const formatPeriod = period => Array.isArray(period) ? period.map(formatClock).join(' – ') : '';
+
+// The pod API takes a full document. Keep all other edits in the local draft.
+export function podSectionUpdate(section, base, draft) {
+  const fields = podSectionFields[section] ?? [];
+  const changed = Object.keys(delta(base, draft));
+  return {
+    configuration: { ...base, ...Object.fromEntries(fields.map(field => [field, draft[field]])) },
+    pending: Object.fromEntries(changed.filter(field => !fields.includes(field)).map(field => [field, draft[field]])),
+    dirty: fields.some(field => changed.includes(field)),
+  };
+}
 export const formatValue = (name, value) => name !== 'maxAdvanceBookingDays' ? value + ' min'
   : value === null ? 'Unlimited' : value === 0 ? 'Today only' : value + (value === 1 ? ' day' : ' days');
 export const nextDay = date => new Date(Date.parse(date) + 86400000).toISOString().slice(0,10);
@@ -59,7 +96,7 @@ export function periodError(periods) {
   return '';
 }
 
-export function validate(draft,changes,date,today) {
+export function validate(draft,changes,date,today,{ allowTodayException = false } = {}) {
   const errors={};
   if (!date && Object.keys(changes).some(key=>!policies.includes(key))) errors.date='Choose a future workout date.';
   if (date && date<=today) errors.date='Choose a day after today in Colombo.';
@@ -80,7 +117,11 @@ export function validate(draft,changes,date,today) {
     if (problem) errors[id]=problem;
   }
   for (const [day,item] of Object.entries(changes.exceptions ?? {})) {
-    if (day<=today || (date && day<date)) errors[day]='The exception must be future-dated and on or after activation.';
+    if (day<today || (!allowTodayException && day===today) || (date && day<date)) {
+      errors[day]=allowTodayException
+        ? 'The exception must be today or later and on or after activation.'
+        : 'The exception must be future-dated and on or after activation.';
+    }
     else if (item?.period && periodError([item.period])) errors[day]=periodError([item.period]);
     else if (item && !item.reason.trim()) errors[day]='Enter an exception reason.';
   }
@@ -102,6 +143,22 @@ export function summary(changes, context={}) {
       if (key==='durations') lines.push([row.minutes ? row.minutes+' min':'Duration',state,
         row.order!==undefined?'Order '+row.order:''].filter(Boolean).join(' · '));
       if (key==='cleaning') lines.push(['Cleaning',days[row.weekday],row.period?.join('–'),state].filter(Boolean).join(' · '));
+    }
+  }
+  return lines;
+}
+
+export function formattedSummary(changes, context={}) {
+  const lines=[];
+  for (const [key,value] of Object.entries(changes)) {
+    if (value===null || typeof value!=='object') { lines.push(`${labels[key]} · ${formatValue(key,value)}`); continue; }
+    for (const [id,item] of Object.entries(value)) {
+      const row={...context[key]?.[id],...item};
+      const state=row.active===undefined?'':row.active?'Active':'Inactive';
+      if (key==='hours') lines.push(`${days[id]} · ${item.map(formatPeriod).join(', ') || 'Closed'}`);
+      if (key==='exceptions') lines.push(`${id} · ${item ? (formatPeriod(item.period) || 'Closed') + ' · ' + item.reason : 'Remove exception'}`);
+      if (key==='durations') lines.push([row.minutes ? row.minutes+' min':'Duration',state,row.order!==undefined?'Order '+row.order:''].filter(Boolean).join(' · '));
+      if (key==='cleaning') lines.push(['Cleaning',days[row.weekday],formatPeriod(row.period),state].filter(Boolean).join(' · '));
     }
   }
   return lines;

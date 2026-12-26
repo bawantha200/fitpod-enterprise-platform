@@ -4,7 +4,7 @@ import {useAdminSession} from '../../../auth/adminSessionContext';
 import {rulesApi,sameRevision,errorText,publicationReviewed} from '../services/bookingRulesApi';
 import {delta,localDay,replacement,validate,differs} from '../models/bookingRules';
 
-const initial={tab:'current',page:1,section:0,date:'',loading:true};
+const initial={tab:'current',page:1,section:'general-rules',date:'',loading:true,scope:'all'};
 
 export default function useBookingRules(){
   const {session}=useAdminSession();
@@ -19,6 +19,7 @@ export default function useBookingRules(){
   const dirty=Boolean(Object.keys(changes).length || s.target || s.date);
   const amendment=s.target ? replacement(s.target.changes,changes) : changes;
   const errors=s.base ? validate(s.draft,amendment,s.date,s.root.localDate) : {};
+  if (s.root?.scopedPublication && !s.date) delete errors.date;
   const guard=action=>dirty ? ask(()=>action) : action();
 
   useEffect(()=>{
@@ -63,20 +64,20 @@ export default function useBookingRules(){
       else patch({loading:false,error:errorText(error),stale:[404,409].includes(error.status)});
     }
   }
-  function load(tab='current',page=1){
+  function load(tab='current',page=1,scope=s.scope){
     return run(async signal=>{
       const root=await api.current(signal);
       sameRevision(root);
       if (!root.configuration || !root.options || !root.localDate || typeof root.publicationEnabled!=='boolean') {
         throw Object.assign(new Error(),{status:503});
       }
-      const state={...initial,tab,page,api,root,stale:false,error:null,detail:null,target:null,
+      const state={...initial,tab,page,scope,api,root,stale:false,error:null,detail:null,target:null,
         base:null,draft:null,preview:null,list:null,command:null};
       const durations=await api.durations(root.date,signal);
       const exceptions=await api.exceptions(root.date,1,signal);
       const future=await api.scheduled(1,signal);
       sameRevision(root,durations,exceptions,future);
-      const list=tab==='scheduled' && page===1 ? future : tab==='current' ? null : await api[tab](page,signal);
+      const list=tab==='scheduled' && page===1 && scope==='all' ? future : tab==='current' ? null : await api[tab](page,signal,scope);
       if(list) sameRevision(root,list);
       return {...state,base:root.configuration,draft:root.configuration,future,list};
     });
@@ -99,20 +100,20 @@ export default function useBookingRules(){
       return {detail:event,command:null};
     });
   }
-  function navigateSection(tab,page=1){
+  function navigateSection(tab,page=1,scope=s.scope){
     if(tab==='current'){
       patch({tab,detail:null,preview:null,command:null});
       return;
     }
-    const saved=tab==='scheduled' && page===1 ? s.future : s.tab===tab && s.list?.page===page ? s.list : null;
+    const saved=s.tab===tab && s.list?.page===page && s.scope===scope ? s.list : null;
     if(saved && !s.stale){
-      patch({tab,page,list:saved,detail:null,preview:null,command:null});
+      patch({tab,page,scope,list:saved,detail:null,preview:null,command:null});
       return;
     }
     return run(async signal=>{
-      const list=await api[tab](page,signal);
+      const list=await api[tab](page,signal,scope);
       sameRevision(s.root,list);
-      return {tab,page,list,detail:null,command:null};
+      return {tab,page,scope,list,detail:null,command:null};
     });
   }
   function replace(event){
@@ -123,7 +124,7 @@ export default function useBookingRules(){
       const base={...effective.configuration};
       // /effective returns request policies for today. Use the scheduled patch for those fields.
       for(const [k,v] of Object.entries(event.changes)) if(v===null || typeof v!=='object') base[k]=v;
-      return {tab:'current',section:0,base,draft:base,target:event,date,detail:null,command:null};
+      return {tab:'current',section:'general-rules',base,draft:base,target:event,date,detail:null,command:null};
     }));
   }
   function preview(cancel){
@@ -131,6 +132,7 @@ export default function useBookingRules(){
     const type=cancel?'CANCEL':event?'REPLACE':'PUBLISH';
     const command=s.command ?? {type,id:crypto.randomUUID(),expectedVersion:s.root.revision,
       change:event?.change ?? crypto.randomUUID(),...(event && {previous:event.id}),
+      ...(event?.podId && {podId:event.podId}),
       ...(!cancel && {changes:structuredClone(amendment),...(s.date && {effectiveDate:s.date})})};
     for(const periods of Object.values(command.changes?.hours ?? {})) periods.sort();
     patch({command});
@@ -174,6 +176,9 @@ export default function useBookingRules(){
     setDate:date=>patch({date,preview:null,comparisonBase:null,command:null}),
     close:()=>patch({detail:null,preview:null,command:null}),
     navigate:navigateSection,
+    podPublished:(expected, version)=>set(old=>old.root?.revision === expected && /^[1-9]\d*$/.test(version)
+      ? {...old, root:{...old.root,revision:version}, future:null, command:null, preview:null, comparisonBase:null}
+      : {...old, stale:true}),
     discard:()=>guard(()=>load(s.target?'scheduled':'current')),
     refresh:()=>guard(()=>load(s.tab,s.page)),
   };

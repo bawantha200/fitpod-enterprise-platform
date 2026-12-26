@@ -13,7 +13,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { checkBookingBrowser, checkUnifiedBookingBrowser, mountBookingBrowserFixture } from './fixtures/adminBookingBrowser.mjs';
 import { checkAvailability, createAvailabilityFixture } from './fixtures/availabilityBrowser.mjs';
-import { checkRulesWorkspace, createRulesUiFixture } from './fixtures/bookingRulesBrowser.mjs';
+import { checkRulesNavigation, createRulesUiFixture } from './fixtures/bookingRulesBrowser.mjs';
 
 const binary = process.env.FITPOD_CHROME_BINARY;
 if (!binary) throw new Error('Set FITPOD_CHROME_BINARY to a locally installed Chromium browser.');
@@ -27,7 +27,7 @@ const verifyReporting = shared && process.env.FITPOD_VERIFY_BOOKING_UI === '1';
 const verifyBookingRedesign = process.env.FITPOD_VERIFY_BOOKING_REDESIGN === '1';
 const verifyUnifiedBooking = process.env.FITPOD_VERIFY_UNIFIED_BOOKING === '1';
 const rulesUiFixture = process.env.FITPOD_VERIFY_RULES_WORKSPACE === '1'
-  ? createRulesUiFixture(createRequire(new URL('../../backend/package.json', import.meta.url))) : null;
+  ? createRulesUiFixture(createRequire(new URL('../../backend/package.json', import.meta.url)), process.env.FITPOD_VERIFY_SCOPED_RULES === '1') : null;
 const availabilityFixture = process.env.FITPOD_VERIFY_AVAILABILITY_UI === '1' ? createAvailabilityFixture() : null;
 const user = { id: '0ed01532-b67a-4800-abd4-7931893d4c77', userType: 'STAFF', role: 'ADMIN',
   name: 'Fixture Operator', email: 'operator@example.invalid', employeeCode: 'FIXTURE' };
@@ -374,7 +374,7 @@ try {
     await navigate('/admin/booking-rules');
     await waitForText('Sign In to Admin Portal');
     await submit();
-    await checkRulesWorkspace({ evaluate, clickText, waitForText, assertWidths, waitFor, send }, rulesUiFixture);
+    await checkRulesNavigation({ evaluate, clickText, waitForText, assertWidths, waitFor, send }, rulesUiFixture);
   } else if (verifyBookingRedesign || verifyUnifiedBooking) {
     verificationStage = 'checking Booking Management views';
     const screenshotDir = process.env.FITPOD_BOOKING_SCREENSHOTS;

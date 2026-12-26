@@ -1,12 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {rulesApi,sameRevision,errorText} from '../src/admin/features/booking-rules/services/bookingRulesApi.js';
-import {delta,replacement,validate,periodError,formatValue,localDay,nextDay} from '../src/admin/features/booking-rules/models/bookingRules.js';
+import {delta,replacement,validate,periodError,formatValue,localDay,nextDay,podSectionUpdate,normalizePeriod,formatClock,formatPeriod} from '../src/admin/features/booking-rules/models/bookingRules.js';
 import {adminWorkspaces,findAdminNavItem} from '../src/admin/layout/adminMenu.js';
 
 const version='9223372036854775807';
 const base={durations:{one:{minutes:60,active:true,order:1}},
   hours:Object.fromEntries(Array.from({length:7},(_,i)=>[i,[]])),cleaning:{},exceptions:{},maxAdvanceBookingDays:null};
+test('pod section saves send only section edits in the full configuration document', () => {
+  const draft = structuredClone(base);
+  draft.hours[1] = [['08:00', '24:00']];
+  draft.cleaning.one = { weekday: 1, period: ['12:00', '13:00'], active: true };
+  draft.changeoverDurationMinutes = 20;
+  draft.exceptions['2091-04-14'] = { period: null, reason: 'Holiday' };
+  const fields = {
+    'operating-hours': ['hours'],
+    'cleaning-management': ['cleaning', 'changeoverDurationMinutes'],
+    'schedule-exceptions': ['exceptions'],
+  };
+  for (const [section, expected] of Object.entries(fields)) {
+    const { configuration, pending, dirty } = podSectionUpdate(section, base, draft);
+    assert.equal(dirty, true);
+    assert.deepEqual(Object.keys(delta(base, configuration)).sort(), expected.sort());
+    assert.deepEqual({ ...configuration, ...pending }, draft);
+  }
+  assert.equal(podSectionUpdate('general-rules', base, draft).dirty, false);
+});
+test('database time precision hydrates without changing day semantics and uses one display format', () => {
+  assert.deepEqual(normalizePeriod(['04:00:00', '24:00:00']), ['04:00', '24:00']);
+  assert.deepEqual(normalizePeriod(['23:30:30', '24:00']), ['23:30:30', '24:00']);
+  assert.equal(formatClock('04:00'), '04:00 AM');
+  assert.equal(formatClock('12:30'), '12:30 PM');
+  assert.equal(formatClock('00:00'), '12:00 AM');
+  assert.equal(formatClock('24:00'), '12:00 AM (End of day)');
+  assert.equal(formatPeriod(['13:00', '24:00']), '01:00 PM – 12:00 AM (End of day)');
+});
 test('Gym owns the protected settings destination',()=>{
   assert.equal(findAdminNavItem('/admin/booking-rules').workspace,'gym');
   assert.deepEqual(adminWorkspaces.gym.menu.map(item=>item.label),[

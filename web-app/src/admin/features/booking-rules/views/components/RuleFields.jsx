@@ -1,7 +1,7 @@
 ﻿import { useState } from 'react';
 import { CalendarDays, Check, ChevronRight, Copy, Plus, Trash2 } from 'lucide-react';
 import Dialog from '../../../../../shared/components/Dialog';
-import { days, labels, policies, formatValue, nextDay } from '../../models/bookingRules';
+import { days, labels, policies, formatValue, nextDay, formatClock, formatPeriod } from '../../models/bookingRules';
 import StatusPill from '../../../../components/StatusPill';
 
 const weekdays = [1, 2, 3, 4, 5, 6, 0];
@@ -25,6 +25,13 @@ function Problem({ text }) {
   return text ? <p role="alert" className="issue">{text}</p> : null;
 }
 
+function Toggle({ checked, onChange, label, disabled = false }) {
+  return <button type="button" role="switch" aria-checked={checked} aria-label={label}
+    className="toggle-switch" data-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}>
+    <span aria-hidden="true" /><strong>{checked ? 'On' : 'Off'}</strong>
+  </button>;
+}
+
 function Option({ vm, name }) {
   const { supported, qualified } = vm.root.options[name];
   return <label className="setting-row">
@@ -38,13 +45,25 @@ function Option({ vm, name }) {
   </label>;
 }
 
-function Period({ pair, onChange }) {
+const clockValues = Array.from({ length: 24 * 12 }, (_, index) => {
+  const hour = Math.floor(index / 12).toString().padStart(2, '0');
+  const minute = ((index % 12) * 5).toString().padStart(2, '0');
+  return `${hour}:${minute}`;
+});
+function TimeField({ value, onChange, end = false, disabled = false }) {
+  const values = [...clockValues, ...(end ? ['24:00'] : [])];
+  if (value && !values.includes(value)) values.push(value);
+  return <select aria-label={end ? 'End time' : 'Start time'} disabled={disabled} value={value}
+    onChange={e => onChange(e.target.value)}>
+    <option value="">Select time</option>
+    {values.map(time => <option key={time} value={time}>{formatClock(time)}</option>)}
+  </select>;
+}
+
+function Period({ pair, onChange, disabled = false }) {
   return <div className="period">
-    <label>Start<input type="time" required value={pair[0]} onChange={e => onChange([e.target.value, pair[1]])} /></label>
-    <label>End{pair[1] === '24:00' ? <input value="24:00" readOnly /> :
-      <input type="time" required value={pair[1]} onChange={e => onChange([pair[0], e.target.value])} />}</label>
-    <label className="check"><input type="checkbox" checked={pair[1] === '24:00'}
-      onChange={e => onChange([pair[0], e.target.checked ? '24:00' : ''])} />End at midnight</label>
+    <label>Start<TimeField value={pair[0]} disabled={disabled} onChange={value => onChange([value, pair[1]])} /></label>
+    <label>End<TimeField value={pair[1]} end disabled={disabled} onChange={value => onChange([pair[0], value])} /></label>
   </div>;
 }
 
@@ -109,7 +128,7 @@ function Band({ period, kind, label }) {
   const start = clockMinutes(period[0]);
   const end = clockMinutes(period[1]);
   if (!(end > start)) return null;
-  return <span className={'week-band ' + kind} title={label + ' ' + period.join(' – ')}
+  return <span className={'week-band ' + kind} title={label + ' ' + formatPeriod(period)}
     style={{ left: start / 14.4 + '%', width: (end - start) / 14.4 + '%' }} />;
 }
 
@@ -117,12 +136,12 @@ function WeekPreview({ draft }) {
   const windows = Object.values(draft.cleaning).filter(window => window.active);
   return <section className="rule-panel week-preview" aria-label="Weekly schedule preview">
     <h3>Weekly schedule preview</h3>
-    <div className="week-axis-labels" aria-hidden="true">{['00:00', '06:00', '12:00', '18:00', '24:00'].map(time => <span key={time}>{time}</span>)}</div>
+    <div className="week-axis-labels" aria-hidden="true">{['00:00', '06:00', '12:00', '18:00', '24:00'].map(time => <span key={time}>{formatClock(time)}</span>)}</div>
     {weekdays.map(day => {
       const cleaning = windows.filter(window => window.weekday === day);
       const hours = draft.hours[day];
-      const description = [hours.length ? 'Open ' + hours.map(period => period.join(' – ')).join(', ') : 'Closed',
-        ...cleaning.map(window => 'Cleaning ' + window.period.join(' – '))].join('. ');
+      const description = [hours.length ? 'Open ' + hours.map(formatPeriod).join(', ') : 'Closed',
+        ...cleaning.map(window => 'Cleaning ' + formatPeriod(window.period))].join('. ');
       return <div className="week-strip" key={day} role="img" aria-label={days[day] + '. ' + description}>
         <span aria-hidden="true">{days[day].slice(0, 3)}</span>
         <div className="week-track">
@@ -151,9 +170,9 @@ function Hours({ vm }) {
       }}>Copy to selected days</button>
     </details>
     <div className="rule-panel week-editor">{weekdays.map(i => <fieldset key={i} className="day-editor" aria-label={days[i]}>
-      <div className="panel-heading"><h3>{days[i]}</h3>
-        <label className="check"><input type="checkbox" role="switch" aria-label={days[i] + ' open'} checked={Boolean(vm.draft.hours[i].length)}
-          onChange={e => vm.edit(d => { d.hours[i] = e.target.checked ? [['', '']] : []; })} />{vm.draft.hours[i].length ? 'Open' : 'Closed'}</label></div>
+      <div className="day-heading"><div><h3>{days[i]}</h3><small>{vm.draft.hours[i].length ? 'Open' : 'Closed'}</small></div>
+        <Toggle checked={Boolean(vm.draft.hours[i].length)} label={days[i] + ' operating'}
+          onChange={value => vm.edit(d => { d.hours[i] = value ? [['', '']] : []; })} /></div>
       {vm.draft.hours[i].map((pair, j) => <div className="period-row" key={j}>
         <Period pair={pair} onChange={value => vm.edit(d => { d.hours[i][j] = value; })} />
         <button aria-label={'Remove ' + days[i] + ' period ' + (j + 1)} onClick={() => vm.edit(d => d.hours[i].splice(j, 1))}>
@@ -185,6 +204,7 @@ function OccupancyPreview({ vm }) {
 }
 
 function Cleaning({ vm }) {
+  const [newDay, setNewDay] = useState(1);
   const windows = Object.entries(vm.draft.cleaning).sort(([, a], [, b]) =>
     weekdays.indexOf(a.weekday) - weekdays.indexOf(b.weekday) || a.period[0].localeCompare(b.period[0]));
   return <>
@@ -192,21 +212,19 @@ function Cleaning({ vm }) {
     <OccupancyPreview vm={vm} />
     <section className="rule-panel">
       <div className="panel-heading"><div><h3>Scheduled cleaning</h3><small>Recurring windows block the same period each week.</small></div>
-        <button onClick={() => vm.edit(d => { d.cleaning[crypto.randomUUID()] = { weekday: 1, period: ['', ''], active: true }; })}>
-          <Plus aria-hidden="true" size={15} /> Add window</button></div>
+        <div className="row cleaning-add"><label>Day<select aria-label="New cleaning window day" value={newDay} onChange={e => setNewDay(Number(e.target.value))}>
+          {weekdays.map(day => <option key={day} value={day}>{days[day]}</option>)}</select></label>
+          <button onClick={() => vm.edit(d => { d.cleaning[crypto.randomUUID()] = { weekday: newDay, period: ['', ''], active: true }; })}>
+            <Plus aria-hidden="true" size={15} /> Add window</button></div></div>
       {!windows.length && <p className="empty">No recurring cleaning windows.</p>}
-      {windows.map(([id, window], index) => <fieldset key={id} className="rule-line" aria-label={'Cleaning window ' + (index + 1)}>
+      {windows.map(([id, window], index) => <fieldset key={id} className="rule-line cleaning-window" aria-label={'Cleaning window ' + (index + 1)}>
         <div className="period-row">
           <label>Weekday<select value={window.weekday} onChange={e => vm.edit(d => { d.cleaning[id].weekday = Number(e.target.value); })}>
             {weekdays.map(i => <option key={i} value={i}>{days[i]}</option>)}</select></label>
           <Period pair={window.period} onChange={value => vm.edit(d => { d.cleaning[id].period = value; })} />
-          {vm.base.cleaning[id] ? <button onClick={() => vm.edit(d => { d.cleaning[id].active = !window.active; })}>
-            {window.active ? 'Remove from schedule' : 'Restore to schedule'}
-          </button> : <>
-            <label className="check"><input type="checkbox" checked={window.active}
-              onChange={() => vm.edit(d => { d.cleaning[id].active = !window.active; })} />Active</label>
-            <button onClick={() => vm.edit(d => { delete d.cleaning[id]; })}>Remove draft</button>
-          </>}
+          <Toggle checked={window.active} label={'Cleaning window ' + (index + 1) + ' enabled'}
+            onChange={value => vm.edit(d => { d.cleaning[id].active = value; })} />
+          <button type="button" onClick={() => vm.edit(d => { delete d.cleaning[id]; })}>Remove</button>
         </div>
         <Problem text={vm.errors[id] || (window.active && vm.errors['clean' + window.weekday])} />
       </fieldset>)}
@@ -219,7 +237,8 @@ function ExceptionDialog({ vm, date, close }) {
   const [day, setDay] = useState(date || '');
   const [period, setPeriod] = useState(existing?.period ?? null);
   const [reason, setReason] = useState(existing?.reason ?? '');
-  const validDate = day > vm.root.localDate && (date === day || !vm.draft.exceptions[day]);
+  const firstDate = vm.allowTodayException ? vm.root.localDate : nextDay(vm.root.localDate);
+  const validDate = day >= firstDate && (date === day || !vm.draft.exceptions[day]);
   return <Dialog labelledBy="exception-title" onDismiss={close} className="rules-dialog portal-scrollbar">
     <form className="gym-rules dialog-content" onSubmit={e => {
       e.preventDefault();
@@ -229,8 +248,8 @@ function ExceptionDialog({ vm, date, close }) {
     }}>
       <h2 id="exception-title">{date ? 'Edit exception' : 'Add exception'}</h2>
       <label>Exception date<input data-dialog-focus type="date" required readOnly={Boolean(date)}
-        min={nextDay(vm.root.localDate)} value={day} onChange={e => setDay(e.target.value)} /></label>
-      {day && !validDate && <Problem text="Choose an unused future date." />}
+        min={firstDate} value={day} onChange={e => setDay(e.target.value)} /></label>
+      {day && !validDate && <Problem text={vm.allowTodayException ? 'Choose an unused date, today or later.' : 'Choose an unused future date.'} />}
       <label>Exception type<select value={period ? 'hours' : 'closed'} onChange={e => setPeriod(e.target.value === 'closed' ? null : ['', ''])}>
         <option value="closed">Full-day closure</option><option value="hours">Alternative operating hours</option>
       </select></label>
@@ -245,8 +264,9 @@ function ExceptionDialog({ vm, date, close }) {
 function Exceptions({ vm }) {
   const [editing, setEditing] = useState(null);
   const entries = Object.entries(vm.draft.exceptions).sort(([a], [b]) => a.localeCompare(b));
-  const future = entries.filter(([date]) => date > vm.root.localDate);
-  const history = entries.filter(([date]) => date <= vm.root.localDate);
+  const firstDate = vm.allowTodayException ? vm.root.localDate : nextDay(vm.root.localDate);
+  const future = entries.filter(([date]) => date >= firstDate);
+  const history = entries.filter(([date]) => date < firstDate);
   function cards(items, editable) {
     return items.map(([date, item]) => <article className="rule-line exception-row" key={date}>
       <div><strong><CalendarDays size={15} aria-hidden="true" /> {date}</strong>
@@ -268,7 +288,15 @@ function Exceptions({ vm }) {
   </>;
 }
 
-export default function RuleFields({ vm }) {
-  const Section = [General, Durations, Hours, Cleaning, Exceptions][vm.section];
+const editors = {
+  'general-rules': General,
+  'booking-durations': Durations,
+  'operating-hours': Hours,
+  'cleaning-management': Cleaning,
+  'schedule-exceptions': Exceptions,
+};
+
+export default function RuleFields({ vm, section }) {
+  const Section = editors[section];
   return <Section vm={vm} />;
 }

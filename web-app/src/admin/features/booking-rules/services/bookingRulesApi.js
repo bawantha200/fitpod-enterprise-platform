@@ -4,6 +4,7 @@ const token = value => typeof value === 'string' && /^[1-9]\d*$/.test(value);
 export function publicationReviewed(command, report) {
   return Boolean(command && token(command.expectedVersion) &&
     report?.advisory === true && report.revision === command.expectedVersion &&
+    (report.podId ?? null) === (command.podId ?? null) &&
     report.activation === (command.effectiveDate ?? 'IMMEDIATE') &&
     report.publicationEnabled === true && report.conflictCount === 0 &&
     report.unresolvedCommitments === false);
@@ -18,12 +19,12 @@ export function rulesApi(request) {
   }
   const detail = (path, id) => path + '/' + encodeURIComponent(id);
   return {
-    current: signal => call('', signal),
-    effective: (date, signal) => call('/effective', signal, { date }),
+    current: (signal, podId) => call('', signal, podId ? { podId } : undefined),
+    effective: (date, signal, podId) => call('/effective', signal, { date, ...(podId && { podId }) }),
     durations: (date, signal) => call('/durations', signal, { date }),
     exceptions: (date, page, signal) => call('/exceptions', signal, { date, page, limit: 50 }),
-    scheduled: (page, signal) => call('/scheduled', signal, { page, limit: 8 }),
-    history: (page, signal) => call('/history', signal, { page, limit: 8 }),
+    scheduled: (page, signal, scope) => call('/scheduled', signal, { page, limit: 8, ...(scope && scope !== 'all' && { scope }) }),
+    history: (page, signal, scope) => call('/history', signal, { page, limit: 8, ...(scope && scope !== 'all' && { scope }) }),
     scheduledDetail: (id, signal) => call(detail('/scheduled', id), signal),
     historyDetail: (id, signal) => call(detail('/history', id), signal),
     preview: (draft, signal) => call('/preview', signal, undefined, 'POST', draft),
