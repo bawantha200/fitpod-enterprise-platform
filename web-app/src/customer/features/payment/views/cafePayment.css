@@ -1,0 +1,17 @@
+.cafe-pay :is(dd, .pay-review p) { min-width: 0; overflow-wrap: anywhere }
+.cafe-pay .pay-title svg { flex-shrink: 0 }
+.cafe-pay .cafe-placeholder {
+  height: 160px;
+  margin-top: 20px;
+  background: repeating-linear-gradient(transparent 0 20px, #222 20px 32px, transparent 32px 52px);
+}
+.cafe-pay .pay-funds dl + dl { margin-top: 28px }
+@media print {
+  body:has(.cafe-print) :is(nav, .phone-header, .cp-bar, .cafe-print button, .cafe-print a) { display: none }
+  body:has(.cafe-print) :is(.customer-shell, .cp-body, .cp-content, .cafe-print) {
+    display: block; padding: 0; margin: 0; width: 100%; min-height: 0; background: white;
+  }
+  .cafe-print .pay-panels { display: block }
+  .cafe-print .pay-panels section { background: white; margin-bottom: 12px; break-inside: avoid }
+  .cafe-print, .cafe-print * { color: black !important }
+}
