@@ -33,3 +33,12 @@ test('customer API adapter preserves API errors for the UI', async () => {
 
   await assert.rejects(api.getCustomerOrders(), /Menu price changed\./);
 });
+
+test('customer adapter keeps a backend promotion rejection available to checkout', async () => {
+  const api = createCafeCustomerOrderApi(async () => {
+    throw { response: { status: 409, data: { message: 'Promotion is not available for this customer.' } } };
+  });
+
+  await assert.rejects(api.createCustomerOrder({ items: [{ menuItemId: 'menu-id', quantity: 1 },], promoCode: 'SAVE10' }),
+    error => error.status === 409 && /Promotion is not available/.test(error.message));
+});

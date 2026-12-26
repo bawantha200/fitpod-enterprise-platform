@@ -13,6 +13,7 @@ import StaffCafeReportsPage from './features/cafe-management/StaffCafeReportsPag
 import StaffIncomingOrdersPage from './features/order-management/views/pages/StaffIncomingOrdersPage';
 import StaffWalkInOrderPage from './features/order-management/views/pages/StaffWalkInOrderPage';
 import StaffOrderHistoryPage from './features/order-management/views/pages/StaffOrderHistoryPage';
+import StaffCafeTransactionsPage from './features/order-management/views/pages/StaffCafeTransactionsPage';
 import StaffInventoryProvider from './features/inventory-management/viewmodels/StaffInventoryProvider';
 import OverviewPage from './features/inventory-management/views/pages/OverviewPage';
 import RawMaterialsPage from './features/inventory-management/views/pages/RawMaterialsPage';
@@ -30,6 +31,7 @@ const views = {
   'cafe-orders': StaffIncomingOrdersPage,
   'cafe-pos': StaffWalkInOrderPage,
   'cafe-history': StaffOrderHistoryPage,
+  'cafe-transactions': StaffCafeTransactionsPage,
   'cafe-reports': StaffCafeReportsPage,
   'inventory-overview': OverviewPage,
   'inventory-materials': RawMaterialsPage,

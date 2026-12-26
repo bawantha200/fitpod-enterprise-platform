@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryRouter } from 'react-router-dom';
+import { createRoutesFromElements, matchRoutes, MemoryRouter } from 'react-router-dom';
 import { createServer } from 'vite';
 import {
   contentTargetDefinitions,
@@ -18,6 +18,8 @@ let apiFactory;
 let pages;
 let cafePage;
 let cafePresentation;
+let getCustomerRoutes;
+let createCafeCustomerMenuApi;
 
 before(async () => {
   vite = await createServer({
@@ -33,6 +35,8 @@ before(async () => {
   ].map(async (name) => [name, (await vite.ssrLoadModule(`/src/customer/features/website/views/pages/${name}.jsx`)).default])));
   cafePage = (await vite.ssrLoadModule('/src/customer/features/cafe-storefront/views/pages/CafePage.jsx')).default;
   cafePresentation = (await vite.ssrLoadModule('/src/customer/features/cafe-storefront/views/components/CafePresentation.jsx')).default;
+  ({ getCustomerRoutes } = await vite.ssrLoadModule('/src/customer/routes.jsx'));
+  ({ createCafeCustomerMenuApi } = await vite.ssrLoadModule('/src/customer/features/cafe-storefront/services/cafeCustomerMenuApi.js'));
 });
 
 after(async () => {
@@ -137,7 +141,7 @@ test('each customer page and shared component renders its own published target',
   });
 });
 
-test('legacy /cafe page stays a redirect to the separate Café storefront', () => {
+test('public /cafe page renders published content and keeps guest ordering protected', () => {
   const cafe = createInitialContentForTarget('cafe');
   cafe.sections.hero.eyebrow = 'CMS_CAFE_PUBLIC';
   const markup = renderPage(cafePage, { cafe });
@@ -187,6 +191,41 @@ test('authenticated Cafe presentation is catalogue-first and does not render pub
   assert.match(markup, /Search coffee, bowls and more/);
   assert.doesNotMatch(markup, /PUBLIC_HERO_SHOULD_NOT_RENDER|PUBLIC_EXPERIENCE_SHOULD_NOT_RENDER|PUBLIC_CTA_SHOULD_NOT_RENDER/);
   assert.doesNotMatch(markup, /Explore menu|Order now/);
+});
+
+test('public /cafe route renders the Café storefront and uses the public catalogue API', async () => {
+  const routeMatches = matchRoutes(createRoutesFromElements(getCustomerRoutes()), '/cafe');
+  assert.ok(routeMatches, 'the public Café route should match');
+  assert.equal(routeMatches.at(-1).route.path, '/cafe');
+  assert.equal(routeMatches.at(-1).route.element.type, cafePage);
+
+  const html = renderPage(cafePage, {});
+  assert.match(html, /Explore menu/);
+  assert.match(html, /Order now/);
+  assert.match(html, /Loading the Caf/);
+  assert.match(html, /href="\/login\?next=/);
+
+  const calls = [];
+  const api = createCafeCustomerMenuApi(async (request) => {
+    calls.push(request);
+    return {
+      data: {
+        success: true,
+        data: {
+          categories: [{ id: 'category-1', name: 'Coffee' }],
+          items: [{ id: 'item-1', categoryId: 'category-1', name: 'Espresso',
+            sellingPrice: '450', description: 'Freshly brewed', imageUrl: null, isAvailable: true }],
+        },
+      },
+    };
+  });
+  const menu = await api.getMenu();
+  assert.deepEqual(calls, [{ path: '/menu' }]);
+  assert.equal(menu.categories[0].name, 'Coffee');
+  assert.deepEqual(menu.items[0], {
+    id: 'item-1', categoryId: 'category-1', name: 'Espresso', price: 450,
+    description: 'Freshly brewed', imageUrl: null, isAvailable: true,
+  });
 });
 
 test('missing, malformed, invalid, and unavailable public responses resolve to safe fallbacks', async () => {

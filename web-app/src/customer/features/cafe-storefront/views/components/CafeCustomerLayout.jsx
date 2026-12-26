@@ -8,7 +8,7 @@
  * by the website's shared Header and Footer by changing this one file.
  */
 import { Link, NavLink, Outlet } from 'react-router-dom';
-import { ShoppingBag } from 'lucide-react';
+import { ShoppingBag, Wallet } from 'lucide-react';
 import useCafeCart from '../../viewmodels/useCafeCart';
 import { CAFE_ORDER_PATHS } from '../../constants/cafeCustomerConfig';
 
@@ -29,12 +29,13 @@ export default function CafeCustomerLayout() {
           </Link>
 
           <nav aria-label="Cafe" className="flex items-center gap-1">
+            <NavLink to="/cafe" className={navClass}>
+              Café home
+            </NavLink>
             <NavLink to={CAFE_ORDER_PATHS.menu} end className={navClass}>
-              Cafe
+              Order
             </NavLink>
-            <NavLink to={CAFE_ORDER_PATHS.orders} className={navClass}>
-              My orders
-            </NavLink>
+            <NavLink to={CAFE_ORDER_PATHS.orders} className={navClass}>My orders</NavLink>
             <Link
               to={CAFE_ORDER_PATHS.cart}
               aria-label={`Cart, ${cart.itemCount} ${cart.itemCount === 1 ? 'item' : 'items'}`}
@@ -47,11 +48,7 @@ export default function CafeCustomerLayout() {
                 </span>
               )}
             </Link>
-            {import.meta.env.DEV && (
-              <Link to="/cafe-portal" className="ml-3 hidden text-[10px] text-[#777777] hover:text-white sm:inline">
-                Dev: staff view
-              </Link>
-            )}
+            <Link to="/wallet" aria-label="Wallet" className={navClass}><Wallet size={18} /></Link>
           </nav>
         </div>
       </header>

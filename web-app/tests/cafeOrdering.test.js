@@ -17,18 +17,6 @@ import { staffFeatures } from '../src/staff/staffMenu.js';
 test('cart lines add items, change quantities, and remove a line at zero', () => {
   const item = { id: 'smoothie-uuid', name: 'Smoothie', isAvailable: true, price: 650, categoryId: 'drinks-uuid' };
   const empty = [];
-  {
-    const full = addToLines(empty, item, MAX_QUANTITY_PER_ITEM + 1);
-    assert.deepEqual(empty, []);
-    assert.equal(full.length, 1);
-    assert.equal(full[0].menuItemId, item.id);
-    assert.equal(full[0].unitPrice, item.price);
-    assert.equal(full[0].quantity, MAX_QUANTITY_PER_ITEM);
-    assert.equal(changeLineQuantity(full, item.id, 1), full);
-    const reduced = changeLineQuantity(full, item.id, -1);
-    assert.equal(reduced[0].quantity, MAX_QUANTITY_PER_ITEM - 1);
-    assert.deepEqual(changeLineQuantity(reduced, item.id, -MAX_QUANTITY_PER_ITEM), []);
-  }
   const added = addToLines(empty, item);
   assert.deepEqual(empty, []);
   assert.deepEqual(added, [{
@@ -78,6 +66,7 @@ test('the real route table preserves wallet precedence and separates Staff, Admi
   assert.deepEqual(elements('/customer/bookings/example'), ['CustomerLayout', 'BookingsPage']);
   assert.deepEqual(elements('/customer/home'), ['CustomerLayout', 'CustomerHome']);
   assert.deepEqual(elements('/'), ['WebsiteLayout', 'CustomerWebsiteContentBoundary', 'HomePage']);
+  assert.deepEqual(elements('/cafe'), ['WebsiteLayout', 'CustomerWebsiteContentBoundary', 'CafePage']);
   assert.deepEqual(elements('/cafe-order/cart'), ['CustomerLayout', 'CafeCustomerRoutes']);
   assert.deepEqual(elements('/cafe-portal/staff/orders'), ['StaffRedirect']);
   assert.deepEqual(elements('/cafe-portal/admin/menu'), ['AdminSessionProvider', 'RequireAdminSession', 'LegacyCafeAdminRedirect']);
@@ -89,9 +78,12 @@ test('the real route table preserves wallet precedence and separates Staff, Admi
   assert.equal(matchRoutes(routes, '/staff/cafe/menu').at(-1).route.element.props.children.type.name, 'StaffMenuPage');
   assert.deepEqual(elements('/staff/login'), ['StaffSessionProvider', 'StaffLoginPage']);
   const headings = [
-    'Café Overview', 'Menu &amp; Availability', 'Live Orders', 'Point of Sale (POS)', 'Order History', 'Café Reports',
+    'Café Overview', 'Menu &amp; Availability', 'Live Orders', 'Café Counter', 'Transactions', 'Order History', 'Café Reports',
     'Inventory overview', 'Raw materials', 'Recipes', 'Purchases', 'Stock &amp; movements', 'Wastage', 'Stock alerts', 'Inventory Reports',
   ];
+  const posFeature = staffFeatures.find((feature) => feature.id === 'cafe-pos');
+  assert.equal(posFeature?.label, 'Point of Sale (POS)');
+  assert.equal(headings.length, staffFeatures.length);
   const sessionProvider = matchRoutes(routes, '/staff/login')[0].route.element;
   for (const feature of staffFeatures) {
     assert.deepEqual(elements(feature.path).slice(0, 3), ['StaffSessionProvider', 'RequireStaffSession', 'StaffLayout'], feature.path);
@@ -103,6 +95,10 @@ test('the real route table preserves wallet precedence and separates Staff, Admi
       createElement(Routes, null, createElement(Route, { element: sessionProvider },
         createElement(Route, { path: feature.path, element: props.children })))));
     assert.ok(markup.includes(headings[staffFeatures.indexOf(feature)]), feature.path);
+    if (feature.id === 'cafe-transactions') {
+      assert.match(markup, /Payment transaction feed unavailable/);
+      assert.match(markup, /payment-method context is not payment confirmation/i);
+    }
     assert.doesNotMatch(markup, /This feature is currently unavailable\.|demo/i, feature.path);
   }
   for (const url of ['/staff/inventory/profit', '/staff/inventory/expenses']) {

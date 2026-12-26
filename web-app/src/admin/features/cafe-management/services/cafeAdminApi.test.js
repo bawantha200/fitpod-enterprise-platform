@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCafeAdminApi, mapCafeCategory, mapCafeMenuItem } from './cafeAdminApi.js';
+import { createCafeAdminApi, mapCafeCategory, mapCafeMenuItem, mapCafePromotion } from './cafeAdminApi.js';
 import { validateMenuItemInput } from '../../../../shared/models/cafe/cafeMenuItem.js';
 
 const response = (data, status = 200) => ({
@@ -170,4 +170,97 @@ test('surfaces the backend category-reference conflict without hiding other requ
     error.status === 409 && /menu items reference it/.test(error.message));
   const unavailable = createCafeAdminApi(async () => { throw Object.assign(new Error('safe failure'), { status: 503 }); });
   await assert.rejects(unavailable.getCategories(), (error) => error.status === 503 && error.message === 'safe failure');
+});
+
+const promotionDto = (overrides = {}) => ({
+  id: 'promotion-uuid', name: 'Morning offer', description: 'Breakfast discount',
+  promo_code: 'MORNING10', discount_type: 'percentage', discount_value: '10.00',
+  eligibility_scope: 'selected_targets', audience_type: 'selected_customers',
+  starts_at: '2026-12-25T03:30:00.000Z', ends_at: '2026-12-31T18:30:00.000Z',
+  timezone_name: 'Asia/Colombo', max_redemptions: 100, per_customer_limit: 2,
+  is_active: true, product_ids: ['item-uuid'], category_ids: ['category-uuid'],
+  customer_ids: ['customer-uuid'], created_at: '2026-12-24T00:00:00.000Z',
+  updated_at: '2026-12-24T00:00:00.000Z',
+  ...overrides,
+});
+
+test('maps the backend promotion DTO and its selected product, category and customer associations', () => {
+  assert.deepEqual(mapCafePromotion(promotionDto()), {
+    id: 'promotion-uuid', name: 'Morning offer', description: 'Breakfast discount',
+    promoCode: 'MORNING10', discountType: 'percentage', discountValue: '10.00',
+    eligibilityScope: 'selected_targets', audienceType: 'selected_customers',
+    startsAt: '2026-12-25T03:30:00.000Z', endsAt: '2026-12-31T18:30:00.000Z',
+    timezoneName: 'Asia/Colombo', maxRedemptions: 100, perCustomerLimit: 2,
+    isActive: true, productIds: ['item-uuid'], categoryIds: ['category-uuid'],
+    customerIds: ['customer-uuid'], createdAt: '2026-12-24T00:00:00.000Z',
+    updatedAt: '2026-12-24T00:00:00.000Z',
+  });
+});
+
+test('uses exact promotion list, detail, create, update and activation API contracts', async () => {
+  const calls = [];
+  const api = createCafeAdminApi(async (options) => {
+    calls.push(options);
+    if (options.method === 'GET' && options.path === '/admin/promotions') return response([promotionDto()]);
+    return response(promotionDto({
+      name: options.data?.name ?? 'Morning offer',
+      is_active: options.data?.isActive ?? true,
+    }));
+  });
+  const payload = {
+    name: 'Updated offer', discountType: 'fixed_amount', discountValue: '150.00',
+    eligibilityScope: 'all_items', audienceType: 'all_customers',
+    startsAt: '2026-12-25T03:30:00.000Z', endsAt: '2026-12-31T18:30:00.000Z',
+    timezoneName: 'Asia/Colombo', maxRedemptions: null, perCustomerLimit: null,
+    isActive: true, productIds: [], categoryIds: [], customerIds: [],
+  };
+
+  assert.equal((await api.getPromotions())[0].id, 'promotion-uuid');
+  assert.equal((await api.getPromotion('promotion/uuid')).id, 'promotion-uuid');
+  await api.createPromotion(payload);
+  await api.updatePromotion('promotion-uuid', payload);
+  await api.setPromotionActive('promotion-uuid', false);
+
+  assert.deepEqual(calls, [
+    { path: '/admin/promotions', method: 'GET' },
+    { path: '/admin/promotions/promotion%2Fuuid', method: 'GET' },
+    { path: '/admin/promotions', method: 'POST', data: payload },
+    { path: '/admin/promotions/promotion-uuid', method: 'PUT', data: payload },
+    { path: '/admin/promotions/promotion-uuid/active', method: 'PATCH', data: { isActive: false } },
+  ]);
+});
+
+test('returns an empty promotion list and surfaces structured backend validation errors', async () => {
+  const emptyApi = createCafeAdminApi(async () => response([]));
+  assert.deepEqual(await emptyApi.getPromotions(), []);
+
+  const invalidApi = createCafeAdminApi(async () => ({
+    status: 400,
+    data: { success: false, message: 'Validation failed', errors: [
+      { field: 'endsAt', message: 'End date/time must be after start date/time.' },
+      { field: 'productIds', message: 'Select a valid product.' },
+    ] },
+  }));
+  await assert.rejects(invalidApi.createPromotion({}), (error) => {
+    assert.equal(error.status, 400);
+    assert.deepEqual(error.fieldErrors, {
+      endsAt: 'End date/time must be after start date/time.',
+      productIds: 'Select a valid product.',
+    });
+    return true;
+  });
+});
+
+test('maps rejected backend statuses into safe promotion request errors', async () => {
+  const cases = [
+    [400, /rejected these promotion values/],
+    [403, /Admin session cannot perform/],
+    [404, /could not be found/],
+    [409, /conflicts with an existing code/],
+    [503, /sanitized/],
+  ];
+  for (const [status, message] of cases) {
+    const api = createCafeAdminApi(async () => { throw Object.assign(new Error('sanitized'), { status }); });
+    await assert.rejects(api.getPromotions(), (error) => error.status === status && message.test(error.message));
+  }
 });

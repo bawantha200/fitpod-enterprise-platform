@@ -7,6 +7,7 @@ const pool = require('../src/shared/db/db');
 const cafeRoutes = require('../src/modules/cafe/routes/cafeRoutes');
 const cafeOrderController = require('../src/modules/cafe/controllers/cafeOrderController');
 const cafeOrderValidators = require('../src/modules/cafe/validators/cafeOrderValidators');
+const cafePromotionService = require('../src/modules/cafe/services/cafePromotionService');
 const validateRequest = require('../src/shared/http/validateRequest');
 const { createOperationalStaffRouter } = require('../src/modules/staff/routes/operationalStaffRoutes');
 const { NOW, KEY, CAFE_ID, compact, identity } = require('./staffQualificationSupport.cjs');
@@ -37,6 +38,7 @@ const menu = new Map([
 const orders = new Map();
 const itemsByOrder = new Map();
 const historyByOrder = new Map();
+const redemptionsByOrder = new Map();
 
 function pgResult(rows = []) { return { rows, rowCount: rows.length }; }
 function customerToken(userId = CUSTOMER_ID) {
@@ -91,6 +93,14 @@ before(async () => {
       const rows = values[0].flatMap((id) => historyByOrder.get(id) || []);
       return pgResult(rows);
     }
+    if (text.includes('FROM public.cafe_promotion_redemptions')) {
+      const rows = values[0].flatMap((id) => {
+        const redemption = redemptionsByOrder.get(id);
+        return redemption ? [redemption] : [];
+      });
+      return pgResult(rows);
+    }
+    if (text.includes('FROM public.cafe_promotions p')) return pgResult([]);
     if (text.includes('FROM public.order_items')) {
       const rows = values[0].flatMap((id) => itemsByOrder.get(id) || []);
       return pgResult(rows);
@@ -124,6 +134,7 @@ before(async () => {
     let txOrders = orders;
     let txItems = itemsByOrder;
     let txHistory = historyByOrder;
+    let txRedemptions = redemptionsByOrder;
     const replaceMap = (target, source) => {
       target.clear();
       for (const [key, value] of source) target.set(key, value);
@@ -135,15 +146,18 @@ before(async () => {
           txOrders = new Map([...orders].map(([key, value]) => [key, { ...value }]));
           txItems = new Map([...itemsByOrder].map(([key, value]) => [key, [...value]]));
           txHistory = new Map([...historyByOrder].map(([key, value]) => [key, [...value]]));
+          txRedemptions = new Map([...redemptionsByOrder].map(([key, value]) => [key, { ...value }]));
           transactionLog.push('BEGIN');
           return pgResult([]);
         }
         if (text === 'COMMIT') {
           replaceMap(orders, txOrders); replaceMap(itemsByOrder, txItems); replaceMap(historyByOrder, txHistory);
+          replaceMap(redemptionsByOrder, txRedemptions);
           transactionLog.push('COMMIT');
           return pgResult([]);
         }
         if (text === 'ROLLBACK') { transactionLog.push('ROLLBACK'); return pgResult([]); }
+        if (text.startsWith('SET LOCAL ')) return pgResult([]);
         if (text.includes('FROM public.customer_profiles WHERE user_id = $1')) {
           return pgResult(values[0] === CUSTOMER_ID ? [{ id: CUSTOMER_PROFILE_ID }] : []);
         }
@@ -158,6 +172,12 @@ before(async () => {
         }
         if (text.includes('FROM public.cafe_order_status_history')) {
           return pgResult(values[0].flatMap((id) => txHistory.get(id) || []));
+        }
+        if (text.includes('FROM public.cafe_promotion_redemptions')) {
+          return pgResult(values[0].flatMap((id) => {
+            const redemption = txRedemptions.get(id);
+            return redemption ? [redemption] : [];
+          }));
         }
         if (text.includes('INSERT INTO public.cafe_orders')) {
           capturedOrderInsert = { sql: text, values };
@@ -174,10 +194,44 @@ before(async () => {
           txItems.get(orderId).push({ order_id: orderId, item_id: itemId, quantity, unit_price: unitPrice, name: itemName, category_id: categoryId });
           return pgResult([]);
         }
+        if (text.includes('INSERT INTO public.cafe_promotion_redemptions')) {
+          const [promotionId, orderId, customerId, promotionName, promoCode, discountType,
+            discountValue, orderSubtotal, eligibleSubtotal, discountAmount, finalTotal, redemptionState] = values;
+          txRedemptions.set(orderId, {
+            promotion_id: promotionId, order_id: orderId, customer_id: customerId,
+            promotion_name_snapshot: promotionName, promo_code_snapshot: promoCode,
+            discount_type_snapshot: discountType, discount_value_snapshot: discountValue,
+            order_subtotal_amount: orderSubtotal, eligible_subtotal_amount: eligibleSubtotal,
+            discount_amount: discountAmount, final_total: finalTotal, redemption_state: redemptionState,
+            created_at: new Date('2026-12-15T10:00:00Z'), redeemed_at: redemptionState === 'redeemed' ? new Date() : null,
+            released_at: null,
+          });
+          return pgResult([]);
+        }
         if (text.includes('INSERT INTO public.cafe_order_status_history')) {
           const [orderId, status, changedBy, note] = values;
           txHistory.get(orderId).push({ order_id: orderId, status, changed_by: changedBy, note, created_at: new Date('2026-12-15T10:00:00Z') });
           return pgResult([]);
+        }
+        if (text.includes('UPDATE public.cafe_promotion_redemptions')) {
+          const redemption = txRedemptions.get(values[0]);
+          if (redemption) {
+            if (text.includes("SET redemption_state = 'redeemed'")) {
+              redemption.redemption_state = 'redeemed';
+              redemption.redeemed_at ||= new Date('2026-12-15T10:05:00Z');
+            } else {
+              redemption.redemption_state = 'released';
+              redemption.released_at ||= new Date('2026-12-15T10:05:00Z');
+            }
+          }
+          return pgResult([]);
+        }
+        if (text.includes('FROM public.cafe_promotion_redemptions')
+            && text.includes('WHERE order_id = ANY($1::uuid[])')) {
+          return pgResult(values[0].flatMap((id) => {
+            const redemption = txRedemptions.get(id);
+            return redemption ? [redemption] : [];
+          }));
         }
         if (text.includes('SELECT id, status FROM public.cafe_orders')) {
           const row = txOrders.get(values[0]);
@@ -393,6 +447,64 @@ test('legacy Bearer Staff routes are absent while Admin order reads remain prote
   const existing = [...orders.values()][0];
   const detail = await fetch(`${baseUrl}/api/cafe/admin/orders/${existing.id}`, { headers: { authorization: `Bearer ${adminToken}` } });
   assert.equal(detail.status, 200);
+  const promotions = await fetch(`${baseUrl}/api/cafe/admin/promotions`, { headers: { authorization: `Bearer ${adminToken}` } });
+  assert.equal(promotions.status, 200);
+  assert.deepEqual((await promotions.json()).data, []);
+  const protectedPromotions = await fetch(`${baseUrl}/api/cafe/admin/promotions`);
+  assert.equal(protectedPromotions.status, 401);
+  const invalidPromotion = await fetch(`${baseUrl}/api/cafe/admin/promotions`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Invalid promotion' }),
+  });
+  assert.equal(invalidPromotion.status, 400);
+});
+
+test('Admin promotion list, detail, create, update, and activation routes use the service contract', async () => {
+  const originals = Object.fromEntries(['getPromotion', 'createPromotion', 'updatePromotion', 'setPromotionActive']
+    .map((name) => [name, cafePromotionService[name]]));
+  const id = 'ca110000-0000-4000-8000-000000000096';
+  const requestBody = {
+    name: 'Summer special', description: 'Sample', promoCode: 'SUMMER10',
+    discountType: 'percentage', discountValue: '10.00',
+    eligibilityScope: 'all_items', audienceType: 'all_customers',
+    startsAt: '2026-12-01T00:00:00Z', endsAt: '2027-01-01T00:00:00Z',
+    timezoneName: 'Asia/Colombo', maxRedemptions: 20, perCustomerLimit: 1,
+    isActive: false, productIds: [], categoryIds: [], customerIds: [],
+  };
+  try {
+    cafePromotionService.getPromotion = async (promotionId) => ({ id: promotionId, name: 'Summer special' });
+    cafePromotionService.createPromotion = async (input) => ({ ...input, id });
+    cafePromotionService.updatePromotion = async (promotionId, input) => ({ ...input, id: promotionId });
+    cafePromotionService.setPromotionActive = async (promotionId, isActive) => ({ id: promotionId, isActive });
+
+    const headers = { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' };
+    const detail = await fetch(`${baseUrl}/api/cafe/admin/promotions/${id}`, { headers });
+    assert.equal(detail.status, 200);
+    assert.equal((await detail.json()).data.id, id);
+
+    const created = await fetch(`${baseUrl}/api/cafe/admin/promotions`, {
+      method: 'POST', headers, body: JSON.stringify(requestBody),
+    });
+    assert.equal(created.status, 201);
+    assert.equal((await created.json()).data.promoCode, 'SUMMER10');
+
+    const updated = await fetch(`${baseUrl}/api/cafe/admin/promotions/${id}`, {
+      method: 'PUT', headers, body: JSON.stringify({ ...requestBody, name: 'Updated special' }),
+    });
+    assert.equal(updated.status, 200);
+    assert.equal((await updated.json()).data.name, 'Updated special');
+
+    const activated = await fetch(`${baseUrl}/api/cafe/admin/promotions/${id}/active`, {
+      method: 'PATCH', headers, body: JSON.stringify({ isActive: true }),
+    });
+    assert.equal(activated.status, 200);
+    assert.equal((await activated.json()).data.isActive, true);
+  } finally {
+    for (const [name, implementation] of Object.entries(originals)) {
+      cafePromotionService[name] = implementation;
+    }
+  }
 });
 
 test('walk-in order item insertion failure rolls back through operational Staff routing', async () => {
@@ -406,4 +518,110 @@ test('walk-in order item insertion failure rolls back through operational Staff 
   assert.equal(response.status, 503);
   assert.equal(orders.size, beforeCount);
   assert.equal(transactionLog.at(-1), 'ROLLBACK');
+});
+
+test('promotion redemption insertion failure rolls back the order and its items', async () => {
+  const originalPrepare = cafePromotionService.prepareOrderPromotion;
+  const originalRecord = cafePromotionService.recordOrderRedemption;
+  const prepared = {
+    promotion: {
+      id: 'ca110000-0000-4000-8000-000000000099', name: 'Test offer', promo_code: 'TEST10',
+      discount_type: 'percentage', discount_value: '10.00',
+    },
+    orderSubtotal: '125.50', eligibleSubtotal: '125.50', discountAmount: '12.55',
+    finalTotal: '112.95', initialState: 'reserved',
+  };
+  cafePromotionService.prepareOrderPromotion = async () => prepared;
+  cafePromotionService.recordOrderRedemption = async () => { throw new Error('fixture redemption insert failure'); };
+  const beforeCount = orders.size;
+  try {
+    const response = await fetch(`${baseUrl}/api/cafe/orders`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ items: [{ menuItemId: ITEM_A, quantity: 1 }], promoCode: 'TEST10' }),
+    });
+    assert.equal(response.status, 500);
+    assert.equal(orders.size, beforeCount);
+    assert.equal(transactionLog.at(-1), 'ROLLBACK');
+  } finally {
+    cafePromotionService.prepareOrderPromotion = originalPrepare;
+    cafePromotionService.recordOrderRedemption = originalRecord;
+  }
+});
+
+test('customer promotion order stores the backend-calculated total and redemption snapshot atomically', async () => {
+  const originalPrepare = cafePromotionService.prepareOrderPromotion;
+  const prepared = {
+    promotion: {
+      id: 'ca110000-0000-4000-8000-000000000098', name: 'Test offer', promo_code: 'TEST10',
+      discount_type: 'percentage', discount_value: '10.00',
+    },
+    orderSubtotal: '125.50', eligibleSubtotal: '125.50', discountAmount: '12.55',
+    finalTotal: '112.95', initialState: 'reserved',
+  };
+  cafePromotionService.prepareOrderPromotion = async () => prepared;
+  const beforeCount = orders.size;
+  try {
+    const response = await fetch(`${baseUrl}/api/cafe/orders`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ items: [{ menuItemId: ITEM_A, quantity: 1 }], promoCode: 'TEST10' }),
+    });
+    const body = await response.json();
+    assert.equal(response.status, 201, JSON.stringify(body));
+    assert.equal(body.data.total, 112.95);
+    assert.equal(body.data.promotion.discountAmount, 12.55);
+    assert.equal(body.data.promotion.redemptionState, 'reserved');
+    assert.equal(orders.size, beforeCount + 1);
+    const orderId = body.data.id;
+    assert.equal(orders.get(orderId).total_amount, '112.95');
+    assert.equal(redemptionsByOrder.get(orderId).promotion_name_snapshot, 'Test offer');
+    assert.equal(redemptionsByOrder.get(orderId).promo_code_snapshot, 'TEST10');
+    assert.equal(redemptionsByOrder.get(orderId).final_total, '112.95');
+    assert.equal(transactionLog.at(-1), 'COMMIT');
+
+    const accepted = await fetch(`${baseUrl}/api/staff/cafe/orders/${orderId}/status`, {
+      method: 'PATCH', headers: operationalStaffHeaders(true),
+      body: JSON.stringify({ status: 'accepted' }),
+    });
+    assert.equal(accepted.status, 200);
+    assert.equal(redemptionsByOrder.get(orderId).redemption_state, 'redeemed');
+    assert.ok(redemptionsByOrder.get(orderId).redeemed_at);
+  } finally {
+    cafePromotionService.prepareOrderPromotion = originalPrepare;
+  }
+});
+
+test('walk-in promotion is recorded as immediately redeemed with the accepted order', async () => {
+  const originalPrepare = cafePromotionService.prepareOrderPromotion;
+  cafePromotionService.prepareOrderPromotion = async (_client, input) => {
+    assert.equal(input.initialStatus, 'accepted');
+    assert.equal(input.customerProfileId, null);
+    return {
+      promotion: {
+        id: 'ca110000-0000-4000-8000-000000000097', name: 'General offer', promo_code: null,
+        discount_type: 'fixed_amount', discount_value: '10.00',
+      },
+      orderSubtotal: '125.50', eligibleSubtotal: '125.50', discountAmount: '10.00',
+      finalTotal: '115.50', initialState: 'redeemed',
+    };
+  };
+  try {
+    const response = await fetch(`${baseUrl}/api/staff/cafe/orders/walk-in`, {
+      method: 'POST', headers: operationalStaffHeaders(true),
+      body: JSON.stringify({
+        customerName: 'Walk-in Promotion Guest', promoCode: 'GENERAL',
+        items: [{ menuItemId: ITEM_A, quantity: 1 }],
+      }),
+    });
+    const body = await response.json();
+    assert.equal(response.status, 201, JSON.stringify(body));
+    assert.equal(body.data.status, 'accepted');
+    assert.equal(body.data.total, 115.5);
+    assert.equal(body.data.promotion.redemptionState, 'redeemed');
+    assert.equal(redemptionsByOrder.get(body.data.id).redemption_state, 'redeemed');
+    assert.equal(transactionLog.at(-1), 'COMMIT');
+  } finally {
+    cafePromotionService.prepareOrderPromotion = originalPrepare;
+  }
 });

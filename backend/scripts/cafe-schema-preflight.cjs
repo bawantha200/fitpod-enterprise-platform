@@ -284,4 +284,11 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { readTarget, preflight, REQUIRED_BASE_COLUMNS, PROPOSED_COLUMNS };
+module.exports = {
+  readTarget,
+  preflight,
+  REQUIRED_BASE_COLUMNS,
+  PROPOSED_COLUMNS,
+  EXPECTED_PRODUCTION_ENDPOINT_ID,
+  EXPECTED_PRODUCTION_BRANCH_ID,
+};
