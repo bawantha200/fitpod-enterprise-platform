@@ -38,7 +38,7 @@ async function startApp(t, options = {}) {
   const rows = (...result) => ({ rows: result, rowCount: result.length });
   const staff = (account, role) => account?.account_status === 'ACTIVE' && !account.deleted_at
     && account.user_type === 'STAFF' && account.profile && account.role === role;
-  const pool = { async query(sql, values) {
+  const pool = { connect() { throw new Error('Unexpected transaction in Staff auth fixture'); }, async query(sql, values) {
     queries.push({ sql, values });
     assert.match(sql.trim(), /^SELECT\b/);
     if (options.failure) throw new Error(options.failure);

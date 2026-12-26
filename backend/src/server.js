@@ -71,6 +71,7 @@ const bookingService = require("./modules/booking/index");
 const { recoverGroupDeadlines } = require("./modules/booking/index");
 const { dispatchTwoRound } = require("./modules/booking/index");
 const cron = require("node-cron");
+const { financialMaintenanceEnabled } = require('./shared/http/financialMaintenance');
 
 const PORT = process.env.PORT || 5000;
 
@@ -86,6 +87,7 @@ function listen(server, port, host) {
 
 // Reconcile expired holds and complete paid bookings every minute.
 async function reconcileBookings() {
+  if (financialMaintenanceEnabled()) return;
   try {
     await recoverGroupDeadlines();
   } catch (error) {
@@ -147,8 +149,8 @@ async function startServer(port = PORT, host) {
     reconciliationRun = reconcileBookings().finally(() => { reconciliationRun = null; });
   });
   let running;
-  const dispatcher = !pauseLocalJobs && groupBooking.executor ? setInterval(() => {
-    if (running) return;
+  const dispatcher = !pauseSettlement && groupBooking.executor ? setInterval(() => {
+    if (running || financialMaintenanceEnabled()) return;
     running = dispatchTwoRound(groupBooking.executor)
       .catch((error) => console.error('Group Booking dispatcher failed.', { code: error.code }))
       .finally(() => { running = null; });

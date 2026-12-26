@@ -23,7 +23,7 @@ async function startApp(t) {
   const revoked = new Map();
   const writes = [];
   const state = { fail: null, drift: null, insertBarrier: null };
-  const pool = { async query(sql, values) {
+  const pool = { connect() { throw new Error('Unexpected transaction in Staff auth fixture'); }, async query(sql, values) {
     if (sql.includes('SELECT EXISTS')) {
       if (state.fail === 'revocation-read') throw new Error('private revocation failure');
       return { rows: [{ revoked: revoked.has(values[0]) }], rowCount: 1 };

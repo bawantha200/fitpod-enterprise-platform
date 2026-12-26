@@ -11,18 +11,27 @@ async function provisionCustomer(client, { name, email, passwordHash, phone, ema
      RETURNING id, name, email, user_type, account_status, deleted_at`,
     [name, email, passwordHash, "CUSTOMER", "ACTIVE"]
   );
+  if (!user?.id || user.user_type !== "CUSTOMER") {
+    throw new Error("Customer insert did not return a customer account");
+  }
   const { rows: [profile] } = await client.query(
     `INSERT INTO public.customer_profiles (user_id, phone)
      VALUES ($1, $2)
-     RETURNING id, phone, height, weight`,
+     RETURNING id, user_id, phone, height, weight`,
     [user.id, phone || null]
   );
-  await client.query(
+  if (!profile?.id || profile.user_id !== user.id) {
+    throw new Error("Customer insert did not create the matching profile");
+  }
+  const { rows: [wallet] } = await client.query(
     `INSERT INTO public.wallets (customer_id, balance)
      VALUES ($1, 0)
-     ON CONFLICT (customer_id) DO NOTHING`,
+     RETURNING customer_id, balance`,
     [profile.id]
   );
+  if (wallet?.customer_id !== profile.id || !/^0(?:\.0+)?$/.test(String(wallet.balance))) {
+    throw new Error("Customer insert did not initialize the matching wallet");
+  }
   return { user, profile };
 }
 

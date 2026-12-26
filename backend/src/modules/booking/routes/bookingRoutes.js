@@ -4,6 +4,7 @@ const bookingPayhereController = require('../controllers/bookingPayhereControlle
 const { availabilityQueryValidators, createBookingValidators } = require('../validators/bookingValidators');
 const validateRequest = require('../../../shared/http/validateRequest');
 const { requireCustomerAuth } = require('../../customer-identity/index');
+const { requireFinancialAvailability } = require('../../../shared/http/financialMaintenance');
 
 
 const fields = require('../validators/customerFields');

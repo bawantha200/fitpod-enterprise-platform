@@ -9,7 +9,8 @@ const uuid = name => param(name).isUUID().withMessage(`${name} must be a valid U
 const validate = rules => [...rules, validateRequest];
 
 router.use(customerAuth);
-router.get("/search", validate([query("query").optional().isString().isLength({ max: 100 })]), controller.search);
+router.get("/search", require("express-rate-limit")({ windowMs: 60000, limit: 12, keyGenerator: req => req.user.id }),
+  validate([query("query").isString().trim().isLength({ min: 3, max: 80 })]), controller.search);
 router.post("/request/:receiverUserId", validate([uuid("receiverUserId")]), controller.send);
 router.get("/received", controller.received);
 router.get("/sent", controller.sent);

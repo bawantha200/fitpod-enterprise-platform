@@ -3,6 +3,7 @@ const groupBookingController = require('../controllers/groupBookingController');
 const { requireCustomerAuth } = require('../../customer-identity/index');
 const validateRequest = require('../../../shared/http/validateRequest');
 const { isActiveBookingCustomer } = require('../repositories/bookingRepository');
+const { requireFinancialAvailability } = require('../../../shared/http/financialMaintenance');
 const {
   createGroupBookingValidators,
   groupEligibilityValidators,

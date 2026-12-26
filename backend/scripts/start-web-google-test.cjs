@@ -11,6 +11,8 @@ const host = 'localhost:5173';
 const origin = `https://${host}`;
 const writes = new Set(['/api/auth/google/web/nonce', '/api/auth/google/web', '/api/auth/login',
   '/api/auth/register', '/api/auth/logout']);
+const profileWrites = new Set(['PATCH /api/auth/profile', 'PATCH /api/auth/profile/measurements', 'POST /api/auth/profile/password', 'POST /api/auth/google/web/link',
+  'PUT /api/auth/profile/photo', 'DELETE /api/auth/profile/photo']);
 
 async function main() {
   const target = readTestDatabase(process.env);
@@ -34,7 +36,9 @@ async function main() {
     app.use((req, res, next) => {
       res.set('Cache-Control', 'no-store');
       const allowed = req.method === 'GET' && req.path === '/api/auth/me' ||
-        req.method === 'POST' && writes.has(req.path) && req.get('Origin') === origin;
+        req.method === 'GET' && (req.path === '/api/auth/profile' || req.path === '/api/auth/profile/photo') ||
+        req.get('Origin') === origin && (req.method === 'POST' && writes.has(req.path) ||
+          process.env.FITPOD_PROFILE_TEST_WRITES === 'true' && profileWrites.has(`${req.method} ${req.path}`));
       if (!req.secure || req.get('Host') !== host || !allowed) return res.sendStatus(403);
       res.once('finish', () => console.info('Google web test', req.method, req.path, res.statusCode));
       next();

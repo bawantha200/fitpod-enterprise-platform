@@ -21,7 +21,7 @@ const noticeStyles = {
 
 const WalletPage = () => {
   const {
-    balance, transactions, historyFailed, amountText, custom, isLoading, isSubmitting,
+    balance, transactions, historyFailed, financialUnavailable, amountText, custom, isLoading, isSubmitting,
     pending, checkAgain, dismiss, notice, receipt, isReviewing, setIsReviewing, formatPrice, loadWallet,
     selectPreset, handleAmountChange, startPayHereCheckout, openPaymentReview,
   } = useWalletViewModel();
@@ -57,8 +57,9 @@ const WalletPage = () => {
   const { mobile, name } = useOutletContext();
   const [params] = useSearchParams();
   const bookingId = params.get('bookingId');
-  const blocked = Boolean(pending || isSubmitting);
+  const blocked = Boolean(financialUnavailable || pending || isSubmitting);
   const messages = <>
+    {financialUnavailable && <p role="status" className="mb-4 text-sm text-amber-200">Wallet and payment operations are temporarily unavailable. Keep any pending order reference and check again later.</p>}
           {validId(bookingId) && <div className="my-4 rounded-2xl border border-white/10 bg-[#151515] p-4 text-sm">
             <p className="text-white/70">Your hold may expire during checkout. Return to check the reservation and confirm payment separately.</p>
             <Link className="mt-3 inline-block font-bold text-[#B6FF00]" to={'/customer/bookings/' + bookingId + '/payment'}>
@@ -69,7 +70,7 @@ const WalletPage = () => {
             {notice.type === 'success' ? <CheckCircle2 size={18} className="mt-0.5 shrink-0" /> : <Clock3 size={18} className="mt-0.5 shrink-0" />}
             <div className="min-w-0">
               <p>{notice.text}</p>
-              {validOrder(pending) && <p className="mt-2 break-all text-xs">Order {pending}</p>}
+              {!financialUnavailable && validOrder(pending) && <p className="mt-2 break-all text-xs">Order {pending}</p>}
               {pending && notice.type === 'info' && <div className="mt-3 flex flex-wrap gap-4 font-bold">
                 {validOrder(pending) && <button className="underline" onClick={checkAgain}>Check status again</button>}
                 <button className="underline" onClick={loadWallet}>Refresh Wallet</button>
@@ -85,7 +86,7 @@ const WalletPage = () => {
             <div className="mt-5 grid gap-3 text-sm sm:grid-cols-3"><p><span className="block text-xs text-white/45">Amount added</span><strong className="mt-1 block text-[#B6FF00]">{formatPrice(receipt.amount)}</strong></p><p><span className="block text-xs text-white/45">Balance at verification</span><strong className="mt-1 block">{formatPrice(receipt.newBalance)}</strong></p><p className="min-w-0"><span className="block text-xs text-white/45">Receipt reference</span><strong className="mt-1 block truncate">{receipt.orderId}</strong></p></div>
           </section>}
   </>;
-  const topup = <AddMoney {...{ mobile, amountText, custom, formatPrice, selectPreset, handleAmountChange,
+  const topup = financialUnavailable ? null : <AddMoney {...{ mobile, amountText, custom, formatPrice, selectPreset, handleAmountChange,
     openPaymentReview, disabled: blocked || isLoading }} />;
   const history = (
           <section className="mt-6 overflow-hidden rounded-[28px] border border-white/[0.09] bg-[#101210]">
@@ -197,7 +198,7 @@ const WalletPage = () => {
         </div>
       </main>
 
-      {isReviewing && <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !isSubmitting) setIsReviewing(false); }}>
+      {!financialUnavailable && isReviewing && <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !isSubmitting) setIsReviewing(false); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="wallet-payment-review-title" className="w-full max-w-lg pb-[max(1.5rem,env(safe-area-inset-bottom))] rounded-t-[28px] border border-white/10 bg-[#111111] p-5 shadow-2xl sm:rounded-[28px] sm:p-7">
           <div className="flex items-start justify-between"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-[#B6FF00]">Review payment</p><h2 id="wallet-payment-review-title" className="mt-2 text-2xl font-extrabold">Add to your wallet</h2></div><button type="button" disabled={isSubmitting} onClick={() => setIsReviewing(false)} aria-label="Close review" className="rounded-full bg-white/[0.06] p-2 text-white/70 disabled:opacity-40"><X size={18} /></button></div>
           <p className="mt-2 text-sm text-white/50">One last look before you top up.</p>

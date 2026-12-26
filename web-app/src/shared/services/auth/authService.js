@@ -1,4 +1,5 @@
 import apiClient from '../api/apiClient';
+import { clearSession, saveSession } from './customerSession';
 
 async function googleWeb(path, data, signal) {
   const response = await apiClient.post(`/auth/google/web${path}`, data, {
@@ -11,6 +12,12 @@ async function googleWeb(path, data, signal) {
 }
 
 const authService = {
+  async passwordSetup(action, body, signal) {
+    const result = await apiClient.post('/auth/profile/password/setup/' + action, body, {
+      baseURL: '/api', signal, timeout: 25000,
+    });
+    return result.data.data;
+  },
   startGoogleWeb: signal => googleWeb('/nonce', {}, signal),
   async completeGoogleWeb(idToken, nonceProof, signal) {
     const session = await googleWeb('', { idToken, nonceProof }, signal);
@@ -18,10 +25,33 @@ const authService = {
         session.user.userType !== 'CUSTOMER') throw new Error('Invalid FitPod customer session.');
     return session;
   },
+  async linkGoogleWeb(idToken, nonceProof, password, signal) {
+    const result = await googleWeb('/link', { idToken, nonceProof, password }, signal);
+    if (result?.linked !== true) throw new Error('Google link could not be confirmed.');
+  },
   getCustomerProfile: async (signal) => {
-    const response = await apiClient.get('/auth/me', { signal });
+    const response = await apiClient.get('/auth/profile', { signal });
     return response.data?.data;
   },
+  saveCustomerProfile: async data => (await apiClient.patch('/auth/profile', data)).data.data,
+  saveCustomerMeasurements: async data => (await apiClient.patch('/auth/profile/measurements', data)).data.data,
+  changeCustomerPassword: async data => apiClient.post('/auth/profile/password', data),
+  getProfilePhoto: async signal => {
+    const response = await apiClient.get('/auth/profile/photo', { responseType: 'blob', signal });
+    return response.status === 204 ? null : response.data;
+  },
+  saveProfilePhoto: async (file, signal) => (await apiClient.put('/auth/profile/photo', file, {
+    headers: { 'Content-Type': file.type }, responseType: 'blob', signal,
+  })).data,
+  removeProfilePhoto: signal => apiClient.delete('/auth/profile/photo', { signal }),
+  updateCustomerSession: (id, name) => {
+    const user = authService.getCurrentUser();
+    const token = authService.getToken();
+    if (!token || user?.id !== id) return false;
+    authService.saveSession(token, { ...user, name });
+    return true;
+  },
+  clearCustomerSession: () => clearSession(),
 
   register: async ({ name, email, phone, password }, signal) => {
     const response = await apiClient.post('/auth/register', {
@@ -43,21 +73,18 @@ const authService = {
     return response.data;
   },
 
-  logout: () => {
+  logout: async () => {
     const token = localStorage.getItem('fitpod_token');
-    localStorage.removeItem('fitpod_token');
-    localStorage.removeItem('fitpod_user');
     if (token) {
-      return apiClient.post('/auth/logout', {}, {
-        headers: { Authorization: `Bearer ${token}` }, validateStatus: () => true,
-      }).catch(() => {});
+      await apiClient.post('/auth/logout', {}, {
+        headers: { Authorization: `Bearer ${token}` },
+        validateStatus: status => status === 200 || status === 401,
+      });
     }
+    clearSession(token);
   },
 
-  saveSession: (token, user) => {
-    localStorage.setItem('fitpod_token', token);
-    localStorage.setItem('fitpod_user', JSON.stringify(user));
-  },
+  saveSession,
 
   getCurrentUser: () => {
     const user = localStorage.getItem('fitpod_user');
