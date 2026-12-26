@@ -1,3 +1,4 @@
+import { getAccessPassStatus } from '../../utils/accessPassStatus';
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
@@ -63,7 +64,7 @@ const WalletHistoryScreen = ({ navigation }) => {
         validOn: new Date(booking.start_time).toLocaleDateString('en-LK'),
         accessTime: `${new Date(booking.start_time).toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit' })} – ${new Date(booking.end_time).toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit' })}`,
         duration: booking.booking_type,
-        status: booking.payment_status,
+        status: getAccessPassStatus(booking),
       });
     } catch (requestError) {
       Alert.alert(

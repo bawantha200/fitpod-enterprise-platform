@@ -74,8 +74,11 @@ export function formatTime(value, exact = false) {
   return format(value, timestamp(value) % 1000 ? fractionalTimeFormatter : exactTimeFormatter);
 }
 
-export function formatTimestamp(value) {
-  return Number.isFinite(timestamp(value)) ? `${formatDate(value)} at ${formatTime(value, true)}` : UNAVAILABLE;
+export function formatTimestamp(value, { milliseconds = true } = {}) {
+  const time = timestamp(value);
+  if (!Number.isFinite(time)) return UNAVAILABLE;
+  const clock = milliseconds ? formatTime(time, true) : format(time, exactTimeFormatter);
+  return `${formatDate(time)} at ${clock}`;
 }
 
 export function formatSessionTimes(start, end) {

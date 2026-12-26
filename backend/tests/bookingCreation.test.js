@@ -276,7 +276,7 @@ test('booking lookup repository applies customer ownership as a SQL predicate', 
   }
 });
 
-const withMockPgClient = async (run, { podStatus = 'AVAILABLE', failOn } = {}) => {
+const withMockPgClient = async (run, { podStatus = 'AVAILABLE', failOn, email = 'customer@example.invalid' } = {}) => {
   const statements = [];
   statements.queryParams = [];
   const originalConnect = pool.connect;
@@ -286,6 +286,7 @@ const withMockPgClient = async (run, { podStatus = 'AVAILABLE', failOn } = {}) =
       statements.push(text);
       statements.queryParams.push({ text, params });
       if (failOn && text.includes(failOn)) throw new Error(`mock failure at ${failOn}`);
+      if (text.startsWith('SELECT u.email FROM customer_profiles')) return { rows: [{ email }] };
       if (text.startsWith('SELECT id, name, status FROM pods')) {
         return { rowCount: 1, rows: [{ id: POD_ID, name: 'Pod 1', status: podStatus }] };
       }
@@ -311,6 +312,20 @@ const withMockPgClient = async (run, { podStatus = 'AVAILABLE', failOn } = {}) =
     pool.connect = originalConnect;
   }
 };
+
+test('a pending contact email cannot authorize a booking hold', async () => {
+  await withMockPgClient(async (statements) => {
+    await assert.rejects(bookingRepository.createBookingHold({
+      customerId: '33333333-3333-4333-8333-333333333333',
+      podId: POD_ID,
+      bookingType: 'SOLO',
+      startTime: START,
+      validateAndPrice: async () => assert.fail('pricing must not begin'),
+    }), { statusCode: 403, message: /Please verify your email address/ });
+    assert.equal(statements.length, 3);
+    assert.equal(statements[2], 'ROLLBACK');
+  }, { email: null });
+});
 
 test('hold and pricing breakdown inserts commit in the pod-locked transaction', async () => {
   await withMockPgClient(async (statements) => {

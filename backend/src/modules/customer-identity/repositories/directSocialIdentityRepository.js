@@ -58,8 +58,10 @@ function createDirectSocialIdentityRepository({
             const [mapping] = rows;
             if (await isDirectMapping?.(client, mapping, identity) !== true) throw provenanceUnknown();
             const { rows: users } = await client.query(
-              `SELECT id, name, email, user_type, account_status, deleted_at
-               FROM public.users WHERE id = $1 FOR UPDATE`,
+              `SELECT id, name, email, user_type, account_status, deleted_at,
+                 to_jsonb(u)->>'pending_contact_email' AS pending_contact_email,
+                 to_jsonb(u)->>'email_verification_status' AS email_verification_status
+               FROM public.users u WHERE id = $1 FOR UPDATE`,
               [mapping.user_id]
             );
             if (users.length !== 1) throw mappingConflict();

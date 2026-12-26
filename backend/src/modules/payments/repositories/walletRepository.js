@@ -133,6 +133,7 @@ const getCustomerId = async (client, userId) => {
 };
 
 const createTopup = async ({ orderId, userId, amount }) => {
+  const pool = require('../../../shared/db/bookingPools').getBookingPool();
   const customerId = await getCustomerId(pool, userId);
   if (!customerId) throw new Error('Customer profile not found');
 
@@ -229,7 +230,7 @@ const getTransactions = async (userId, limit = 20) => {
  * (PayHere notify eka dekak enna puluwan).
  */
 const markTopupPaid = async ({ orderId, paymentId }) => {
-  const client = await pool.connect();
+  const client = await require('../../../shared/db/bookingPools').getBookingPool().connect();
 
   try {
     await client.query('BEGIN');
@@ -280,6 +281,7 @@ const markTopupPaid = async ({ orderId, paymentId }) => {
 };
 
 const markTopupStatus = async ({ orderId, status }) => {
+  const pool = require('../../../shared/db/bookingPools').getBookingPool();
   const dbStatus = STATUS_MAP[String(status).toLowerCase()] || 'FAILED';
 
   await pool.query(

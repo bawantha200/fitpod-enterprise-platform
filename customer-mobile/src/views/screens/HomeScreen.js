@@ -405,7 +405,7 @@ const HomeScreen = ({ navigation }) => {
           {showCalendar && (
             <View className="mt-4">
 
-              <CustomCalendar
+              <CustomCalendar minDate={booking.minDate} maxDate={booking.maxDate}
                 selectedDate={selectedDate}
                 onDateSelect={(date) => {
                   handleDateChange(date);

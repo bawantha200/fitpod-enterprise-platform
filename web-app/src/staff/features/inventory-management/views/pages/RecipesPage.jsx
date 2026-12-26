@@ -126,7 +126,7 @@ function Requirements({ recipe }) {
 }
 
 export default function RecipesPage() {
-  const { recipes, materials, actions, available, can, menuItems: inventoryMenu } = useInventory();
+  const { recipes, materials, actions, available, can, menuItems: inventoryMenu, standaloneRecipes = [] } = useInventory();
   const [query, setQuery] = useState('');
   const menuItems = inventoryMenu.filter(i => i.name.toLowerCase().includes(query.trim().toLowerCase()));
   const [selection, setSelection] = useState(null);
@@ -214,6 +214,24 @@ export default function RecipesPage() {
           {recipe && can('stock.read') && !incomplete && !editing && <Requirements recipe={recipe} />}
         </div>
       </div>
+
+      {standaloneRecipes.length > 0 && <Card title="Standalone Inventory recipes"
+        subtitle="Migrated M05 recipes; no Café item mapping has been assumed.">
+        <ul className="space-y-3">
+          {standaloneRecipes.map(recipe => <li key={recipe.id} className="border-t border-adm-line pt-3 first:border-0 first:pt-0">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="font-semibold text-white">{recipe.name}</span>
+              <span className="text-[11px] text-adm-muted">{recipe.categoryName}</span>
+            </div>
+            <ul className="mt-2 space-y-1 text-xs text-adm-muted">
+              {(recipe.ingredients ?? []).map(line => {
+                const material = materials.find(item => item.id === line.materialId);
+                return <li key={line.materialId}>{material?.name ?? line.materialId}: {fmtNum(line.qty, 3)} {material?.unit ?? ''}</li>;
+              })}
+            </ul>
+          </li>)}
+        </ul>
+      </Card>}
 
       {item && confirm && <ConfirmDialog disabled={!available} danger title={`Remove recipe for ${item.name}?`} confirmLabel="Remove recipe" message="This will remove the saved local recipe and its ingredient list." onConfirm={() => actions.removeRecipe(selId)} onClose={() => setConfirm(false)} />}
     </div>

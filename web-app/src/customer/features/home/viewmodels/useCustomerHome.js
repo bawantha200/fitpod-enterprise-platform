@@ -1,4 +1,4 @@
-import { useBookingResume } from '../../bookings/viewmodels/useBookings';
+import { useBookingResume, useQuery } from '../../bookings/viewmodels/useBookings';
 import { useCallback, useEffect, useState } from 'react';
 import { loadBanner, loadPods, loadBalance, loadBookings, loadDurations, loadInvitations, loadPass } from '../services/homeService';
 
@@ -13,7 +13,7 @@ function useResource(load, list = true) {
     Promise.resolve().then(() => active && load()).then(data => {
       if (!active) return;
       const invalid = list ? !Array.isArray(data) || data.some(row => !row) : data == null;
-      setResult(invalid ? { message: 'Unavailable' } : { data });
+      setResult(invalid ? { message: 'Unavailable' } : { data, received: performance.now() });
     }).catch(() => {
       if (active) setResult({ message: 'Could not load data.' });
     });
@@ -29,10 +29,15 @@ export function useCustomerHome() {
   const bookings = useResource(loadBookings);
   const wallet = useResource(loadBalance, false);
   const invites = useResource(loadInvitations);
-  const durations = useResource(loadDurations);
-  const [now, setNow] = useState(Date.now);
+  const [date, setDate] = useState();
+  const load = useCallback(signal => loadDurations(date,signal),[date]);
+  const choices = useQuery(load,date || 'today');
+  useBookingResume(choices.refresh);
+  const durations = { data:choices.data?.durations, message:choices.error && 'Options unavailable', retry:choices.refresh };
+  const [{tick, wall}, setNow] = useState(() => ({tick:performance.now(), wall:Date.now()}));
+  const now = choices.data ? Date.parse(choices.data.serverNow) + Math.max(0,tick - choices.started) : wall;
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setNow({tick:performance.now(), wall:Date.now()}), 1000);
     return () => clearInterval(timer);
   }, []);
   const sessions = bookings.data?.filter(b => b.status === 'CONFIRMED' && b.payment_status === 'COMPLETED')
@@ -40,9 +45,9 @@ export function useCustomerHome() {
   const upcoming = sessions.filter(b => Date.parse(b.start_time) > now);
   const current = sessions.find(b => Date.parse(b.start_time) <= now && Date.parse(b.end_time) > now);
   const pending = invites.data?.filter(i => i.actionable && i.invitation_status === 'PENDING'
-    && Date.parse(i.group_deadline || i.hold_expires_at) > now);
-  const minutes = durations.data?.map(d => Number(d.durationMinutes)).filter(m => [60,90,120,150,180].includes(m));
-  return { banner: banner.data, bannerLoading: !banner.data && !banner.message, pod, pods, bookings, wallet, invites, durations, minutes, upcoming, current, pending, now };
+    && Date.parse(i.group_deadline || i.hold_expires_at) > (i.server_now ? Date.parse(i.server_now) + Math.max(0,tick - invites.received) : now));
+  const minutes = durations.data?.map(d => Number(d.durationMinutes)).filter(m => Number.isInteger(m) && m > 0);
+  return { choices: choices.data, date, setDate, banner: banner.data, bannerLoading: !banner.data && !banner.message, pod, pods, bookings, wallet, invites, durations, minutes, upcoming, current, pending, now };
 }
 
 export function usePass(id, now) {

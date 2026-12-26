@@ -12,7 +12,7 @@ import useNewBooking from '../viewmodels/useNewBooking';
 import { clock } from '../models/availability';
 import './newBooking.css';
 
-const dateLabel = date => new Date(date + 'T12:00').toLocaleDateString('en-GB', {day:'numeric',month:'short',year:'numeric'});
+const dateLabel = date => !date ? "—" : new Date(date + 'T12:00').toLocaleDateString('en-GB', {day:'numeric',month:'short',year:'numeric'});
 const stamp = time => new Date(time).toLocaleString('en-GB', { timeZone:'Asia/Colombo', dateStyle:'medium', timeStyle:'short' });
 
 function Pod({ vm }) {
@@ -35,7 +35,8 @@ function Pod({ vm }) {
 function Calendar({ vm }) {
   return <section className="nb-date">
     <h2>Select Date <CalendarDays size={19} /></h2>
-    <PhoneDate inline date={vm.date} today={vm.today} setDate={date => vm.select({date})} />
+    {!vm.today && <div aria-hidden="true" style={{height:350}}/>}
+    <PhoneDate inline date={vm.date} today={vm.today} lastDate={vm.lastDate} setDate={date => vm.select({date})} />
     <div className="nb-picked"><small>SELECTED DATE</small>{dateLabel(vm.date)}</div>
   </section>;
 }
@@ -55,10 +56,10 @@ function TimePicker({ vm }) {
     <h2>Select Time <Clock3 size={19} /></h2>
     <div className="phone-clock">
       <div className="flex gap-3">
-        <Roller label="START TIME" play={play} values={starts} value={slot?.minute} empty={empty}
+        <Roller label="START TIME" play={play} values={starts} value={ends[0]?.minute} empty={empty}
           select={start => select({ start })} />
         <Roller label="END TIME" play={play} values={ends.map(s => s.minute + s.length)}
-          value={slot && slot.minute + slot.length} empty={empty} select={end => select({ start:slot.minute, length:end-slot.minute })} />
+          value={slot && slot.minute + slot.length} empty={empty} select={end => select({ start:ends[0].minute, length:end-ends[0].minute })} />
       </div>
       <div className="nb-row">DURATION <b>{slot ? slot.length + ' min' : '—'}</b>
         <button role="switch" aria-label="Time picker sound" aria-checked={sound} onClick={() => setSound(!sound)}>
@@ -68,7 +69,7 @@ function TimePicker({ vm }) {
     </div>
     <div className="nb-length">{!durations && Array.from({ length:5 }, (_,i) => <span key={i} aria-hidden="true" />)}{durations?.map(d => <button key={d.id}
       aria-pressed={slot?.durationId === d.id} disabled={!ends.some(s => s.durationId === d.id)}
-      onClick={() => select({ start: slot.minute, length:d.durationMinutes })}>{d.durationMinutes} min</button>)}</div>
+      onClick={() => select({ start: ends[0].minute, length:d.durationMinutes })}>{d.durationMinutes} min</button>)}</div>
   </section>;
 }
 
@@ -86,9 +87,9 @@ function Availability({ vm }) {
     {schedule.error ? <button role="alert" onClick={schedule.refresh}>Unable to load availability · Retry</button> :
       !data ? <p role="status">{schedule.loading || vm.options.loading ? 'Checking live availability…' : 'No selectable pod or duration.'}</p> : <>
         <p>{data.operatingHours.map(h => h.openTime.slice(0,5) + ' – ' + h.closeTime.slice(0,5)).join(', ') || 'Closed'} · {data.timezone}</p>
-        <p>{slot ? 'Start times · Unavailable times are crossed out' : 'No available times. Try another date.'}</p>
+        <p>{vm.starts.length ? 'Select a start and duration · Unavailable times are crossed out' : 'No available times. Try another date.'}</p>
         <div ref={list} className="nb-slots">{times.map(([start,choices]) =>
-          <button key={start} disabled={!choices.length} aria-pressed={slot?.minute === start}
+          <button key={start} disabled={!choices.length} aria-pressed={vm.ends[0]?.minute === start}
             onClick={() => select({ start })}>{clock(start)}</button>)}</div>
         {slot && <div className="nb-timeline">
           <strong>Selected Session</strong>

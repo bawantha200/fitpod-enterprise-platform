@@ -25,10 +25,12 @@
 .admin-sidebar-nav::-webkit-scrollbar,
 .portal-scrollbar::-webkit-scrollbar {
   width: 5px;
+  height: 5px;
 }
 
 .admin-sidebar-nav::-webkit-scrollbar-track,
-.portal-scrollbar::-webkit-scrollbar-track {
+.portal-scrollbar::-webkit-scrollbar-track,
+.portal-scrollbar::-webkit-scrollbar-corner {
   background: transparent;
 }
 

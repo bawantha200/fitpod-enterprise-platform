@@ -8,12 +8,12 @@ import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 
 const LIME = '#B6FF00';
 
-const CustomCalendar = ({ selectedDate, onDateSelect }) => {
+const CustomCalendar = ({ selectedDate, onDateSelect, minDate, maxDate }) => {
   const [currentMonth, setCurrentMonth] = useState(
     new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
   );
 
-  const today = new Date();
+  const today = minDate || selectedDate;
 
   const monthNames = [
     'January', 'February', 'March', 'April',
@@ -52,7 +52,7 @@ const CustomCalendar = ({ selectedDate, onDateSelect }) => {
       today.getDate()
     );
 
-    return date < todayDate;
+    return !minDate || date < todayDate || Boolean(maxDate && date > maxDate);
   };
 
   const changeMonth = (direction) => {

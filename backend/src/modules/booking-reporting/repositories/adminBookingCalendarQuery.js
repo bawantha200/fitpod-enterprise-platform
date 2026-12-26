@@ -18,12 +18,14 @@ const bookingCalendarQuery = `
     FROM generate_series(0, $3::date - $2::date) AS offsets(offset_days)
   ), bookings_in_range AS (
     SELECT b.id, b.booking_type, b.status, b.payment_status, b.start_time, b.end_time,
-      b.hold_expires_at, b.customer_id
+      b.hold_expires_at, b.customer_id, (to_jsonb(b)->>'occupied_until')::timestamptz AS occupied_until
     FROM bookings b
     JOIN selected_pod pod ON pod.id = b.pod_id
     CROSS JOIN settings
     WHERE b.deleted_at IS NULL
-      AND b.status IN ('CONFIRMED', 'COMPLETED', 'PENDING')
+      AND (b.status IN ('CONFIRMED', 'COMPLETED', 'PENDING')
+        OR (b.status = 'CANCELLED'
+          AND b.start_time < (date_trunc('day', statement_timestamp() AT TIME ZONE $4) AT TIME ZONE $4)))
       AND b.start_time < (($3::date + 1)::timestamp AT TIME ZONE $4)
       AND b.end_time > LEAST(
         ($2::date::timestamp AT TIME ZONE $4) - INTERVAL '1 day',
@@ -31,6 +33,8 @@ const bookingCalendarQuery = `
       )
   )
   SELECT json_build_object(
+    'requiresReadiness', session_user='fitpod_booking_v4' OR to_regclass('public.booking_configuration_revisions') IS NOT NULL
+      OR to_regprocedure('public.booking_version_required()') IS NOT NULL,
     'pod', row_to_json(pod),
     'asOf', ${utcTimestamp('statement_timestamp()')},
     'settings', (SELECT row_to_json(settings) FROM settings),
@@ -73,6 +77,7 @@ const bookingCalendarQuery = `
       SELECT COALESCE(json_agg(json_build_object(
         'id', b.id, 'booking_type', b.booking_type, 'status', b.status, 'payment_status', b.payment_status,
         'start_time', ${utcTimestamp('b.start_time')}, 'end_time', ${utcTimestamp('b.end_time')},
+        'occupied_until', ${utcTimestamp('b.occupied_until')},
         'hold_expires_at', ${utcTimestamp('b.hold_expires_at')},
         'customerName', u.name, 'participantCount', ${participantCount},
         'eventDays', ARRAY(

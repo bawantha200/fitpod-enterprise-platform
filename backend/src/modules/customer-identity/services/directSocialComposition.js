@@ -26,9 +26,21 @@ function createDirectSocialComposition(pool, env = process.env, googleKeySet) {
       return rowCount === 1;
     },
   });
+  const isEnabled = () => env.DIRECT_SOCIAL_AUTH_ENABLED === "true";
+  const webId = env.GOOGLE_WEB_CLIENT_ID;
+  const webEnabled = () => isEnabled() && /^[\w-]+\.apps\.googleusercontent\.com$/.test(webId || "");
+  const webLogin = createDirectSocialLogin({
+    verifier: createDirectSocialIdentityVerifier({ env: { GOOGLE_CLIENT_ID: webId }, googleKeySet }),
+    repository, replayGuard,
+  });
   return {
-    isEnabled: () => env.DIRECT_SOCIAL_AUTH_ENABLED === "true",
+    isEnabled,
     issueGoogleNonce: replayGuard.issueGoogleNonce,
+    googleWeb: {
+      isEnabled: webEnabled,
+      issueGoogleNonce: replayGuard.issueGoogleNonce,
+      socialLogin: (provider, credentials) => webLogin(provider, credentials, undefined, { passwordless: true }),
+    },
     socialLogin: createDirectSocialLogin({
       verifier: createDirectSocialIdentityVerifier({ env, googleKeySet,
         onVerifiedGoogleClaims: env.FITPOD_ANDROID_AUTH_EVIDENCE === "true"

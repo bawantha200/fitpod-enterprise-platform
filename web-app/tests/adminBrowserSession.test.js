@@ -548,8 +548,10 @@ test('shared API validates the protocol and uses cookie-free bearer transport fo
   const iat = 2_000_000_000;
   const token = 'header.' + Buffer.from(JSON.stringify({ iat, exp: iat + 900, sid: sessionRef, sub: user.id,
     userId: user.id, aud: 'fitpod-admin-browser' })).toString('base64url') + '.signature';
-  const when = new Date(iat * 1000).toISOString();
-  const timing = { sessionRef, serverNow: when, lastActivityAt: when, idleExpiresAt: new Date((iat + 900) * 1000).toISOString() };
+  // The database can be ahead of the app clock across the JWT second boundary.
+  const when = new Date(iat * 1000 + 1400).toISOString();
+  const timing = { sessionRef, serverNow: when, lastActivityAt: when,
+    idleExpiresAt: new Date((iat + 900) * 1000 + 1400).toISOString() };
   const calls = [];
   const adapter = async config => {
     calls.push(config);
@@ -562,7 +564,8 @@ test('shared API validates the protocol and uses cookie-free bearer transport fo
     origin: 'https://admin.example.test', adapter });
   const api = createAdminAuthApi(transport, { persistent: true, protocol: 'browser-v1' });
   const signal = new AbortController().signal;
-  await api.login(credentials, signal);
+  const login = await api.login(credentials, signal);
+  assert.equal(login.accessExpiresAt - login.serverNow, 898_600);
   await api.status(sessionRef, signal);
   await api.refresh(sessionRef, signal);
   await api.identity(token, signal);

@@ -5,14 +5,14 @@ FitPod combines a Node.js and Express API backed by Neon PostgreSQL, a React and
 ## Start development
 
 1. Use Git, Node.js 22.16 or a compatible project runtime, and npm. Run `npm ci` separately in `backend`, `web-app` and `customer-mobile` on a new checkout. Keep all three directories together for cross-app tests.
-2. Review the three tracked `.env.example` files. Create local `.env` files as needed. Request the approved development database and backend secret configuration from the project owner. The examples are partial. Set `DATABASE_URL` only in the backend using a least-privileged PostgreSQL connection with trusted TLS. Customer sessions need `JWT_SECRET`. Do not copy production credentials, run migrations as part of startup or place secrets in Vite or Expo public variables.
+2. Review the three tracked `.env.example` files. Create local `.env` files as needed. For restricted shared development, follow the [local database guide](backend/docs/local-development-database.md) to supply the three approved runtime connections. Customer sessions also need `JWT_SECRET`. Keep backend secrets out of Vite and Expo public variables.
 3. Set up trusted HTTPS once. Put a certificate covering localhost and 127.0.0.1 (localhost.pem), its private key (localhost-key.pem) and the issuing CA certificate (ca.pem) in %LOCALAPPDATA%/FitPod/local-https on Windows or ~/FitPod/local-https on macOS/Linux. Keep keys private and outside Git. The existing Windows setup-local-web-tls.ps1 helper is optional and changes user trust. Alternatively export FITPOD_LOCAL_TLS_CERT, FITPOD_LOCAL_TLS_KEY and FITPOD_LOCAL_TLS_CA as absolute paths in both terminals.
-4. After the approved database and signing prerequisites are configured, run `npm run dev` from `backend` and `web-app` in separate terminals and open https://localhost:5173. For Expo Web on this Windows host, use `EXPO_PUBLIC_API_URL=https://localhost:5001/api`. Native mobile needs an approved reachable HTTPS hostname, certificate trust and bind/firewall setup; see [local development setup](docs/local-development-setup.md). Do not use an insecure HTTP fallback for real authenticated testing.
+4. For USB development follow the [startup commands](backend/docs/local-development-database.md#normal-startup). Run `.\backend\scripts\start-usb-development.ps1` from the repository root and start Vite in a separate terminal. Open https://localhost:5173. Android uses the debug client, two ADB reverse mappings and the Customer HTTPS API at `https://127.0.0.1:5105/api`.
 5. Read the [web architecture](web-app/docs/architecture.md), [mobile conventions](customer-mobile/README.md) and [native checklist](customer-mobile/NATIVE_RELEASE.md). Work on a personal branch and coordinate changes to shared API contracts with the affected client owners.
 
 ## Local Staff access
 
-In the default secure development configuration, port 5000 serves public and mobile HTTP. Staff paths there intentionally return 404. Express also listens on loopback HTTPS port 5001. Vite proxies same-origin `/api` traffic over verified TLS from HTTPS port 5173.
+The USB launcher binds the privileged web API to loopback HTTPS port 5106. Vite proxies same-origin `/api` traffic over verified TLS from HTTPS port 5173. The separate Customer listener on 5105 rejects Staff and Admin routes.
 
 Configure these existing settings in the ignored backend/.env before starting development.
 

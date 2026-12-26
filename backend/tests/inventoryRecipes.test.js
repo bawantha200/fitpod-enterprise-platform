@@ -21,6 +21,9 @@ function fixture(permissions, { duplicate, fail, inactive } = {}) {
       if (sql.includes('AS staff_profile_id')) return { rows: [{ permissions }] };
       if (sql.includes('AS allowed')) return { rows: [{ allowed: true }] };
       if (sql.startsWith('SELECT 1 FROM public.recipe_items')) return { rowCount: duplicate ? 1 : 0 };
+      if (sql.includes('public.m05_inventory_recipes')) {
+        return { rows: [{ id: randomUUID(), legacyId: 'R-1', name: 'Standalone', categoryName: 'Cafe', ingredients: [{ materialId, qty: 1 }] }] };
+      }
       if (sql.includes('INSERT INTO public.recipe_items')) {
         assert.deepEqual(params, [itemId, [materialId], [0.125]]);
         if (fail) throw new Error('simulated failure');
@@ -52,7 +55,9 @@ test('read and create grants are both required before accessing recipe rows', as
 
 test('recipe lookup excludes stock without the stock grant', async () => {
   const { service, calls } = fixture([read]);
-  assert.equal((await service.recipes('test')).status, 200);
+  const result = await service.recipes('test');
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.data.standaloneRecipes, []);
   assert.ok(!calls.some(sql => sql.includes('current_quantity')));
 });
 

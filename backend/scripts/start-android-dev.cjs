@@ -1,6 +1,7 @@
 const { databasePoolOptions } = require("../src/shared/db/databasePoolOptions");
 const { readTestDatabase, verifyTestDatabase } = require("./android-dev-test-database.cjs");
 const express = require("express");
+const rateLimit = require("express-rate-limit");
 const { once } = require("node:events");
 const { randomBytes, X509Certificate } = require("node:crypto");
 const { readFileSync } = require("node:fs");
@@ -15,7 +16,29 @@ const productionAuthWrites = new Set([
   "/api/auth/google/link",
 ]);
 const tunnelAuthReads = new Set(["/", "/api/auth/me"]);
-const tunnelAuthWrites = new Set([...productionAuthWrites, "/api/auth/facebook", "/api/auth/facebook/link"]);
+const localAuthWrites = new Set([...productionAuthWrites, "/api/auth/register"]);
+
+function createLocalCustomerAuthApp(pool) {
+  const { createAuthRouter, createDirectSocialComposition, handleDirectSocialBodyError } =
+    require("../src/modules/customer-identity");
+  const app = express();
+  app.locals.customerAuthOnly = true;
+  app.use((req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    const path = req.path;
+    const allowed = req.method === "GET" ? tunnelAuthReads : req.method === "POST" ? localAuthWrites : null;
+    if (req.socket.localAddress !== "127.0.0.1" || req.socket.remoteAddress !== "127.0.0.1" ||
+        req.headers.host !== "127.0.0.1:5001" || req.headers.origin !== undefined || !allowed?.has(path)) {
+      return res.status(403).json({ success: false, message: "Only local FitPod customer authentication is available here." });
+    }
+    res.once("finish", () => console.info("USB customer auth", { method: req.method, path, status: res.statusCode }));
+    next();
+  });
+  app.get("/", (_req, res) => res.json({ success: true, message: "FitPod local customer authentication is running." }));
+  app.use("/api/auth", rateLimit({ windowMs: 60_000, max: 5 }), express.json({ limit: "40kb", inflate: false }),
+    createAuthRouter(createDirectSocialComposition(pool)), handleDirectSocialBodyError);
+  return app;
+}
 
 function productionAuthOnly(app) {
   return express().use((request, response, next) => {
@@ -32,7 +55,7 @@ function productionAuthOnly(app) {
 function tunnelAuthOnly(app, hostname) {
   return express().use((request, response, next) => {
     const allowed = request.method === "GET" ? tunnelAuthReads
-      : request.method === "POST" ? tunnelAuthWrites : null;
+      : request.method === "POST" ? productionAuthWrites : null;
     response.set("Cache-Control", "no-store");
     if (!request.secure || request.headers.host?.toLowerCase() !== `${hostname}:5001` ||
         !allowed?.has(request.path)) {
@@ -100,16 +123,24 @@ async function verifyTunnelTls(host, tls) {
 async function main() {
   const production = process.argv.includes("--production-auth-only");
   const tunnel = process.argv.includes("--tunnel-auth-only");
+  const local = process.argv.includes("--local-auth-only");
   const verify = process.argv.includes("--verify-test-db");
   const verifyTls = process.argv.includes("--verify-tunnel-tls");
+  if (local && (production || tunnel || verify || verifyTls)) {
+    throw new Error("USB testing requires its own nonproduction mode.");
+  }
   if (production && (tunnel || verify || verifyTls)) throw new Error("Testing requires a nonproduction database.");
   if (verifyTls) {
     const { host, tls } = developmentListener(true);
     console.info("Tunnel certificate and public trust chain verified", await verifyTunnelTls(host, tls));
     return;
   }
-  const { host, tls } = production || verify ? { host: "127.0.0.1", tls: null } : developmentListener(tunnel);
-  const test = verify || tunnel || tls ? readTestDatabase(process.env) : null;
+  const { host, tls } = production || verify || local ? { host: "127.0.0.1", tls: null } : developmentListener(tunnel);
+  const test = verify || tunnel || tls || local ? readTestDatabase(process.env) : null;
+  if (local && (!test.expectedBranch || test.endpoint !== process.env.TEST_DATABASE_NEON_ENDPOINT_ID ||
+      test.database !== "fitpod_db" || process.env.DIRECT_SOCIAL_AUTH_ENABLED !== "true")) {
+    throw new Error("USB testing requires an explicit test endpoint and branch and enabled direct social authentication.");
+  }
   if (verify) {
     const report = await verifyTestDatabase(test);
     console.info("Read-only Neon authentication preflight", report);
@@ -118,7 +149,7 @@ async function main() {
   }
 
   if (process.env.NODE_ENV !== "development" ||
-      (!production && Buffer.byteLength(process.env.JWT_SECRET || "") < 32)) {
+      (!production && !local && Buffer.byteLength(process.env.JWT_SECRET || "") < 32)) {
     throw new Error("Configure the Android development environment and its dedicated signing key.");
   }
   if (!test) {
@@ -133,8 +164,10 @@ async function main() {
     }
   }
 
-  if (production) {
+  if (production || local) {
     process.env.JWT_SECRET = randomBytes(64).toString("hex");
+  }
+  if (production) {
     process.env.FITPOD_ANDROID_AUTH_EVIDENCE = "true";
   }
   const tunnelHostname = tunnel ? (await verifyTunnelTls(host, tls)).hostname : null;
@@ -145,6 +178,7 @@ async function main() {
       console.error("Read-only Neon authentication preflight blocked startup", report);
       throw new Error("The test database is not ready.");
     }
+    if (local) console.info("USB customer auth test database verified", report);
     // Bind the shared app pool to the verified test target in this launcher process only.
     process.env.DATABASE_URL = test.options.connectionString;
   }
@@ -168,16 +202,12 @@ async function main() {
         throw new Error("The development auth schema is incomplete.");
       }
     }
-    const app = require("../src/app");
+    const app = local ? createLocalCustomerAuthApp(pool) : require("../src/app");
     const onListening = () => console.info(`FitPod Android development API listening on ${tls ? "https" : "http"}://${host}:5001`);
-    const httpApp = () => express().post(/^\/api\/auth\/facebook(?:\/link)?\/?$/i, (_req, res) => {
-      res.set("Cache-Control", "no-store").status(403).json({
-        success: false, message: "Facebook authentication requires HTTPS.",
-      });
-    }).use(production ? productionAuthOnly(app) : app);
+    const httpApp = production ? productionAuthOnly(app) : app;
     const server = tls ? createServer(tls, tunnel ? tunnelAuthOnly(app, tunnelHostname) : app)
       .listen(5001, host, onListening)
-      : httpApp().listen(5001, host, onListening);
+      : httpApp.listen(5001, host, onListening);
     server.on("error", async error => {
       console.error("FitPod Android development API failed to listen", { code: error.code });
       await pool.end();
@@ -201,4 +231,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { developmentListener, tunnelAuthOnly };
+module.exports = { createLocalCustomerAuthApp, developmentListener, tunnelAuthOnly };

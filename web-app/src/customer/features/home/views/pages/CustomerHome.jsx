@@ -23,13 +23,12 @@ function Drum({ label, values, value, change }) {
 }
 
 const hours = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
-function usePlan(now, minutes) {
-  const today = new Date(now).toLocaleDateString('sv-SE');
-  const [date, setDate] = useState(today);
+function usePlan({ now, minutes, choices, date, setDate }) {
+  const { today, lastDate, availabilityIntervalMinutes: step } = choices || {};
   const [start, setStart] = useState(18 * 60);
   const [length, setLength] = useState(null);
   const [type, setType] = useState('Individual');
-  return { today, date, setDate, start, setStart, length: minutes?.includes(length) ? length : minutes?.[0],
+  return { today, lastDate, step, date:date || today || '', setDate, start, setStart, length: length == null ? minutes?.[0] : minutes?.includes(length) ? length : null,
     setLength, type, setType, now };
 }
 
@@ -44,23 +43,23 @@ function Planner({ plan, durations, minutes }) {
   const time = String(Number(hour) % 12 + (period === 'PM' ? 12 : 0)).padStart(2, '0') + ':' + minute;
   return <section className="cp-card cp-plan" id="plan" tabIndex={-1}>
     <h2><Timer />Quick booking</h2>
-    <label>Session date<input type="date" value={date} min={today} onChange={e => setDate(e.target.value)} /></label>
-    <div className="flex justify-between text-xs text-adm-muted">Start time <span>15-minute intervals</span></div>
+    <label>Session date<input type="date" value={date} min={today} disabled={!today} max={plan.lastDate || undefined} onChange={e => setDate(e.target.value)} /></label>
+    <div className="flex justify-between text-xs text-adm-muted">Start time <span>{plan.step && plan.step + "-minute intervals"}</span></div>
     <div className="cp-clock">
       <Drum label="Hour" values={hours} value={hour} change={setHour} />:
-      <Drum label="Minutes" values={['00','15','30','45']} value={minute} change={setMinute} />
+      <Drum label="Minutes" values={Array.from({ length: plan.step ? 60 / plan.step : 0 }, (_,i) => String(i * plan.step).padStart(2,'0'))} value={minute} change={setMinute} />
       <Drum label="Period" values={['AM','PM']} value={period} change={setPeriod} />
     </div>
     <fieldset><legend>Duration</legend>
       <Status resource={durations}>
         <div className="flex flex-wrap gap-2">{minutes?.map(m =>
-          <button key={m} aria-pressed={(length ?? minutes[0]) === m} onClick={() => setLength(m)}>{m} min</button>)}</div>
+          <button key={m} aria-pressed={length === m} onClick={() => setLength(m)}>{m} min</button>)}</div>
         {!minutes?.length && <p>No durations available.</p>}
       </Status>
     </fieldset>
-    <p>{!date || Date.parse(date + 'T' + time) <= now ? 'Choose a future start time.' :
+    <p>{!date || Date.parse(date + 'T' + time + '+05:30') <= now ? 'Choose a future start time.' :
       'Check live times and pricing before reserving.'}</p>
-    <Link className="nb-cta" to={plannerLink(plan)}>Check availability <ArrowUpRight size={17} /></Link>
+    {length && start % plan.step === 0 ? <Link className="nb-cta" to={plannerLink(plan)}>Check availability <ArrowUpRight size={17} /></Link> : <p>Select a valid time and duration.</p>}
   </section>;
 }
 
@@ -85,7 +84,7 @@ export default function CustomerHome() {
   const { name, mobile } = useOutletContext();
   const model = useCustomerHome();
   const { bookings, wallet, invites, durations, minutes, upcoming, current, pending, now } = model;
-  const plan = usePlan(now, minutes);
+  const plan = usePlan(model);
   const balance = <section className="cp-card cp-money">
         <h2><Wallet />Wallet balance</h2>
         <Status resource={wallet}><strong>LKR {wallet.data?.toLocaleString('en-LK', { minimumFractionDigits: 2 })}</strong></Status>

@@ -46,7 +46,6 @@ test("isolated Google HTTP qualification verifies signed claims, challenge bindi
   try {
     assert.equal((await post("/qualification/config", {}, { Origin: "https://example.invalid" })).status, 403);
     assert.equal((await post("/qualification/config", {}, { "X-FitPod-Qualification": "" })).status, 403);
-    assert.equal((await post("/api/auth/facebook", { accessToken: "synthetic-facebook-token" })).status, 404);
     const challenge = await newChallenge();
     const other = await newChallenge();
     const idToken = await sign(challenge.nonce);

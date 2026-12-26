@@ -5,6 +5,10 @@ const crypto = require("crypto");
 const pool = require("../../../shared/db/db");
 const { provisionCustomer } = require("./customerProvisioning");
 
+const BCRYPT_HASH = /^\$2[aby]\$(?:0[4-9]|[12]\d|3[01])\$[./A-Za-z0-9]{53}$/;
+// Public timing fixture, never stored on accounts or accepted as a credential.
+const DUMMY_HASH = "$2b$10$STsWcB9fxGMPy5TbZ9xg8OYPUI4MI7daYIHWY3NHnapPDZ/yUALoy";
+
 const getBearerToken = authHeader => {
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     const error = new Error("No token provided");
@@ -136,8 +140,8 @@ const register = async ({ name, email, password, phone }) => {
 // ==========================================
 // LOGIN
 // ==========================================
-const login = async ({ email, password }) => {
-  if (!email || !password) {
+const login = async ({ email, password, customerOnly = false }) => {
+  if (typeof email !== "string" || !email || typeof password !== "string" || !password) {
     const error = new Error("Email and password are required");
     error.statusCode = 400;
     throw error;
@@ -150,17 +154,19 @@ const login = async ({ email, password }) => {
     `SELECT id, name, email, password_hash, user_type, account_status
      FROM users
      WHERE LOWER(email) = LOWER($1)
-     AND deleted_at IS NULL`,
+     AND deleted_at IS NULL${customerOnly ? " AND user_type = 'CUSTOMER'" : ""}`,
     [normalizedEmail]
   );
 
-  if (userResult.rows.length === 0) {
+  const [user] = userResult.rows;
+  const hash = user?.password_hash;
+  if (typeof hash !== "string" || !BCRYPT_HASH.test(hash)) {
+    // Keep missing accounts and accounts without a usable password on the same path.
+    await bcrypt.compare(password, DUMMY_HASH);
     const error = new Error("Invalid email or password");
     error.statusCode = 401;
     throw error;
   }
-
-  const user = userResult.rows[0];
 
   // Account status check
   if (user.account_status !== "ACTIVE") {
@@ -172,10 +178,7 @@ const login = async ({ email, password }) => {
   }
 
   // Password check
-  const isPasswordValid = await bcrypt.compare(
-    password,
-    user.password_hash
-  );
+  const isPasswordValid = await bcrypt.compare(password, hash);
 
   if (!isPasswordValid) {
     const error = new Error("Invalid email or password");
@@ -259,9 +262,17 @@ const getMe = async (authHeader) => {
     throw error;
   }
 
+  if (await isSessionRevoked(token)) {
+    const error = new Error("Invalid or expired token");
+    error.statusCode = 401;
+    throw error;
+  }
+
   const userResult = await pool.query(
-    `SELECT id, name, email, user_type, account_status
-     FROM users
+    `SELECT id, name, email, user_type, account_status,
+       to_jsonb(u)->>'pending_contact_email' AS "pendingContactEmail",
+       to_jsonb(u)->>'email_verification_status' AS "emailVerificationStatus"
+     FROM users u
      WHERE id = $1
      AND deleted_at IS NULL`,
     [decoded.userId]

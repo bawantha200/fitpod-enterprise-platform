@@ -9,19 +9,19 @@ const createServiceError = (message, statusCode = 400) => {
 };
 
 // Get date/time parts in a specific timezone
-const getZonedParts = (date, timezone) => {
-  const formatter = new Intl.DateTimeFormat('en-GB', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  });
+const createZonedFormatter = (timezone) => new Intl.DateTimeFormat('en-GB', {
+  timeZone: timezone,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
 
+const getZonedParts = (date, timezone, formatter = createZonedFormatter(timezone)) => {
   const parts = formatter.formatToParts(date);
 
   const values = {};
@@ -62,8 +62,8 @@ const intervalsOverlap = (start1, end1, start2, end2) => {
 };
 
 // Check whether a pricing rule applies at a particular time
-const getApplicablePricingRule = (rules, date, timezone) => {
-  const local = getZonedParts(date, timezone);
+const getApplicablePricingRule = (rules, date, timezone, formatter) => {
+  const local = getZonedParts(date, timezone, formatter);
 
   const localTime = local.hour * 60 + local.minute;
 
@@ -111,6 +111,8 @@ const calculateBookingPricing = ({
   const segments = [];
 
   let currentSegment = null;
+  // Keep the formatter local to this quote. Each minute still resolves its own wall time.
+  let formatter;
 
   // Process booking one minute at a time.
   // Adjacent minutes with the same rule are grouped.
@@ -119,10 +121,12 @@ const calculateBookingPricing = ({
       startDate.getTime() + minute * 60 * 1000
     );
 
+    formatter ??= createZonedFormatter(timezone);
     const rule = getApplicablePricingRule(
       rules,
       currentTime,
-      timezone
+      timezone,
+      formatter
     );
 
     if (!rule) {
@@ -262,6 +266,7 @@ const isBlockingBooking = (booking, now, changeoverMinutes = 0) => {
   }
 
   if (status === 'CONFIRMED' || status === 'COMPLETED') {
+    if (booking.occupied_until) return paymentStatus === 'COMPLETED' && new Date(booking.occupied_until) > now;
     const endTime = new Date(booking.end_time).getTime();
     return paymentStatus === 'COMPLETED' && Number.isFinite(endTime)
       && endTime + Number(changeoverMinutes) * 60000 > now.getTime();
@@ -364,7 +369,8 @@ const validateRequestedSlot = ({ startDate, durationId, snapshot, now }) => {
   };
 };
 
-const createBookingPriceValidator = ({ startDate, podId, durationId, repository }) => async ({
+const { customerOptions } = require('./customerOptions');
+const createBookingPriceValidator = ({ startDate, podId, durationId, repository, selectionKey }) => async ({
   executor,
   pod,
   settings,
@@ -380,18 +386,25 @@ const createBookingPriceValidator = ({ startDate, podId, durationId, repository 
     podId,
     durationId,
   });
-  const snapshot = await repository.getAvailabilityData({
+  const snapshot = !executor && repository.getAvailabilitySnapshot
+    ? await repository.getAvailabilitySnapshot({ podId, date:localStart.date, weekday })
+    : await repository.getAvailabilityData({
     podId,
     date: localStart.date,
     weekday,
     executor,
   });
-  return validateRequestedSlot({
+  if (selectionKey !== undefined && selectionKey !== customerOptions(snapshot,localStart.date).selectionKey) {
+    throw createServiceError('Booking settings changed. Refresh and select your session again.', 409);
+  }
+  const result = validateRequestedSlot({
     startDate,
     durationId,
     snapshot: { ...snapshot, pod },
-    now: new Date(databaseNow),
+    now: new Date(snapshot.decision?.at || databaseNow),
   });
+  if (snapshot.decision) result.configuration = {decision:snapshot.decision,rules:snapshot.rules};
+  return result;
 };
 
 const calculateAvailableSlots = ({
@@ -437,7 +450,7 @@ const calculateAvailableSlots = ({
     .filter((booking) => isBlockingBooking(booking, now, changeover))
     .map((booking) => ({
       start: new Date(booking.start_time),
-      end: new Date(new Date(booking.end_time).getTime() + changeover * 60000),
+      end: booking.occupied_until ? new Date(booking.occupied_until) : new Date(new Date(booking.end_time).getTime() + changeover * 60000),
     }));
   const slots = [];
   const seenStarts = new Set();
@@ -517,12 +530,27 @@ const getBookingAvailability = async (
     weekday,
   });
 
-  return getAvailabilitySnapshotResult({ date, podId, durationId, snapshot, now });
+  const clock = snapshot.decision?.at ?? snapshot.settings?.server_now;
+  const result = getAvailabilitySnapshotResult({ date, podId, durationId, snapshot, now: clock ? new Date(clock) : now });
+  if (!clock) return result;
+  const { serverNow, selectionKey } = customerOptions(snapshot,date);
+  return { ...result, serverNow, selectionKey };
 };
 
-const getBookingDurations = async ({ repository = bookingRepository } = {}) => {
-  const durations = await repository.getBookingDurations();
+const getBookingDurations = async ({ repository = bookingRepository, date } = {}) => {
+  const durations = repository.getDatedDurations
+    ? await repository.getDatedDurations(date) : await repository.getBookingDurations();
 
+  return formatDurations(durations);
+};
+
+const getCustomerOptions = async ({ date, repository = bookingRepository }) => {
+  const snapshot = await repository.getDatedDurations(date, undefined, true);
+  const options = customerOptions(snapshot,date);
+  return { options, data: options.allowed ? formatDurations(snapshot.durations) : [] };
+};
+
+const formatDurations = durations => {
   return durations.map((duration) => ({
     id: duration.id,
     durationMinutes: Number(duration.duration_minutes),
@@ -538,6 +566,7 @@ const createBooking = async ({
   startTime,
   podId,
   durationId,
+  selectionKey,
 }, { repository = bookingRepository } = {}) => {
   // 1. Validate required fields
   if (!userId) {
@@ -609,7 +638,7 @@ const createBooking = async ({
     podId,
     bookingType,
     startTime: startDate.toISOString(),
-    validateAndPrice: createBookingPriceValidator({ startDate, podId, durationId, repository }),
+    validateAndPrice: createBookingPriceValidator({ startDate, podId, durationId, repository, selectionKey }),
   });
 
   return {
@@ -696,6 +725,7 @@ module.exports = {
   localDateTimeToUtc,
   timeToMinutes,
   getBookingDurations,
+  getCustomerOptions,
   getBookingAvailability,
   createBooking,
   createBookingPriceValidator,
