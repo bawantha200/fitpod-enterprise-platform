@@ -89,7 +89,13 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
           + " pg_has_role(current_user, 'neondb_owner', 'MEMBER') AS owner_member,"
           + " EXISTS(SELECT FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolbypassrls)) AS bypass,"
           + " (SELECT count(*)::int FROM public.fitpod_staff_schema_history WHERE rolled_back_at IS NULL"
-          + " AND (migration_id,sha256) IN (('staff_portal_shared',$1),('staff_management_shared',$2),('staff_catalogue_shared',$3),('staff_cafe_order_rbac',$4))) AS applied,"
+          + " AND (migration_id,sha256) IN (('staff_portal_shared',$1),('staff_management_shared',$2),('staff_catalogue_shared',$3))) AS applied,"
+          + " (SELECT CASE WHEN sha256<>$4 THEN 'invalid' WHEN rolled_back_at IS NULL THEN 'active'"
+          + " WHEN rollback_sha256=$5 THEN 'rolled_back' ELSE 'invalid' END FROM public.fitpod_staff_schema_history"
+          + " WHERE migration_id='staff_cafe_order_rbac') AS orders,"
+          + " (SELECT count(*)::int FROM public.permissions WHERE code IN ('cafe.orders.accept','cafe.orders.reject')) AS registered,"
+          + " (SELECT count(*)::int FROM public.permissions WHERE code IN ('cafe.orders.accept','cafe.orders.reject')"
+          + " AND module='cafe' AND is_active AND deactivated_at IS NULL AND is_operationally_assignable) AS usable,"
           + " staff_api,expanded_authorization,management_reads,expanded_writers FROM public.fitpod_staff_activation WHERE singleton",
           [manifest.portal.sha256, manifest.management.sha256, manifest.catalogue.sha256, manifest.cafeOrders.sha256]);
         const failure = runtimeGateFailure(state) || checkFailure(state);

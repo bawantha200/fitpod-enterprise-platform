@@ -2,18 +2,17 @@
  * CafeCartScreen.js  (View)
  * ------------------------------------------------------------------
  * "Your cart" and checkout in one screen (Figma: "Cafe cart and order
- * summary"): change quantities, optionally use a pod booking start time
- * for pickup, choose a pickup time and payment-method context, then confirm
+ * summary"): change quantities, choose a pickup time and payment-method context, then confirm
  * the order. Payment is handled separately.
  * Covers Update Order Items, Calculate Order Total, Select Pickup Time,
- * Select Payment Method (the payment itself is on the next screen).
+ * Select a payment method as context; payment itself is handled separately.
  * All logic is in useCafeCheckoutViewModel - this file only draws.
  * ------------------------------------------------------------------
  */
 import React, { useState } from 'react';
 import { ScrollView, StatusBar, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowRight, Check, ChevronRight } from 'lucide-react-native';
+import { ArrowRight, ChevronRight } from 'lucide-react-native';
 
 import Text from '../components/AppText';
 import ItemImage from '../components/CafeItemImage';
@@ -33,7 +32,7 @@ const CafeCartScreen = ({ navigation }) => {
   const [pickupOpen, setPickupOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
 
-  // Checks the choices, then opens the Review & Pay screen (the order is placed THERE, after paying).
+  // Checks the choices, then opens the order review screen.
   const handleReview = () => {
     const params = vm.prepareReview();
     if (params) navigation.navigate('CafeReviewPayment', params);
@@ -97,37 +96,11 @@ const CafeCartScreen = ({ navigation }) => {
             ))}
           </View>
 
-          {/* Pre-order for the pod booking */}
-          {vm.booking && (
-            <TouchableOpacity
-              className="flex-row bg-[#171717] border border-[#303030] rounded-2xl p-4 mt-4"
-              onPress={() => vm.setUsePreorder(!vm.usePreorder)}
-              activeOpacity={0.85}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: vm.usePreorder }}
-              accessibilityLabel="Use my pod booking start time for pickup"
-            >
-              <View className={`w-6 h-6 rounded-md border-2 items-center justify-center ${vm.usePreorder ? 'bg-[#B6FF00] border-[#B6FF00]' : 'border-[#A0A0A0]'}`}>
-                {vm.usePreorder && <Check size={16} color={COLORS.BACKGROUND} strokeWidth={3} />}
-              </View>
-              <View className="flex-1 ml-3">
-                <Text className="text-white text-sm font-semibold">Use my pod booking time for pickup</Text>
-                <Text className="text-[#A0A0A0] text-[11px] mt-1">
-                  {vm.usePreorder ? 'Selected · Pickup at your session start' : 'Optional · Not selected'}
-                </Text>
-                <Text className="text-[#777777] text-[11px] mt-3">
-                  Uses the booking start as pickup time. The booking is not linked to this order.
-                </Text>
-              </View>
-            </TouchableOpacity>
-          )}
-
           {/* Pickup, payment and total */}
           <View className="bg-[#171717] border border-[#303030] rounded-2xl p-4 mt-4">
             <TouchableOpacity
               className="flex-row items-center justify-between py-2"
               onPress={openPickup}
-              disabled={vm.usePreorder}
               accessibilityRole="button"
               accessibilityLabel={`Pickup time, ${vm.pickupAt ? formatPickup(vm.pickupAt, vm.now) : 'none available'}. Change`}
             >
@@ -136,11 +109,9 @@ const CafeCartScreen = ({ navigation }) => {
                 <Text className="text-sm font-semibold" style={{ color: vm.pickupAt ? COLORS.WHITE : COLORS.DANGER }}>
                   {vm.pickupAt ? formatPickup(vm.pickupAt, vm.now) : 'Cafe is closed'}
                 </Text>
-                {!vm.usePreorder && (
-                  <View className="ml-1">
-                    <ChevronRight size={16} color={COLORS.MUTED} />
-                  </View>
-                )}
+                <View className="ml-1">
+                  <ChevronRight size={16} color={COLORS.MUTED} />
+                </View>
               </View>
             </TouchableOpacity>
 
@@ -195,9 +166,9 @@ const CafeCartScreen = ({ navigation }) => {
             onPress={handleReview}
             activeOpacity={0.85}
             accessibilityRole="button"
-            accessibilityLabel="Review and pay"
+            accessibilityLabel="Review order"
           >
-            <Text className="text-black font-extrabold text-[15px]">Review & Pay</Text>
+            <Text className="text-black font-extrabold text-[15px]">Review order</Text>
             <View className="ml-2">
               <ArrowRight size={20} color={COLORS.BACKGROUND} strokeWidth={2.4} />
             </View>
@@ -218,8 +189,6 @@ const CafeCartScreen = ({ navigation }) => {
       <PaymentMethodModal
         visible={paymentOpen}
         selected={vm.paymentMethod}
-        walletBalance={vm.walletBalance}
-        walletIsEnough={vm.walletIsEnough}
         onSelect={(method) => {
           vm.setPaymentMethod(method);
           setPaymentOpen(false);

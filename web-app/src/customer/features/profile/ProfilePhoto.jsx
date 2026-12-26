@@ -8,7 +8,7 @@ export default function ProfilePhoto({ initials }) {
   const input = useRef(null);
   const request = useRef(null);
   const [photo, setPhoto] = useState(null);
-  const [url, setUrl] = useState('');
+  const image = useRef(null);
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState('');
@@ -29,12 +29,9 @@ export default function ProfilePhoto({ initials }) {
   }, []);
 
   useEffect(() => {
-    if (!photo) {
-      setUrl('');
-      return;
-    }
+    if (!photo || !image.current) return;
     const photoUrl = URL.createObjectURL(photo);
-    setUrl(photoUrl);
+    image.current.src = photoUrl;
     return () => URL.revokeObjectURL(photoUrl);
   }, [photo]);
 
@@ -72,7 +69,7 @@ export default function ProfilePhoto({ initials }) {
   }
 
   return <div className="fp-profile-photo" aria-busy={busy}>
-    {url ? <img className="fp-profile-avatar" src={url} alt="Your profile" />
+    {photo ? <img className="fp-profile-avatar" ref={image} alt="Your profile" />
       : <span className="fp-profile-avatar" aria-label="Profile initials">{initials}</span>}
     <div>
       <input ref={input} type="file" accept={imageTypes.join(',')} aria-label="Select profile photo" hidden

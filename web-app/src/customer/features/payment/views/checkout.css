@@ -1,0 +1,53 @@
+.booking-pay {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding-block: 16px 40px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.booking-pay header, .booking-pay dl div, .pay-clock, .pay-title, .pay-back {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.booking-pay header, .booking-pay dl div { justify-content: space-between; flex-wrap: wrap }
+.booking-pay header { margin: 20px 0 28px }
+.booking-pay h1 { font-size: clamp(30px, 4vw, 46px); line-height: 1.1; font-weight: 800; letter-spacing: -.045em }
+.booking-pay h1 span, .pay-title svg, .pay-clock, .booking-pay .pay-total dd { color: var(--lime) }
+.pay-clock { padding: 10px 14px; border-radius: 12px; background: #b6ff0010; font-size: 14px }
+.pay-back { width: fit-content; font-size: 14px; color: #bababa; min-height: 40px }
+.pay-panels { display: grid; gap: 20px; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start }
+.pay-panels section, .pay-review {
+  padding: clamp(20px, 3vw, 36px);
+  border: 1px solid #292929;
+  border-radius: 24px;
+  background: #111;
+  color: white;
+}
+.pay-panels section:only-child { grid-column: 1 / -1; min-height: 220px }
+.booking-pay h2 { font-size: 21px; line-height: 1.25; font-weight: 750 }
+.booking-pay small, .booking-pay p { display: block; color: #b3b6bb; margin-top: 14px; line-height: 1.5; font-size: 14px }
+.booking-pay [role=status] p { color: #ffe4b0 }
+.booking-pay dl { margin-top: 24px }
+.booking-pay dl div { padding-block: 14px; border-top: 1px solid #303030 }
+.booking-pay dt { font-size: 14px; color: #b3b6bb }
+.booking-pay dd { font-weight: 700 }
+.booking-pay .pay-total dd { font-size: 22px }
+.booking-pay .pay-action {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; padding: 12px; min-height: 50px; margin-top: 18px;
+  background: var(--lime); color: black; border-radius: 14px; font-weight: 750;
+}
+.booking-pay .secondary { margin-top: 10px; background: #222; color: white }
+.booking-pay button:disabled { opacity: .55; cursor: wait }
+.pay-review { margin: auto; width: min(440px, 94%); max-height: 90dvh; overflow-y: auto }
+.pay-review::backdrop { background: #000c }
+.pay-phone { padding-block: 0 }
+.pay-phone header { margin: 10px 0 18px; gap: 18px }
+.pay-phone .pay-panels { grid-template-columns: minmax(0, 1fr); gap: 14px }
+.pay-phone .pay-clock { width: 100%; font-size: 13px }
+.pay-phone .pay-clock b { margin-left: auto }
+.pay-phone dl { margin-top: 16px }
+.pay-phone dl div { padding-block: 10px }
+.pay-phone .pay-total dd { font-size: 18px }
+.pay-phone .pay-review { margin: auto auto 0; width: 100%; max-width: 580px; border-radius: 24px 24px 0 0; padding-bottom: calc(24px + env(safe-area-inset-bottom)) }

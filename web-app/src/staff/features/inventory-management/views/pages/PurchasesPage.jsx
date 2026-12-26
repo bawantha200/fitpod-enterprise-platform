@@ -27,9 +27,12 @@ function PurchaseForm({ presetMaterialId, onClose }) {
   const headErr = !head.supplier.trim() ? 'Enter the supplier' : '';
   const dateErr = !head.date ? 'Choose a date' : head.date > TODAY_ISO ? 'Date cannot be in the future' : '';
 
+  const duplicate = head.invoice.trim() && purchases.some(p =>
+    p.supplier.toLowerCase() === head.supplier.trim().toLowerCase() &&
+    p.invoice?.trim().toLowerCase() === head.invoice.trim().toLowerCase());
   const save = () => {
     setTried(true);
-    if (headErr || dateErr || !lines.length || lines.some(lineBad)) return;
+    if (duplicate || headErr || dateErr || !lines.length || lines.some(lineBad)) return;
     actions.recordPurchase({ ...head, supplier: head.supplier.trim(), lines });
     onClose();
   };
@@ -45,6 +48,7 @@ function PurchaseForm({ presetMaterialId, onClose }) {
         </>
       }
     >
+      {duplicate && <p role="alert" className="mb-2 text-sm text-adm-red">This supplier invoice is already recorded.</p>}
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Purchase date" error={tried ? dateErr : ''}><input type="date" max={TODAY_ISO} min={dayOffset(-365)} className={inputCls} value={head.date} onChange={(e) => setHead({ ...head, date: e.target.value })} /></Field>
         <Field label="Supplier" error={tried ? headErr : ''}>
@@ -60,7 +64,7 @@ function PurchaseForm({ presetMaterialId, onClose }) {
           const m = activeMaterials.find((x) => x.id === l.materialId);
           return (
             <div key={i} className="rounded-lg border border-adm-line p-3">
-              <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr_1fr_1fr_auto]">
+              <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr_1fr_auto]">
                 <Field label="Material">
                   <select className={inputCls} value={l.materialId} onChange={(e) => pickMaterial(i, e.target.value)}>
                     <option value="">Choose material</option>
@@ -73,7 +77,6 @@ function PurchaseForm({ presetMaterialId, onClose }) {
                 <Field label={`Unit cost (LKR${m ? `/${m.unit}` : ''})`} error={tried && l.materialId && !(Number(l.unitCost) > 0) ? 'Enter cost' : ''}>
                   <input type="number" min="0" step="0.01" className={inputCls} value={l.unitCost} onChange={(e) => upd(i, { unitCost: e.target.value })} />
                 </Field>
-                <Field label="Expiry"><input type="date" min={head.date} className={inputCls} value={l.expiry} onChange={(e) => upd(i, { expiry: e.target.value })} /></Field>
                 <div className="flex items-end">{lines.length > 1 && <IconButton label="Remove item" icon={Trash2} tone="danger" onClick={() => setLines(lines.filter((_, idx) => idx !== i))} />}</div>
               </div>
               {tried && !l.materialId && <p className="mt-2 text-[11px] text-adm-red">Choose a material for this row</p>}
@@ -97,7 +100,6 @@ function PurchaseDetail({ purchase: p, onClose }) {
           { key: 'n', header: 'Material', render: (l) => materials.find((m) => m.id === l.materialId)?.name },
           { key: 'q', header: 'Quantity', align: 'right', render: (l) => `${fmtNum(l.qty)} ${materials.find((m) => m.id === l.materialId)?.unit}` },
           { key: 'c', header: 'Unit cost', align: 'right', render: (l) => fmtLKR(l.unitCost, 2) },
-          { key: 'e', header: 'Expiry', render: (l) => (l.expiry ? fmtDateFull(l.expiry) : '—') },
           { key: 't', header: 'Total', align: 'right', render: (l) => fmtLKR(l.qty * l.unitCost, 2) },
         ]}
         rows={p.lines}
@@ -109,7 +111,7 @@ function PurchaseDetail({ purchase: p, onClose }) {
 
 export default function PurchasesPage() {
   const loc = useLocation();
-  const { purchases, available } = useInventory();
+  const { purchases, available, can } = useInventory();
   const [q, setQ] = useState('');
   const [form, setForm] = useState(() => (loc.state?.open ? { materialId: loc.state.materialId } : null));
   const [detail, setDetail] = useState(null);
@@ -122,7 +124,7 @@ export default function PurchasesPage() {
 
   return (
     <div>
-      <PageHeader eyebrow="Inventory" title="Purchases" subtitle="Supplier purchases and their stock and cost details." actions={<Button variant="primary" icon={Plus} onClick={() => setForm({})}>Record purchase</Button>} />
+      <PageHeader eyebrow="Inventory" title="Purchases" subtitle="Supplier purchases and their stock and cost details." actions={can('purchases.record') && <Button variant="primary" icon={Plus} onClick={() => setForm({})}>Record purchase</Button>} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
         <StatCard label="Spent · last 30 days" value={available ? fmtLKR(sum(month, (p) => p.total)) : '—'} note={available ? `${month.length} purchases` : undefined} tone="muted" />
         <StatCard label="Top supplier" value={top ? top[0] : '—'} note={top ? fmtLKR(top[1]) : undefined} tone="muted" />
@@ -134,6 +136,7 @@ export default function PurchasesPage() {
           rows={rows} empty={available ? 'No purchases found.' : 'Purchase history is unavailable.'} onRowClick={setDetail}
           columns={[
             { key: 'id', header: 'Reference', render: (p) => <span className="font-semibold">{p.id}</span> },
+            { key: 'by', header: 'Received by', render: p => p.by || '—' },
             { key: 'date', header: 'Date', render: (p) => fmtDateFull(p.date) },
             { key: 'supplier', header: 'Supplier' },
             { key: 'invoice', header: 'Invoice', render: (p) => p.invoice || <span className="text-adm-muted">—</span> },
@@ -143,7 +146,7 @@ export default function PurchasesPage() {
           ]}
         />
       </Card>
-      {form && <PurchaseForm presetMaterialId={form.materialId} onClose={() => setForm(null)} />}
+      {can('purchases.record') && form && <PurchaseForm presetMaterialId={form.materialId} onClose={() => setForm(null)} />}
       {detail && <PurchaseDetail purchase={detail} onClose={() => setDetail(null)} />}
     </div>
   );

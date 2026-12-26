@@ -1,20 +1,56 @@
+import { useEffect, useState } from 'react';
+import { staffRequest } from '../../../auth/staffApi';
+import { Button } from '../views/components/ui';
+import { useStaffSession } from '../../../auth/staffSessionContext';
+import { emptyInventory } from '../models/localInventory';
+import { stockState } from '../models/inventoryHelpers';
 import InventoryContext from './InventoryContext';
 
-const empty = [];
-const unavailableInventory = {
-  available: false,
-  materials: empty, activeMaterials: empty, categories: empty, units: empty,
-  menuItems: empty, sales: empty, purchases: empty, movements: empty,
-  wastage: empty, expenses: empty, processedOrders: empty, alerts: empty,
-  recipes: {}, settings: { expiryWarnDays: '' }, actions: {},
-};
+function SampleInventory({ page, session, children }) {
+  const [sample, setSample] = useState(null);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    staffRequest('/inventory/samples/' + page, { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setSample(data); })
+      .catch(err => {
+        if (!controller.signal.aborted) setError(err.status === 403
+          ? 'Your Staff account does not have access to this inventory.'
+          : 'Could not load inventory.');
+      });
+    return () => controller.abort();
+  }, [page, revision]);
+  if (error) return <p role="alert">{error} <Button onClick={() => { setError(''); setRevision(n => n + 1); }}>Retry</Button></p>;
+  if (!sample) return <p role="status">Loading inventory…</p>;
+  return <SampleRecords sample={sample} session={session}>{children}</SampleRecords>;
+}
 
-export default function StaffInventoryProvider({ children }) {
+export function SampleRecords({ sample, session, children }) {
+  const value = {
+    ...emptyInventory(), ...sample, available: true, actions: {},
+    allowExport: sample.allowExport === true && session.permissions.includes('operations.inventory_reports.read'),
+    alerts: sample.materials.filter(m => stockState(m) !== 'ok').map(material => ({
+      id: material.id, kind: 'stock', state: stockState(material), material, acknowledged: false,
+    })),
+    activeMaterials: sample.materials,
+    categories: [...new Set(sample.materials.map(m => m.category))],
+    units: [...new Set(sample.materials.map(m => m.unit))],
+    can: code => code.endsWith('.read') && session.permissions.includes('inventory.' + code),
+  };
+  return <InventoryContext.Provider value={value}>
+    {children}
+  </InventoryContext.Provider>;
+}
+
+export default function StaffInventoryProvider({ children, page }) {
+  const { session } = useStaffSession();
+  if (session?.id && page) {
+    return <SampleInventory key={session.id + page} page={page} session={session}>{children}</SampleInventory>;
+  }
   return (
-    <InventoryContext.Provider value={unavailableInventory}>
-      <p role="status" className="mb-4 rounded-lg border border-adm-line bg-adm-card px-4 py-3 text-sm text-adm-muted">
-        Inventory data and saving are unavailable until the inventory API is connected.
-      </p>
+    <InventoryContext.Provider value={{ ...emptyInventory(), available: false, activeMaterials: [], alerts: [], actions: {}, can: () => false }}>
+      <p role="status">Inventory is offline. Sign in to access inventory.</p>
       {children}
     </InventoryContext.Provider>
   );

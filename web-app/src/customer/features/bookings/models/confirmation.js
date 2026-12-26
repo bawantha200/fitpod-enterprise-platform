@@ -2,7 +2,7 @@ import { settled } from '../../group-booking/models/group.js';
 import { validId } from './booking.js';
 
 // Payment owns registration. Enable each destination only after integration.
-export const destinations = Object.freeze({ payment: false, receipt: false });
+export const destinations = Object.freeze({ payment: true, receipt: true });
 
 export function confirmationState(booking, id, elapsed = 0, group) {
   if (!validId(id) || booking?.id !== id) return 'denied';

@@ -84,8 +84,14 @@ function createStaffManagementRoutes({ pool, origin, shared = false, authorizeWr
     return service.createRole(req.user.id,{ code,...roleFields(body) });
   },201));
   admin.patch('/roles/:id',parse,endpoint(req => {
-    const body = bodyWith(req.body,['version','name','description','permissions']);
-    return service.editRole(req.user.id,identifier(req.params.id),{ ...roleFields(body),version: version(body) });
+    const fields = ['version','name','description'];
+    const grants = Object.hasOwn(req.body ?? {}, 'permissions');
+    const body = bodyWith(req.body, grants ? [...fields, 'permissions'] : fields);
+    return service.editRole(req.user.id,identifier(req.params.id),{
+      version: version(body), name: text(body.name,'role name',2,120),
+      description: text(body.description,'description',0,1000),
+      ...(grants && { permissions: permissionCodes(body.permissions) }),
+    });
   }));
   admin.post('/roles/:id/deactivate',parse,endpoint(req => {
     const body = bodyWith(req.body,['reason','version']);

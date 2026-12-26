@@ -27,11 +27,11 @@ export function BarChart({ data, height = 120, format = (v) => v }) {
 export function LineChart({ labels, series, height = 200, format = (v) => v }) {
   const [hover, setHover] = useState(null);
   const W = 600;
-  const max = Math.max(...series.flatMap((s) => s.values), 1) * 1.1;
-  const x = (i) => (labels.length > 1 ? (i / (labels.length - 1)) * W : W / 2);
+  const max = Math.max(...series.flatMap((s) => s.values), 1) * 1.22;
+  const x = (i) => (labels.length > 1 ? 18 + (i / (labels.length - 1)) * (W - 36) : W / 2);
   const y = (v) => height - (v / max) * height;
   const step = Math.max(1, Math.ceil(labels.length / 6));
-  const colW = W / labels.length;
+  const boundary = i => i === 0 ? 0 : i === labels.length ? W : (x(i-1) + x(i)) / 2;
 
   return (
     <div>
@@ -49,20 +49,25 @@ export function LineChart({ labels, series, height = 200, format = (v) => v }) {
             <line key={g} x1="0" x2={W} y1={height * g} y2={height * g} stroke="#303030" strokeWidth="1" vectorEffect="non-scaling-stroke" />
           ))}
           {series.map((s) => (
-            <polyline
-              key={s.name}
-              fill="none"
-              stroke={s.color}
-              strokeWidth="2.5"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              vectorEffect="non-scaling-stroke"
-              points={s.values.map((v, i) => `${x(i)},${y(v)}`).join(' ')}
-            />
+            <g key={s.name}>
+              <polyline
+                fill="none"
+                stroke={s.color}
+                strokeWidth="2.5"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+                points={s.values.map((v, i) => `${x(i)},${y(v)}`).join(' ')}
+              />
+              {s.values.map((v, i) => <g key={i} fill={s.color}>
+                <circle cx={x(i)} cy={y(v)} r="3.5" />
+                {labels.length <= 8 && series.length === 1 && <text x={x(i)} y={y(v)-9} textAnchor="middle" fontSize="12">{format(v)}</text>}
+              </g>)}
+            </g>
           ))}
           {hover !== null && <line x1={x(hover)} x2={x(hover)} y1="0" y2={height} stroke="#555" strokeWidth="1" vectorEffect="non-scaling-stroke" />}
           {labels.map((l, i) => (
-            <rect key={l + i} x={x(i) - colW / 2} y="0" width={colW} height={height} fill="transparent" onMouseEnter={() => setHover(i)} />
+            <rect key={l + i} x={boundary(i)} y="0" width={boundary(i+1)-boundary(i)} height={height} fill="transparent" onMouseEnter={() => setHover(i)} />
           ))}
         </svg>
         {hover !== null && (
@@ -86,9 +91,9 @@ export function LineChart({ labels, series, height = 200, format = (v) => v }) {
   );
 }
 
-export function HBarList({ items, format = (v) => v, empty = 'No data yet' }) {
+export function HBarList({ items, format = (v) => v, empty = 'No data yet', accent = false }) {
   if (!items.length) return <p className="py-4 text-center text-xs text-adm-muted">{empty}</p>;
-  const max = Math.max(...items.map((i) => i.value), 1);
+  const max = Math.max(...items.map((i) => i.value)) || 1;
   return (
     <ul className="space-y-3">
       {items.map((i) => (
@@ -98,7 +103,7 @@ export function HBarList({ items, format = (v) => v, empty = 'No data yet' }) {
             <span className="shrink-0 text-adm-muted tabular-nums">{format(i.value)}</span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-adm-panel">
-            <div className="h-full rounded-full bg-adm-bar" style={{ width: `${(i.value / max) * 100}%` }} />
+            <div className={`h-full rounded-full ${accent ? 'bg-adm-lime' : 'bg-adm-bar'}`} style={{ width: `${(i.value / max) * 100}%` }} />
           </div>
         </li>
       ))}

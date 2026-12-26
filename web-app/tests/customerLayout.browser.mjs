@@ -271,6 +271,31 @@ try {
           await size(width,height);
         });
       }
+    } else if (name === 'wallet' && only === 'wallet' && profileName !== 'offline') {
+      await measure(name, () => send('Page.navigate',{url:origin+route}));
+      const click = async label => {
+        await evaluate(`[...document.querySelectorAll('.portal-wallet button')]
+          .find(button => button.textContent.trim() === '${label}')?.click() ?? null`);
+      };
+      await until(() => evaluate("!!document.querySelector('.portal-wallet article')"), 'Wallet activity');
+      for (const path of ['/api/wallet','/api/wallet/transactions']) {
+        if (apiCalls.filter(call => call === path).length !== 1) throw Error('Unexpected Wallet request count');
+      }
+      await click('Transaction history');
+      await until(() => evaluate("document.body.innerText.includes('latest 100 transactions')"), 'History limit');
+      await evaluate("document.querySelector('.portal-wallet article button').click()");
+      await until(() => evaluate("!!document.querySelector('.portal-wallet article dl')"), 'Transaction details');
+      if (await evaluate('document.documentElement.scrollWidth > innerWidth')) throw Error('Wallet history overflow');
+      const shot = await send('Page.captureScreenshot',{format:'jpeg',quality:88,captureBeyondViewport:true});
+      await writeFile(join(directory,'wallet-history.jpg'),Buffer.from(shot.data,'base64'));
+      await evaluate(`(() => {
+        const select = document.querySelector('.portal-wallet select');
+        select.value = 'debit';
+        select.dispatchEvent(new Event('change', { bubbles:true }));
+      })()`);
+      await until(() => evaluate("document.body.innerText.includes('No matching transactions')"), 'Debit filter');
+      await click('Clear filters');
+      await until(() => evaluate("!!document.querySelector('.portal-wallet article')"), 'Filter reset');
     } else if (name === 'group') {
       await measure(name, () => send('Page.navigate',{url:origin+route}));
       await testGroups({width,send,until,evaluate,origin,directory,slow,size,apiCalls});

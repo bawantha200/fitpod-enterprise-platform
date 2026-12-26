@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildReportCsv } from './reportCsv.js';
-import { describeReport } from './reportSections.js';
+import { buildReportCsv } from '../../../admin/features/reports/services/reportCsv.js';
+import { describeReport } from '../../../admin/features/reports/models/reportSections.js';
 
 const report = {
   period: {

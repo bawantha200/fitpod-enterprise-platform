@@ -36,5 +36,5 @@ test('payment boundary uses the issued ID, fixed return destinations and an allo
   assert.equal(paymentHandoff(hold,0),null);
   assert.equal(paymentHandoff({...hold,is_organizer:false},10),null);
   assert.equal(paymentHandoff({...hold,id:'../invalid'},10),null);
-  assert.deepEqual(destinations,{payment:false,receipt:false});
+  assert.deepEqual(destinations,{payment:true,receipt:true});
 });

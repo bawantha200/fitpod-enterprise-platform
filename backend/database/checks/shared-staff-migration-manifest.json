@@ -30,5 +30,13 @@
   "cafeOrdersRollback": {
     "path": "rollbacks/20261222_staff_cafe_order_rbac.sql",
     "sha256": "9041f0f82c7c3b2ddf6dbb86f37753ed5ab4612ba3ed3205eb2782109dad2705"
+  },
+  "inventoryIsolated": {
+    "path": "migrations/20261222_staff_inventory_isolated.sql",
+    "sha256": "6f5c275a9e8f7064fbb528f1b1e0a77817df16c291697ddb43ef95d579f093a6"
+  },
+  "inventoryIsolatedRollback": {
+    "path": "rollbacks/20261222_staff_inventory_isolated.sql",
+    "sha256": "560c3eac8f40b3a7b44f3038532823e723886b7c1f6df7054ba76e7e5f5ef406"
   }
 }

@@ -41,14 +41,18 @@ test('Staff Phase 02 proposal maps every route and keeps the provisional codes a
     }
   }
   for (const action of ['accept', 'reject']) {
-    assert.equal(permissions.get(`cafe.orders.${action}`).classification, 'retired');
+    const item = permissions.get(`cafe.orders.${action}`);
+    assert.equal(item.classification, 'operational');
+    assert.equal(item.grant_policy, 'standard');
+    assert.equal(item.is_operationally_assignable, true);
+    assert.deepEqual(item.default_roles, ['CAFE_OPERATOR']);
   }
 });
 
 test('Staff Phase 02 defaults expose only their own workspace and include all grant prerequisites', () => {
   const roles = new Set(proposal.permissions.flatMap(permission => permission.default_roles));
   assert.deepEqual(roles, new Set(['CAFE_OPERATOR', 'INVENTORY_OPERATOR']));
-  for (const [role, group, count, pageCount] of [['CAFE_OPERATOR', 'cafe', 9, 6], ['INVENTORY_OPERATOR', 'inventory', 15, 8]]) {
+  for (const [role, group, count, pageCount] of [['CAFE_OPERATOR', 'cafe', 11, 6], ['INVENTORY_OPERATOR', 'inventory', 15, 8]]) {
     const grants = proposal.permissions.filter(permission => permission.default_roles.includes(role));
     const codes = grants.map(permission => permission.code);
     assert.equal(codes.length, count);

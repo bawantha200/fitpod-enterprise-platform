@@ -57,15 +57,18 @@ export function createPortalTransport(portal, {
   const client = axios.create({ adapter, timeout: 10_000, withCredentials: false,
     fetchOptions: { redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer' } });
 
-  return async function request({ path, method = 'GET', params, data, signal, responseType, session }, token) {
+  return async function request({ path, method = 'GET', params, data, signal, responseType, session, headers: requestHeaders, timeout = 10_000 }, token) {
     if (typeof path !== 'string' || resourcePath.exec(path)?.[0] !== path) throw new PortalApiError('configuration');
+    if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 120_000) throw new PortalApiError('configuration');
     const root = apiRoot(configuredUrl, origin);
     if (persistentAdmin && (!origin || root !== origin + '/api')) throw new PortalApiError('configuration');
     if (session && (!persistentAdmin || !Object.hasOwn(sessionEndpoints, path) || sessionEndpoints[path] !== method)) {
       throw new PortalApiError('configuration');
     }
     const url = `${root}/${namespaces[portal]}${path}`;
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const allowedHeaderNames = new Set(['content-type', 'x-website-content-field', 'x-website-content-version']);
+    const headers = Object.fromEntries(Object.entries(requestHeaders || {}).filter(([name]) => allowedHeaderNames.has(name.toLowerCase())));
+    if (token) headers.Authorization = `Bearer ${token}`;
     if (session) {
       headers['X-FitPod-Staff-Request'] = browserSession ? 'browser-v1' : '1';
       if (session.selector) headers[browserSession ? 'X-FitPod-Session-Ref' : 'X-FitPod-Tab'] = session.selector;
@@ -75,7 +78,7 @@ export function createPortalTransport(portal, {
     // cancellation gates its result without aborting the underlying request.
     const cookieMutation = browserSession && withCredentials && method === 'POST';
     try {
-      const response = await client.request({ method, url, params, data, signal: cookieMutation ? undefined : signal,
+      const response = await client.request({ method, url, params, data, signal: cookieMutation ? undefined : signal, timeout,
         ...(cookieMutation && { timeout: 0 }), responseType, headers, withCredentials });
       return { data: response.data, status: response.status, headers: response.headers };
     } catch (error) {

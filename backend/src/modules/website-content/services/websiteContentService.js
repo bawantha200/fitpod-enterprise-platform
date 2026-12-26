@@ -1,10 +1,56 @@
-const repository = require('../repositories/websiteContentRepository');
+const websiteContentRepository = require('../repositories/websiteContentRepository');
+const pool = require('../../../shared/db/db');
+const { createWebsiteContentRepository } = websiteContentRepository;
+const { FIELD_PATHS, createWebsiteContentImageReferenceRepository } = require('../repositories/websiteContentImageReferenceRepository');
+const { createImageAssetRepository } = require('../../../shared/repositories/imageAssetRepository');
 const { getDefaultContent, hasContentKey } = require('../content/websiteContentContracts');
 const { validateContent, validateExpectedVersion } = require('../validators/websiteContentValidators');
 
 const createServiceError = (statusCode, code, message, details) => Object.assign(new Error(message), { statusCode, code, details });
 
-const createWebsiteContentService = (contentRepository = repository) => {
+const getPathValue = (content, fieldPath) => {
+  const segments = fieldPath.replace(/\[(\d+)\]/g, '.$1').split('.');
+  return segments.reduce((value, segment) => value?.[segment], content);
+};
+
+const createWebsiteContentService = (contentRepository = websiteContentRepository, options = {}) => {
+  const integrated = contentRepository === websiteContentRepository && options.imageReferences !== false;
+  const db = options.db || (integrated ? pool : null);
+  const assetRepository = options.assetRepository || (integrated ? createImageAssetRepository({ db }) : null);
+  const referenceRepository = options.referenceRepository || (integrated ? createWebsiteContentImageReferenceRepository({ db }) : null);
+
+  const inTransaction = async (callback) => {
+    if (!db || !assetRepository || !referenceRepository) return callback(contentRepository, null);
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await callback(createWebsiteContentRepository(client), client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      try { await client.query('ROLLBACK'); } catch (_rollbackError) {}
+      throw error;
+    } finally { client.release(); }
+  };
+
+  const getManagedAssetByPath = async (contentKey, content, executor) => {
+    const assetByPath = {};
+    for (const fieldPath of FIELD_PATHS[contentKey] || []) {
+      const value = getPathValue(content, fieldPath);
+      if (typeof value !== 'string') continue;
+      const asset = await assetRepository.findManagedWebsiteImageByUrl(value, executor || db);
+      if (asset) assetByPath[fieldPath] = asset.id;
+      else {
+        let parsed;
+        try { parsed = new URL(value); } catch (_error) { continue; }
+        if (parsed.hostname.toLowerCase() === 'res.cloudinary.com') {
+          throw createServiceError(400, 'UNREGISTERED_MANAGED_IMAGE', 'Cloudinary images must be uploaded through the approved Admin image endpoint.');
+        }
+      }
+    }
+    return assetByPath;
+  };
+
   const requireKey = (contentKey) => {
     if (!hasContentKey(contentKey)) throw createServiceError(400, 'INVALID_CONTENT_KEY', 'Unsupported content target.');
   };
@@ -42,7 +88,15 @@ const createWebsiteContentService = (contentRepository = repository) => {
       const errors = validateContent(contentKey, content);
       if (errors.length) throw createServiceError(400, 'VALIDATION_FAILED', 'Content validation failed.', errors);
       try {
-        const saved = await contentRepository.saveDraft(contentKey, content, expectedVersion);
+        const saved = await inTransaction(async (repo, executor) => {
+          const row = await repo.saveDraft(contentKey, content, expectedVersion);
+          if (row && executor) {
+            const assetByPath = await getManagedAssetByPath(contentKey, content, executor);
+            await referenceRepository.replaceReferences({ websiteContentId: row.id, contentKey, assetByPath,
+              referenceType: 'draft', contentVersion: row.version }, executor);
+          }
+          return row;
+        });
         if (saved) return saved;
         const currentVersion = await getCurrentVersion(contentKey);
         throw createServiceError(409, 'VERSION_CONFLICT', 'Content changed since it was loaded.', { currentVersion });
@@ -58,7 +112,15 @@ const createWebsiteContentService = (contentRepository = repository) => {
         if (!current) throw createServiceError(404, 'CONTENT_NOT_FOUND', 'Content target not found.');
         const errors = validateContent(contentKey, current.draft_content);
         if (errors.length) throw createServiceError(400, 'VALIDATION_FAILED', 'The saved draft is invalid and cannot be published.', errors);
-        const published = await contentRepository.publishDraft(contentKey, expectedVersion);
+        const published = await inTransaction(async (repo, executor) => {
+          const row = await repo.publishDraft(contentKey, expectedVersion);
+          if (row && executor) {
+            const assetByPath = await getManagedAssetByPath(contentKey, row.published_content, executor);
+            await referenceRepository.replaceReferences({ websiteContentId: row.id, contentKey, assetByPath,
+              referenceType: 'published', contentVersion: row.published_version }, executor);
+          }
+          return row;
+        });
         if (published) return published;
         const currentVersion = await getCurrentVersion(contentKey);
         throw createServiceError(409, 'VERSION_CONFLICT', 'Content changed since it was loaded.', { currentVersion });

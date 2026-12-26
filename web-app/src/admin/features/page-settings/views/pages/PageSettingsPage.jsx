@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   CalendarDays, Clock, Dumbbell, FileText, LoaderCircle, ShieldCheck, Smartphone, Target, Users,
 } from 'lucide-react';
@@ -39,19 +39,56 @@ function ImageReferencePreview({ src, alt }) {
   );
 }
 
+function PageSettingsImageField({ label, value, alt, fieldPath, uploadState, canUpload, onChange, onUpload, onReset, onApplyUpload }) {
+  const fileInput = useRef(null);
+  const uploading = uploadState?.status === 'uploading';
+  return (
+    <div className="space-y-2 rounded-lg border border-adm-line bg-adm-chip/40 p-3">
+      <label className={textFieldClass}>{label}
+        <input type="text" maxLength={2048} value={value} onChange={(event) => onChange(fieldPath, event.target.value)} className={inputClass} />
+      </label>
+      <ImageReferencePreview src={value} alt={alt} />
+      <div className="flex flex-wrap gap-2">
+        <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" className="sr-only"
+          aria-label={`Choose ${label.toLowerCase()}`} disabled={!canUpload || uploading}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) onUpload(fieldPath, file);
+          }} />
+        <button type="button" onClick={() => fileInput.current?.click()} disabled={!canUpload || uploading}
+          className="rounded-lg border border-adm-lime px-3 py-2 text-xs font-semibold text-adm-lime disabled:cursor-not-allowed disabled:opacity-40">
+          {uploading ? 'Uploading image…' : value ? 'Replace Image' : 'Upload Image'}
+        </button>
+        <button type="button" onClick={() => onReset(fieldPath)} disabled={uploading}
+          className="rounded-lg border border-adm-line px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Reset to Default</button>
+        {uploadState?.status === 'stale' && <button type="button" onClick={() => onApplyUpload(fieldPath, uploadState.secureUrl)}
+          className="rounded-lg border border-adm-line px-3 py-2 text-xs font-semibold text-adm-lime">Use completed upload</button>}
+      </div>
+      {uploading && <p role="status" className="text-xs text-adm-muted">Uploading to secure image storage. This does not save or publish website content.</p>}
+      {uploadState?.message && <p role={uploadState.status === 'error' ? 'alert' : 'status'} className={`text-xs ${uploadState.status === 'error' || uploadState.status === 'stale' ? 'text-adm-orange' : 'text-adm-green'}`}>{uploadState.message}</p>}
+    </div>
+  );
+}
+
 function PageSettingsPage() {
   const {
     content, selectedPageId, selectedTarget, targets, sections, selectedSection, selectedSectionId, sectionContent,
     selectedSectionErrors, validationErrors, hasUnsavedChanges, previewOpen,
     unsavedChangesByTarget, draftSavedAt, developmentMode, error, success,
-    apiAvailable, apiConnection, apiLoading, apiLoadError, serverRecord, serverVersion, isPublished, publishedVersion,
+    apiConnection, apiLoading, apiLoadError, serverRecord, databaseRecordReady,
+    serverVersion, isPublished, publishedVersion,
     localDraftAvailable, browserDraftDiffersFromDatabase, hasDatabaseChanges, databaseSaving, databasePublishing,
-    databaseRefreshing, versionConflict,
+    databaseRefreshing, versionConflict, databaseUncertain, retryDatabaseLoad,
+    imageUploadByField, imageUploadInProgress,
     selectPage, selectSection, updateField, updateItemField, validateSection,
     resetSection, discardChanges, saveDevelopmentDraft, saveDatabaseDraft, publishDatabaseDraft,
+    getImageFieldPath, updateImageReference, resetImageReference, uploadImageForField, applyCompletedImageUpload,
     refreshDatabaseVersion, loadDatabaseDraftIntoEditor, loadBrowserDraftIntoEditor, setPreviewOpen,
   } = usePageSettings();
   const [confirmation, setConfirmation] = useState('');
+  const [publishConfirmation, setPublishConfirmation] = useState(null);
+  const dismissConfirmation = () => { setConfirmation(''); setPublishConfirmation(null); };
   const sectionError = (field) => selectedSectionErrors[field] || '';
   const fullError = (key) => validationErrors[`${selectedSectionId}.${key}`] || '';
 
@@ -59,6 +96,14 @@ function PageSettingsPage() {
     const value = sectionContent[field.key] ?? '';
     const invalid = sectionError(field.key);
     const isImage = field.type === 'image';
+    const imageFieldPath = isImage ? getImageFieldPath(selectedSectionId, field.key) : null;
+    if (imageFieldPath) {
+      const uploadState = imageUploadByField[`${selectedPageId}\u0000${imageFieldPath}`];
+      return <PageSettingsImageField key={field.key} label={field.label} value={value} alt={sectionContent.imageAlt}
+        fieldPath={imageFieldPath} uploadState={uploadState} canUpload={databaseRecordReady && !versionConflict && !databaseUncertain}
+        onChange={updateImageReference} onUpload={uploadImageForField} onReset={resetImageReference}
+        onApplyUpload={(path, url) => applyCompletedImageUpload(selectedPageId, path, url)} />;
+    }
     if (field.type === 'readonly') return <div key={field.key} className="rounded-lg border border-adm-line bg-adm-chip p-3 text-xs"><span className="block font-medium text-adm-muted">{field.label}</span><span className="mt-1 block whitespace-pre-wrap text-white">{value}</span>{field.hint && <span className="mt-1 block text-[11px] text-adm-orange">{field.hint}</span>}</div>;
     return (
       <label key={field.key} className={textFieldClass}>
@@ -129,6 +174,15 @@ function PageSettingsPage() {
               const errorKey = field.key == null ? `${definition.collection}.${index}` : `${definition.collection}.${index}.${field.key}`;
               const message = fullError(errorKey);
               const onChange = (nextValue) => updateItemField(definition.collection, index, field.key, nextValue);
+              const imageFieldPath = field.type === 'image' ? getImageFieldPath(selectedSectionId, field.key, index) : null;
+              if (imageFieldPath) {
+                const uploadState = imageUploadByField[`${selectedPageId}\u0000${imageFieldPath}`];
+                return <PageSettingsImageField key={field.key || `value-${index}`} label={field.label} value={fieldValue} alt={item.imageAlt}
+                  fieldPath={imageFieldPath} uploadState={uploadState}
+                  canUpload={databaseRecordReady && !versionConflict && !databaseUncertain}
+                  onChange={updateImageReference} onUpload={uploadImageForField} onReset={resetImageReference}
+                  onApplyUpload={(path, url) => applyCompletedImageUpload(selectedPageId, path, url)} />;
+              }
               return <label key={field.key || `value-${index}`} className={textFieldClass}>{field.label}
                 {field.type === 'textarea'
                   ? <textarea rows={4} maxLength={field.maxLength || 2000} value={fieldValue ?? ''} onChange={(event) => onChange(event.target.value)} className={`${inputClass} resize-y`} />
@@ -204,7 +258,8 @@ function PageSettingsPage() {
         <div className="flex items-start gap-3">
           {apiLoading ? <LoaderCircle size={17} className="mt-0.5 animate-spin text-adm-lime" aria-hidden="true" /> : <span className={`mt-1 h-2.5 w-2.5 rounded-full ${apiConnection === 'available' ? 'bg-adm-green' : 'bg-adm-orange'}`} aria-hidden="true" />}
           <div><p className="text-sm font-semibold">{apiLoading ? 'Loading database content…' : apiConnection === 'available' ? 'Database CMS available' : apiConnection === 'error' ? 'Database CMS unavailable' : 'Database CMS not connected'}</p>
-            <p className="mt-1 text-xs text-adm-muted">{apiConnection === 'available' ? 'Database drafts are versioned. Publication is a separate, explicit action.' : apiLoadError || 'Admin API integration is disabled until verified Admin authorization is available.'}</p></div>
+            <p className="mt-1 text-xs text-adm-muted">{apiConnection === 'available' ? 'Database drafts are versioned. Publication is a separate, explicit action.' : apiLoadError || 'Connecting to the authenticated Admin Website Content API.'}</p>
+            {apiConnection === 'error' && <button type="button" onClick={retryDatabaseLoad} disabled={apiLoading} className="mt-2 rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs font-semibold disabled:opacity-40">Retry database loading</button>}</div>
         </div>
       </section>
 
@@ -238,6 +293,7 @@ function PageSettingsPage() {
           <div className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-2">
             <section className="min-w-0 space-y-4 rounded-xl border border-adm-line bg-adm-card p-4 sm:p-5">
               <div><p className="text-[10px] font-bold uppercase tracking-widest text-adm-lime">{selectedSection.label}</p><h2 className="mt-1 text-lg font-semibold">Edit section content</h2><p className="mt-1 text-xs text-adm-muted">Text is rendered as plain text. HTML and executable values are not accepted.</p></div>
+              {!serverRecord && <p className="rounded-lg border border-adm-orange/40 bg-amber-950/20 p-3 text-xs text-amber-100" role="status">This is a local-only working copy. No database record has loaded; database save and publish are unavailable.</p>}
               {error && <div role="alert" className="rounded-lg border border-adm-red/40 bg-adm-red-bg p-3 text-xs text-adm-red">{error}</div>}
               {success && <div role="status" className="rounded-lg border border-adm-green/40 bg-adm-green-bg p-3 text-xs text-adm-green">{success}</div>}
               {selectedTarget.fieldDefinitions[selectedSectionId]?.map(renderField)}
@@ -263,23 +319,24 @@ function PageSettingsPage() {
 
           <section className="space-y-4 rounded-xl border border-adm-line bg-adm-card p-4">
             <div className="flex flex-wrap items-start justify-between gap-4">
-              <div><p className="text-sm font-semibold">Database draft</p><p className="mt-1 text-xs text-adm-muted">{serverRecord ? `Version ${serverVersion} · ${isPublished ? `Published version ${publishedVersion}` : 'Not published'}` : 'No database version loaded.'} Saving updates the CMS draft only.</p></div>
+              <div><p className="text-sm font-semibold">Database draft</p><p className="mt-1 text-xs text-adm-muted">{serverRecord ? `Version ${serverVersion} · ${isPublished ? `Published version ${publishedVersion}` : 'Not published'} · Updated ${serverRecord.updated_at}${isPublished ? ` · Published ${serverRecord.published_at}` : ''}` : 'No database version loaded.'} Saving updates the CMS draft only.</p></div>
               {databaseSaving || databasePublishing || databaseRefreshing ? <span className="inline-flex items-center gap-2 text-xs text-adm-muted"><LoaderCircle size={14} className="animate-spin" />{databaseSaving ? 'Saving database draft…' : databasePublishing ? 'Publishing…' : 'Refreshing server version…'}</span> : null}
             </div>
             {localDraftAvailable && serverRecord && <div className="rounded-lg border border-amber-700/40 bg-amber-950/20 p-3">
               <p className="text-xs text-amber-100">{browserDraftDiffersFromDatabase ? 'The saved browser draft differs from the database draft. It remains stored locally and has not been uploaded.' : 'A browser draft is also saved locally. It remains separate from the database draft.'}</p>
               <div className="mt-2 flex flex-wrap gap-2">
-                <button onClick={() => setConfirmation('database')} disabled={databaseSaving || databasePublishing} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs disabled:opacity-40">Load database draft into editor</button>
-                <button onClick={() => setConfirmation('browser')} disabled={databaseSaving || databasePublishing} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs disabled:opacity-40">Load saved browser draft</button>
+                <button onClick={() => setConfirmation('database')} disabled={databaseSaving || databasePublishing || databaseRefreshing} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs disabled:opacity-40">Load database draft into editor</button>
+                <button onClick={() => setConfirmation('browser')} disabled={databaseSaving || databasePublishing || databaseRefreshing} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs disabled:opacity-40">Load saved browser draft</button>
               </div>
             </div>}
             {versionConflict && <div className="rounded-lg border border-adm-orange/50 bg-amber-950/20 p-3 text-xs text-adm-orange" role="alert">Version conflict: your editor changes are retained. Refresh the latest server version and review before saving again.</div>}
+            {databaseUncertain && !versionConflict && <div className="rounded-lg border border-adm-orange/50 bg-amber-950/20 p-3 text-xs text-adm-orange" role="alert">The last database operation could not be confirmed. Refresh the server version before trying another operation.</div>}
             <div className="flex flex-wrap gap-2 border-t border-adm-line pt-4">
-              <button onClick={saveDatabaseDraft} disabled={!apiAvailable || !serverRecord || !hasDatabaseChanges || databaseSaving || databasePublishing || databaseRefreshing} className="rounded-lg bg-adm-lime px-4 py-2.5 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40">{databaseSaving ? 'Saving…' : 'Save database draft'}</button>
-              <button onClick={() => setConfirmation('publish')} disabled={!apiAvailable || !serverRecord || hasDatabaseChanges || databaseSaving || databasePublishing || databaseRefreshing} className="rounded-lg border border-adm-lime px-4 py-2.5 text-sm font-semibold text-adm-lime disabled:cursor-not-allowed disabled:opacity-40">Publish database draft</button>
-              {versionConflict && <button onClick={refreshDatabaseVersion} disabled={databaseRefreshing} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2.5 text-sm disabled:opacity-40">Refresh server version</button>}
+              <button onClick={saveDatabaseDraft} disabled={!databaseRecordReady || !hasDatabaseChanges || versionConflict || databaseSaving || databasePublishing || databaseRefreshing || imageUploadInProgress} className="rounded-lg bg-adm-lime px-4 py-2.5 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40">{databaseSaving ? 'Saving…' : 'Save database draft'}</button>
+              <button onClick={() => { setPublishConfirmation({ contentKey: selectedPageId, expectedVersion: serverRecord?.version }); setConfirmation('publish'); }} disabled={!databaseRecordReady || hasDatabaseChanges || versionConflict || databaseSaving || databasePublishing || databaseRefreshing || imageUploadInProgress} className="rounded-lg border border-adm-lime px-4 py-2.5 text-sm font-semibold text-adm-lime disabled:cursor-not-allowed disabled:opacity-40">Publish database draft</button>
+              {serverRecord && <button onClick={refreshDatabaseVersion} disabled={databaseSaving || databasePublishing || databaseRefreshing} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2.5 text-sm disabled:opacity-40">Refresh server version</button>}
             </div>
-            {!apiAvailable && <p className="text-xs text-adm-muted">Database save and publish are disabled because the Admin API is not enabled.</p>}
+            {!databaseRecordReady && <p className="text-xs text-adm-muted">Database save and publish are disabled until an authoritative database record is loaded and current.</p>}
             {hasDatabaseChanges && serverRecord && <p className="text-xs text-adm-orange">Editor content differs from the database draft. Save it before publishing.</p>}
           </section>
 
@@ -290,7 +347,7 @@ function PageSettingsPage() {
         </div>
       </div>
 
-      {confirmation && <AdminDialog labelledBy="page-settings-confirm-title" onDismiss={() => setConfirmation('')}><div className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-5"><h2 id="page-settings-confirm-title" className="text-lg font-semibold">{confirmation === 'reset' ? 'Reset this section?' : confirmation === 'discard' ? 'Discard unsaved edits?' : confirmation === 'publish' ? 'Publish database draft?' : confirmation === 'database' ? 'Load database draft?' : 'Load saved browser draft?'}</h2><p className="mt-2 text-sm text-adm-muted">{confirmation === 'reset' ? 'This replaces the current section values with the website source defaults. The change remains unsaved until you save a local draft.' : confirmation === 'discard' ? 'This restores the last locally saved draft or the original website content.' : confirmation === 'publish' ? `This publishes the saved database draft for ${selectedTarget.label}. Unsaved editor changes will not be included.` : confirmation === 'database' ? 'This replaces the editor content with the current database draft. The saved browser draft remains stored locally.' : 'This replaces the editor content with the saved browser draft only. It will not be uploaded until you save it to the database.'}</p><div className="mt-5 flex flex-wrap justify-end gap-2"><button type="button" data-dialog-focus onClick={() => setConfirmation('')} className="rounded-lg border border-adm-line px-3 py-2 text-sm">Cancel</button><button onClick={async () => { const action = confirmation; setConfirmation(''); if (action === 'reset') resetSection(); else if (action === 'discard') discardChanges(); else if (action === 'database') loadDatabaseDraftIntoEditor(); else if (action === 'browser') loadBrowserDraftIntoEditor(); else if (action === 'publish') await publishDatabaseDraft(); }} className="rounded-lg bg-adm-lime px-3 py-2 text-sm font-semibold text-black">{confirmation === 'publish' ? 'Publish now' : 'Confirm'}</button></div></div></AdminDialog>}
+      {confirmation && <AdminDialog labelledBy="page-settings-confirm-title" onDismiss={dismissConfirmation}><div className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-5"><h2 id="page-settings-confirm-title" className="text-lg font-semibold">{confirmation === 'reset' ? 'Reset this section?' : confirmation === 'discard' ? 'Discard unsaved edits?' : confirmation === 'publish' ? 'Publish database draft?' : confirmation === 'database' ? 'Load database draft?' : 'Load saved browser draft?'}</h2><p className="mt-2 text-sm text-adm-muted">{confirmation === 'reset' ? 'This replaces the current section values with the website source defaults. The change remains unsaved until you save a local draft.' : confirmation === 'discard' ? 'This restores the last locally saved draft or the original website content.' : confirmation === 'publish' ? `This publishes the saved database draft for ${targets.find((target) => target.id === publishConfirmation?.contentKey)?.label || selectedTarget.label} at version ${publishConfirmation?.expectedVersion ?? 'unknown'} and makes it available through the public website content API. Unsaved editor changes are not included.` : confirmation === 'database' ? 'This replaces the editor content with the current database draft. The saved browser draft remains stored locally.' : 'This replaces the editor content with the saved browser draft only. It will not be uploaded until you save it to the database.'}</p><div className="mt-5 flex flex-wrap justify-end gap-2"><button type="button" data-dialog-focus onClick={dismissConfirmation} className="rounded-lg border border-adm-line px-3 py-2 text-sm">Cancel</button><button disabled={confirmation === 'publish' && databasePublishing} onClick={async () => { const action = confirmation; const target = publishConfirmation; dismissConfirmation(); if (action === 'reset') resetSection(); else if (action === 'discard') discardChanges(); else if (action === 'database') loadDatabaseDraftIntoEditor(); else if (action === 'browser') loadBrowserDraftIntoEditor(); else if (action === 'publish') await publishDatabaseDraft(target); }} className="rounded-lg bg-adm-lime px-3 py-2 text-sm font-semibold text-black disabled:opacity-40">{confirmation === 'publish' ? databasePublishing ? 'Publishing…' : 'Publish now' : 'Confirm'}</button></div></div></AdminDialog>}
       <span className="sr-only">Editor state content id {content.pageId || content.contentId}</span>
     </div>
   );

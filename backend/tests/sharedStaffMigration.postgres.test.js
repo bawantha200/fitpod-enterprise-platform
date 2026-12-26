@@ -14,7 +14,7 @@ const { createStaffManagementRoutes } = require('../src/modules/staff/routes/sta
 const { createStaffAuthorizationConfig } = require('../src/modules/staff/config/staffAuthorizationConfig');
 const { createStaffSessionRepository } = require('../src/modules/staff/repositories/staffSessionRepository');
 const { mountSharedStaffPortal } = require('../src/config/sharedStaffPortal');
-const { verifyLocalStaffStartup } = require('./fixtures/staffLocalStartup');
+const { verifyLocalStaffStartup, verifyCoreOnly } = require('./fixtures/staffLocalStartup');
 
 const read = file => readFile(path.join(__dirname,file),'utf8');
 const email = 'phase05-admin@fixture.invalid';
@@ -96,12 +96,18 @@ test('shared schema forward, least privilege, compatibility, locking and activat
     await assert.rejects(run(pool,'portal'),{code:'55P03'});
     t.diagnostic('conflicting portal DDL aborted after ' + Math.round(performance.now()-start) + ' ms');
   } finally { await blocker.query('ROLLBACK'); blocker.release(); }
-  for (const step of ['portal','management','catalogue']) {
+  for (const step of ['portal','management','catalogue','cafeOrders']) {
     const result = await run(pool,step);
     t.diagnostic(step + ' forward ' + result.durationMs + ' ms');
   }
+  const {rows:grants}=await pool.query('SELECT r.code AS role,p.code FROM public.role_permissions rp'
+    +' JOIN public.roles r ON r.id=rp.role_id JOIN public.permissions p ON p.id=rp.permission_id');
+  const defaults=require('../src/modules/staff/services/staffManagementPolicy').catalogue
+    .flatMap(item=>item.defaults.map(role=>role+'/'+item.code));
+  assert.deepEqual(grants.map(row=>row.role+'/'+row.code).sort(),defaults.sort());
   const after = await snapshot(pool);
   assert.deepEqual(after,baseline);
+  await assert.rejects(run(pool,'cafeOrders'), {code:'P0001'});
   const adminSessions = createStaffSessionRepository(pool);
   const savedSession = baseline.staff_sessions[0];
   assert.equal((await adminSessions.eligibleSession(pool,savedSession.id,savedSession.user_id)).id,savedSession.id);
@@ -144,7 +150,22 @@ test('shared schema forward, least privilege, compatibility, locking and activat
   };
   const manager=createStaffManagementRoutes({pool:restricted,origin,shared:true,authorizeWrite:allowWrites});
   app.use('/api/admin',manager.admin);
-  app.use('/api/staff',createOperationalStaffRouter({pool:restricted,origin,shared:true,setup:manager.setup}));
+  // The order validators import the repository transitively. Keep it on the fixture.
+  const databaseModule=require.resolve('../src/shared/db/db');
+  const previousDatabase=require.cache[databaseModule];
+  require.cache[databaseModule]={exports:pool};
+  t.after(()=>{
+    if (previousDatabase) require.cache[databaseModule]=previousDatabase;
+    else delete require.cache[databaseModule];
+  });
+  app.use('/api/staff',createOperationalStaffRouter({pool:restricted,origin,shared:true,setup:manager.setup,
+    cafeOrderOperations: {
+      validators: require('../src/modules/cafe/validators/cafeOrderValidators'),
+      validateRequest: require('../src/shared/http/validateRequest'),
+      // Exercise the real session and permission checks without writing an order.
+      controller: { updateStaffStatus: (_req,res) => res.sendStatus(204) },
+    },
+  }));
   async function call(url,{body,token,cookie,method=body?'POST':'GET'}={}){
     const res=await fetch(http+'/api/'+url,{method,headers:{origin,'X-FitPod-Operational-Staff':'v1',...(body&&{'Content-Type':'application/json'}),...(token&&{authorization:'Bearer '+token}),...(cookie&&{cookie})},body:body?JSON.stringify(body):undefined});
     return {status:res.status,data:res.headers.get('content-type')?.includes('json')?(await res.json()).data:undefined,cookie:res.headers.get('set-cookie')?.split(';',1)[0]};
@@ -152,11 +173,22 @@ test('shared schema forward, least privilege, compatibility, locking and activat
   const {data:{accessToken:token}}=await call('admin/auth/login',{body:{email,password:pass}});
   const {data:roles}=await call('admin/roles',{token});
   const cafe=roles.find(role=>role.code==='CAFE_OPERATOR');
+  const orderCodes=['cafe.orders.accept','cafe.orders.reject'];
+  const catalogue=await call('admin/permissions',{token});
+  assert.equal(catalogue.status,200);
+  const orderPolicy=catalogue.data.filter(item=>orderCodes.includes(item.code));
+  assert.equal(orderPolicy.length,2);
+  assert.ok(orderPolicy.every(item=>item.assignable && item.classification==='implemented'));
+  const expected=require('../src/modules/staff/services/staffManagementPolicy').catalogue.filter(item=>item.assignable);
+  const registered=(await pool.query('SELECT code,module FROM public.permissions WHERE is_active AND is_operationally_assignable ORDER BY code')).rows;
+  assert.deepEqual(registered,expected.map(({code,module})=>({code,module})).sort((a,b)=>a.code<b.code?-1:1));
+  assert.deepEqual(catalogue.data.filter(item=>item.assignable).map(item=>item.code).sort(),registered.map(item=>item.code));
   const account={name:'Disposable staff',email:'phase05-staff@fixture.invalid',employeeCode:'PHASE05-STAFF',phone:'',joinedDate:'',roleIds:[cafe.id]};
   assert.equal((await call('admin/staff',{token,body:account})).status,503);
   await pool.query('UPDATE public.fitpod_staff_activation SET staff_api=true,expanded_authorization=true,management_reads=true,expanded_writers=true');
   const creation=await call('admin/staff',{token,body:account});
   assert.equal(creation.status,201);
+  assert.equal((await call('admin/staff',{token})).status,200);
   const password=randomBytes(18).toString('base64url');
   assert.equal((await call('staff/auth/setup',{body:{code:creation.data.setup.code,password,confirmation:password}})).status,204);
   const staff=await call('staff/auth/login',{body:{email:account.email,password}});
@@ -166,10 +198,42 @@ test('shared schema forward, least privilege, compatibility, locking and activat
   const availabilityPath='staff/cafe/menu/'+menu.data[0].id+'/availability';
   assert.equal((await call(availabilityPath,{cookie:staff.cookie,method:'PATCH',body:{version:menu.data[0].version,isAvailable:false}})).status,200);
   const {data:cafeRole}=await call('admin/roles/'+cafe.id,{token});
-  const edit={version:cafeRole.version,name:cafeRole.name,description:'Scoped fixture role',
-    permissions:cafeRole.permissions.filter(code=>code!=='cafe.menu.set_availability')};
+  for (const code of orderCodes) assert.ok(cafeRole.permissions.includes(code));
+  const changeOrder=status=>call('staff/cafe/orders/ca11a000-0000-4000-8000-000000000001/status',
+    {cookie:staff.cookie,method:'PATCH',body:{status,note:'Fixture decision'}});
+  for (const status of ['accepted','rejected']) assert.equal((await changeOrder(status)).status,204);
+  const path='admin/roles/'+cafe.id;
+  const patch=body=>call(path,{method:'PATCH',token,body});
+  const metadata={version:cafeRole.version,name:'Cafe fixture operator',description:'Metadata only'};
+  const renamed=await patch(metadata);
+  assert.equal(renamed.status,200);
+  assert.deepEqual(renamed.data.permissions,cafeRole.permissions);
+  let current=renamed.data;
+  const base=current.permissions.filter(code=>!orderCodes.includes(code));
+  for (const invalid of ['admin.cafe_menu.update','cafe.orders.unknown','cafe.pos_payments.record']) {
+    assert.equal((await patch({...metadata,version:current.version,permissions:[invalid]})).status,400);
+  }
+  // Force the DB-level validation failure after the metadata UPDATE.
+  await pool.query("UPDATE public.permissions SET is_active=false,deactivated_at=now() WHERE code='cafe.orders.reject'");
+  assert.equal((await patch({...metadata,name:'Should roll back',version:current.version,permissions:base})).status,409);
+  await pool.query("UPDATE public.permissions SET is_active=true,deactivated_at=NULL WHERE code='cafe.orders.reject'");
+  const unchanged=await call(path,{token});
+  assert.equal(unchanged.data.name,current.name);
+  assert.equal(unchanged.data.version,current.version);
+  assert.deepEqual(unchanged.data.permissions,current.permissions);
+  for (const [accept,reject] of [[true,true],[false,true],[false,false],[true,false],[true,true]]) {
+    const permissions=[...base,...orderCodes.filter((_,i)=>[accept,reject][i])];
+    const saved=await patch({...metadata,version:current.version,permissions});
+    assert.equal(saved.status,200);
+    current=saved.data;
+    assert.deepEqual(current.permissions,permissions.sort());
+    assert.equal((await changeOrder('accepted')).status,accept?204:403);
+    assert.equal((await changeOrder('rejected')).status,reject?204:403);
+  }
+  const edit={...metadata,version:current.version,permissions:base.filter(code=>code!=='cafe.menu.set_availability')};
   const concurrentEdits=await Promise.all([1,2].map(()=>call('admin/roles/'+cafe.id,{method:'PATCH',token,body:edit})));
   assert.deepEqual(concurrentEdits.map(result=>result.status).sort(),[200,409]);
+  for (const status of ['accepted','rejected']) assert.equal((await changeOrder(status)).status,403);
   assert.equal((await call(availabilityPath,{cookie:staff.cookie,method:'PATCH',body:{version:menu.data[0].version,isAvailable:true}})).status,403);
   await t.test('the backend environment enables HTTPS Staff routes through Vite', async startup => {
     await pool.query('CREATE ROLE neondb_owner NOLOGIN');
@@ -186,8 +250,23 @@ test('shared schema forward, least privilege, compatibility, locking and activat
 test('shared guarded unused rollback preserves the legacy baseline and prevents replay', { skip: !pgBin }, async t => {
   const pool=await fixture(t);
   const baseline=await snapshot(pool);
-  for(const step of ['portal','management','catalogue','catalogue-rollback','management-rollback','portal-rollback']){
+  await pool.query('CREATE ROLE neondb_owner NOLOGIN');
+  for(const step of ['portal','management','catalogue','cafeOrders','cafeOrdersRollback','catalogue-rollback','management-rollback','portal-rollback']){
+    if (step==='cafeOrders' || step==='catalogue-rollback') {
+      await pool.query('UPDATE public.fitpod_staff_activation SET expanded_authorization=true,staff_api=true,management_reads=true');
+      await verifyCoreOnly(t,pool);
+      await pool.query('UPDATE public.fitpod_staff_activation SET expanded_authorization=false,staff_api=false,management_reads=false');
+    }
+    if (step==='cafeOrders') {
+      await pool.query('UPDATE public.fitpod_staff_activation SET expanded_authorization=true');
+      await assert.rejects(run(pool,step),{code:'P0001'});
+      await pool.query('UPDATE public.fitpod_staff_activation SET expanded_authorization=false');
+    }
     const result=await run(pool,step);
+    if (step==='cafeOrdersRollback') {
+      assert.equal((await pool.query("SELECT FROM public.permissions WHERE code IN ('cafe.orders.accept','cafe.orders.reject')")).rowCount,0);
+      await assert.rejects(run(pool,'cafeOrders'),{code:'P0001'});
+    }
     t.diagnostic(step+' '+result.durationMs+' ms');
   }
   assert.deepEqual(await snapshot(pool),baseline);

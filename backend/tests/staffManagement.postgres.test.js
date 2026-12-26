@@ -45,7 +45,7 @@ test('isolated protected management, role changes, real Staff setup and last Adm
   const defaults = roles.filter(role => ['CAFE_OPERATOR','INVENTORY_OPERATOR'].includes(role.code));
   assert.equal(defaults.length,2);
   assert.deepEqual((await Promise.all(defaults.map(role => admin('roles/' + role.id))))
-    .map(response => response.data.permissions.length).sort((a,b)=>a-b),[9,15]);
+    .map(response => response.data.permissions.length).sort((a,b)=>a-b),[11,15]);
   const policy = (await admin('permissions')).data;
   assert.equal(policy.length,56);
   assert.ok(policy.some(item => item.classification === 'policy_pending' && !item.assignable));

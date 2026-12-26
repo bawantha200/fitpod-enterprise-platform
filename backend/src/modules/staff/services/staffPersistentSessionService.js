@@ -37,9 +37,11 @@ function createStaffPersistentSessionService(repository, signingKey, protocol) {
   }
 
   function response(session, raw, replacedTab) {
-    const iat = unit(session.now);
+    // A database clock just ahead of the issuer can cross a JWT second boundary.
+    const now = Math.floor(Date.now() / 1000);
+    const iat = Math.min(unit(session.now), now);
     const exp = Math.min(iat + MAX_TOKEN_LIFETIME, unit(session.idle_expires_at));
-    if (exp <= iat || exp <= Math.floor(Date.now() / 1000)) return invalid;
+    if (exp <= iat || exp <= now) return invalid;
     const user = { id: session.user_id, userType: 'STAFF', role: 'ADMIN' };
     const accessToken = jwt.sign({ userId: user.id, userType: user.userType, role: user.role,
       purpose: PURPOSE, sid: session.id, iat, exp }, signingKey, {

@@ -5,7 +5,7 @@ import { loadBanner, loadPods, loadBalance, loadBookings, loadDurations, loadInv
 function useResource(load, list = true) {
   const [attempt, setAttempt] = useState(0);
   const refresh = useCallback(() => setAttempt(n => n + 1), []);
-  useBookingResume(refresh, load === loadBookings);
+  useBookingResume(refresh, load === loadBookings || load === loadBalance);
   const [result, setResult] = useState({});
   useEffect(() => {
     let active = true;

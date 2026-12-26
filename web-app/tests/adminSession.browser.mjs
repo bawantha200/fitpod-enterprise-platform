@@ -404,7 +404,7 @@ browserQualification: try {
         label.textContent.includes(choice)).querySelector('input[type=checkbox]').click();
       form.requestSubmit();
     })()`);
-    const grants = ['cafe.categories.read','cafe.menu.read','cafe.menu.set_availability','inventory.stock.read'];
+    const grants = ['cafe.categories.read','cafe.menu.read','cafe.menu.set_availability','inventory.stock.read','cafe.orders.accept','cafe.orders.reject'];
     await navigate('/admin/roles');
     await waitForText('Sign In to Admin Portal');
     await submit(evaluate, staffFixture.emails.admin, staffFixture.password);
@@ -458,6 +458,13 @@ browserQualification: try {
     await waitForText('Edit role and grants');
     await clickText('Edit role and grants');
     await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] form"))'), 'Role edit form did not open');
+    await form({ description: 'Metadata only' });
+    await waitFor(() => evaluate('!document.querySelector("dialog[open] form") && document.querySelector("dialog")?.innerText.includes("Metadata only")'), 'Metadata update did not finish');
+    await clickText('Edit role and grants');
+    await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] form"))'), 'Role edit form did not reopen');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog form label')].filter(label =>
+      label.querySelector('input[type=checkbox]:checked')).map(label =>
+      ${JSON.stringify(grants)}.find(code => label.textContent.includes(code))).sort()`), [...grants].sort());
     await form({},grants.slice(0,3));
     await waitFor(() => evaluate('!document.querySelector("dialog[open] form") && [...document.querySelectorAll("dialog button")].some(button => button.textContent === "Edit role and grants")'), 'Role update did not finish');
     await staffPage('location.reload(); true');
@@ -859,6 +866,10 @@ browserQualification: try {
     assert.ok(!JSON.stringify(diagnostics).includes(password));
     console.log('Chrome + disposable PostgreSQL verification passed at ' + widths.join(', ') + 'px for login, Booking and session warning.');
   } else {
+  if (staffFixture && process.argv.includes('--staff-only')) {
+    await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+    await checkStaff();
+  } else {
   await navigate('/admin/users/nested');
   await waitForText('Sign In to Admin Portal');
   assert.equal(await evaluate('location.pathname'), '/admin/login');
@@ -985,6 +996,11 @@ browserQualification: try {
 
   await checkCustomerBookings({ send, evaluate, waitFor, waitForText, navigate, calls });
 
+  await checkStaff();
+  await checkUnifiedAdmin();
+  }
+
+  async function checkStaff() {
   const staffNav = () => evaluate(`Array.from(document.querySelectorAll('nav[aria-label="Staff navigation"] a'), link => link.getAttribute('href'))`);
   async function staffLogin(path, name) {
     await navigate(path);
@@ -1014,6 +1030,7 @@ browserQualification: try {
     await waitForText('Staff access denied');
     await clickText('Logout');
     await waitForText('Staff Portal sign-in');
+    await waitFor(() => evaluate('Boolean(document.getElementById("staff-password"))'), 'Staff sign-out did not finish');
 
     verificationStage = 'checking Staff combined grants and menu availability';
     await staffLogin('/cafe-portal/staff/walk-in?source=legacy#menu', 'combined');
@@ -1070,6 +1087,7 @@ browserQualification: try {
     await clickText('Logout');
     await waitForText('Staff Portal sign-in');
     await waitFor(() => peer('document.body?.innerText.includes("Staff Portal sign-in")'), 'Staff logout did not propagate');
+    await waitFor(() => evaluate('Boolean(document.getElementById("staff-password"))'), 'Staff sign-out did not finish');
     await send('Target.closeTarget', { targetId });
     await staffLogin('/staff/dashboard', 'empty');
     await waitForText('No operational access');
@@ -1083,6 +1101,9 @@ browserQualification: try {
     assert.equal(await evaluate('document.querySelector("main section img + span").textContent'), '.FitPod');
     assert.equal(await evaluate('Boolean(document.querySelector("#staff-preview-scenario"))'), false);
   }
+  }
+
+  async function checkUnifiedAdmin() {
   verificationStage = 'checking unified Admin routes and sidebar';
   await navigate('/admin/orders');
   await waitForText('Sign In to Admin Portal');
@@ -1346,6 +1367,7 @@ browserQualification: try {
   await waitForText('Sign In to Admin Portal');
   assert.equal(calls.filter(call => call.path === '/api/admin/auth/logout').length, logoutsBeforeRail + 1);
   console.log('Mocked Chrome verification passed for Admin workspaces, Booking, Customer, Café and Inventory routes at ' + widths.join(', ') + 'px.');
+  }
   }
 } catch (error) {
   verificationError = error;

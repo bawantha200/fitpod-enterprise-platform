@@ -53,7 +53,8 @@ async function attachLines(rows, queryable = pool) {
   const ids = rows.map((row) => row.id);
   const [items, history] = await Promise.all([
     queryable.query(
-      `SELECT oi.order_id, oi.item_id, oi.category_id, COALESCE(oi.item_name, i.name) AS name,
+      `SELECT oi.order_id, oi.item_id, oi.category_id,
+              COALESCE(oi.item_name, i.name, 'Unavailable item') AS name,
               oi.quantity, oi.unit_price
          FROM public.order_items oi
          LEFT JOIN public.cafe_items i ON i.id = oi.item_id
@@ -101,9 +102,9 @@ async function createOrder({ customerId = null, staffId = null, guestName = null
       `SELECT i.id, i.category_id, i.name, i.selling_price, i.is_available, i.deleted_at,
               c.is_active AS category_is_active
          FROM public.cafe_items i
-         LEFT JOIN public.cafe_categories c ON c.id = i.category_id
+         JOIN public.cafe_categories c ON c.id = i.category_id
         WHERE i.id = ANY($1::uuid[])
-        FOR SHARE OF i`, [itemIds]);
+        FOR SHARE OF i, c`, [itemIds]);
     const menuById = new Map(menuResult.rows.map((item) => [item.id, item]));
     if (menuById.size !== itemIds.length) return { unavailable: true };
     for (const id of itemIds) {
@@ -131,6 +132,9 @@ async function createOrder({ customerId = null, staffId = null, guestName = null
       return sum + units * BigInt(line.quantity);
     }, 0n);
     const whole = totalUnits / scaleFactor;
+    if (whole >= 100000000n) {
+      throw Object.assign(new Error('Order total exceeds the supported amount.'), { statusCode: 400 });
+    }
     const fraction = scale ? String(totalUnits % scaleFactor).padStart(scale, '0').replace(/0+$/, '') : '';
     const totalAmount = fraction ? `${whole}.${fraction}` : String(whole);
     const orderId = randomUUID();

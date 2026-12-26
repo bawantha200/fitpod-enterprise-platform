@@ -25,9 +25,10 @@ test('Café order RBAC migration registers and assigns only the missing accept/r
   assert.match(sql, /staff_api OR expanded_authorization OR management_reads OR expanded_writers/);
 });
 
-test('Shared Staff activation refuses to mount until the new Café RBAC migration is applied', () => {
-  const config = fs.readFileSync(path.join(__dirname, '../src/config/sharedStaffPortal.js'), 'utf8');
-  assert.match(config, /staff_cafe_order_rbac/);
-  assert.match(config, /manifest\.cafeOrders\.sha256/);
-  assert.match(config, /state\.applied !== 4/);
+test('all Staff migration and rollback bytes match the reviewed manifest', () => {
+  for (const entry of Object.values(manifest)) {
+    const bytes = fs.readFileSync(path.join(root,entry.path));
+    assert.equal(digest(bytes),entry.sha256,entry.path);
+    assert.equal(bytes.includes(13),false,entry.path);
+  }
 });

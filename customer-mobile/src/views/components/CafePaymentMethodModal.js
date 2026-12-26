@@ -1,29 +1,23 @@
 /**
  * PaymentMethodModal.js  (View component)
- * A sheet that slides up with the three ways to pay: FitPod Wallet,
- * or PayHere card. The wallet is switched off
- * when its balance is too low for the order.
+ * A sheet for choosing the payment method to attach as order context.
+ * Payment processing is handled separately by the Payment module.
  */
 import React from 'react';
 import { Modal, TouchableOpacity, View } from 'react-native';
 import { X } from 'lucide-react-native';
 import Text from './AppText';
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../models/cafeOrder';
-import { COLORS, formatPrice } from '../../constants/cafeTheme';
+import { COLORS } from '../../constants/cafeTheme';
 
-const PaymentMethodModal = ({ visible, selected, walletBalance, walletIsEnough, onSelect, onClose }) => {
+const PaymentMethodModal = ({ visible, selected, onSelect, onClose }) => {
   const options = [
     {
       method: PAYMENT_METHODS.WALLET,
-      disabled: !walletIsEnough,
-      detail:
-        walletBalance === null
-          ? 'Checking your balance...'
-          : walletIsEnough
-            ? `Balance ${formatPrice(walletBalance)}`
-            : `Balance ${formatPrice(walletBalance)} is too low for this order`,
+      disabled: false,
+      detail: 'Saved as context only. Payment is handled separately.',
     },
-    { method: PAYMENT_METHODS.ONLINE, disabled: false, detail: 'Pay now by card with PayHere' },
+    { method: PAYMENT_METHODS.ONLINE, disabled: false, detail: 'Saved as context only. Payment is handled separately.' },
   ];
 
   return (
