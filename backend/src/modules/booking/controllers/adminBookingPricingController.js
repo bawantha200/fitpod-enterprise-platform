@@ -16,25 +16,25 @@ const handlePricingError = (error, res) => {
 
 const createAdminBookingPricingController = (service = createAdminBookingPricingService()) => ({
   list: async (req, res) => {
-    try { return successResponse(res, 'Booking pricing rules retrieved.', await service.listPricingRules()); }
+    try { return successResponse(res, 'Booking pricing rules retrieved.', await service.listPricingRules(req.query?.podId || null)); }
     catch (error) { return handlePricingError(error, res); }
   },
   get: async (req, res) => {
-    try { return successResponse(res, 'Booking pricing rule retrieved.', await service.getPricingRule(req.params.id)); }
+    try { return successResponse(res, 'Booking pricing rule retrieved.', await service.getPricingRule(req.params.id, req.query?.podId || null)); }
     catch (error) { return handlePricingError(error, res); }
   },
   create: async (req, res) => {
-    try { return successResponse(res, 'Booking pricing rule created.', await service.createPricingRule(req.body), 201); }
+    try { return successResponse(res, 'Booking pricing rule created.', await service.createPricingRule(req.body, req.query?.podId || null), 201); }
     catch (error) { return handlePricingError(error, res); }
   },
   update: async (req, res) => {
-    try { return successResponse(res, 'Booking pricing rule updated.', await service.updatePricingRule(req.params.id, req.body)); }
+    try { return successResponse(res, 'Booking pricing rule updated.', await service.updatePricingRule(req.params.id, req.body, req.query?.podId || null)); }
     catch (error) { return handlePricingError(error, res); }
   },
   activation: async (req, res) => {
     try {
       const rule = await service.setPricingRuleActivation(
-        req.params.id, req.body.is_active, req.body.expected_updated_at,
+        req.params.id, req.body.is_active, req.body.expected_updated_at, req.query?.podId || null,
       );
       return successResponse(res, 'Booking pricing rule activation updated.', rule);
     } catch (error) { return handlePricingError(error, res); }

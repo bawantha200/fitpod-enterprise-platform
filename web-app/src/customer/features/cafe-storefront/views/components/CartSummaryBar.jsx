@@ -11,10 +11,10 @@ export default function CartSummaryBar({ itemCount, total, onView }) {
   const itemsText = `${itemCount} ${itemCount === 1 ? 'item' : 'items'}`;
 
   return (
-    <div className="sticky bottom-4 z-20 mt-8">
-      <div className="rounded-2xl border border-[#303030] bg-[#171717] p-4 shadow-xl shadow-black/60 sm:flex sm:items-center sm:justify-between sm:gap-6">
+    <div className="sticky bottom-3 z-20 mt-8 px-1 sm:bottom-5">
+      <div className="rounded-xl border border-[#b6ff00]/35 bg-[#111311]/95 p-3 shadow-[0_18px_45px_rgba(0,0,0,0.65)] backdrop-blur sm:flex sm:items-center sm:justify-between sm:gap-6 sm:p-4">
         <div className="flex items-center justify-between sm:block">
-          <p className="text-sm">{itemsText} in your cart</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-white/60">{itemsText} in your cart</p>
           <p className="text-xl font-extrabold text-[#b6ff00] sm:mt-1">{formatCurrency(total)}</p>
         </div>
         <button

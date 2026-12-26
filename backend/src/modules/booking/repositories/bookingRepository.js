@@ -1102,9 +1102,10 @@ const getScheduleException = async (date, executor = pool) => {
 };
 
 // Get all active pricing rules
-const getActivePricingRules = async (executor = pool) => {
-  const result = await executor.query(
-    `SELECT
+const getActivePricingRules = async (executor = pool, podId = null, scoped = false) => {
+  try {
+    const result = await executor.query(
+      `SELECT
        id,
        rule_name,
        start_time,
@@ -1112,14 +1113,24 @@ const getActivePricingRules = async (executor = pool) => {
        price_per_hour,
        is_default,
        applicable_days
-     FROM booking_pricing_rules
-     WHERE is_active = TRUE
-     ORDER BY
-       is_default ASC,
-       created_at DESC`
-  );
-
-  return result.rows;
+     FROM booking_pricing_rules r
+     WHERE r.is_active = TRUE
+       AND ($1::uuid IS NULL OR r.pod_id = $1::uuid OR (NOT $2::boolean AND r.pod_id IS NULL AND NOT EXISTS (
+         SELECT 1 FROM booking_pricing_rules scoped WHERE scoped.pod_id = $1::uuid AND scoped.is_active = TRUE
+       )))
+       ORDER BY
+       r.is_default ASC,
+       r.created_at DESC`, [podId,scoped]
+    );
+    return result.rows;
+  } catch (error) {
+    // Isolated pre-migration fixtures retain the global pricing contract.
+    if (scoped || error?.code !== '42703') throw error;
+    const result = await executor.query(`SELECT id,rule_name,start_time,end_time,price_per_hour,
+      is_default,applicable_days FROM booking_pricing_rules WHERE is_active = TRUE
+      ORDER BY is_default ASC, created_at DESC`);
+    return result.rows;
+  }
 };
 
 const getPodForAvailability = async (podId, executor = pool) => {
@@ -1166,12 +1177,12 @@ const getAvailabilityBookings = async ({
 // Load one consistent configuration and booking snapshot for an availability
 // response. Versioned reads need FOR SHARE, which PostgreSQL excludes in READ ONLY.
 const getAvailabilityData = async ({ podId, date, weekday, executor = pool }) => {
-  const resolved = await schedule(executor,date);
+  const selectedPod = await getPodForAvailability(podId,executor);
+  const resolved = await schedule(executor,date,false,podId);
   if (resolved) {
-    const pod = await getPodForAvailability(podId,executor);
-    const pricingRules = await getActivePricingRules(executor);
+    const pricingRules = await getActivePricingRules(executor,podId,resolved.decision.scoped === true);
     const bookings = await getAvailabilityBookings({podId,date,timezone:'Asia/Colombo',issued:true},executor);
-    return {...resolved,pod,pricingRules,bookings};
+    return {...resolved,pod:selectedPod,pricingRules,bookings};
   }
   const settings = await getBookingSettings(executor);
   if (!settings) return { settings: null };
@@ -1182,7 +1193,7 @@ const getAvailabilityData = async ({ podId, date, weekday, executor = pool }) =>
     getOperatingHours(weekday, executor),
     getCleaningWindows(weekday, executor),
     getScheduleException(date, executor),
-    getActivePricingRules(executor),
+    getActivePricingRules(executor,podId),
   ]);
   const bookings = await getAvailabilityBookings(
     { podId, date, timezone: settings.timezone },
@@ -1192,11 +1203,11 @@ const getAvailabilityData = async ({ podId, date, weekday, executor = pool }) =>
   return { settings, pod, durations, operatingHours, cleaningWindows, scheduleException, pricingRules, bookings };
 };
 
-const getDatedDurations = async (date, executorPool=pool, includeOptions=false) => {
+const getDatedDurations = async (date, executorPool=pool, includeOptions=false, podId) => {
   const client = await executorPool.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
-    const resolved = await schedule(client,date,includeOptions);
+    const resolved = await schedule(client,date,includeOptions,podId);
     const durations = resolved ? resolved.durations : await getBookingDurations(client);
     const result = includeOptions ? resolved || { durations, settings: await getBookingSettings(client) } : durations;
     await client.query('COMMIT');

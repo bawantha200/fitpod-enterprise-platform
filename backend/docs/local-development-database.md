@@ -24,21 +24,26 @@ $file
 
 ## Normal startup
 
-Use separate PowerShell terminals at the repository root. The USB backend script loads the existing approved bundle for this process, pauses jobs, selects sandbox payments and overrides the qualification flag in the ignored environment. A bare backend `npm run dev` still follows that file. The localhost certificate must cover localhost and 127.0.0.1 and match its key in %LOCALAPPDATA%\FitPod\local-https. The web proxy uses the same CA. Network changes can still interrupt Neon and provider connectivity.
+Register the approved bundle once; the path is stored only in the user-local `%LOCALAPPDATA%\FitPod\development\startup.json` profile. The file contains no credentials and the launcher never scans for or selects the newest bundle. From the repository root:
+
+```powershell
+.\backend\scripts\register-usb-development.ps1 -BundlePath 'C:\approved\runtime.clixml'
+```
+
+After that, use `npm run dev` from `backend`, `npm run dev` from `web-app`, and `npm start` from `customer-mobile`. The USB backend launcher loads the explicitly registered DPAPI bundle for its process, pauses jobs, selects sandbox payments, disables temporary qualification mode, binds Customer HTTPS to `127.0.0.1:5105`, and binds privileged HTTPS to `127.0.0.1:5106`. It calls nodemon directly and never calls npm recursively. The localhost certificate must cover localhost and 127.0.0.1 and match its key in `%LOCALAPPDATA%\FitPod\local-https`. The web proxy and mobile wrapper read the same selected USB profile without exposing credentials. Network changes can still interrupt Neon and provider connectivity.
 
 ### Backend and web
 
 ```powershell
-& .\backend\scripts\start-usb-development.ps1
+Set-Location .\backend
+npm run dev
 ```
 
 Wait for backend startup. In the web terminal run:
 
 ```powershell
 Set-Location .\web-app
-$env:FITPOD_LOCAL_ADMIN = 'true'
-$env:FITPOD_LOCAL_API_TLS_PORT = '5106'
-npm.cmd run dev
+npm run dev
 ```
 
 Use https://localhost:5173 for Customer Web, Admin and Staff. The verified web proxy targets 127.0.0.1:5106. The USB listener on 127.0.0.1:5105 allows Customer operations only. Keep its route list and isolated tests current when adding Customer APIs.
@@ -76,9 +81,7 @@ Start Metro from a separate terminal. Expo can advertise a numeric IP for localh
 
 ```powershell
 Set-Location .\customer-mobile
-$env:EXPO_PUBLIC_API_URL = 'https://127.0.0.1:5105/api'
-$env:EXPO_PACKAGER_PROXY_URL = 'http://localhost:8098'
-npm.cmd start
+npm start
 ```
 
 Open the debug client using http://localhost:8098 for Metro. Customer API requests use verified HTTPS on 127.0.0.1. After approval, check Customer sign-in, web Admin and Staff access, and Inventory before and after a network switch. Confirm both API ports stay on loopback:

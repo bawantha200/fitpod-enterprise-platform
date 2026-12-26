@@ -16,7 +16,8 @@ let vite;
 let WebsiteContentProvider;
 let apiFactory;
 let pages;
-let cafeRedirectPage;
+let cafePage;
+let cafePresentation;
 
 before(async () => {
   vite = await createServer({
@@ -27,10 +28,11 @@ before(async () => {
   });
   ({ WebsiteContentProvider } = await vite.ssrLoadModule('/src/customer/features/website/viewmodels/WebsiteContentProvider.jsx'));
   ({ createWebsiteContentApi: apiFactory } = await vite.ssrLoadModule('/src/customer/features/website/services/websiteContentApi.js'));
-  pages = await Promise.all([
+  pages = Object.fromEntries(await Promise.all([
     'HomePage', 'AboutUsPage', 'OurPodPage', 'ServicesPage', 'FAQPage', 'ContactUsPage',
-  ].map(async (name) => (await vite.ssrLoadModule(`/src/customer/features/website/views/pages/${name}.jsx`)).default));
-  cafeRedirectPage = (await vite.ssrLoadModule('/src/customer/features/cafe-storefront/views/pages/CafePage.jsx')).default;
+  ].map(async (name) => [name, (await vite.ssrLoadModule(`/src/customer/features/website/views/pages/${name}.jsx`)).default])));
+  cafePage = (await vite.ssrLoadModule('/src/customer/features/cafe-storefront/views/pages/CafePage.jsx')).default;
+  cafePresentation = (await vite.ssrLoadModule('/src/customer/features/cafe-storefront/views/components/CafePresentation.jsx')).default;
 });
 
 after(async () => {
@@ -105,49 +107,96 @@ test('partial publication overrides only published targets and leaves the other 
   assert.deepEqual(Object.keys(contents).sort(), ['faq', 'home']);
   assert.equal(contents.home.sections.hero.eyebrow, 'PUBLISHED_HOME_ONLY');
   assert.equal(contents.faq.sections.hero.eyebrow, 'PUBLISHED_FAQ_ONLY');
-  assert.match(renderPage(pages[0], contents), /PUBLISHED_HOME_ONLY/);
-  assert.match(renderPage(pages[1], contents), /ABOUT FITPOD/);
-  assert.match(renderPage(pages[5], contents), /PUBLISHED_FAQ_ONLY/);
+  assert.match(renderPage(pages.HomePage, contents), /PUBLISHED_HOME_ONLY/);
+  assert.match(renderPage(pages.AboutUsPage, contents), /ABOUT FITPOD/);
+  assert.match(renderPage(pages.FAQPage, contents), /PUBLISHED_FAQ_ONLY/);
+  const contact = renderPage(pages.ContactUsPage, contents);
+  assert.match(contact, /A question about your booking/);
+  assert.doesNotMatch(contact, /PUBLISHED_FAQ_ONLY/);
 });
 
 test('each customer page and shared component renders its own published target', () => {
   const contents = Object.fromEntries(contentTargetDefinitions.map(({ id }) => [id, createInitialContentForTarget(id)]));
   const targetFields = [
-    ['home', 'hero.eyebrow', 'CMS_HOME'],
-    ['about', 'hero.eyebrow', 'CMS_ABOUT'],
-    ['our-pod', 'hero.eyebrow', 'CMS_POD'],
-    ['services', 'hero.eyebrow', 'CMS_SERVICES'],
-    ['faq', 'hero.eyebrow', 'CMS_FAQ'],
-    ['contact', 'hero.eyebrow', 'CMS_CONTACT'],
-    ['shared-header', 'bookingCta.label', 'CMS_HEADER'],
-    ['shared-footer', 'brand.description', 'CMS_FOOTER'],
+    ['home', 'hero.eyebrow', 'CMS_HOME', pages.HomePage],
+    ['about', 'hero.eyebrow', 'CMS_ABOUT', pages.AboutUsPage],
+    ['our-pod', 'hero.eyebrow', 'CMS_POD', pages.OurPodPage],
+    ['services', 'hero.eyebrow', 'CMS_SERVICES', pages.ServicesPage],
+    ['faq', 'hero.eyebrow', 'CMS_FAQ', pages.FAQPage],
+    ['contact', 'hero.eyebrow', 'CMS_CONTACT', pages.ContactUsPage],
+    ['shared-header', 'bookingCta.label', 'CMS_HEADER', pages.HomePage],
+    ['shared-footer', 'brand.description', 'CMS_FOOTER', pages.HomePage],
   ];
   targetFields.forEach(([key, path, value]) => {
     const [section, field] = path.split('.');
     contents[key].sections[section][field] = value;
   });
 
-  targetFields.slice(0, 6).forEach(([, , marker], index) => {
-    assert.match(renderPage(pages[index], contents), new RegExp(marker));
+  targetFields.forEach(([, , marker, Page]) => {
+    assert.match(renderPage(Page, contents), new RegExp(marker));
   });
-  assert.match(renderPage(pages[0], contents), /CMS_HEADER/);
-  assert.match(renderPage(pages[0], contents), /CMS_FOOTER/);
 });
 
 test('legacy /cafe page stays a redirect to the separate Café storefront', () => {
-  const redirect = cafeRedirectPage();
-  assert.equal(redirect.props.to, '/cafe-order');
-  assert.equal(redirect.props.replace, true);
+  const cafe = createInitialContentForTarget('cafe');
+  cafe.sections.hero.eyebrow = 'CMS_CAFE_PUBLIC';
+  const markup = renderPage(cafePage, { cafe });
+  assert.match(markup, /CMS_CAFE_PUBLIC/);
+  assert.match(markup, /Order now/);
+  assert.doesNotMatch(markup, /Cart,|Review order|Confirm order/);
+});
+
+test('shared Café presentation renders all 23 CMS values without guest ordering controls', () => {
+  const cafe = createInitialContentForTarget('cafe');
+  const values = [
+    ['hero', 'eyebrow'], ['hero', 'headingLine1'], ['hero', 'headingLine2'], ['hero', 'description'],
+    ['hero', 'imageAlt'], ['hero', 'overlayEyebrow'], ['hero', 'overlayHeading'],
+    ['menuIntroduction', 'eyebrow'], ['menuIntroduction', 'heading'], ['menuIntroduction', 'description'],
+    ['cafeExperience', 'imageAlt'], ['cafeExperience', 'eyebrow'], ['cafeExperience', 'headingLine1'],
+    ['cafeExperience', 'headingLine2'], ['cafeExperience', 'paragraphOne'], ['cafeExperience', 'paragraphTwo'],
+    ['cafeExperience', 'ctaLabel'], ['closingCta', 'eyebrow'], ['closingCta', 'headingLine1'],
+    ['closingCta', 'headingLine2'], ['closingCta', 'buttonLabel'],
+  ];
+  values.forEach(([section, field], index) => { cafe.sections[section][field] = `CMS_CAFE_${index}`; });
+  cafe.sections.hero.image = 'https://cdn.example.invalid/cafe-hero.jpg';
+  cafe.sections.cafeExperience.image = 'https://cdn.example.invalid/cafe-experience.jpg';
+  const markup = renderPage(cafePage, { cafe });
+  values.forEach(([, ], index) => assert.match(markup, new RegExp(`CMS_CAFE_${index}`)));
+  assert.match(markup, /cdn\.example\.invalid\/cafe-hero\.jpg/);
+  assert.match(markup, /cdn\.example\.invalid\/cafe-experience\.jpg/);
+  assert.doesNotMatch(markup, /Increase quantity|Cart \(|Review order|Confirm order/);
+});
+
+test('authenticated Cafe presentation is catalogue-first and does not render public marketing sections', () => {
+  const cafe = createInitialContentForTarget('cafe');
+  cafe.sections.hero.eyebrow = 'PUBLIC_HERO_SHOULD_NOT_RENDER';
+  cafe.sections.cafeExperience.eyebrow = 'PUBLIC_EXPERIENCE_SHOULD_NOT_RENDER';
+  cafe.sections.closingCta.eyebrow = 'PUBLIC_CTA_SHOULD_NOT_RENDER';
+  const markup = renderToStaticMarkup(
+    React.createElement(
+      MemoryRouter,
+      null,
+      React.createElement(
+        WebsiteContentProvider,
+        { initialContents: { cafe } },
+        React.createElement(cafePresentation, { authenticated: true })
+      )
+    )
+  );
+  assert.match(markup, /Good fuel, ready when you are/);
+  assert.match(markup, /Search coffee, bowls and more/);
+  assert.doesNotMatch(markup, /PUBLIC_HERO_SHOULD_NOT_RENDER|PUBLIC_EXPERIENCE_SHOULD_NOT_RENDER|PUBLIC_CTA_SHOULD_NOT_RENDER/);
+  assert.doesNotMatch(markup, /Explore menu|Order now/);
 });
 
 test('missing, malformed, invalid, and unavailable public responses resolve to safe fallbacks', async () => {
   const emptyApi = apiFactory({ get: async () => publishedResponse({}) });
   const emptyContents = await emptyApi.getPublishedContents();
   assert.deepEqual(emptyContents, {});
-  const contactFallback = renderPage(pages[5], emptyContents);
+  const contactFallback = renderPage(pages.ContactUsPage, emptyContents);
   assert.ok(contactFallback.includes('LET’S CONNECT'));
   assert.ok(contactFallback.includes('WE’RE HERE'));
-  const aboutFallback = renderPage(pages[1], emptyContents);
+  const aboutFallback = renderPage(pages.AboutUsPage, emptyContents);
   assert.ok(aboutFallback.includes('Book your preferred session, arrive at your scheduled time, and enjoy your own private workout environment. With smart access and a dedicated space, you can focus on what matters most — your fitness journey.'));
 
   const invalidApi = apiFactory({ get: async () => ({ data: { success: true, data: 'invalid' } }) });
@@ -163,28 +212,29 @@ test('missing, malformed, invalid, and unavailable public responses resolve to s
 });
 
 test('customer pages retain existing default copy and fixed routes when no content is supplied', () => {
-  const fallbackMarkers = [
-    /PRIVATE SMART GYM \/ SRI LANKA/,
-    /ABOUT FITPOD/,
-    /THE FITPOD EXPERIENCE/,
-    /FITNESS, WITHOUT THE FRICTION/,
-    /A LITTLE MORE CLARITY/,
-    /A question about your booking/,
-  ];
-  pages.forEach((Page, index) => {
+  const fallbackMarkers = {
+    HomePage: /PRIVATE SMART GYM \/ SRI LANKA/,
+    AboutUsPage: /ABOUT FITPOD/,
+    OurPodPage: /THE FITPOD EXPERIENCE/,
+    ServicesPage: /FITNESS, WITHOUT THE FRICTION/,
+    FAQPage: /A LITTLE MORE CLARITY/,
+    ContactUsPage: /A question about your booking/,
+  };
+  Object.entries(fallbackMarkers).forEach(([name, marker]) => {
+    const Page = pages[name];
     const html = renderPage(Page, {});
-    assert.match(html, fallbackMarkers[index]);
+    assert.match(html, marker);
     assert.match(html, /href="\/our-pod"/);
     assert.doesNotMatch(html, /admin\/website-contents|draft_content/);
   });
-  const home = renderPage(pages[0], {});
+  const home = renderPage(pages.HomePage, {});
   assert.match(home, /YOUR SPACE\./);
   assert.match(home, /href="\/login"/);
   assert.doesNotMatch(home, /href="\/customer\/login"/);
-  const faq = renderPage(pages[4], {});
+  const faq = renderPage(pages.FAQPage, {});
   assert.match(faq, /All questions/);
   assert.match(faq, /How does private pod booking work\?/);
-  const contact = renderPage(pages[5], {});
+  const contact = renderPage(pages.ContactUsPage, {});
   assert.match(contact, /<form/);
   assert.match(contact, /Send Message/);
 });

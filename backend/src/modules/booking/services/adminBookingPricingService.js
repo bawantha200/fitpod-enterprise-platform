@@ -100,8 +100,8 @@ const createAdminBookingPricingService = ({
     catch (error) { throw mapRepositoryError(error, operationMessage); }
   };
 
-  const getValidatedRules = async (transactionRepository) => {
-    const rules = await transactionRepository.getPricingRulesForUpdate();
+  const getValidatedRules = async (transactionRepository, podId = null) => {
+    const rules = await transactionRepository.getPricingRulesForUpdate(podId);
     assertDefaultRuleInvariant(rules);
     return rules;
   };
@@ -114,35 +114,36 @@ const createAdminBookingPricingService = ({
   };
 
   return {
-    async listPricingRules() {
+    async listPricingRules(podId = null) {
       try {
-        const rules = await pricingRepository.listPricingRules();
+        const rules = await pricingRepository.listPricingRules(podId);
         assertDefaultRuleInvariant(rules);
         return rules;
       } catch (error) { throw mapRepositoryError(error, 'Unable to retrieve pricing rules.'); }
     },
 
-    async getPricingRule(id) {
+    async getPricingRule(id, podId = null) {
       try {
-        const rule = await pricingRepository.getPricingRuleById(id);
+        const rule = await pricingRepository.getPricingRuleById(id, podId);
         if (!rule) throw createPricingError(404, 'PRICING_RULE_NOT_FOUND', 'Pricing rule not found.');
-        assertDefaultRuleInvariant(await pricingRepository.listPricingRules());
+        assertDefaultRuleInvariant(await pricingRepository.listPricingRules(podId));
         return rule;
       } catch (error) { throw mapRepositoryError(error, 'Unable to retrieve the pricing rule.'); }
     },
 
-    async createPricingRule(input) {
+    async createPricingRule(input, podId = null) {
       const fields = {
         rule_name: input.rule_name,
         start_time: input.start_time,
         end_time: input.end_time,
         price_per_hour: input.price_per_hour,
         applicable_days: [...input.applicable_days],
+        pod_id: podId,
       };
       validateRuleFields(fields);
       fields.rule_name = fields.rule_name.trim();
       return runMutation('Unable to create the pricing rule.', async (transactionRepository) => {
-        const rules = await getValidatedRules(transactionRepository);
+        const rules = await getValidatedRules(transactionRepository, podId);
         assertNoActiveOverlap({ ...fields, is_default: false, is_active: true }, rules, null);
         const created = await transactionRepository.createPricingRule(fields);
         if (!created) throw createPricingError(500, 'BOOKING_PRICING_ERROR', 'Unable to create the pricing rule.');
@@ -150,7 +151,7 @@ const createAdminBookingPricingService = ({
       });
     },
 
-    async updatePricingRule(id, input) {
+    async updatePricingRule(id, input, podId = null) {
       const updateFields = Object.fromEntries(Object.entries(input).filter(([field]) => editableFields.includes(field)));
       if (!Object.keys(updateFields).length) {
         throw createPricingError(400, 'VALIDATION_FAILED', 'At least one permitted pricing field is required.');
@@ -165,7 +166,7 @@ const createAdminBookingPricingService = ({
       }
 
       return runMutation('Unable to update the pricing rule.', async (transactionRepository) => {
-        const rules = await getValidatedRules(transactionRepository);
+        const rules = await getValidatedRules(transactionRepository, podId);
         const current = rules.find((rule) => String(rule.id) === String(id));
         if (!current) throw createPricingError(404, 'PRICING_RULE_NOT_FOUND', 'Pricing rule not found.');
         requireExpectedVersion(current, input.expected_updated_at);
@@ -181,23 +182,23 @@ const createAdminBookingPricingService = ({
           throw createPricingError(400, 'VALIDATION_FAILED', 'The default rule name and hourly price must remain valid.');
         }
 
-        const updated = await transactionRepository.updatePricingRule(id, updateFields, input.expected_updated_at);
+        const updated = await transactionRepository.updatePricingRule(id, updateFields, input.expected_updated_at, podId);
         if (!updated) throw createPricingError(409, 'STALE_PRICING_RULE', 'The pricing rule changed since it was loaded. Refresh and try again.');
         return updated;
       });
     },
 
-    async setPricingRuleActivation(id, isActive, expectedUpdatedAt) {
+    async setPricingRuleActivation(id, isActive, expectedUpdatedAt, podId = null) {
       if (typeof isActive !== 'boolean') throw createPricingError(400, 'VALIDATION_FAILED', 'is_active must be a boolean.');
       return runMutation('Unable to change pricing rule activation.', async (transactionRepository) => {
-        const rules = await getValidatedRules(transactionRepository);
+        const rules = await getValidatedRules(transactionRepository, podId);
         const current = rules.find((rule) => String(rule.id) === String(id));
         if (!current) throw createPricingError(404, 'PRICING_RULE_NOT_FOUND', 'Pricing rule not found.');
         requireExpectedVersion(current, expectedUpdatedAt);
         if (current.is_default) throw createPricingError(409, 'PROTECTED_PRICING_RULE', 'The default pricing rule must remain active.');
         if (current.is_active === isActive) return current;
         if (isActive) assertNoActiveOverlap({ ...current, is_active: true }, rules, current.id);
-        const updated = await transactionRepository.setPricingRuleActive(id, isActive, expectedUpdatedAt);
+        const updated = await transactionRepository.setPricingRuleActive(id, isActive, expectedUpdatedAt, podId);
         if (!updated) throw createPricingError(409, 'STALE_PRICING_RULE', 'The pricing rule changed since it was loaded. Refresh and try again.');
         return updated;
       });

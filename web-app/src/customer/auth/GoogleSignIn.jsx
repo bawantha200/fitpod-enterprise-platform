@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import auth from '../../shared/services/auth/authService';
 import { loadGoogleIdentity, renderGoogleAttempt } from './googleIdentityClient';
+import { requestedCustomerReturnPath } from './returnPath';
 
 const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 const messages = {
@@ -44,7 +45,7 @@ export default function GoogleSignIn({ disabled, onBusyChange }) {
               const session = await auth.completeGoogleWeb(credential, nonceProof, request.signal);
               if (!current()) return;
               auth.saveSession(session.token, session.user);
-              navigate('/customer/home', { replace: true });
+              navigate(requestedCustomerReturnPath(window.location.search), { replace: true });
             } catch (error) {
               if (current()) fail(messages[error.code] || 'Google sign-in could not be completed. Try again.');
             }

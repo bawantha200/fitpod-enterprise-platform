@@ -11,7 +11,7 @@ import { calculateCartTotal, countCartItems } from '../models/cafeCart';
 import { cafeCartStore } from '../store/cafeCartStore';
 
 export default function useCafeCart() {
-  const lines = useSyncExternalStore(cafeCartStore.subscribe, cafeCartStore.getSnapshot);
+  const lines = useSyncExternalStore(cafeCartStore.subscribe, cafeCartStore.getSnapshot, cafeCartStore.getSnapshot);
 
   return useMemo(
     () => ({

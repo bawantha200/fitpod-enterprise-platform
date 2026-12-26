@@ -62,7 +62,7 @@
 .fitpod-chat-icon-button { display: grid; width: 34px; height: 34px; place-items: center; border: 0; border-radius: 10px; background: transparent; color: #c5c9c2; cursor: pointer }
 .fitpod-chat-icon-button:hover { background: rgba(255,255,255,.08); color: var(--chat-lime) }
 .fitpod-chat-preview-banner { padding: 8px 16px; border-bottom: 1px solid rgba(182,255,0,.09); background: rgba(182,255,0,.045); color: #c5d4a8; font-size: 10px; line-height: 1.4 }
-.fitpod-chat-transcript { flex: 1; min-height: 0; overflow: auto; padding: 17px 15px 15px; scrollbar-color: #444a40 transparent; scrollbar-width: thin }
+.fitpod-chat-transcript { flex: 1; min-height: 0; overflow: auto; padding: 17px 15px 15px }
 .fitpod-chat-day-label { margin: 0 0 15px; color: #777c75; font-size: 9px; font-weight: 800; letter-spacing: .15em; text-align: center }
 .fitpod-chat-message { display: flex; align-items: flex-start; gap: 8px; margin: 11px 0 }
 .fitpod-chat-message.is-customer { justify-content: flex-end }

@@ -13,7 +13,8 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { checkBookingBrowser, checkUnifiedBookingBrowser, mountBookingBrowserFixture } from './fixtures/adminBookingBrowser.mjs';
 import { checkAvailability, createAvailabilityFixture } from './fixtures/availabilityBrowser.mjs';
-import { checkRulesWorkspace, createRulesUiFixture } from './fixtures/bookingRulesBrowser.mjs';
+import { checkRulesNavigation, createRulesUiFixture } from './fixtures/bookingRulesBrowser.mjs';
+import { checkPageSettingsRecovery, createPageSettingsFixture } from './fixtures/pageSettingsBrowser.mjs';
 
 const binary = process.env.FITPOD_CHROME_BINARY;
 if (!binary) throw new Error('Set FITPOD_CHROME_BINARY to a locally installed Chromium browser.');
@@ -27,8 +28,10 @@ const verifyReporting = shared && process.env.FITPOD_VERIFY_BOOKING_UI === '1';
 const verifyBookingRedesign = process.env.FITPOD_VERIFY_BOOKING_REDESIGN === '1';
 const verifyUnifiedBooking = process.env.FITPOD_VERIFY_UNIFIED_BOOKING === '1';
 const rulesUiFixture = process.env.FITPOD_VERIFY_RULES_WORKSPACE === '1'
-  ? createRulesUiFixture(createRequire(new URL('../../backend/package.json', import.meta.url))) : null;
+  ? createRulesUiFixture(createRequire(new URL('../../backend/package.json', import.meta.url)), process.env.FITPOD_VERIFY_SCOPED_RULES === '1') : null;
 const availabilityFixture = process.env.FITPOD_VERIFY_AVAILABILITY_UI === '1' ? createAvailabilityFixture() : null;
+const pageSettingsFixture = process.env.FITPOD_VERIFY_PAGE_SETTINGS === '1' ? createPageSettingsFixture() : null;
+if (pageSettingsFixture && (persistent || qualifyStaff)) throw new Error('Page Settings runs with isolated API fixtures.');
 const user = { id: '0ed01532-b67a-4800-abd4-7931893d4c77', userType: 'STAFF', role: 'ADMIN',
   name: 'Fixture Operator', email: 'operator@example.invalid', employeeCode: 'FIXTURE' };
 const token = 'browser.fixture.signature';
@@ -83,6 +86,7 @@ async function mockApi(req, res, next) {
   }
   const url = new URL(req.url, 'http://fixture');
   const authorized = req.headers.authorization === 'Bearer ' + token;
+  if (pageSettingsFixture?.respond(path, req, res, Buffer.concat(chunks), authorized)) return;
   const fixtureResponse = rulesUiFixture?.response(url, req.method, Buffer.concat(chunks).toString(), authorized)
     ?? await availabilityFixture?.response(url, authorized);
   if (fixtureResponse) {
@@ -236,6 +240,8 @@ try {
     postgresMiddleware = (req, res, next) => req.url.startsWith('/api/') ? app(req, res) : next();
   }
   browser = spawn(binary, ['--headless=new', '--disable-gpu', '--disable-background-networking', '--no-first-run',
+    ...(pageSettingsFixture && process.env.FITPOD_PAGE_SETTINGS_ISOLATED_CHROME === '1'
+      ? ['--no-sandbox', '--disable-features=RendererCodeIntegrity', '--disable-extensions'] : []),
     '--no-default-browser-check', '--disable-popup-blocking', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'],
   { windowsHide: true, stdio: 'ignore' });
   await once(browser, 'spawn');
@@ -369,12 +375,23 @@ try {
     };
   }
 
-  if (rulesUiFixture) {
+  if (pageSettingsFixture) {
+    verificationStage = 'checking Page Settings recovery';
+    await checkPageSettingsRecovery({ evaluate, clickText, waitForText, waitFor, navigate, reload, submit, origin }, pageSettingsFixture);
+    if (process.env.FITPOD_PAGE_SETTINGS_EVIDENCE) {
+      for (const width of [390, 768, 1440]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+        assert.ok((await evaluate('document.documentElement.scrollWidth')) <= width);
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        await writeFile(join(process.env.FITPOD_PAGE_SETTINGS_EVIDENCE, `batch03-admin-${width}.png`), Buffer.from(data, 'base64'));
+      }
+    }
+  } else if (rulesUiFixture) {
     verificationStage = 'checking Booking Settings workspace';
     await navigate('/admin/booking-rules');
     await waitForText('Sign In to Admin Portal');
     await submit();
-    await checkRulesWorkspace({ evaluate, clickText, waitForText, assertWidths, waitFor, send }, rulesUiFixture);
+    await checkRulesNavigation({ evaluate, clickText, waitForText, assertWidths, waitFor, send }, rulesUiFixture);
   } else if (verifyBookingRedesign || verifyUnifiedBooking) {
     verificationStage = 'checking Booking Management views';
     const screenshotDir = process.env.FITPOD_BOOKING_SCREENSHOTS;
@@ -946,11 +963,29 @@ try {
   await navigate('/about');
   await waitForText('A better experience');
   await navigate('/cafe');
-  await waitForText('Feel good');
-  await navigate('/cafe-order');
+  await waitForText('GOOD ENERGY.');
+  assert.equal(await evaluate(`Boolean(document.querySelector('[aria-label^="Increase quantity"]'))`), false);
+  await navigate('/cafe-order/cart');
+  await waitForText('Sign in to access your customer portal');
+  assert.match(await evaluate('location.search'), /next=%2Fcafe-order%2Fcart/);
+  await navigate('/cafe');
+  await waitForText('Order now');
+  await evaluate(`document.querySelector('a[href^="/login?next="]').click()`);
+  await waitForText('Sign in to access your customer portal');
+  await evaluate(`(() => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    for (const [id, value] of [['login-email', 'customer@example.invalid'], ['login-password', 'customer fixture']]) {
+      const input = document.getElementById(id);
+      setValue.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    document.querySelector('form').requestSubmit();
+  })()`);
+  await waitForText('Café');
   await waitForText('Fixture smoothie');
   assert.ok(calls.some(call => call.path === '/api/cafe/menu' && !call.authorization));
-  assert.equal(await evaluate('Boolean(document.querySelector(\'[aria-label="Increase quantity of Fixture iced tea"]\'))'), false);
+  assert.equal(await evaluate('Boolean(document.querySelector(\'nav[aria-label="Customer"] a[aria-current="page"][href="/cafe-order"]\'))'), true);
+  assert.equal(await evaluate('Boolean(document.querySelector(\'[aria-label="Increase quantity of Fixture iced tea"]\'))'), true);
   await evaluate('document.querySelector(\'article[aria-label="Fixture smoothie"] button\').click()');
   await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open]"))'), 'Café item details did not open');
   await assertWidths();

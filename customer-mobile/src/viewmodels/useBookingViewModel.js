@@ -119,11 +119,12 @@ const useBookingState = () => {
     let active = true;
 
     const loadDurations = async () => {
+      if (!selectedPodId) return;
       let response;
       try {
         setDurationsLoading(true);
         setDurationsError(null);
-        response = await apiClient.get('/bookings/durations', { params: { includeOptions: 1, date: requested } });
+        response = await apiClient.get('/bookings/durations', { params: { includeOptions: 1, date: requested, podId: selectedPodId } });
         if (!response.data?.success) throw new Error('Duration request was unsuccessful.');
         if (!Array.isArray(response.data?.data)) {
           throw new Error('Duration response data must be an array.');
@@ -166,7 +167,7 @@ const useBookingState = () => {
 
     loadDurations();
     return () => { active = false; };
-  }, [requested, availabilityRefreshKey]);
+  }, [requested, availabilityRefreshKey, selectedPodId]);
 
   useEffect(() => {
     let active = true;

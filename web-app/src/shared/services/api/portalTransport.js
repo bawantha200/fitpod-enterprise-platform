@@ -8,11 +8,12 @@ const sessionEndpoints = {
 };
 
 export class PortalApiError extends Error {
-  constructor(kind, { status, retryAt } = {}) {
+  constructor(kind, { status, retryAt, websiteContent } = {}) {
     super('Staff portal request failed.');
     this.kind = kind;
     this.status = status;
     this.retryAt = retryAt;
+    if (websiteContent) this.websiteContent = websiteContent;
   }
 }
 
@@ -90,7 +91,20 @@ export function createPortalTransport(portal, {
       const mismatch = browserSession && session && status === 409 && error.response.data?.data?.code === 'STAFF_SESSION_MISMATCH';
       const kind = conflict ? 'refresh-conflict' : mismatch ? 'session-mismatch' : { 400: 'input', 401: 'unauthorized', 403: 'forbidden', 413: 'input', 415: 'input',
         429: 'limited', 503: 'unavailable' }[status] ?? 'failed';
-      throw new PortalApiError(kind, { status, retryAt: status === 429 ? retryTime(error.response.headers, Date.now()) : undefined });
+      let websiteContent;
+      if (portal === 'admin' && /^\/website-contents(?:\/|$)/.test(path)) {
+        const { code, errors } = error.response.data ?? {};
+        websiteContent = {
+          code: typeof code === 'string' && /^[A-Z_]{1,64}$/.test(code) ? code : undefined,
+          errors: Array.isArray(errors) ? errors.slice(0, 100).flatMap((entry) => {
+            const { field, message } = entry ?? {};
+            if (typeof field !== 'string' || field.length > 160 || !/^sections(?:\.[a-zA-Z0-9]+)+$/.test(field)
+              || typeof message !== 'string' || message.length > 250 || /[<>\p{Cc}]/u.test(message)) return [];
+            return [{ field, message }];
+          }) : [],
+        };
+      }
+      throw new PortalApiError(kind, { status, websiteContent, retryAt: status === 429 ? retryTime(error.response.headers, Date.now()) : undefined });
     }
   };
 }

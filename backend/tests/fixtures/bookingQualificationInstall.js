@@ -27,7 +27,7 @@ function proposal(bytes) {
 // Install only the synthetic cohort definition. Do not set booking_version_required.
 // Use an owner-only body and re-evaluate evidence for every snapshot, including
 // newly arrived refunds. No booking status, end time or entitlement is synthesized.
-function retirementSQL(data, writer) {
+function retirementSQL(data, writer, scope = target) {
   const cut = data.activation;
   const eligible = read('tests/fixtures/bookingRetirement.sql').trim();
   const hashes = data.retirement.map(h => "'"+h+"'").join(',');
@@ -45,7 +45,7 @@ function retirementSQL(data, writer) {
   return `CREATE FUNCTION public.m026_retired_ids() RETURNS SETOF uuid
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' SET datestyle='ISO, YMD' AS $policy$
       SELECT id FROM (${eligible}) cohort
-      WHERE ${target} AND now() >= '${cut}'::timestamptz
+      WHERE ${scope} AND now() >= '${cut}'::timestamptz
         AND fingerprint IN (${hashes})
         AND EXISTS (SELECT FROM public.booking_configuration_revisions
           WHERE revision_number=1 AND event_type='BASELINE' AND activates_at='${cut}'::timestamptz)
@@ -57,7 +57,7 @@ function retirementSQL(data, writer) {
 
 // Under ACCESS EXCLUSIVE, narrow the statement guard to this transaction and
 // one constrained revision. Never disable a trigger or expose the exception at commit.
-async function seed(c,data) {
+async function seed(c,data, scope = target) {
   const {rows:[guard]} = await c.query(`SELECT pg_get_functiondef(t.tgfoid) AS definition,
     pg_backend_pid() AS pid, pg_current_xact_id()::text AS xid
     FROM pg_trigger t WHERE tgrelid='public.booking_configuration_revisions'::regclass
@@ -73,7 +73,7 @@ async function seed(c,data) {
     CREATE OR REPLACE FUNCTION public.reject_booking_revision_write() RETURNS trigger LANGUAGE plpgsql AS $gate$
     BEGIN
       IF (TG_OP='INSERT' AND TG_RELID='public.booking_configuration_revisions'::regclass
-        AND ${target} AND session_user='neondb_owner' AND current_user=session_user
+        AND ${scope} AND session_user='neondb_owner' AND current_user=session_user
         AND pg_backend_pid()=${guard.pid} AND pg_current_xact_id()::text='${guard.xid}'
         AND NOT EXISTS (SELECT FROM public.booking_configuration_revisions)) IS NOT TRUE THEN
         RAISE EXCEPTION 'Publication denied' USING ERRCODE='42501';
@@ -196,4 +196,4 @@ async function bootstrap(c,data,files) {
   }
 }
 
-module.exports={ proposal, install, installSyntheticNow };
+module.exports={ proposal, install, installSyntheticNow, retirementSQL, seed };

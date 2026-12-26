@@ -82,7 +82,7 @@ export async function mountRulesFixture(app,require,cleanup) {
   };
 }
 
-export function createRulesUiFixture(require) {
+export function createRulesUiFixture(require, scoped = false) {
   const { base } = require('./tests/fixtures/bookingTimeline');
   const policy = require('./src/modules/booking/config/bookingRulesPolicy');
   const configuration = structuredClone(base.changes);
@@ -109,38 +109,90 @@ export function createRulesUiFixture(require) {
   ]);
   const calls = [];
   let revision = 9;
+  const pods = [
+    { id: '11111111-1111-4111-8111-111111111111', name: 'Fixture Pod A' },
+    { id: '22222222-2222-4222-8222-222222222222', name: 'Fixture Pod B' },
+  ];
+  const podRecords = new Map(pods.map(({ id }) => [id, {
+    pod_id: id, configuration: { ...structuredClone(configuration), timezone: 'Asia/Colombo' }, configuration_version: '1',
+  }]));
+  const writes = [];
   const options = Object.fromEntries(Object.entries(policy.permitted).map(([name, values]) =>
     [name, { supported: values, qualified: values.filter(value => policy.inspectOption(name, value).qualified) }]));
   const out = new URL('../../artifacts/booking-settings-redesign/', import.meta.url);
 
   return {
-    out, calls, stale: () => { revision++; },
+    out, calls, writes, pods, scoped, stale: () => { revision++; },
     response(url, method, body, authorized) {
+      if (url.pathname === '/api/admin/pods' && method === 'GET') return authorized ? [200, pods] : [401, null];
+      const podRecord = podRecords.get(url.pathname.split('/').at(-1));
+      if (url.pathname.startsWith('/api/admin/pod-booking-configurations/') && podRecord) {
+        if (!authorized) return [401, null];
+        if (method === 'GET') return [200, podRecord];
+        if (method === 'PATCH') {
+          const patch = JSON.parse(body);
+          if (patch.expected_version !== podRecord.configuration_version) return [409, null];
+          assert.deepEqual(Object.keys(patch).sort(), ['configuration', 'expected_version']);
+          const changed = Object.keys(patch.configuration).filter(key =>
+            JSON.stringify(patch.configuration[key]) !== JSON.stringify(podRecord.configuration[key]));
+          writes.push({ podId: podRecord.pod_id, changed });
+          podRecord.configuration = patch.configuration;
+          podRecord.configuration_version = String(Number(podRecord.configuration_version) + 1);
+          return [200, podRecord];
+        }
+      }
       const root = '/api/admin/booking-rules';
       if (url.pathname !== root && !url.pathname.startsWith(root + '/')) return null;
       if (!authorized) return [401, null];
       const path = url.pathname.slice(root.length);
       calls.push([method, path]);
       const meta = { revision: String(revision), serverNow: '2026-12-24T12:00:00Z', localDate: '2026-12-24',
-        timezone: 'Asia/Colombo', publicationEnabled: false };
+        timezone: 'Asia/Colombo', publicationEnabled: scoped, scopedPublication: scoped };
       if (method === 'POST' && path === '/preview') {
         const draft = JSON.parse(body);
         if (draft.expectedVersion !== meta.revision) return [409, null];
         const conflict = draft.effectiveDate === '2091-01-01';
-        return [200, { ...meta, advisory: true, activation: draft.effectiveDate ?? 'IMMEDIATE',
+        return [200, { ...meta, advisory: true, podId: draft.podId ?? null, activation: draft.effectiveDate ?? 'IMMEDIATE',
           conflictCount: conflict ? 1 : 0, conflicts: conflict ? [{ date: '2091-01-01', code: 'OUTSIDE_OPERATING_HOURS', count: 1 }] : [],
           unresolvedCommitments: false, earliestSafeDate: conflict ? '2091-01-02' : null }];
+      }
+      if (scoped && method === 'POST' && (path === '/publish' || path.endsWith('/cancel'))) {
+        const draft = JSON.parse(body);
+        if (draft.expectedVersion !== meta.revision) return [409, null];
+        writes.push(draft);
+        revision++;
+        if (path.endsWith('/cancel')) {
+          const index = scheduled.findIndex(item => item.id === draft.previous && item.podId === draft.podId);
+          assert.notEqual(index, -1);
+          const [removed] = scheduled.splice(index, 1);
+          history.unshift({ ...removed, id: draft.id, eventRevision: String(revision), status: 'CANCELLED', changes: {} });
+        } else {
+          const item = { ...event(revision, draft.effectiveDate ? draft.effectiveDate + 'T00:00:00+05:30' : meta.serverNow,
+            draft.changes, draft.effectiveDate ? 'SCHEDULED' : 'APPLIED'), id: draft.id, change: draft.change, podId: draft.podId };
+          history.unshift(item);
+          if (draft.effectiveDate) scheduled.push(item);
+          else {
+            const record = podRecords.get(draft.podId);
+            for (const [date, exception] of Object.entries(draft.changes.exceptions)) {
+              if (exception === null) delete record.configuration.exceptions[date];
+              else record.configuration.exceptions[date] = exception;
+            }
+          }
+        }
+        return [200, { version: String(revision) }];
       }
       if (method !== 'GET') return [403, null];
       if (['', '/effective', '/durations', '/exceptions'].includes(path)) {
         const date = url.searchParams.get('date') ?? meta.localDate;
-        const effective = structuredClone(configuration);
+        const effective = structuredClone(podRecords.get(url.searchParams.get('podId'))?.configuration ?? configuration);
         if (date >= '2091-05-01') effective.availabilityIntervalMinutes = 30;
         if (date >= '2091-06-01') effective.changeoverDurationMinutes = 20;
         return [200, { ...meta, date, configuration: effective, options }];
       }
       if (path === '/scheduled' || path === '/history') {
-        const items = path === '/scheduled' ? scheduled : history;
+        const scope = url.searchParams.get('scope');
+        const items = (path === '/scheduled' ? scheduled : history).filter(item =>
+          !scope || (scope === 'global' ? !item.podId : scope === item.podId));
         const page = Number(url.searchParams.get('page') ?? 1);
         const limit = Number(url.searchParams.get('limit') ?? 8);
         return [200, { ...meta, page, limit, total: items.length, items: items.slice((page - 1) * limit, page * limit) }];
@@ -150,6 +202,144 @@ export function createRulesUiFixture(require) {
       return item ? [200, { ...meta, ...item }] : [404, null];
     },
   };
+}
+
+export async function checkRulesNavigation({ evaluate, clickText, waitForText, assertWidths, waitFor, send }, fixture) {
+  await mkdir(fixture.out, { recursive: true });
+  const mapping = [
+    ['General Rules', 'Reservation lifecycle', false],
+    ['Booking Durations', 'Session lengths', false],
+    ['Operating Hours', 'Weekly schedule preview', true],
+    ['Cleaning Management', 'Scheduled cleaning', true],
+    ['Schedule Exceptions', 'Upcoming exceptions', true],
+    ['Scheduled Changes', 'Upcoming revisions', false],
+    ['Configuration History', 'Revision log', false],
+  ];
+  const change = (selector, value) => evaluate(`(() => {
+    const input = document.querySelector(${JSON.stringify(selector)});
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, ${JSON.stringify(value)});
+    input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  })()`);
+  const selectedPod = () => evaluate('document.querySelector("[aria-label=\\"Select pod\\"]")?.value');
+  const podB = fixture.pods[1].id;
+  const editor = () => evaluate('document.querySelector(".settings-content .settings-fields")?.innerText ?? ""');
+  await waitForText('Reservation lifecycle');
+  for (const width of [1440, 390]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    for (const [label, marker, hasPod] of mapping) {
+      await clickText(label);
+      await waitFor(() => evaluate('document.querySelector(".settings-content")?.innerText.includes(' + JSON.stringify(marker) + ')'), label + ' did not render its editor');
+      assert.equal(await evaluate('document.querySelector(".settings-nav [aria-pressed=true]")?.textContent.trim()'), label);
+      assert.equal(await evaluate('Boolean(document.querySelector(\'[aria-label="Select pod"]\'))'), hasPod, label);
+      const rendered = await editor();
+      const headings = await evaluate('[...document.querySelectorAll(".settings-content :is(h2,h3)")].map(heading => heading.textContent.trim())');
+      for (const [, unrelated] of mapping) {
+        if (unrelated !== marker) assert.ok(!headings.includes(unrelated), label + ' rendered ' + unrelated);
+      }
+      for (const [owner, controls] of [
+        ['General Rules', ['Solo booking hold', 'Group invitation deadline', 'Customer cancellation window', 'Maximum advance booking period']],
+        ['Booking Durations', ['Booking interval', 'Display order']],
+        ['Operating Hours', ['Copy a daily schedule']],
+        ['Cleaning Management', ['Post-booking cleaning buffer', 'Occupancy preview']],
+        ['Schedule Exceptions', ['Add exception']],
+      ]) for (const control of controls) {
+        assert.equal(rendered.includes(control), label === owner, label + ': ' + control);
+      }
+      if (label === 'Operating Hours') {
+        await change('[aria-label="Select pod"]', podB);
+        await waitForText(marker);
+      }
+      if (hasPod) assert.equal(await selectedPod(), podB);
+      else if (label.endsWith('Changes') || label === 'Configuration History') {
+        await change('.settings-content select', podB);
+        await waitForText(label.endsWith('Changes') ? 'No scheduled changes.' : 'No configuration history.');
+        assert.equal(await evaluate('document.querySelectorAll(".record").length'), 0);
+        await change('.settings-content select', 'global');
+        await waitForText('View details');
+      }
+      assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'), label + ' overflows at ' + width);
+      if (hasPod) {
+        await evaluate('window.scrollTo(0, 0)');
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        await writeFile(new URL(label.toLowerCase().replaceAll(' ', '-') + '-' + width + '.png', fixture.out), Buffer.from(data, 'base64'));
+      }
+    }
+  }
+  if (fixture.scoped) {
+    await clickText('Schedule Exceptions');
+    await waitForText('Upcoming exceptions');
+    await clickText('Add exception');
+    await waitForText('Save to draft');
+    await change('dialog input[type=date]', '2091-04-15');
+    await change('dialog input[maxlength="250"]', 'Fixture scoped closure');
+    const writesBeforeDraft = fixture.writes.length;
+    await clickText('Save to draft');
+    assert.equal(fixture.writes.length, writesBeforeDraft, 'Editing a pod draft must not publish or persist it');
+    await clickText('Review Changes');
+    await waitForText('Validate Changes');
+    await clickText('Validate Changes');
+    await waitForText('Advisory preview only.');
+    await clickText('Apply now');
+    await waitFor(() => fixture.writes.length === 1, 'Immediate scoped publish did not run');
+    assert.deepEqual(fixture.writes[0].changes, { exceptions:{ '2091-04-15':{ period:null, reason:'Fixture scoped closure' } } });
+    assert.equal(fixture.writes[0].podId,podB);
+    await waitForText('Pod configuration saved');
+    await evaluate(`[...document.querySelectorAll('.exception-row')].find(row => row.textContent.includes('Fixture scoped closure'))
+      .querySelector('button:last-child').click()`);
+    await clickText('Review Changes');
+    await waitForText('Validate Changes');
+    await change('dialog input[type=date]', '2091-04-15');
+    await clickText('Validate Changes');
+    await waitForText('Advisory preview only.');
+    await clickText('Schedule change');
+    await waitFor(() => fixture.writes.length === 2, 'Scheduled publish did not run');
+    assert.equal(fixture.writes[1].effectiveDate,'2091-04-15');
+    await waitForText('Pod configuration saved');
+    await clickText('Scheduled Changes');
+    await waitForText('Upcoming revisions');
+    await change('.settings-content select', podB);
+    await waitForText('Remove exception');
+    await clickText('View details');
+    await waitForText('Preview cancellation');
+    await clickText('Preview cancellation');
+    await waitForText('Advisory preview only.');
+    await clickText('Cancel change');
+    await waitFor(() => fixture.writes.length === 3, 'Scoped cancellation did not run');
+    assert.equal(fixture.writes[2].podId,podB);
+    await waitForText('No scheduled changes.');
+    await clickText('Configuration History');
+    await waitForText('Cancelled');
+    assert.equal(await evaluate('document.querySelectorAll(".record").length'),3);
+    await assertWidths();
+    console.log('Booking Settings scoped publication, cancellation and history passed in Chromium.');
+    return;
+  }
+  await clickText('Operating Hours');
+  await waitForText('Weekly schedule preview');
+  await evaluate('document.querySelector("[aria-label=\\"Monday open\\"]").click()');
+  await clickText('Cleaning Management');
+  await waitForText('Scheduled cleaning');
+  await change('[aria-label="Post-booking cleaning buffer"]', '20');
+  await clickText('Save pod rules');
+  await waitFor(() => fixture.writes.length === 1, 'Cleaning PATCH was not sent');
+  await waitForText('Pod configuration saved');
+  assert.deepEqual(fixture.writes[0], { podId: podB, changed: ['changeoverDurationMinutes'] });
+  await clickText('Operating Hours');
+  await waitForText('Unsaved pod changes');
+  assert.equal(await evaluate('document.querySelector("[aria-label=\\"Monday open\\"]").checked'), false);
+  await clickText('Save pod rules');
+  await waitFor(() => fixture.writes.length === 2, 'Operating hours PATCH was not sent');
+  assert.deepEqual(fixture.writes[1], { podId: podB, changed: ['hours'] });
+  await clickText('Schedule Exceptions');
+  await waitForText('Upcoming exceptions');
+  await clickText('Add exception');
+  await waitForText('Save to draft');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await waitFor(() => evaluate('!document.querySelector("dialog[open]")'), 'Escape did not close the exception dialog');
+  assert.ok(fixture.calls.every(([method]) => method === 'GET'), 'Pod changes reached the global revision API');
+  await assertWidths();
+  console.log('Booking Settings navigation and scoped saves passed in Chromium.');
 }
 
 export async function checkRulesWorkspace({ evaluate, clickText, waitForText, assertWidths, waitFor, send }, fixture) {
@@ -202,42 +392,6 @@ export async function checkRulesWorkspace({ evaluate, clickText, waitForText, as
   assert.notEqual(await durationState(), initialDurationState);
   await click('[aria-label="90 minute duration"]');
   await change('[aria-label="Booking interval"]', '30');
-  await clickText('Operating Hours');
-  await waitForText('Weekly schedule preview');
-  await assertWidths();
-  await screenshot('03-operating-hours');
-  await click('[aria-label="Monday open"]');
-  assert.match(await evaluate('document.querySelector(".week-strip").getAttribute("aria-label")'), /Closed/);
-  await click('[aria-label="Monday open"]');
-  await waitForText('End after opening');
-
-  await clickText('Cleaning Management');
-  await waitForText('Occupancy preview');
-  assert.equal(await evaluate('document.querySelector(\'[aria-label="Post-booking cleaning buffer"] option[value="0"]\').disabled'), true);
-  await screenshot('04-cleaning');
-  await change('[aria-label="Post-booking cleaning buffer"]', '20');
-  await waitForText('80 min total occupancy');
-  await clickText('Add window');
-  await waitForText('Remove draft');
-  await clickText('Remove draft');
-  await clickText('Schedule Exceptions');
-  await waitForText('Upcoming exceptions');
-  await screenshot('05-exceptions');
-  await evaluate(`(() => {
-    const add = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Add exception');
-    add.focus();
-    add.click();
-  })()`);
-  await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open]"))'), 'Exception dialog did not open');
-  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await waitFor(() => evaluate('!document.querySelector("dialog[open]") && document.activeElement.textContent.trim() === "Add exception"'),
-    'Escape did not close the exception dialog and restore focus');
-  await clickText('Add exception');
-  await change('dialog input[type=date]', '2091-04-15');
-  await change('dialog input[maxlength="250"]', 'Fixture maintenance');
-  await clickText('Save to draft');
-  await waitForText('Fixture maintenance');
   await clickText('Discard Changes');
   await clickText('Discard draft');
   await waitForText('All changes saved');
@@ -263,20 +417,8 @@ export async function checkRulesWorkspace({ evaluate, clickText, waitForText, as
   await clickText('Discard draft');
   await waitForText('Upcoming revisions');
 
-  await clickText('Operating Hours');
-  await waitForText('Weekly schedule preview');
-  await click('[aria-label="Monday open"]');
-  await clickText('Review Changes');
-  await waitForText('Choose a future workout date');
-  await change('dialog input[type=date]', '2091-01-01');
-  await clickText('Preview impact');
-  await waitForText('Earliest safe date');
-  await waitForText('2091-01-02');
-  await screenshot('08-review');
-  await click('[aria-label="Close"]');
-  await clickText('Discard Changes');
-  await clickText('Discard draft');
-  await waitForText('All changes saved');
+  await clickText('General Rules');
+  await waitForText('Reservation lifecycle');
 
   await change('[aria-label="Solo booking hold"]', '7');
   await stale();

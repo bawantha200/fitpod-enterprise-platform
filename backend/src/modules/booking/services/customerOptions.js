@@ -19,7 +19,8 @@ function customerOptions(snapshot, requested) {
   // Equality precondition only. The booking transaction always resolves and validates again.
   const selectionKey = createHash('sha256').update(JSON.stringify([
     date, today, decision?.version, availabilityIntervalMinutes, settings.changeover_duration_minutes,
-    settings.hold_duration_minutes, durations.map(d => [d.id, Number(d.duration_minutes)]).sort()
+    settings.hold_duration_minutes, durations.map(d => [d.id, Number(d.duration_minutes)]).sort(),
+    ...(decision?.scoped && decision.podId ? [decision.podId] : []),
   ])).digest('hex');
   return { date, today, serverNow, lastDate, maxAdvanceBookingDays, allowed, availabilityIntervalMinutes, selectionKey };
 }

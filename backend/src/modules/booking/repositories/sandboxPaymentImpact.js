@@ -2,7 +2,7 @@
 
 // Read the optional, owner-controlled disposition only on the pinned shared
 // development database. The ordinary impact query remains the default.
-async function applySandboxPaymentDisposition(client, rows) {
+async function applySandboxPaymentDisposition(client, rows, podId = null) {
   const { rows: [scope] } = await client.query(`SELECT
     current_database()='fitpod_db'
     AND current_setting('neon.branch_id',true)='br-green-sunset-ao1gag58'
@@ -15,9 +15,10 @@ async function applySandboxPaymentDisposition(client, rows) {
     ) AS enabled`);
   if (scope?.enabled !== true) return rows;
 
-  const { rows: dispositions } = await client.query(
-    'SELECT booking_id, cleared FROM public.m026_sandbox_payment_disposition()'
-  );
+  const { rows: dispositions } = await client.query(`
+    SELECT d.booking_id, d.cleared FROM public.m026_sandbox_payment_disposition() d
+    LEFT JOIN public.bookings b ON b.id=d.booking_id
+    WHERE $1::uuid IS NULL OR b.pod_id=$1 OR b.id IS NULL`, [podId]);
   return applyDispositions(rows, dispositions);
 }
 

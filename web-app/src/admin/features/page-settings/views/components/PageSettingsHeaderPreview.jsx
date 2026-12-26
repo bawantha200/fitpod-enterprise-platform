@@ -47,11 +47,11 @@ function DesktopPreview({ sections }) {
   const { brand, navigation, bookingCta } = sections;
   return (
     <div role="region" aria-label="Scrollable desktop header preview" tabIndex={0} className="max-w-full overflow-x-auto rounded-xl border border-white/10 bg-[#080908] text-white focus-visible:outline-2 focus-visible:outline-adm-lime">
-      <div className="flex min-h-[82px] min-w-[860px] items-center justify-between gap-5 px-5">
+      <div className="flex min-h-[82px] min-w-[860px] items-center gap-5 px-5">
         <Brand brand={brand} />
-        <nav aria-label="Desktop preview navigation" className="flex min-w-0 items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.035] p-1">
+        <nav aria-label="Desktop preview navigation" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-full border border-white/[0.08] bg-white/[0.035] p-1">
           {navigation.items.map((item) => (
-            <span key={item.id} className="max-w-36 truncate rounded-full px-3 py-2.5 text-[13px] font-semibold text-white/75" title={`${item.label} · ${headerNavigationDefinitions.find(({ id }) => id === item.id)?.href}`}>
+            <span key={item.id} className="shrink-0 whitespace-nowrap rounded-full px-3 py-2.5 text-[13px] font-semibold text-white/75" title={`${item.label} · ${headerNavigationDefinitions.find(({ id }) => id === item.id)?.href}`}>
               {item.label}
             </span>
           ))}

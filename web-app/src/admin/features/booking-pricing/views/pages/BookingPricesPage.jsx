@@ -128,6 +128,16 @@ export default function BookingPricesPage() {
       <button type="button" onClick={openAdd} disabled={state.loadStatus !== 'ready' || state.isMutating} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-adm-lime px-4 py-3 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"><Plus size={17} />Add Pricing Rule</button>
     </header>
 
+    {state.podLoadStatus === 'loading' && <p role="status" className="rounded-lg border border-adm-line bg-adm-card p-4 text-sm text-adm-muted">Loading pods…</p>}
+    {state.podLoadStatus === 'error' && <p role="alert" className="rounded-lg border border-adm-red/40 bg-adm-red-bg p-4 text-sm text-adm-red">{state.podLoadError}<button type="button" onClick={state.retryPods} className="ml-3 font-semibold underline">Retry</button></p>}
+    {state.podLoadStatus === 'empty' && <p role="status" className="rounded-lg border border-adm-line bg-adm-card p-4 text-sm text-adm-muted">No pods are available for booking configuration.</p>}
+    {state.podLoadStatus === 'ready' && <label className="block max-w-md text-xs font-medium text-adm-muted">Pod configuration
+      <select value={state.podId} onChange={(event) => state.setPodId(event.target.value)} className={inputClass} disabled={state.isMutating || !state.pods.length}>
+        {state.pods.map((pod) => <option key={pod.id} value={pod.id}>{pod.name}</option>)}
+      </select>
+    </label>}
+
+    {state.podLoadStatus === 'ready' && <>
     <div className="rounded-xl border border-adm-line bg-adm-card px-4 py-3 text-xs text-adm-muted">Pricing changes affect newly priced bookings only. Existing bookings, pending payments, and active holds keep their previously calculated prices.</div>
     {state.loadStatus === 'error' && <div role="alert" className="rounded-lg border border-adm-red/40 bg-adm-red-bg p-4 text-sm text-adm-red">{state.loadError}<button type="button" onClick={state.retry} className="ml-3 font-semibold underline">Retry</button></div>}
     {state.refreshError && <div role="alert" className="rounded-lg border border-adm-red/40 bg-adm-red-bg p-4 text-sm text-adm-red">{state.refreshError}<button type="button" onClick={state.retry} className="ml-3 font-semibold underline">Retry</button></div>}
@@ -172,6 +182,7 @@ export default function BookingPricesPage() {
       <p className="mt-3 text-[10px] text-adm-muted">No deletion action is available.</p>
     </section>
 
+    </>}
     {formOpen && state.formSessionReady && <RuleForm
       state={modalState}
       active={!state.saveConfirmation}

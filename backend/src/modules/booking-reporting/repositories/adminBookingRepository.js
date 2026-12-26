@@ -107,7 +107,7 @@ function createAdminBookingRepository(executor, calendarExecutor) {
         const { rows } = await client.query(bookingCalendarQuery, [podId, startDate, endDate, timezone]);
         const snapshot = rows[0]?.snapshot ?? null;
         if (snapshot?.requiresReadiness || pooled) {
-          const schedule = await require('../../booking/index').calendarSchedule(client);
+          const schedule = await require('../../booking/index').calendarSchedule(client, podId);
           if (schedule && snapshot) {
             for (const day of snapshot.days) day.schedule = schedule(day.date);
             const selected = snapshot.days.find(d => !d.schedule.unknown)?.schedule;

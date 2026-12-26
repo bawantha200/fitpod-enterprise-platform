@@ -8,11 +8,28 @@ const {
   validateUpdatePod,
 } = require('../validators/adminPodValidators');
 
-const router = express.Router();
-router.get('/', controller.list);
-router.get('/:id', validatePodId, validateRequest, controller.get);
-router.post('/', rejectUnsupportedFields, validateCreatePod, validateRequest, controller.create);
-router.patch('/:id', validatePodId, rejectUnsupportedFields, validateUpdatePod, validateRequest, controller.update);
+const failClosedAdminPods = (req, res) => res.status(503).json({
+  success: false,
+  message: 'Admin pod routes are unavailable until verified Admin authorization is injected.',
+  code: 'ADMIN_AUTH_UNAVAILABLE',
+});
 
-// Intentionally not mounted in app.js until verified Admin authorization exists.
-module.exports = router;
+const createAdminPodRouter = ({ verifiedAdminMiddleware, handlers = controller } = {}) => {
+  const router = express.Router();
+  router.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    return next();
+  });
+  router.use(typeof verifiedAdminMiddleware === 'function' ? verifiedAdminMiddleware : failClosedAdminPods);
+  router.get('/', handlers.list);
+  router.get('/:id', validatePodId, validateRequest, handlers.get);
+  router.post('/', rejectUnsupportedFields, validateCreatePod, validateRequest, handlers.create);
+  router.patch('/:id', validatePodId, rejectUnsupportedFields, validateUpdatePod, validateRequest, handlers.update);
+  router.post('/:id/maintenance', validatePodId, express.json({ limit: '2kb', inflate: false }), (req, res, next) => {
+    if (typeof req.body?.maintenance !== 'boolean') return res.status(400).json({ success: false, message: 'maintenance must be a boolean.', code: 'VALIDATION_FAILED' });
+    return handlers.maintenance(req, res, next);
+  });
+  return router;
+};
+
+module.exports = { createAdminPodRouter, failClosedAdminPods, router: createAdminPodRouter() };

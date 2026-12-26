@@ -1,7 +1,7 @@
 const { body, param } = require('express-validator');
 
 const editableFields = [
-  'name', 'location', 'description', 'capacity', 'equipment', 'image_url', 'hourly_rate',
+  'name', 'location', 'description', 'capacity', 'equipment', 'image_url',
 ];
 
 const rejectUnsupportedFields = (req, res, next) => {
@@ -29,7 +29,6 @@ const validatePodFields = ({ requireName }) => {
     body('equipment').optional().isArray().withMessage('Equipment must be an array of strings.'),
     body('equipment.*').optional().isString().withMessage('Equipment items must be strings.'),
     body('image_url').optional({ values: 'null' }).isURL({ protocols: ['http', 'https'], require_protocol: true }).withMessage('Image URL must be an absolute HTTP or HTTPS URL.'),
-    body('hourly_rate').optional({ values: 'null' }).matches(/^\d{1,8}(?:\.\d{1,2})?$/).withMessage('Hourly rate must be non-negative and fit numeric(10,2).'),
   ];
   return checks;
 };
