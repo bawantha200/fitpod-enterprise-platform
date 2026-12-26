@@ -4,6 +4,7 @@ const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { Client } = require('pg');
 const { databasePoolOptions } = require('../src/shared/db/databasePoolOptions');
+const { attachClientErrorHandler } = require('../src/shared/db/databaseLifecycle');
 
 const manifest = require('../database/checks/shared-staff-migration-manifest.json');
 const databaseRoot = path.join(__dirname,'../database');
@@ -66,6 +67,7 @@ async function main() {
   }
   const { recoveryReference, ...options } = productionOptions(process.env);
   const db = new Client({ ...options, query_timeout: 40000 });
+  attachClientErrorHandler(db, 'Staff migration');
   try {
     await db.connect();
     console.log(await executeSharedStaffFile(db,operation,{target:'production',checksum,recoveryReference}));

@@ -1,6 +1,7 @@
 const { createHash } = require('node:crypto');
 const { Pool } = require('pg');
 const { databasePoolOptions } = require('../shared/db/databasePoolOptions');
+const { attachPoolErrorHandler } = require('../shared/db/databaseLifecycle');
 const { createOperationalStaffRouter } = require('../modules/staff/index');
 const { createStaffManagementRoutes } = require('../modules/staff/index');
 const manifest = require('../../database/checks/shared-staff-migration-manifest.json');
@@ -67,7 +68,7 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
   const staffOrigin = httpsOrigin(env.FITPOD_SHARED_STAFF_ORIGIN);
   const adminOrigin = managementEnabled ? httpsOrigin(env.FITPOD_SHARED_STAFF_ADMIN_ORIGIN) : staffOrigin;
   const pool = createPool({ ...auditedRuntimeOptions(env.FITPOD_SHARED_STAFF_DATABASE_URL), max: 5, query_timeout: 5500 });
-  pool.on?.('error', () => console.warn('Staff runtime database connection unavailable.'));
+  if (pool.on) attachPoolErrorHandler(pool, 'Staff');
   app.locals.closeSharedStaffPool = () => pool.end?.();
 
   function gate(name, checkFailure) {

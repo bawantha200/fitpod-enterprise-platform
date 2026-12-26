@@ -3,12 +3,18 @@
 const { Pool, Client } = require('pg');
 const { databasePoolOptions } = require('./databasePoolOptions');
 const sharedPool = require('./db');
+const { attachClientErrorHandler, attachPoolErrorHandler } = require('./databaseLifecycle');
 
 const targetBranch = 'br-green-sunset-ao1gag58';
 const targetHost = 'ep-misty-wind-aop7ebup.c-2.ap-southeast-1.aws.neon.tech';
 const pools = new Map();
 
 class BoundClient extends Client {
+  constructor(...args) {
+    super(...args);
+    attachClientErrorHandler(this, 'Restricted');
+  }
+
   connect(callback) {
     let bound = false;
     const reject = () => this.connection.stream.destroy(new Error('Channel binding required'));
@@ -50,7 +56,7 @@ function restrictedPool(variable, login, max) {
     ...options, Client: BoundClient, enableChannelBinding: true, max,
     idleTimeoutMillis: 10_000, application_name: login,
   });
-  pool.on('error', error => console.error('Restricted booking pool error', error.code));
+  attachPoolErrorHandler(pool, `Restricted ${login}`);
   pools.set(login, pool);
   return pool;
 }
