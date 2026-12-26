@@ -44,7 +44,10 @@ const createWebsiteContentService = (contentRepository = websiteContentRepositor
         let parsed;
         try { parsed = new URL(value); } catch (_error) { continue; }
         if (parsed.hostname.toLowerCase() === 'res.cloudinary.com') {
-          throw createServiceError(400, 'UNREGISTERED_MANAGED_IMAGE', 'Cloudinary images must be uploaded through the approved Admin image endpoint.');
+          const message = 'Cloudinary images must be uploaded through the approved Admin image endpoint.';
+          throw createServiceError(400, 'UNREGISTERED_MANAGED_IMAGE', message, [
+            { field: fieldPath.replace(/\[(\d+)\]/g, '.$1'), message },
+          ]);
         }
       }
     }

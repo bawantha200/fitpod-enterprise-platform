@@ -108,8 +108,9 @@ test('workflow exposes loading and server records while validating the complete 
   assert.equal(failed.snapshot().connection, 'error');
   assert.match(failed.snapshot().loadError, /Admin route unavailable/);
   const missing = createPageSettingsWorkflow({ api: { list: async () => fixtureList().slice(1) }, available: true });
-  assert.equal(await missing.load(), null);
-  assert.match(missing.snapshot().loadError, /did not return home/);
+  assert.ok(await missing.load());
+  assert.match(missing.snapshot().recordErrors.home, /did not return home/);
+  assert.equal(Object.keys(missing.snapshot().records).length, 8);
 });
 
 test('outdated list responses cannot replace a newer authoritative load', async () => {
@@ -131,6 +132,67 @@ test('outdated list responses cannot replace a newer authoritative load', async 
   assert.equal(workflow.snapshot().records.home.version, 4);
 });
 
+test('missing, duplicated and invalid records are isolated and can be retried per target', async () => {
+  const rows = fixtureList().filter(({ content_key }) => content_key !== 'faq');
+  rows.push(fixtureRecord('about'));
+  rows.find(({ content_key }) => content_key === 'contact').draft_content = {};
+  const calls = [];
+  const workflow = createPageSettingsWorkflow({ available: true, api: {
+    list: async () => rows,
+    get: async (key) => fixtureRecord(key, { version: 3 }),
+    saveDraft: async (key, content, version) => {
+      calls.push(key);
+      return fixtureRecord(key, { draft_content: content, version: version + 1 });
+    },
+  } });
+  await workflow.load();
+  assert.deepEqual(Object.keys(workflow.snapshot().recordErrors).sort(), ['about', 'contact', 'faq']);
+  await assert.rejects(workflow.saveDraft('faq', createInitialContentForTarget('faq'), 1), /Load the database version/);
+  assert.equal((await workflow.saveDraft('home', createInitialContentForTarget('home'), 1)).version, 2);
+  await workflow.refresh('faq');
+  assert.equal(workflow.snapshot().recordErrors.faq, '');
+  assert.equal((await workflow.saveDraft('faq', createInitialContentForTarget('faq'), 3)).version, 4);
+  assert.deepEqual(calls, ['home', 'faq']);
+});
+
+test('deterministic field rejection stays editable and a network write requires a refresh', async () => {
+  let attempt = 0;
+  const draft = createInitialContentForTarget('home');
+  const workflow = createPageSettingsWorkflow({ available: true, api: {
+    list: async () => fixtureList(),
+    get: async () => fixtureRecord('home'),
+    saveDraft: async (_key, content, version) => {
+      if (++attempt === 1) throw { status: 400, websiteContent: { errors: [{ field: 'sections.hero.eyebrow', message: 'Check this field.' }] } };
+      if (attempt === 2) throw { kind: 'network' };
+      return fixtureRecord('home', { version: version + 1, draft_content: content });
+    },
+  } });
+  await workflow.load();
+  await assert.rejects(workflow.saveDraft('home', draft, 1));
+  assert.equal(workflow.snapshot().uncertainByTarget.home, false);
+  assert.deepEqual(workflow.snapshot().fieldErrorsByTarget.home, { 'hero.eyebrow': 'Check this field.' });
+  await assert.rejects(workflow.saveDraft('home', draft, 1));
+  assert.equal(workflow.snapshot().uncertainByTarget.home, true);
+  await assert.rejects(workflow.saveDraft('home', draft, 1), /Refresh and review/);
+  assert.equal(attempt, 2);
+  await workflow.refresh('home');
+  assert.equal((await workflow.saveDraft('home', draft, 1)).version, 2);
+});
+
+test('a stale successful-looking reply cannot acknowledge a database write', async () => {
+  const workflow = createPageSettingsWorkflow({ available: true, api: {
+    list: async () => fixtureList(),
+    saveDraft: async () => fixtureRecord('home'),
+  } });
+  await workflow.load();
+  const content = createInitialContentForTarget('home');
+  content.sections.hero.eyebrow = 'Unconfirmed editor text';
+  await assert.rejects(workflow.saveDraft('home', content, 1), /did not confirm the submitted draft/);
+  assert.equal(workflow.snapshot().uncertainByTarget.home, true);
+  assert.equal(workflow.snapshot().records.home.version, 1);
+  assert.equal(content.sections.hero.eyebrow, 'Unconfirmed editor text');
+});
+
 test('draft save sends current server version and advances the server baseline only after success', async () => {
   const content = createInitialContentForTarget('home');
   content.sections.hero.headingLine1 = 'My unsaved edit';
@@ -144,7 +206,7 @@ test('draft save sends current server version and advances the server baseline o
   };
   const workflow = createPageSettingsWorkflow({ api, available: true });
   await workflow.load();
-  const saved = await workflow.saveDraft('home', content);
+  const saved = await workflow.saveDraft('home', content, 1);
   assert.equal(calls[0].expectedVersion, 1);
   assert.equal(calls[0].submitted.sections.hero.headingLine1, 'My unsaved edit');
   assert.equal(saved.version, 2);
@@ -163,12 +225,12 @@ test('failed save preserves the authoritative record and does not retry with ano
   await workflow.load();
   const content = createInitialContentForTarget('home');
   content.sections.hero.headingLine1 = 'Retain this unsaved text';
-  await assert.rejects(workflow.saveDraft('home', content));
+  await assert.rejects(workflow.saveDraft('home', content, 1));
   assert.equal(calls, 1);
   assert.equal(workflow.snapshot().records.home.version, 1);
   assert.equal(workflow.snapshot().records.home.draft_content.sections.hero.headingLine1, fixtureRecord('home').draft_content.sections.hero.headingLine1);
   assert.equal(content.sections.hero.headingLine1, 'Retain this unsaved text');
-  assert.equal(workflow.snapshot().uncertainByTarget.home, true);
+  assert.equal(workflow.snapshot().uncertainByTarget.home, false);
 });
 
 test('duplicate save submissions are locked synchronously while the first request is pending', async () => {
@@ -201,7 +263,7 @@ test('409 conflict retains editor draft, reports conflict, and refreshes version
   };
   const workflow = createPageSettingsWorkflow({ api, available: true });
   await workflow.load();
-  await assert.rejects(workflow.saveDraft('home', editorContent));
+  await assert.rejects(workflow.saveDraft('home', editorContent, 1));
   assert.equal(editorContent.sections.hero.headingLine1, 'Keep this local edit');
   assert.equal(workflow.snapshot().conflictByTarget.home, true);
   assert.match(workflow.snapshot().errorByTarget.home, /changed since it was loaded/);
@@ -211,6 +273,8 @@ test('409 conflict retains editor draft, reports conflict, and refreshes version
   assert.equal(workflow.snapshot().conflictByTarget.home, false);
   assert.match(workflow.snapshot().successByTarget.home, /editor changes were kept/);
   assert.equal(editorContent.sections.hero.headingLine1, 'Keep this local edit');
+  await assert.rejects(workflow.saveDraft('home', editorContent, 1), /review the database version/);
+  await assert.rejects(workflow.saveDraft('home', editorContent), /review the database version/);
 });
 
 test('publish uses current expectedVersion and records explicit publication result', async () => {
@@ -229,7 +293,7 @@ test('publish uses current expectedVersion and records explicit publication resu
   };
   const workflow = createPageSettingsWorkflow({ api, available: true });
   await workflow.load();
-  const result = await workflow.publish('faq');
+  const result = await workflow.publish('faq', 3);
   assert.deepEqual(calls, [{ key: 'faq', expectedVersion: 3 }]);
   assert.equal(result.published_version, 4);
   assert.match(workflow.snapshot().successByTarget.faq, /published at version 4/);
@@ -244,7 +308,7 @@ test('publication failures keep stored state, mark it uncertain, and require an 
   };
   const workflow = createPageSettingsWorkflow({ api, available: true });
   await workflow.load();
-  await assert.rejects(workflow.publish('home'));
+  await assert.rejects(workflow.publish('home', 1));
   assert.equal(workflow.snapshot().records.home.version, 1);
   assert.equal(workflow.snapshot().records.home.published_content, null);
   assert.equal(workflow.snapshot().uncertainByTarget.home, true);
@@ -271,8 +335,8 @@ test('duplicate publication submissions are locked while the first request is pe
   };
   const workflow = createPageSettingsWorkflow({ api, available: true });
   await workflow.load();
-  const first = workflow.publish('home');
-  assert.equal(await workflow.publish('home'), null);
+  const first = workflow.publish('home', 1);
+  assert.equal(await workflow.publish('home', 1), null);
   assert.equal(calls, 1);
   finishPublish();
   assert.equal((await first).published_version, 2);
@@ -325,11 +389,11 @@ test('UI requires explicit publish confirmation and keeps browser draft actions 
   const page = fs.readFileSync(path.resolve(here, '../src/admin/features/page-settings/views/pages/PageSettingsPage.jsx'), 'utf8');
   const hook = fs.readFileSync(path.resolve(here, '../src/admin/features/page-settings/viewmodels/usePageSettings.js'), 'utf8');
   assert.match(page, /setPublishConfirmation\(\{ contentKey: selectedPageId, expectedVersion: serverRecord\?\.version \}\)/);
-  assert.match(page, /publishDatabaseDraft\(target\)/);
+  assert.match(page, /publishDatabaseDraft\(publishConfirmation\)/);
   assert.match(page, /Publish now/);
-  assert.match(page, /not been uploaded/);
+  assert.match(page, /Review saved browser draft/);
   assert.match(page, /Retry database loading/);
-  assert.match(page, /public website content API/);
+  assert.match(page, /to the public website/);
   assert.match(page, /Save database draft/);
   assert.match(page, /ImageReferencePreview src=\{value\}/);
   assert.match(page, /Replace Image/);

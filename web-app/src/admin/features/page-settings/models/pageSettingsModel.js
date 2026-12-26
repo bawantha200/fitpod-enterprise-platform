@@ -457,7 +457,8 @@ export const parseDevelopmentDraft = (targetId, raw) => {
   try {
     const payload = JSON.parse(raw);
     const expectedPayloadKeys = targetId === 'home' ? ['pageId', 'sections', 'savedAt'] : ['contentId', 'sections', 'savedAt'];
-    if (!hasExactKeys(payload, expectedPayloadKeys)) {
+    const versioned = hasExactKeys(payload, [...expectedPayloadKeys, 'base']);
+    if (!versioned && !hasExactKeys(payload, expectedPayloadKeys)) {
       return { content: initialContent, savedAt: '', error: 'The local development draft structure was invalid and was not loaded.' };
     }
     const content = targetId === 'home'
@@ -470,7 +471,13 @@ export const parseDevelopmentDraft = (targetId, raw) => {
     if (typeof payload.savedAt !== 'string' || !Number.isFinite(Date.parse(payload.savedAt))) {
       return { content: initialContent, savedAt: '', error: 'The local development draft timestamp was invalid and the draft was not loaded.' };
     }
-    return { content, savedAt: payload.savedAt, error: '' };
+    const base = versioned ? payload.base : null;
+    if (base !== null && (!hasExactKeys(base, ['id', 'version', 'draft_content'])
+      || typeof base.id !== 'string' || !base.id || !Number.isSafeInteger(base.version) || base.version < 1
+      || Object.keys(validateContentTarget(targetId, base.draft_content)).length)) {
+      return { content: initialContent, savedAt: '', error: 'The local development draft baseline was invalid and was not loaded.' };
+    }
+    return { content, base, savedAt: payload.savedAt, error: '' };
   } catch {
     return { content: initialContent, savedAt: '', error: 'The local development draft could not be read.' };
   }

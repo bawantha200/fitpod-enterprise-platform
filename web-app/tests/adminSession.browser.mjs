@@ -14,6 +14,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { checkBookingBrowser, checkUnifiedBookingBrowser, mountBookingBrowserFixture } from './fixtures/adminBookingBrowser.mjs';
 import { checkAvailability, createAvailabilityFixture } from './fixtures/availabilityBrowser.mjs';
 import { checkRulesNavigation, createRulesUiFixture } from './fixtures/bookingRulesBrowser.mjs';
+import { checkPageSettingsRecovery, createPageSettingsFixture } from './fixtures/pageSettingsBrowser.mjs';
 
 const binary = process.env.FITPOD_CHROME_BINARY;
 if (!binary) throw new Error('Set FITPOD_CHROME_BINARY to a locally installed Chromium browser.');
@@ -29,6 +30,8 @@ const verifyUnifiedBooking = process.env.FITPOD_VERIFY_UNIFIED_BOOKING === '1';
 const rulesUiFixture = process.env.FITPOD_VERIFY_RULES_WORKSPACE === '1'
   ? createRulesUiFixture(createRequire(new URL('../../backend/package.json', import.meta.url)), process.env.FITPOD_VERIFY_SCOPED_RULES === '1') : null;
 const availabilityFixture = process.env.FITPOD_VERIFY_AVAILABILITY_UI === '1' ? createAvailabilityFixture() : null;
+const pageSettingsFixture = process.env.FITPOD_VERIFY_PAGE_SETTINGS === '1' ? createPageSettingsFixture() : null;
+if (pageSettingsFixture && (persistent || qualifyStaff)) throw new Error('Page Settings runs with isolated API fixtures.');
 const user = { id: '0ed01532-b67a-4800-abd4-7931893d4c77', userType: 'STAFF', role: 'ADMIN',
   name: 'Fixture Operator', email: 'operator@example.invalid', employeeCode: 'FIXTURE' };
 const token = 'browser.fixture.signature';
@@ -83,6 +86,7 @@ async function mockApi(req, res, next) {
   }
   const url = new URL(req.url, 'http://fixture');
   const authorized = req.headers.authorization === 'Bearer ' + token;
+  if (pageSettingsFixture?.respond(path, req, res, Buffer.concat(chunks), authorized)) return;
   const fixtureResponse = rulesUiFixture?.response(url, req.method, Buffer.concat(chunks).toString(), authorized)
     ?? await availabilityFixture?.response(url, authorized);
   if (fixtureResponse) {
@@ -236,6 +240,8 @@ try {
     postgresMiddleware = (req, res, next) => req.url.startsWith('/api/') ? app(req, res) : next();
   }
   browser = spawn(binary, ['--headless=new', '--disable-gpu', '--disable-background-networking', '--no-first-run',
+    ...(pageSettingsFixture && process.env.FITPOD_PAGE_SETTINGS_ISOLATED_CHROME === '1'
+      ? ['--no-sandbox', '--disable-features=RendererCodeIntegrity', '--disable-extensions'] : []),
     '--no-default-browser-check', '--disable-popup-blocking', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'],
   { windowsHide: true, stdio: 'ignore' });
   await once(browser, 'spawn');
@@ -369,7 +375,10 @@ try {
     };
   }
 
-  if (rulesUiFixture) {
+  if (pageSettingsFixture) {
+    verificationStage = 'checking Page Settings recovery';
+    await checkPageSettingsRecovery({ evaluate, clickText, waitForText, waitFor, navigate, reload, submit, origin }, pageSettingsFixture);
+  } else if (rulesUiFixture) {
     verificationStage = 'checking Booking Settings workspace';
     await navigate('/admin/booking-rules');
     await waitForText('Sign In to Admin Portal');

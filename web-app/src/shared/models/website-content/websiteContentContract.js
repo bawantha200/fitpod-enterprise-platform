@@ -257,16 +257,21 @@ export const homePageSections = [
 ];
 
 export const isSafeImageReference = (value) => {
-  const reference = String(value || '').trim();
-  if (!reference || reference.startsWith('//')) return false;
-  if (reference.startsWith('/')) return !reference.startsWith('/\\');
+  if (typeof value !== 'string' || !value || value.length > 2048 || value.startsWith('//')
+    || value.includes('\\') || Array.from(value).some((character) => character.charCodeAt(0) <= 0x20 || character === '\x7f')) return false;
+  if (value.startsWith('/')) return true;
   try {
-    const url = new URL(reference);
-    return url.protocol === 'https:' || url.protocol === 'http:';
+    const url = new URL(value);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password;
   } catch {
     return false;
   }
 };
+const isPlainText = (value) => !/<\/?[a-z][^>]*>/i.test(value) && !Array.from(value).some((character) => {
+  const code = character.charCodeAt(0);
+  return (code < 32 && ![9, 10, 13].includes(code)) || code === 127;
+});
+export const MAX_WEBSITE_CONTENT_BYTES = 256 * 1024;
 
 export const isSafeHeaderLogoReference = (value) => typeof value === 'string'
   && Boolean(value.trim())
@@ -336,10 +341,22 @@ export const validateHomeSection = (sectionId, value) => {
       else if (item.text.length > 200) errors[`items.${index}.text`] = 'Use 200 characters or fewer.';
     });
   }
-  return errors;
+  const structureErrors = {};
+  const defaults = createInitialHomePageContent().sections[sectionId];
+  if (defaults) validateAgainstPageDefaults(structureErrors, value, defaults, sectionId, 'home');
+  return {
+    ...Object.fromEntries(Object.entries(structureErrors).map(([path, message]) => [
+      path.slice(sectionId.length + 1) || 'section', message,
+    ])),
+    ...errors,
+  };
 };
 
 export const validateHomePageContent = (content) => {
+  if (!hasExactKeys(content, ['pageId', 'sections']) || content.pageId !== 'home'
+    || !hasExactKeys(content.sections, homePageSections.map(({ id }) => id))) {
+    return { structure: 'Home page identifier or structure is invalid.' };
+  }
   const errors = {};
   homePageSections.forEach(({ id }) => {
     const sectionErrors = validateHomeSection(id, content?.sections?.[id]);
@@ -359,6 +376,7 @@ export const hasExactKeys = (value, keys) => value
 const requiredFooterText = (errors, key, value, maxLength) => {
   if (typeof value !== 'string' || !value.trim()) errors[key] = 'This field is required.';
   else if (value.length > maxLength) errors[key] = `Use ${maxLength} characters or fewer.`;
+  else if (!isPlainText(value)) errors[key] = 'Use plain text without markup or control characters.';
 };
 
 const validateFooterLinkGroup = (errors, groupId, value, defaults) => {
@@ -488,7 +506,8 @@ const validateAgainstPageDefaults = (errors, value, defaults, path, targetId) =>
       return;
     }
     const protectedLeaf = path.split('.').at(-1);
-    if (['categoryId', 'number', 'icon'].includes(protectedLeaf) && value !== defaults) {
+    const editableIcon = targetId === 'home' && /^features\.cards\.\d+\.icon$/.test(path);
+    if (['categoryId', 'number', 'icon'].includes(protectedLeaf) && value !== defaults && !editableIcon) {
       errors[path] = 'This classification and display order are application-controlled.';
       return;
     }
@@ -496,12 +515,17 @@ const validateAgainstPageDefaults = (errors, value, defaults, path, targetId) =>
       errors[path] = 'This field is required.';
       return;
     }
-    if (value.length > (path.includes('.answer') || path.includes('.description') ? 2000 : 500)) {
-      errors[path] = 'Use 2000 characters or fewer.';
+    const image = ['image', 'backgroundImage', 'logoReference'].includes(protectedLeaf);
+    const maxLength = image ? 2048 : targetId === 'home' || ['answer', 'description'].includes(protectedLeaf) ? 2000 : 500;
+    if (value.length > maxLength) {
+      errors[path] = `Use ${maxLength} characters or fewer.`;
       return;
     }
-    const fieldName = path.split('.').at(-1).toLowerCase();
-    if ((fieldName === 'image' || fieldName === 'imagereference') && !isSafeImageReference(value)) {
+    if (!isPlainText(value)) {
+      errors[path] = 'Use plain text without markup or control characters.';
+      return;
+    }
+    if (image && !isSafeImageReference(value)) {
       errors[path] = 'Use an http(s) URL or a root-relative local image path.';
     }
     return;
@@ -672,5 +696,9 @@ const sharedTargetValidators = new Map([
 
 export function validateContentTarget(targetId, content) {
   const validate = sharedTargetValidators.get(targetId);
-  return validate ? validate(content) : { target: 'Unknown Page Settings content target.' };
+  if (!validate) return { target: 'Unknown Page Settings content target.' };
+  if (new TextEncoder().encode(JSON.stringify(content)).length > MAX_WEBSITE_CONTENT_BYTES) {
+    return { content: 'The content is too large to save. Shorten the draft and try again.' };
+  }
+  return validate(content);
 }
