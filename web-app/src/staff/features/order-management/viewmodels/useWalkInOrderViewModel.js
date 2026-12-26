@@ -10,12 +10,13 @@ const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 export default function useWalkInOrderViewModel() {
   const { session, restore } = useStaffSession();
   const canSubmit = Boolean(session?.permissions.includes('cafe.orders.create_walk_in'));
-  const { categories, items: menuItems, loading: isLoadingMenu, loadError: menuError, reload: reloadMenu } = useStaffCafeCatalogue();
+  const { categories, items: menuItems, loading: isLoadingMenu, itemsError: menuError, categoriesError, reload: reloadMenu } = useStaffCafeCatalogue();
   const [selectedCategoryId, setSelectedCategoryId] = useState(ALL_CATEGORIES);
   const [searchText, setSearchText] = useState('');
   const [cart, setCart] = useState([]);
   const [customerName, setCustomerName] = useState('');
   const [notes, setNotes] = useState('');
+  const [promoCode, setPromoCode] = useState('');
   const [isReviewing, setIsReviewing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -37,6 +38,7 @@ export default function useWalkInOrderViewModel() {
     setCart([]);
     setCustomerName('');
     setNotes('');
+    setPromoCode('');
     setSubmitError('');
   };
   const startReview = () => {
@@ -48,6 +50,10 @@ export default function useWalkInOrderViewModel() {
     setIsReviewing(false);
     setSubmitError('');
   }, []);
+  const updatePromoCode = (value) => {
+    setPromoCode(value);
+    setSubmitError('');
+  };
 
   const submitOrder = async () => {
     if (!canSubmit || isSubmitting) return false;
@@ -62,6 +68,7 @@ export default function useWalkInOrderViewModel() {
         items: cart.map(({ menuItemId, quantity }) => ({ menuItemId, quantity })),
         customerName: customerName.trim(),
         notes: notes.trim(),
+        promoCode: promoCode.trim(),
       });
       setCreatedOrder(order);
       setIsReviewing(false);
@@ -100,9 +107,9 @@ export default function useWalkInOrderViewModel() {
   const quantityInOrder = (menuItemId) => cart.find((line) => line.menuItemId === menuItemId)?.quantity ?? 0;
 
   return {
-    categories, categoryNames, visibleMenuItems, isLoadingMenu, menuError, selectedCategoryId, searchText,
+    categories, categoryNames, visibleMenuItems, isLoadingMenu, menuError, categoriesError, selectedCategoryId, searchText,
     setSelectedCategoryId, setSearchText, reloadMenu, orderLines, orderTotal, canReview,
-    customerName, notes, setCustomerName, setNotes, quantityInOrder, addItem, changeQuantity,
+    customerName, notes, promoCode, setPromoCode: updatePromoCode, setCustomerName, setNotes, quantityInOrder, addItem, changeQuantity,
     removeItem, clearOrder, isReviewing, isSubmitting, canSubmit, submitError, createdOrder,
     startReview, backToEditing, submitOrder, startNewOrder,
   };

@@ -27,6 +27,41 @@ test('Customer creation posts menu UUIDs and maps server totals/status without p
   assert.equal(order.status, 'pending');
   assert.equal(order.note, 'Less sugar');
   assert.equal(Object.hasOwn(order, 'paymentStatus'), false);
+  assert.equal(Object.hasOwn(calls[0].data, 'promoCode'), false);
+});
+
+test('Customer creation sends a trimmed promo code and maps the backend promotion snapshot unchanged', async () => {
+  const calls = [];
+  const api = createCafeOrderApi(async (request) => {
+    calls.push(request);
+    return { status: 201, data: { success: true, data: orderDto({
+      total: '2720.00',
+      promotion: {
+        name: 'Autumn offer', promoCode: 'SAVE10',
+        discountType: 'percentage', discountValue: '10.00', orderSubtotal: '3000.00',
+        eligibleSubtotal: '2800.00', discountAmount: '280.00', finalTotal: '2720.00',
+        redemptionState: 'reserved', createdAt: '2026-12-22T10:00:00.000Z',
+        redeemedAt: null, releasedAt: null,
+      },
+    }) } };
+  });
+
+  const order = await api.createCustomerOrder({
+    items: [{ menuItemId: 'menu-uuid', quantity: 1 }], promoCode: '  SAVE10  ',
+  });
+
+  assert.equal(calls[0].data.promoCode, 'SAVE10');
+  assert.equal(Object.hasOwn(calls[0].data, 'promotionId'), false);
+  assert.equal(Object.hasOwn(calls[0].data, 'discountAmount'), false);
+  assert.equal(Object.hasOwn(calls[0].data, 'total'), false);
+  assert.equal(order.total, 2720);
+  assert.deepEqual(order.promotion, {
+    name: 'Autumn offer', promoCode: 'SAVE10',
+    discountType: 'percentage', discountValue: 10, orderSubtotal: 3000,
+    eligibleSubtotal: 2800, discountAmount: 280, finalTotal: 2720,
+    redemptionState: 'reserved', createdAt: '2026-12-22T10:00:00.000Z',
+    redeemedAt: null, releasedAt: null,
+  });
 });
 
 test('Customer history and detail use the authenticated order resources', async () => {
@@ -74,6 +109,25 @@ test('Staff endpoints create walk-ins, read incoming/history and submit server-v
   assert.equal(calls[1].params.bucket, 'history');
   assert.deepEqual(calls[2].data, { items: [{ menuItemId: 'menu-uuid', quantity: 1 }], customerName: 'Walk-in', customerPhone: undefined, notes: 'No ice' });
   assert.deepEqual(calls[3].data, { status: 'accepted', note: '' });
+});
+
+test('Staff walk-in creation sends an optional trimmed promo code without sending a discount or total', async () => {
+  const calls = [];
+  const api = createCafeOrderApi(async (request) => {
+    calls.push(request);
+    return { data: { success: true, data: orderDto({ source: 'walk_in' }) } };
+  });
+
+  await api.createWalkInOrder({
+    customerName: 'Walk-in', notes: '', items: [{ menuItemId: 'menu-uuid', quantity: 1 }], promoCode: ' SAVE10 ',
+  });
+
+  assert.deepEqual(calls[0].data, {
+    items: [{ menuItemId: 'menu-uuid', quantity: 1 }], customerName: 'Walk-in',
+    customerPhone: undefined, notes: '', promoCode: 'SAVE10',
+  });
+  assert.equal(Object.hasOwn(calls[0].data, 'discountAmount'), false);
+  assert.equal(Object.hasOwn(calls[0].data, 'total'), false);
 });
 
 test('the adapter delegates requests to its injected authenticated Café transport', async () => {

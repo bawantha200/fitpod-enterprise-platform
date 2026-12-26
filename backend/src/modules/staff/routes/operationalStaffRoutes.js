@@ -129,6 +129,27 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
       json, validators.updateStatusValidators, validateRequest,
       authorizeCafeOrder((req) => statusPermission[req.body.status] ?? null),
       runCafeController(controller.updateStaffStatus));
+
+    const reports = cafeOrderOperations.reports;
+    if (reports) {
+      if (!reports.controller || !Array.isArray(reports.validators?.reportValidators)
+        || typeof reports.controller.getStaffReport !== 'function' || typeof reports.validateRequest !== 'function') {
+        throw new TypeError('CafÃ© Staff reports require a controller, validators, and validateRequest.');
+      }
+      router.get('/cafe/reports', async (req, res, next) => {
+        const token = tokenFromRequest(req);
+        if (!token) return error(res, 401);
+        try {
+          const access = await service.identity(token);
+          if (access.status !== 200) return error(res, access.status);
+          if (!access.data.permissions.includes('operations.cafe_reports.read')) return error(res, 403);
+          req.user = access.data;
+          return next();
+        } catch {
+          return error(res, 503);
+        }
+      }, reports.validators.reportValidators, reports.validateRequest, runCafeController(reports.controller.getStaffReport));
+    }
   }
 
   router.post('/auth/login', rateLimit({ windowMs: 60_000, limit: 12, handler: (_req, res) => error(res, 429) }), json,

@@ -80,6 +80,11 @@ test("all Admin routes reject unauthenticated requests before validation or data
     ["PATCH", "/api/cafe/admin/items/123e4567-e89b-42d3-a456-426614174000/availability", { isAvailable: false }],
     ["DELETE", "/api/cafe/admin/categories/123e4567-e89b-42d3-a456-426614174000"],
     ["DELETE", "/api/cafe/admin/items/123e4567-e89b-42d3-a456-426614174000"],
+    ["GET", "/api/cafe/admin/promotions"],
+    ["GET", "/api/cafe/admin/promotions/123e4567-e89b-42d3-a456-426614174000"],
+    ["POST", "/api/cafe/admin/promotions", {}],
+    ["PUT", "/api/cafe/admin/promotions/123e4567-e89b-42d3-a456-426614174000", {}],
+    ["PATCH", "/api/cafe/admin/promotions/123e4567-e89b-42d3-a456-426614174000/active", { isActive: true }],
   ];
   const beforeRequests = queryCount;
   for (const [method, path, requestBody] of protectedRequests) {
