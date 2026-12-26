@@ -37,16 +37,30 @@ export const parsePublishedWebsiteContents = (response) => {
 
 export const createWebsiteContentApi = (client = apiClient) => {
   let publishedContentsRequest;
+  let lastKnownGoodContents;
+  let expiresAt = 0;
+  const revalidationWindowMs = 30_000;
 
   return {
-    getPublishedContents() {
-      if (!publishedContentsRequest) {
-        publishedContentsRequest = client.get('/website-contents')
-          .then(parsePublishedWebsiteContents)
-          .catch(() => ({}));
-      }
+    getPublishedContents({ force = false } = {}) {
+      const now = Date.now();
+      if (!force && publishedContentsRequest && now < expiresAt) return publishedContentsRequest;
+      if (!force && publishedContentsRequest && expiresAt === 0) return publishedContentsRequest;
+      publishedContentsRequest = client.get('/website-contents')
+        .then(parsePublishedWebsiteContents)
+        .then((contents) => {
+          if (Object.keys(contents).length) lastKnownGoodContents = contents;
+          expiresAt = Date.now() + revalidationWindowMs;
+          return Object.keys(contents).length ? contents : (lastKnownGoodContents || {});
+        })
+        .catch(() => {
+          publishedContentsRequest = null;
+          expiresAt = 0;
+          return lastKnownGoodContents || {};
+        });
       return publishedContentsRequest;
     },
+    refreshPublishedContents() { return this.getPublishedContents({ force: true }); },
   };
 };
 

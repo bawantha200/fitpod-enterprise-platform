@@ -8,16 +8,16 @@ import {
 } from '../src/admin/features/page-settings/services/pageSettingsImageUpload.js';
 import { createInitialContentForTarget } from '../src/admin/features/page-settings/models/pageSettingsModel.js';
 
-test('image upload allowlist maps exactly the twelve approved M06 page image fields', () => {
+test('image upload allowlist maps the approved M06 page image fields including Header branding', () => {
   const fields = [
     ['home', 'hero', 'backgroundImage'], ['home', 'ourPod', 'image'], ['home', 'cafe', 'image'],
     ['about', 'hero', 'image'], ['about', 'cafePromotion', 'image'], ['our-pod', 'hero', 'image'],
     ['our-pod', 'stepInside', 'image', 0], ['our-pod', 'stepInside', 'image', 1],
     ['our-pod', 'builtAroundYou', 'image'], ['services', 'hero', 'image'],
-    ['cafe', 'hero', 'image'], ['cafe', 'cafeExperience', 'image'],
+    ['cafe', 'hero', 'image'], ['cafe', 'cafeExperience', 'image'], ['shared-header', 'brand', 'logoReference'],
   ];
-  assert.equal(fields.map(([target, section, field, index]) => getPageSettingsImageFieldPath(target, section, field, index)).filter(Boolean).length, 12);
-  assert.equal(getPageSettingsImageFieldPath('shared-header', 'brand', 'logoReference'), null);
+  assert.equal(fields.map(([target, section, field, index]) => getPageSettingsImageFieldPath(target, section, field, index)).filter(Boolean).length, 13);
+  assert.equal(getPageSettingsImageFieldPath('shared-header', 'brand', 'logoReference'), 'sections.brand.logoReference');
   assert.equal(getPageSettingsImageFieldPath('cafe', 'hero', 'productImage'), null);
 });
 

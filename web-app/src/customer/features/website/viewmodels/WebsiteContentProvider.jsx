@@ -9,11 +9,15 @@ export function WebsiteContentProvider({ children, initialContents = {} }) {
 
   useEffect(() => {
     let isMounted = true;
-    websiteContentApi.getPublishedContents().then((publishedContents) => {
-      if (isMounted) setContents(publishedContents);
-    });
+    const apply = (publishedContents) => { if (isMounted) setContents(publishedContents); };
+    websiteContentApi.getPublishedContents().then(apply);
+    const refresh = () => {
+      if (document.visibilityState === 'visible') websiteContentApi.refreshPublishedContents().then(apply);
+    };
+    const timer = window.setInterval(refresh, 30_000);
+    window.addEventListener('focus', refresh);
 
-    return () => { isMounted = false; };
+    return () => { isMounted = false; window.clearInterval(timer); window.removeEventListener('focus', refresh); };
   }, []);
 
   return (

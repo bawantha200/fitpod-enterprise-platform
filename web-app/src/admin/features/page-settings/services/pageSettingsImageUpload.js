@@ -19,6 +19,7 @@ export const PAGE_SETTINGS_IMAGE_FIELDS = Object.freeze({
     'sections.hero.image': true,
     'sections.cafeExperience.image': true,
   }),
+  'shared-header': Object.freeze({ 'sections.brand.logoReference': true }),
 });
 
 export const MAX_PAGE_SETTINGS_IMAGE_BYTES = 5 * 1024 * 1024;

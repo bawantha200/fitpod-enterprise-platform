@@ -211,7 +211,7 @@ test('draft save sends current server version and advances the server baseline o
   assert.equal(calls[0].submitted.sections.hero.headingLine1, 'My unsaved edit');
   assert.equal(saved.version, 2);
   assert.equal(workflow.snapshot().records.home.version, 2);
-  assert.match(workflow.snapshot().successByTarget.home, /Database draft saved at version 2/);
+  assert.match(workflow.snapshot().successByTarget.home, /Draft saved at version 2/);
   assert.equal(workflow.snapshot().savingByTarget.home, false);
 });
 
@@ -296,7 +296,7 @@ test('publish uses current expectedVersion and records explicit publication resu
   const result = await workflow.publish('faq', 3);
   assert.deepEqual(calls, [{ key: 'faq', expectedVersion: 3 }]);
   assert.equal(result.published_version, 4);
-  assert.match(workflow.snapshot().successByTarget.faq, /published at version 4/);
+  assert.match(workflow.snapshot().successByTarget.faq, /Published at version 4/);
   assert.equal(workflow.snapshot().publishingByTarget.faq, false);
 });
 
@@ -391,16 +391,16 @@ test('UI requires explicit publish confirmation and keeps browser draft actions 
   assert.match(page, /setPublishConfirmation\(\{ contentKey: selectedPageId, expectedVersion: serverRecord\?\.version \}\)/);
   assert.match(page, /publishDatabaseDraft\(publishConfirmation\)/);
   assert.match(page, /Publish now/);
-  assert.match(page, /Review saved browser draft/);
-  assert.match(page, /Retry database loading/);
+  assert.match(page, /Review changes/);
+  assert.match(page, /Retry loading/);
   assert.match(page, /to the public website/);
-  assert.match(page, /Save database draft/);
+  assert.match(page, /Save draft/);
   assert.match(page, /ImageReferencePreview src=\{value\}/);
-  assert.match(page, /Replace Image/);
+  assert.match(page, /Replace image/);
   assert.match(page, /Reset to Default/);
   assert.match(page, /accept="image\/jpeg,image\/png,image\/webp/);
   assert.match(page, /Use completed upload/);
-  assert.match(hook, /Saved as a local development draft\. This does not update Neon/);
+  assert.doesNotMatch(hook, /Saved as a local development draft\. This does not update Neon/);
   assert.match(hook, /workflow\.saveDraft/);
   assert.match(hook, /api\.uploadImage\(targetId, fieldPath, expectedVersion, file\)/);
   assert.match(hook, /imageUploadGuard\.isCurrent\(ticket\)/);

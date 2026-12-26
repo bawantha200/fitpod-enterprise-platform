@@ -65,7 +65,7 @@ export const footerRouteMap = {
   ourPod: '/our-pod',
   cafe: '/cafe',
   contact: '/contact',
-  booking: '/booking',
+  booking: '/our-pod',
   login: '/login',
 };
 
@@ -89,7 +89,7 @@ export const footerFieldDefinitions = {
 export const headerFieldDefinitions = {
   brand: [
     { key: 'wordmark', label: 'Wordmark' },
-    { key: 'logoReference', label: 'Logo image reference', type: 'image', hint: 'Development preview only. Approval of the logo reference and media policy is required before publication.' },
+    { key: 'logoReference', label: 'Current logo', type: 'image' },
   ],
   bookingCta: [{ key: 'label', label: 'Booking button label' }],
 };
@@ -120,7 +120,7 @@ export const servicesSections = [
 
 export const faqSections = [
   { id: 'hero', label: 'Hero', description: 'FAQ introduction.' },
-  { id: 'questions', label: 'Questions and Answers', description: 'Eight fixed questions with protected categories and ordering.' },
+  { id: 'questions', label: 'Questions and Answers', description: 'Manage categories and a dynamic list of questions and answers.' },
   { id: 'contactCta', label: 'Contact CTA', description: 'Support message and fixed Contact route.' },
 ];
 
@@ -236,8 +236,8 @@ export const customerPageRepeatedDefinitions = {
   faq: {
     questions: {
       collections: [
-        { collection: 'categories', label: 'Category labels', fields: [{ key: 'label', label: 'Category label' }], fixedCount: 3, fixedOrder: true },
-        { collection: 'items', label: 'Questions and answers', fields: [{ key: 'question', label: 'Question' }, { key: 'answer', label: 'Answer', type: 'textarea' }], fixedCount: 8, fixedOrder: true },
+        { collection: 'categories', label: 'Category labels', fields: [{ key: 'label', label: 'Category label' }], dynamic: true },
+        { collection: 'items', label: 'Questions and answers', fields: [{ key: 'question', label: 'Question' }, { key: 'answer', label: 'Answer', type: 'textarea' }], dynamic: true },
       ],
       hint: 'Existing booking, access, wallet, cancellation, refund, session, and Cafe claims require business review before publication.',
     },

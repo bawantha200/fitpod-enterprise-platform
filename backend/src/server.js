@@ -149,7 +149,7 @@ async function startServer(port = PORT, host) {
     reconciliationRun = reconcileBookings().finally(() => { reconciliationRun = null; });
   });
   let running;
-  const dispatcher = !pauseSettlement && groupBooking.executor ? setInterval(() => {
+  const dispatcher = !pauseLocalJobs && groupBooking.executor ? setInterval(() => {
     if (running || financialMaintenanceEnabled()) return;
     running = dispatchTwoRound(groupBooking.executor)
       .catch((error) => console.error('Group Booking dispatcher failed.', { code: error.code }))

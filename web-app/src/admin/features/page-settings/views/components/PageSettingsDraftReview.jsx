@@ -11,7 +11,7 @@ export default function PageSettingsDraftReview({ review, onDismiss, onApply, ha
     <AdminDialog labelledBy="page-settings-review-title" describedBy="page-settings-review-description" onDismiss={onDismiss}>
       <div className="space-y-4 rounded-xl border border-adm-line bg-adm-card p-5">
         <h2 id="page-settings-review-title" className="text-lg font-semibold">
-          {review.source === 'browser' ? 'Review saved browser draft' : 'Review changes against the database draft'}
+          {review.source === 'browser' ? 'Review unsaved recovery' : 'Review changes against the saved draft'}
         </h2>
         <p id="page-settings-review-description" className="text-sm text-adm-muted">
           Review database version {review.record.version}. Choose which local values to carry forward. Unselected fields keep their database values.
