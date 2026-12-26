@@ -14,7 +14,6 @@
  * ------------------------------------------------------------------
  */
 import { Navigate, Route, Routes } from 'react-router-dom';
-import CafeCustomerLayout from './views/components/CafeCustomerLayout';
 import CafeCartPage from './views/pages/CafeCartPage';
 import CafeMenuPage from './views/pages/CafeMenuPage';
 import CafeMyOrdersPage from './views/pages/CafeMyOrdersPage';
@@ -22,20 +21,27 @@ import CafeOrderSuccessPage from './views/pages/CafeOrderSuccessPage';
 import CafeOrderTrackingPage from './views/pages/CafeOrderTrackingPage';
 import CafeReviewPaymentPage from './views/pages/CafeReviewPaymentPage';
 import { CAFE_ORDER_PATHS } from './constants/cafeCustomerConfig';
+import auth from '../../../shared/services/auth/authService';
+import { cafeCartStore } from './store/cafeCartStore';
+import { useEffect } from 'react';
 
 export default function CafeCustomerRoutes() {
+  useEffect(() => {
+    if (typeof sessionStorage === 'undefined') return;
+    const customerId = auth.getCurrentUser()?.id || '';
+    const ownerKey = 'fitpod.cafe.cart.owner';
+    if (sessionStorage.getItem(ownerKey) !== customerId) cafeCartStore.clear();
+    if (customerId) sessionStorage.setItem(ownerKey, customerId);
+  }, []);
   return (
     <Routes>
-      <Route element={<CafeCustomerLayout />}>
-        <Route index element={<CafeMenuPage />} />
-        <Route path="cart" element={<CafeCartPage />} />
-        <Route path="pay" element={<CafeReviewPaymentPage />} />
-        <Route path="success/:orderId" element={<CafeOrderSuccessPage />} />
-        <Route path="orders" element={<CafeMyOrdersPage />} />
-        <Route path="orders/:orderId" element={<CafeOrderTrackingPage />} />
-        {/* Anything unknown goes to the menu */}
-        <Route path="*" element={<Navigate to={CAFE_ORDER_PATHS.menu} replace />} />
-      </Route>
+      <Route index element={<CafeMenuPage />} />
+      <Route path="cart" element={<CafeCartPage />} />
+      <Route path="pay" element={<CafeReviewPaymentPage />} />
+      <Route path="success/:orderId" element={<CafeOrderSuccessPage />} />
+      <Route path="orders" element={<CafeMyOrdersPage />} />
+      <Route path="orders/:orderId" element={<CafeOrderTrackingPage />} />
+      <Route path="*" element={<Navigate to={CAFE_ORDER_PATHS.menu} replace />} />
     </Routes>
   );
 }

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Footer from '../layout/Footer';
 import Header from '../layout/Header';
 import authService from '../../shared/services/auth/authService';
 import GoogleSignIn from './GoogleSignIn.jsx';
+import { customerLoginPath, requestedCustomerReturnPath } from './returnPath';
 
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B6FF00]';
 function RegistrationField({ name, label, error, hint, trailing, ...input }) {
@@ -60,6 +61,7 @@ function PasswordField({ name, label, placeholder, error, hint }) {
 
 export default function RegistrationPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -101,7 +103,7 @@ export default function RegistrationPage() {
         return;
       }
       authService.saveSession(session.token, session.user);
-      navigate('/customer/home', { replace: true });
+      navigate(requestedCustomerReturnPath(location.search), { replace: true });
     } catch (registrationError) {
       if (request.signal.aborted) return;
 
@@ -191,7 +193,7 @@ export default function RegistrationPage() {
               </p>
               <p className="mt-5 border-t border-white/10 pt-4 text-center text-sm text-white/70">
                 Already have an account?{' '}
-                <Link to="/login" className={`rounded-sm font-bold text-[#B6FF00] hover:underline ${focusRing}`}>Log in</Link>
+                <Link to={customerLoginPath(requestedCustomerReturnPath(location.search))} className={`rounded-sm font-bold text-[#B6FF00] hover:underline ${focusRing}`}>Log in</Link>
               </p>
             </div>
           </section>

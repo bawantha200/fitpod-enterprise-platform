@@ -1,6 +1,14 @@
 import { Navigate } from 'react-router-dom';
+import auth from '../../../../../shared/services/auth/authService';
+import CafePresentation from '../components/CafePresentation';
+import Header from '../../../../layout/Header';
+import Footer from '../../../../layout/Footer';
 
-/** Keep the existing public /cafe route pointed at the live Café storefront. */
 export default function CafePage() {
-  return <Navigate to="/cafe-order" replace />;
+  let customer;
+  try { customer = auth.getCurrentUser(); } catch { customer = undefined; }
+  let hasCustomerSession;
+  try { hasCustomerSession = Boolean(auth.getToken()); } catch { hasCustomerSession = false; }
+  if (hasCustomerSession && customer?.userType === 'CUSTOMER') return <Navigate to="/cafe-order" replace />;
+  return <><Header /><CafePresentation /><Footer /></>;
 }

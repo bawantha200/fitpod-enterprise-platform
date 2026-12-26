@@ -963,11 +963,29 @@ try {
   await navigate('/about');
   await waitForText('A better experience');
   await navigate('/cafe');
-  await waitForText('Feel good');
-  await navigate('/cafe-order');
+  await waitForText('GOOD ENERGY.');
+  assert.equal(await evaluate(`Boolean(document.querySelector('[aria-label^="Increase quantity"]'))`), false);
+  await navigate('/cafe-order/cart');
+  await waitForText('Sign in to access your customer portal');
+  assert.match(await evaluate('location.search'), /next=%2Fcafe-order%2Fcart/);
+  await navigate('/cafe');
+  await waitForText('Order now');
+  await evaluate(`document.querySelector('a[href^="/login?next="]').click()`);
+  await waitForText('Sign in to access your customer portal');
+  await evaluate(`(() => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    for (const [id, value] of [['login-email', 'customer@example.invalid'], ['login-password', 'customer fixture']]) {
+      const input = document.getElementById(id);
+      setValue.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    document.querySelector('form').requestSubmit();
+  })()`);
+  await waitForText('Café');
   await waitForText('Fixture smoothie');
   assert.ok(calls.some(call => call.path === '/api/cafe/menu' && !call.authorization));
-  assert.equal(await evaluate('Boolean(document.querySelector(\'[aria-label="Increase quantity of Fixture iced tea"]\'))'), false);
+  assert.equal(await evaluate('Boolean(document.querySelector(\'nav[aria-label="Customer"] a[aria-current="page"][href="/cafe-order"]\'))'), true);
+  assert.equal(await evaluate('Boolean(document.querySelector(\'[aria-label="Increase quantity of Fixture iced tea"]\'))'), true);
   await evaluate('document.querySelector(\'article[aria-label="Fixture smoothie"] button\').click()');
   await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open]"))'), 'Café item details did not open');
   await assertWidths();

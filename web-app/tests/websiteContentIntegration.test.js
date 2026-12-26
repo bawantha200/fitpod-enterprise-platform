@@ -16,7 +16,8 @@ let vite;
 let WebsiteContentProvider;
 let apiFactory;
 let pages;
-let cafeRedirectPage;
+let cafePage;
+let cafePresentation;
 
 before(async () => {
   vite = await createServer({
@@ -30,7 +31,8 @@ before(async () => {
   pages = Object.fromEntries(await Promise.all([
     'HomePage', 'AboutUsPage', 'OurPodPage', 'ServicesPage', 'FAQPage', 'ContactUsPage',
   ].map(async (name) => [name, (await vite.ssrLoadModule(`/src/customer/features/website/views/pages/${name}.jsx`)).default])));
-  cafeRedirectPage = (await vite.ssrLoadModule('/src/customer/features/cafe-storefront/views/pages/CafePage.jsx')).default;
+  cafePage = (await vite.ssrLoadModule('/src/customer/features/cafe-storefront/views/pages/CafePage.jsx')).default;
+  cafePresentation = (await vite.ssrLoadModule('/src/customer/features/cafe-storefront/views/components/CafePresentation.jsx')).default;
 });
 
 after(async () => {
@@ -136,9 +138,55 @@ test('each customer page and shared component renders its own published target',
 });
 
 test('legacy /cafe page stays a redirect to the separate Café storefront', () => {
-  const redirect = cafeRedirectPage();
-  assert.equal(redirect.props.to, '/cafe-order');
-  assert.equal(redirect.props.replace, true);
+  const cafe = createInitialContentForTarget('cafe');
+  cafe.sections.hero.eyebrow = 'CMS_CAFE_PUBLIC';
+  const markup = renderPage(cafePage, { cafe });
+  assert.match(markup, /CMS_CAFE_PUBLIC/);
+  assert.match(markup, /Order now/);
+  assert.doesNotMatch(markup, /Cart,|Review order|Confirm order/);
+});
+
+test('shared Café presentation renders all 23 CMS values without guest ordering controls', () => {
+  const cafe = createInitialContentForTarget('cafe');
+  const values = [
+    ['hero', 'eyebrow'], ['hero', 'headingLine1'], ['hero', 'headingLine2'], ['hero', 'description'],
+    ['hero', 'imageAlt'], ['hero', 'overlayEyebrow'], ['hero', 'overlayHeading'],
+    ['menuIntroduction', 'eyebrow'], ['menuIntroduction', 'heading'], ['menuIntroduction', 'description'],
+    ['cafeExperience', 'imageAlt'], ['cafeExperience', 'eyebrow'], ['cafeExperience', 'headingLine1'],
+    ['cafeExperience', 'headingLine2'], ['cafeExperience', 'paragraphOne'], ['cafeExperience', 'paragraphTwo'],
+    ['cafeExperience', 'ctaLabel'], ['closingCta', 'eyebrow'], ['closingCta', 'headingLine1'],
+    ['closingCta', 'headingLine2'], ['closingCta', 'buttonLabel'],
+  ];
+  values.forEach(([section, field], index) => { cafe.sections[section][field] = `CMS_CAFE_${index}`; });
+  cafe.sections.hero.image = 'https://cdn.example.invalid/cafe-hero.jpg';
+  cafe.sections.cafeExperience.image = 'https://cdn.example.invalid/cafe-experience.jpg';
+  const markup = renderPage(cafePage, { cafe });
+  values.forEach(([, ], index) => assert.match(markup, new RegExp(`CMS_CAFE_${index}`)));
+  assert.match(markup, /cdn\.example\.invalid\/cafe-hero\.jpg/);
+  assert.match(markup, /cdn\.example\.invalid\/cafe-experience\.jpg/);
+  assert.doesNotMatch(markup, /Increase quantity|Cart \(|Review order|Confirm order/);
+});
+
+test('authenticated Cafe presentation is catalogue-first and does not render public marketing sections', () => {
+  const cafe = createInitialContentForTarget('cafe');
+  cafe.sections.hero.eyebrow = 'PUBLIC_HERO_SHOULD_NOT_RENDER';
+  cafe.sections.cafeExperience.eyebrow = 'PUBLIC_EXPERIENCE_SHOULD_NOT_RENDER';
+  cafe.sections.closingCta.eyebrow = 'PUBLIC_CTA_SHOULD_NOT_RENDER';
+  const markup = renderToStaticMarkup(
+    React.createElement(
+      MemoryRouter,
+      null,
+      React.createElement(
+        WebsiteContentProvider,
+        { initialContents: { cafe } },
+        React.createElement(cafePresentation, { authenticated: true })
+      )
+    )
+  );
+  assert.match(markup, /Good fuel, ready when you are/);
+  assert.match(markup, /Search coffee, bowls and more/);
+  assert.doesNotMatch(markup, /PUBLIC_HERO_SHOULD_NOT_RENDER|PUBLIC_EXPERIENCE_SHOULD_NOT_RENDER|PUBLIC_CTA_SHOULD_NOT_RENDER/);
+  assert.doesNotMatch(markup, /Explore menu|Order now/);
 });
 
 test('missing, malformed, invalid, and unavailable public responses resolve to safe fallbacks', async () => {

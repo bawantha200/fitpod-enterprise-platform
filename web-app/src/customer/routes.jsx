@@ -35,13 +35,15 @@ export function getCustomerRoutes() {
           <Route path="/contact" element={<ContactUsPage />} />
           <Route path="/faq" element={<FAQPage />} />
           <Route path="/cafe" element={<CafePage />} />
-          <Route path="/cafe-order/*" element={<CafeCustomerRoutes />} />
         </Route>
         <Route path="/customer/login" element={<LegacyCustomerLogin />} />
         <Route path="/login" element={<LoginPage />} />
       </Route>
       <Route element={<CustomerWebsiteContentBoundary />}>
         <Route path="/register" element={<RegistrationPage />} />
+      </Route>
+      <Route element={<CustomerLayout />}>
+        <Route path="/cafe-order/*" element={<CafeCustomerRoutes />} />
       </Route>
       <Route element={<CustomerLayout />}>
         <Route path="/customer/booking/new" element={<NewBooking />} />
