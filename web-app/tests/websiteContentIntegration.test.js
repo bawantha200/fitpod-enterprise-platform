@@ -27,9 +27,9 @@ before(async () => {
   });
   ({ WebsiteContentProvider } = await vite.ssrLoadModule('/src/customer/features/website/viewmodels/WebsiteContentProvider.jsx'));
   ({ createWebsiteContentApi: apiFactory } = await vite.ssrLoadModule('/src/customer/features/website/services/websiteContentApi.js'));
-  pages = await Promise.all([
+  pages = Object.fromEntries(await Promise.all([
     'HomePage', 'AboutUsPage', 'OurPodPage', 'ServicesPage', 'FAQPage', 'ContactUsPage',
-  ].map(async (name) => (await vite.ssrLoadModule(`/src/customer/features/website/views/pages/${name}.jsx`)).default));
+  ].map(async (name) => [name, (await vite.ssrLoadModule(`/src/customer/features/website/views/pages/${name}.jsx`)).default])));
   cafeRedirectPage = (await vite.ssrLoadModule('/src/customer/features/cafe-storefront/views/pages/CafePage.jsx')).default;
 });
 
@@ -105,33 +105,34 @@ test('partial publication overrides only published targets and leaves the other 
   assert.deepEqual(Object.keys(contents).sort(), ['faq', 'home']);
   assert.equal(contents.home.sections.hero.eyebrow, 'PUBLISHED_HOME_ONLY');
   assert.equal(contents.faq.sections.hero.eyebrow, 'PUBLISHED_FAQ_ONLY');
-  assert.match(renderPage(pages[0], contents), /PUBLISHED_HOME_ONLY/);
-  assert.match(renderPage(pages[1], contents), /ABOUT FITPOD/);
-  assert.match(renderPage(pages[5], contents), /PUBLISHED_FAQ_ONLY/);
+  assert.match(renderPage(pages.HomePage, contents), /PUBLISHED_HOME_ONLY/);
+  assert.match(renderPage(pages.AboutUsPage, contents), /ABOUT FITPOD/);
+  assert.match(renderPage(pages.FAQPage, contents), /PUBLISHED_FAQ_ONLY/);
+  const contact = renderPage(pages.ContactUsPage, contents);
+  assert.match(contact, /A question about your booking/);
+  assert.doesNotMatch(contact, /PUBLISHED_FAQ_ONLY/);
 });
 
 test('each customer page and shared component renders its own published target', () => {
   const contents = Object.fromEntries(contentTargetDefinitions.map(({ id }) => [id, createInitialContentForTarget(id)]));
   const targetFields = [
-    ['home', 'hero.eyebrow', 'CMS_HOME'],
-    ['about', 'hero.eyebrow', 'CMS_ABOUT'],
-    ['our-pod', 'hero.eyebrow', 'CMS_POD'],
-    ['services', 'hero.eyebrow', 'CMS_SERVICES'],
-    ['faq', 'hero.eyebrow', 'CMS_FAQ'],
-    ['contact', 'hero.eyebrow', 'CMS_CONTACT'],
-    ['shared-header', 'bookingCta.label', 'CMS_HEADER'],
-    ['shared-footer', 'brand.description', 'CMS_FOOTER'],
+    ['home', 'hero.eyebrow', 'CMS_HOME', pages.HomePage],
+    ['about', 'hero.eyebrow', 'CMS_ABOUT', pages.AboutUsPage],
+    ['our-pod', 'hero.eyebrow', 'CMS_POD', pages.OurPodPage],
+    ['services', 'hero.eyebrow', 'CMS_SERVICES', pages.ServicesPage],
+    ['faq', 'hero.eyebrow', 'CMS_FAQ', pages.FAQPage],
+    ['contact', 'hero.eyebrow', 'CMS_CONTACT', pages.ContactUsPage],
+    ['shared-header', 'bookingCta.label', 'CMS_HEADER', pages.HomePage],
+    ['shared-footer', 'brand.description', 'CMS_FOOTER', pages.HomePage],
   ];
   targetFields.forEach(([key, path, value]) => {
     const [section, field] = path.split('.');
     contents[key].sections[section][field] = value;
   });
 
-  targetFields.slice(0, 6).forEach(([, , marker], index) => {
-    assert.match(renderPage(pages[index], contents), new RegExp(marker));
+  targetFields.forEach(([, , marker, Page]) => {
+    assert.match(renderPage(Page, contents), new RegExp(marker));
   });
-  assert.match(renderPage(pages[0], contents), /CMS_HEADER/);
-  assert.match(renderPage(pages[0], contents), /CMS_FOOTER/);
 });
 
 test('legacy /cafe page stays a redirect to the separate Café storefront', () => {
@@ -144,10 +145,10 @@ test('missing, malformed, invalid, and unavailable public responses resolve to s
   const emptyApi = apiFactory({ get: async () => publishedResponse({}) });
   const emptyContents = await emptyApi.getPublishedContents();
   assert.deepEqual(emptyContents, {});
-  const contactFallback = renderPage(pages[5], emptyContents);
+  const contactFallback = renderPage(pages.ContactUsPage, emptyContents);
   assert.ok(contactFallback.includes('LET’S CONNECT'));
   assert.ok(contactFallback.includes('WE’RE HERE'));
-  const aboutFallback = renderPage(pages[1], emptyContents);
+  const aboutFallback = renderPage(pages.AboutUsPage, emptyContents);
   assert.ok(aboutFallback.includes('Book your preferred session, arrive at your scheduled time, and enjoy your own private workout environment. With smart access and a dedicated space, you can focus on what matters most — your fitness journey.'));
 
   const invalidApi = apiFactory({ get: async () => ({ data: { success: true, data: 'invalid' } }) });
@@ -163,28 +164,29 @@ test('missing, malformed, invalid, and unavailable public responses resolve to s
 });
 
 test('customer pages retain existing default copy and fixed routes when no content is supplied', () => {
-  const fallbackMarkers = [
-    /PRIVATE SMART GYM \/ SRI LANKA/,
-    /ABOUT FITPOD/,
-    /THE FITPOD EXPERIENCE/,
-    /FITNESS, WITHOUT THE FRICTION/,
-    /A LITTLE MORE CLARITY/,
-    /A question about your booking/,
-  ];
-  pages.forEach((Page, index) => {
+  const fallbackMarkers = {
+    HomePage: /PRIVATE SMART GYM \/ SRI LANKA/,
+    AboutUsPage: /ABOUT FITPOD/,
+    OurPodPage: /THE FITPOD EXPERIENCE/,
+    ServicesPage: /FITNESS, WITHOUT THE FRICTION/,
+    FAQPage: /A LITTLE MORE CLARITY/,
+    ContactUsPage: /A question about your booking/,
+  };
+  Object.entries(fallbackMarkers).forEach(([name, marker]) => {
+    const Page = pages[name];
     const html = renderPage(Page, {});
-    assert.match(html, fallbackMarkers[index]);
+    assert.match(html, marker);
     assert.match(html, /href="\/our-pod"/);
     assert.doesNotMatch(html, /admin\/website-contents|draft_content/);
   });
-  const home = renderPage(pages[0], {});
+  const home = renderPage(pages.HomePage, {});
   assert.match(home, /YOUR SPACE\./);
   assert.match(home, /href="\/login"/);
   assert.doesNotMatch(home, /href="\/customer\/login"/);
-  const faq = renderPage(pages[4], {});
+  const faq = renderPage(pages.FAQPage, {});
   assert.match(faq, /All questions/);
   assert.match(faq, /How does private pod booking work\?/);
-  const contact = renderPage(pages[5], {});
+  const contact = renderPage(pages.ContactUsPage, {});
   assert.match(contact, /<form/);
   assert.match(contact, /Send Message/);
 });

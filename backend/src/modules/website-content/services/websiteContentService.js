@@ -90,7 +90,7 @@ const createWebsiteContentService = (contentRepository = websiteContentRepositor
       try {
         const saved = await inTransaction(async (repo, executor) => {
           const row = await repo.saveDraft(contentKey, content, expectedVersion);
-          if (row && executor) {
+          if (row && executor && Object.hasOwn(FIELD_PATHS, contentKey)) {
             const assetByPath = await getManagedAssetByPath(contentKey, content, executor);
             await referenceRepository.replaceReferences({ websiteContentId: row.id, contentKey, assetByPath,
               referenceType: 'draft', contentVersion: row.version }, executor);
@@ -114,7 +114,7 @@ const createWebsiteContentService = (contentRepository = websiteContentRepositor
         if (errors.length) throw createServiceError(400, 'VALIDATION_FAILED', 'The saved draft is invalid and cannot be published.', errors);
         const published = await inTransaction(async (repo, executor) => {
           const row = await repo.publishDraft(contentKey, expectedVersion);
-          if (row && executor) {
+          if (row && executor && Object.hasOwn(FIELD_PATHS, contentKey)) {
             const assetByPath = await getManagedAssetByPath(contentKey, row.published_content, executor);
             await referenceRepository.replaceReferences({ websiteContentId: row.id, contentKey, assetByPath,
               referenceType: 'published', contentVersion: row.published_version }, executor);

@@ -233,6 +233,20 @@ test('Admin CMS routes apply the existing Admin middleware, serve existing opera
       assert.equal(denied.headers.get('cache-control'), 'no-store');
     }
 
+    for (const token of [null, customerToken, staffToken]) {
+      const headers = { 'content-type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const save = await fetch(`${adminServer.url}/api/admin/website-contents/faq/draft`, {
+        method: 'PUT', headers, body: JSON.stringify({ content: getDefaultContent('faq'), expectedVersion: 1 }),
+      });
+      const publish = await fetch(`${adminServer.url}/api/admin/website-contents/faq/publish`, {
+        method: 'POST', headers, body: JSON.stringify({ expectedVersion: 1 }),
+      });
+      assert.equal(save.status, 401);
+      assert.equal(publish.status, 401);
+    }
+    assert.deepEqual(calls, []);
+
     const adminHeaders = { Authorization: `Bearer ${adminToken}` };
     const list = await fetch(`${adminServer.url}/api/admin/website-contents`, { headers: adminHeaders });
     const get = await fetch(`${adminServer.url}/api/admin/website-contents/home`, { headers: adminHeaders });

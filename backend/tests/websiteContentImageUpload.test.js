@@ -4,7 +4,8 @@ const express = require('express');
 const { createWebsiteContentImageController } = require('../src/modules/website-content/controllers/websiteContentImageController');
 const { createAdminWebsiteContentRouter } = require('../src/modules/website-content/routes/adminWebsiteContentRoutes');
 const { createWebsiteContentService } = require('../src/modules/website-content/services/websiteContentService');
-const { getDefaultContent } = require('../src/modules/website-content/content/websiteContentContracts');
+const { CONTENT_KEYS, getDefaultContent } = require('../src/modules/website-content/content/websiteContentContracts');
+const { FIELD_PATHS, createWebsiteContentImageReferenceRepository } = require('../src/modules/website-content/repositories/websiteContentImageReferenceRepository');
 
 const request = (overrides = {}) => ({
   params: { contentKey: 'home' },
@@ -93,13 +94,23 @@ test('Admin middleware is registered before bounded raw image parsing', () => {
   assert.notEqual(handlers[5], handlers[6]);
 });
 
-const serviceFixture = ({ updateRow, currentRow }) => {
+const managedUrl = 'https://res.cloudinary.com/demo/image/upload/v1/managed.webp';
+
+const serviceFixture = ({ updateRow, currentRow, useRealReferences = false, failReferenceInsert = false }) => {
   const references = [];
   const assetLookups = [];
+  const statements = [];
   const client = {
-    async query(sql) {
+    async query(sql, params) {
+      statements.push(sql);
       if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
       if (sql.includes('UPDATE website_contents')) return { rows: updateRow ? [updateRow] : [] };
+      if (sql.startsWith('SELECT id FROM website_contents')) return { rows: [{ id: updateRow.id }] };
+      if (sql.startsWith('SELECT id FROM image_assets')) return { rows: params[0].map((id) => ({ id })) };
+      if (sql.startsWith('INSERT INTO m06_website_content_image_references')) {
+        if (failReferenceInsert) throw new Error('Fixture reference insert failure');
+        references.push(params);
+      }
       return { rows: [] };
     },
     release() {},
@@ -112,12 +123,77 @@ const serviceFixture = ({ updateRow, currentRow }) => {
     db: { async connect() { return client; } },
     assetRepository: { async findManagedWebsiteImageByUrl(url) {
       assetLookups.push(url);
-      return url === 'https://res.cloudinary.com/demo/image/upload/v1/managed.webp' ? { id: 'asset-1' } : null;
+      return url === managedUrl ? { id: 'asset-1' } : null;
     } },
-    referenceRepository: { async replaceReferences(args) { references.push(args); } },
+    referenceRepository: useRealReferences
+      ? createWebsiteContentImageReferenceRepository({ db: client })
+      : { async replaceReferences(args) { references.push(args); } },
   });
-  return { service, references, assetLookups };
+  return { service, references, assetLookups, statements };
 };
+
+test('all nine targets commit Save Draft and Publish with the real image-reference repository', async () => {
+  for (const contentKey of CONTENT_KEYS) {
+    const paths = FIELD_PATHS[contentKey] || [];
+    for (const attachImages of paths.length ? [false, true] : [false]) {
+      const content = getDefaultContent(contentKey);
+      if (attachImages) {
+        for (const path of paths) {
+          const segments = path.replace(/\[(\d+)\]/g, '.$1').split('.');
+          const field = segments.pop();
+          const section = segments.reduce((value, segment) => value[segment], content);
+          section[field] = managedUrl;
+        }
+      }
+      const row = { id: 'row-1', version: 8, draft_content: content, published_content: content, published_version: 8 };
+      for (const referenceType of ['draft', 'published']) {
+        const fixture = serviceFixture({ updateRow: row, currentRow: row, useRealReferences: true });
+        const result = referenceType === 'draft'
+          ? await fixture.service.saveDraft(contentKey, content, 7)
+          : await fixture.service.publishDraft(contentKey, 7);
+        const message = `${contentKey} ${referenceType} (managed URLs: ${attachImages})`;
+        assert.equal(result, row, message);
+        assert.equal(fixture.statements[0], 'BEGIN', message);
+        assert.equal(fixture.statements.at(-1), 'COMMIT', message);
+        assert.ok(fixture.statements.some((sql) => sql.includes('UPDATE website_contents')), message);
+        assert.equal(fixture.statements.some((sql) => sql.startsWith('DELETE FROM m06_website_content_image_references')), Boolean(paths.length), message);
+        assert.equal(fixture.assetLookups.length, paths.length, message);
+        const expected = attachImages ? paths.map((path) => [row.id, contentKey, 'asset-1', path, referenceType, 8]) : [];
+        assert.deepEqual(fixture.references, expected, message);
+      }
+    }
+  }
+});
+
+test('stale and invalid CMS mutations do not commit any content or reference changes', async () => {
+  for (const contentKey of ['faq', 'home']) {
+    const content = getDefaultContent(contentKey);
+    const currentRow = { id: 'row-1', version: 8, draft_content: content };
+    const stale = serviceFixture({ currentRow, useRealReferences: true });
+    const conflict = { code: 'VERSION_CONFLICT', statusCode: 409 };
+    await assert.rejects(stale.service.saveDraft(contentKey, content, 7), conflict);
+    await assert.rejects(stale.service.publishDraft(contentKey, 7), conflict);
+    assert.deepEqual(stale.statements.filter((sql) => !sql.includes('UPDATE website_contents')), ['BEGIN', 'COMMIT', 'BEGIN', 'COMMIT']);
+    assert.equal(stale.references.length, 0);
+
+    const invalid = serviceFixture({ currentRow: { ...currentRow, draft_content: {} }, useRealReferences: true });
+    await assert.rejects(invalid.service.saveDraft(contentKey, {}, 8), { code: 'VALIDATION_FAILED', statusCode: 400 });
+    await assert.rejects(invalid.service.publishDraft(contentKey, 8), { code: 'VALIDATION_FAILED', statusCode: 400 });
+    assert.deepEqual(invalid.statements, []);
+  }
+});
+
+test('a managed reference insert failure rolls back both draft and publication mutations', async () => {
+  const content = getDefaultContent('home');
+  content.sections.hero.backgroundImage = managedUrl;
+  const row = { id: 'row-1', version: 8, draft_content: content, published_content: content, published_version: 8 };
+  const fixture = serviceFixture({ updateRow: row, currentRow: row, useRealReferences: true, failReferenceInsert: true });
+  await assert.rejects(fixture.service.saveDraft('home', content, 7), { code: 'WEBSITE_CONTENT_ERROR', statusCode: 500 });
+  await assert.rejects(fixture.service.publishDraft('home', 7), { code: 'WEBSITE_CONTENT_ERROR', statusCode: 500 });
+  assert.deepEqual(fixture.statements.filter((sql) => ['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)), ['BEGIN', 'ROLLBACK', 'BEGIN', 'ROLLBACK']);
+  assert.equal(fixture.statements.filter((sql) => sql.includes('UPDATE website_contents')).length, 2);
+  assert.equal(fixture.statements.filter((sql) => sql.startsWith('INSERT INTO m06_website_content_image_references')).length, 2);
+});
 
 test('explicit Save Draft atomically updates draft references for registered M06 URLs only', async () => {
   const content = getDefaultContent('home');
