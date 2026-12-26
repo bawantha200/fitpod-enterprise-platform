@@ -1,0 +1,21 @@
+{
+  "categories": [
+    "Coffee & Hot Beverages",
+    "Cold Beverages",
+    "Sandwiches & Wraps"
+  ],
+  "items": [
+    { "category": "Coffee & Hot Beverages", "name": "Espresso", "description": "Classic freshly brewed espresso", "priceLkr": 450 },
+    { "category": "Coffee & Hot Beverages", "name": "Americano", "description": "Espresso with hot water", "priceLkr": 550 },
+    { "category": "Coffee & Hot Beverages", "name": "Cappuccino", "description": "Espresso with steamed milk and foam", "priceLkr": 650 },
+    { "category": "Coffee & Hot Beverages", "name": "Café Latte", "description": "Espresso with smooth steamed milk", "priceLkr": 700 },
+    { "category": "Cold Beverages", "name": "Iced Americano", "description": "Chilled espresso with water and ice", "priceLkr": 600 },
+    { "category": "Cold Beverages", "name": "Iced Latte", "description": "Chilled espresso with milk and ice", "priceLkr": 750 },
+    { "category": "Cold Beverages", "name": "Classic Iced Tea", "description": "Refreshing chilled tea", "priceLkr": 550 },
+    { "category": "Cold Beverages", "name": "Fresh Lime Juice", "description": "Freshly prepared lime juice", "priceLkr": 500 },
+    { "category": "Sandwiches & Wraps", "name": "Grilled Chicken Sandwich", "description": "Grilled chicken sandwich", "priceLkr": 1150 },
+    { "category": "Sandwiches & Wraps", "name": "Tuna Melt Sandwich", "description": "Tuna and melted cheese sandwich", "priceLkr": 1100 },
+    { "category": "Sandwiches & Wraps", "name": "Egg & Avocado Sandwich", "description": "Egg and avocado sandwich", "priceLkr": 950 },
+    { "category": "Sandwiches & Wraps", "name": "Garden Veggie Wrap", "description": "Vegetable-filled wrap", "priceLkr": 950 }
+  ]
+}

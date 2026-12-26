@@ -2,12 +2,14 @@ const express = require("express");
 const cafeController = require("../controllers/cafeController");
 const cafeOrderController = require("../controllers/cafeOrderController");
 const cafeReportController = require("../controllers/cafeReportController");
+const cafePromotionController = require("../controllers/cafePromotionController");
 const validateRequest = require("../../../shared/http/validateRequest");
 const { requireAdminAuth } = require("../../staff");
 const { requireCustomerAuth } = require("../../customer-identity");
 const validators = require("../validators/cafeValidators");
 const orderValidators = require("../validators/cafeOrderValidators");
 const reportValidators = require("../validators/cafeReportValidators");
+const promotionValidators = require("../validators/cafePromotionValidators");
 
 const router = express.Router();
 
@@ -30,6 +32,14 @@ router.post("/admin/items", validators.createItemValidator, validateRequest, caf
 router.patch("/admin/items/:itemId", validators.updateItemValidator, validateRequest, cafeController.updateItem);
 router.patch("/admin/items/:itemId/availability", validators.availabilityValidator, validateRequest, cafeController.updateAvailability);
 router.delete("/admin/items/:itemId", validators.validateItemId, validateRequest, cafeController.deleteItem);
+
+router.get("/admin/promotions", cafePromotionController.list);
+router.get("/admin/promotions/:promotionId", promotionValidators.promotionIdValidator, validateRequest, cafePromotionController.get);
+router.post("/admin/promotions", promotionValidators.promotionBodyValidators, validateRequest, cafePromotionController.create);
+router.put("/admin/promotions/:promotionId", promotionValidators.promotionIdValidator,
+  promotionValidators.promotionBodyValidators, validateRequest, cafePromotionController.update);
+router.patch("/admin/promotions/:promotionId/active", promotionValidators.activeValidator,
+  validateRequest, cafePromotionController.setActive);
 
 // Customer order access is ownership-scoped by the Customer service.
 router.post("/orders", requireCustomerAuth, orderValidators.customerOrderValidators, validateRequest, cafeOrderController.createCustomerOrder);

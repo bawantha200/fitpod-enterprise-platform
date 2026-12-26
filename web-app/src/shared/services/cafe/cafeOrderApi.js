@@ -40,6 +40,20 @@ export function mapCafeOrder(order) {
     note: order.notes ?? '',
     notes: order.notes ?? '',
     total: Number(order.total),
+    promotion: order.promotion ? {
+      name: order.promotion.name ?? '',
+      promoCode: order.promotion.promoCode ?? null,
+      discountType: order.promotion.discountType,
+      discountValue: Number(order.promotion.discountValue),
+      orderSubtotal: Number(order.promotion.orderSubtotal),
+      eligibleSubtotal: Number(order.promotion.eligibleSubtotal),
+      discountAmount: Number(order.promotion.discountAmount),
+      finalTotal: Number(order.promotion.finalTotal),
+      redemptionState: order.promotion.redemptionState,
+      createdAt: order.promotion.createdAt,
+      redeemedAt: order.promotion.redeemedAt ?? null,
+      releasedAt: order.promotion.releasedAt ?? null,
+    } : null,
     status: order.status,
     rejectionReason: order.rejectionReason ?? '',
     createdAt: order.createdAt,
@@ -76,8 +90,9 @@ export function createCafeOrderApi(request) {
   };
 
   return {
-    createCustomerOrder: async ({ items, pickupAt, note, paymentMethod }, signal) => mapCafeOrder(await call('/orders', 'POST', {
-      data: { items, pickupAt, note, paymentMethod }, signal,
+    createCustomerOrder: async ({ items, pickupAt, note, paymentMethod, promoCode }, signal) => mapCafeOrder(await call('/orders', 'POST', {
+      data: { items, pickupAt, note, paymentMethod,
+        ...(typeof promoCode === 'string' && promoCode.trim() ? { promoCode: promoCode.trim() } : {}) }, signal,
     })),
     getCustomerOrders: (signal) => mapList('/orders/my', undefined, signal),
     getCustomerOrder: async (orderId, signal) => mapCafeOrder(await call(`/orders/${encodeURIComponent(orderId)}`, 'GET', { signal })),
@@ -85,8 +100,9 @@ export function createCafeOrderApi(request) {
       bucket, status, limit, offset,
     }, signal),
     getStaffOrder: async (orderId, signal) => mapCafeOrder(await call(`/staff/orders/${encodeURIComponent(orderId)}`, 'GET', { signal })),
-    createWalkInOrder: async ({ items, customerName, customerPhone, notes }, signal) => mapCafeOrder(await call('/staff/orders/walk-in', 'POST', {
-      data: { items, customerName, customerPhone, notes }, signal,
+    createWalkInOrder: async ({ items, customerName, customerPhone, notes, promoCode }, signal) => mapCafeOrder(await call('/staff/orders/walk-in', 'POST', {
+      data: { items, customerName, customerPhone, notes,
+        ...(typeof promoCode === 'string' && promoCode.trim() ? { promoCode: promoCode.trim() } : {}) }, signal,
     })),
     updateStaffOrderStatus: async (orderId, status, note = '', signal) => mapCafeOrder(await call(`/staff/orders/${encodeURIComponent(orderId)}/status`, 'PATCH', {
       data: { status, note }, signal,

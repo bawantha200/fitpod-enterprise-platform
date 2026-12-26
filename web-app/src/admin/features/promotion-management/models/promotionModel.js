@@ -1,25 +1,4 @@
 
-export const mockPromotions = [
-  {
-    id: 'PR-001',
-    title: 'Your space. Your pace.',
-    type: 'Homepage hero',
-    validity: '01–30 Nov 2026',
-    status: 'Active',
-    image: 'https://placehold.co/600x220/202020/B6FF00?text=Your+Space+Your+Pace',
-    action: 'Edit banner',
-  },
-  {
-    id: 'PR-002',
-    title: 'FIT10 · Fuel your session',
-    type: '10% off cafe orders',
-    validity: '01–30 Nov 2026',
-    status: 'Active',
-    image: 'https://placehold.co/600x220/202020/B6FF00?text=FIT10+Cafe+Offer',
-    action: 'Edit cafe discount',
-  },
-];
-
 export const mockCampaigns = [
   {
     id: 'CMP-001',

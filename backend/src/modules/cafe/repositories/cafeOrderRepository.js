@@ -1,5 +1,7 @@
 const pool = require('../../../shared/db/db');
 const { randomUUID } = require('node:crypto');
+const cafePromotionService = require('../services/cafePromotionService');
+const cafePromotionRepository = require('./cafePromotionRepository');
 
 const DB_ORDER_TYPES = Object.freeze({ mobile: 'PRE_ORDER', walk_in: 'WALK_IN' });
 const DB_STATUSES = Object.freeze({
@@ -51,7 +53,7 @@ async function transaction(work) {
 async function attachLines(rows, queryable = pool) {
   if (!rows.length) return rows.map((row) => ({ ...row, items: [], status_history: [] }));
   const ids = rows.map((row) => row.id);
-  const [items, history] = await Promise.all([
+  const [items, history, redemptions] = await Promise.all([
     queryable.query(
       `SELECT oi.order_id, oi.item_id, oi.category_id,
               COALESCE(oi.item_name, i.name, 'Unavailable item') AS name,
@@ -65,21 +67,38 @@ async function attachLines(rows, queryable = pool) {
          FROM public.cafe_order_status_history
         WHERE order_id = ANY($1::uuid[])
         ORDER BY order_id, created_at, id`, [ids]),
+    queryable.query(
+      `SELECT order_id, promotion_id, customer_id,
+              promotion_name_snapshot, promo_code_snapshot,
+              discount_type_snapshot, discount_value_snapshot,
+              order_subtotal_amount, eligible_subtotal_amount,
+              discount_amount, final_total, redemption_state,
+              created_at, redeemed_at, released_at
+         FROM public.cafe_promotion_redemptions
+        WHERE order_id = ANY($1::uuid[])`, [ids]),
   ]);
   const byOrderItems = new Map(ids.map((id) => [id, []]));
   const byOrderHistory = new Map(ids.map((id) => [id, []]));
+  const byOrderRedemption = new Map();
   for (const item of items.rows) byOrderItems.get(item.order_id)?.push(item);
   for (const entry of history.rows) byOrderHistory.get(entry.order_id)?.push(entry);
+  for (const entry of redemptions.rows) byOrderRedemption.set(entry.order_id, entry);
   return rows.map((row) => ({
     ...row,
     items: byOrderItems.get(row.id) || [],
     status_history: byOrderHistory.get(row.id) || [],
+    promotion_redemption: byOrderRedemption.get(row.id) || null,
   }));
 }
 
 async function createOrder({ customerId = null, staffId = null, guestName = null, guestPhone = null,
-  orderType, initialStatus, paymentMethod = null, pickupAt = null, notes = null, items }) {
+  orderType, initialStatus, paymentMethod = null, pickupAt = null, notes = null,
+  promoCode = null, promotionId = null, items }) {
   return transaction(async (client) => {
+    if (promoCode || promotionId) {
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await client.query("SET LOCAL statement_timeout = '30s'");
+    }
     // Authentication supplies users.id while the deployed Café order columns
     // reference customer_profiles.id and staff_profiles.id.
     let customerProfileId = null;
@@ -137,6 +156,14 @@ async function createOrder({ customerId = null, staffId = null, guestName = null
     }
     const fraction = scale ? String(totalUnits % scaleFactor).padStart(scale, '0').replace(/0+$/, '') : '';
     const totalAmount = fraction ? `${whole}.${fraction}` : String(whole);
+    const preparedPromotion = await cafePromotionService.prepareOrderPromotion(client, {
+      promoCode,
+      promotionId,
+      customerProfileId,
+      items: prices,
+      initialStatus,
+    });
+    const finalTotal = preparedPromotion?.finalTotal ?? totalAmount;
     const orderId = randomUUID();
     const orderResult = await client.query(
       `INSERT INTO public.cafe_orders
@@ -145,7 +172,7 @@ async function createOrder({ customerId = null, staffId = null, guestName = null
        VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, $8, $9, $10, $11, NOW(), NOW())
        RETURNING id, order_number, customer_id, staff_id, guest_name, guest_phone,
                  total_amount, order_type, status, payment_method, pickup_at, notes, created_at, updated_at`,
-      [orderId, customerProfileId, staffProfileId, guestName, guestPhone, totalAmount,
+      [orderId, customerProfileId, staffProfileId, guestName, guestPhone, finalTotal,
         toDatabaseOrderType(orderType), toDatabaseStatus(initialStatus), paymentMethod, pickupAt, notes]);
 
     for (const line of prices) {
@@ -155,6 +182,9 @@ async function createOrder({ customerId = null, staffId = null, guestName = null
          VALUES ($1, $2, $3, $4, $5, $6)`,
         [orderId, line.itemId, line.quantity, line.menuItem.selling_price, line.menuItem.name, line.menuItem.category_id]);
     }
+    await cafePromotionService.recordOrderRedemption(
+      client, orderId, customerProfileId, preparedPromotion,
+    );
     await client.query(
       `INSERT INTO public.cafe_order_status_history (order_id, status, changed_by, note)
        VALUES ($1, $2, $3, $4)`, [orderId, toDatabaseStatus(initialStatus), customerId || staffId, null]);
@@ -170,6 +200,19 @@ async function createOrder({ customerId = null, staffId = null, guestName = null
         unit_price: line.menuItem.selling_price,
       })),
       status_history: [{ status: initialStatus, changed_by: customerId || staffId, note: null, created_at: orderResult.rows[0].created_at }],
+      promotion_redemption: preparedPromotion ? {
+        promotion_id: preparedPromotion.promotion.id,
+        promotion_name_snapshot: preparedPromotion.promotion.name,
+        promo_code_snapshot: preparedPromotion.promotion.promo_code,
+        discount_type_snapshot: preparedPromotion.promotion.discount_type,
+        discount_value_snapshot: preparedPromotion.promotion.discount_value,
+        order_subtotal_amount: preparedPromotion.orderSubtotal,
+        eligible_subtotal_amount: preparedPromotion.eligibleSubtotal,
+        discount_amount: preparedPromotion.discountAmount,
+        final_total: preparedPromotion.finalTotal,
+        redemption_state: preparedPromotion.initialState,
+        created_at: orderResult.rows[0].created_at,
+      } : null,
     };
     return { order };
   });
@@ -227,6 +270,7 @@ async function changeStatus({ orderId, status, actorId, note, transitions }) {
     await client.query(
       `INSERT INTO public.cafe_order_status_history (order_id, status, changed_by, note)
        VALUES ($1, $2, $3, $4)`, [orderId, toDatabaseStatus(status), actorId, note || null]);
+    await cafePromotionRepository.applyRedemptionStatus(client, orderId, status);
     const identity = await client.query(
       `SELECT cu.user_id AS account_customer_id, su.user_id AS account_staff_user_id
          FROM public.cafe_orders o

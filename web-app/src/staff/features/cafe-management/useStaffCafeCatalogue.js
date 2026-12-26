@@ -17,15 +17,22 @@ export function useStaffCafeCatalogue({ items = true, categories = true } = {}) 
     if (!canReadItems && !canReadCategories) return;
     const controller = new AbortController();
     const options = { signal: controller.signal };
-    Promise.all([
+    Promise.allSettled([
       canReadItems ? staffRequest('/cafe/menu', options) : empty,
       canReadCategories ? staffRequest('/cafe/categories', options) : empty,
-    ]).then(([items, categories]) => {
-      if (!controller.signal.aborted) setResult({ key, items, categories, error: '' });
-    }).catch(error => {
+    ]).then(([itemResult, categoryResult]) => {
       if (controller.signal.aborted) return;
-      setResult({ key, items: empty, categories: empty, error: error.message });
-      if (error.status === 401 || error.status === 403) void restore();
+      const itemsError = itemResult.status === 'rejected' ? itemResult.reason : null;
+      const categoriesError = categoryResult.status === 'rejected' ? categoryResult.reason : null;
+      setResult({
+        key,
+        items: itemResult.status === 'fulfilled' ? itemResult.value : empty,
+        categories: categoryResult.status === 'fulfilled' ? categoryResult.value : empty,
+        itemsError: itemsError?.message || '',
+        categoriesError: categoriesError?.message || '',
+        error: [itemsError?.message, categoriesError?.message].filter(Boolean).join(' '),
+      });
+      if ([itemsError, categoriesError].some(error => error?.status === 401 || error?.status === 403)) void restore();
     });
     return () => controller.abort();
   }, [canReadItems, canReadCategories, key, restore]);
@@ -36,6 +43,8 @@ export function useStaffCafeCatalogue({ items = true, categories = true } = {}) 
     canReadItems,
     canReadCategories,
     loading: (canReadItems || canReadCategories) && !current,
+    itemsError: current?.itemsError ?? '',
+    categoriesError: current?.categoriesError ?? '',
     loadError: current?.error ?? '',
     reload: () => setRevision(value => value + 1),
     updateItem(updated) {
