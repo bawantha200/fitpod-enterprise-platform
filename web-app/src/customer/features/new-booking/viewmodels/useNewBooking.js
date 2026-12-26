@@ -8,9 +8,10 @@ export default function useNewBooking() {
   const [params, setParams] = useSearchParams();
   const clock = useClock();
   const requested = params.get('date');
+  const requestedPod = params.get('pod');
   const selected = validDay(requested, '0100-01-01') ? requested : undefined;
-  const fetchOptions = useCallback(signal => loadOptions(selected, signal), [selected]);
-  const options = useQuery(fetchOptions, selected || 'options');
+  const fetchOptions = useCallback(signal => loadOptions(selected, signal, requestedPod), [selected, requestedPod]);
+  const options = useQuery(fetchOptions, `${selected || 'options'}:${requestedPod || ''}`);
   const [created, setCreated] = useState(null);
   const recover = useCallback(async signal => {
     const current = await recoverHold(signal);

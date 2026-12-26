@@ -537,15 +537,15 @@ const getBookingAvailability = async (
   return { ...result, serverNow, selectionKey };
 };
 
-const getBookingDurations = async ({ repository = bookingRepository, date } = {}) => {
+const getBookingDurations = async ({ repository = bookingRepository, date, podId } = {}) => {
   const durations = repository.getDatedDurations
-    ? await repository.getDatedDurations(date) : await repository.getBookingDurations();
+    ? await repository.getDatedDurations(date, undefined, false, podId) : await repository.getBookingDurations();
 
   return formatDurations(durations);
 };
 
-const getCustomerOptions = async ({ date, repository = bookingRepository }) => {
-  const snapshot = await repository.getDatedDurations(date, undefined, true);
+const getCustomerOptions = async ({ date, podId, repository = bookingRepository }) => {
+  const snapshot = await repository.getDatedDurations(date, undefined, true, podId);
   const options = customerOptions(snapshot,date);
   return { options, data: options.allowed ? formatDurations(snapshot.durations) : [] };
 };

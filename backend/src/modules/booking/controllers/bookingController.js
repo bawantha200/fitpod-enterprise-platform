@@ -10,10 +10,10 @@ const successResponse = (res, message, data, status) => respond(res, message, cu
 const getBookingDurations = async (req, res, next) => {
   try {
     if (req.query?.includeOptions === '1') {
-      const result = await bookingService.getCustomerOptions({ date: req.query.date });
+      const result = await bookingService.getCustomerOptions({ date: req.query.date, podId: req.query.podId });
       return res.status(200).json({ success:true, message:'Booking durations retrieved successfully.', ...result });
     }
-    const durations = await bookingService.getBookingDurations({ date: req.query?.date });
+    const durations = await bookingService.getBookingDurations({ date: req.query?.date, podId: req.query?.podId });
 
     return successResponse(
       res,

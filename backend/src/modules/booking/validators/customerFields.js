@@ -22,7 +22,7 @@ const requestFields = ({ payload = [], lists, params = [] } = {}) => [
 const slot = ['podId', 'durationId', 'startTime'];
 module.exports = {
   empty: requestFields(),
-  durations: requestFields({ params: ['date', 'includeOptions'] }),
+  durations: requestFields({ params: ['date', 'includeOptions', 'podId'] }),
   availability: requestFields({ params: ['date', 'podId', 'durationId'] }),
   paymentStatus: requestFields({ params: ['orderId'] }),
   solo: requestFields({ payload: [...slot, 'bookingType', 'selectionKey'] }),

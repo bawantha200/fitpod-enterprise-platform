@@ -5,10 +5,13 @@ import { loadBookings } from '../../bookings/services/bookingService';
 import { validId } from '../../bookings/models/booking';
 import { indexAvailability, remaining, reservationBody } from '../models/availability';
 
-export async function loadOptions(date, signal) {
-  const [pods, options] = await Promise.all([loadPods(), loadDurations(date, signal)]);
+export async function loadOptions(date, signal, requestedPodId) {
+  const pods = await loadPods();
+  const eligiblePods = pods.filter(p => validId(p.id) && p.status !== 'MAINTENANCE' && p.isAvailable !== false);
+  const selectedPodId = eligiblePods.some(pod => pod.id === requestedPodId) ? requestedPodId : eligiblePods[0]?.id;
+  const options = await loadDurations(date, signal, selectedPodId);
   return {
-    pods: pods.filter(p => validId(p.id) && p.status !== 'MAINTENANCE' && p.isAvailable !== false),
+    pods: eligiblePods,
     ...options,
     durations: options.durations.filter(d => validId(d.id) && Number.isInteger(d.durationMinutes) && d.durationMinutes > 0),
   };

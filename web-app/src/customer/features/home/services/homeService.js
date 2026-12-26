@@ -9,8 +9,8 @@ export async function loadBalance() {
   return walletBalance((await getWallet()).data?.data);
 }
 
-export async function loadDurations(date, signal) {
-  const { data } = await api.get('/bookings/durations', { params: { date, includeOptions: 1 }, signal });
+export async function loadDurations(date, signal, podId) {
+  const { data } = await api.get('/bookings/durations', { params: { date, includeOptions: 1, ...(podId ? { podId } : {}) }, signal });
   const options = data?.options;
   if (!options?.selectionKey || !options.today || !options.date || (date && options.date !== date) ||
       !Number.isFinite(Date.parse(options.serverNow)) || !Number.isInteger(options.availabilityIntervalMinutes) ||

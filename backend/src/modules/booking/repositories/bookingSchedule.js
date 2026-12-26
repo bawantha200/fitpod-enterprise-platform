@@ -1,12 +1,76 @@
 'use strict';
 
 const { readiness } = require('./bookingReadiness');
-const { lockedTimeline } = require('./bookingConfigurationRepository');
+const { lockedTimeline, hasScopedRevisions } = require('./bookingConfigurationRepository');
 const { localDate, day } = require('../services/bookingConfigurationResolver');
+const { getPodConfiguration, getCommonBookingConfiguration } = require('./podBookingConfigurationRepository');
 
-async function schedule(client, requested, optionsOnly = false) {
+function utcStamp(date = new Date()) {
+  return date.toISOString().replace('Z', '000Z');
+}
+
+function podPlan(configuration, decision) {
+  const hours = Object.fromEntries(Array.from({ length: 7 }, (_, weekday) => [
+    String(weekday), configuration.hours?.[weekday] || [],
+  ]));
+  return {
+    resolve: () => structuredClone({ ...configuration, hours }),
+    calendarDay: () => structuredClone({ ...configuration, hours }),
+    decision,
+  };
+}
+
+const commonFields = ['timezone', 'availabilityIntervalMinutes', 'soloHoldMinutes',
+  'groupSharedDeadlineMinutes', 'paidCancellationWindowMinutes', 'maxAdvanceBookingDays', 'durations'];
+const operationalFields = ['hours', 'cleaning', 'exceptions', 'changeoverDurationMinutes'];
+
+function effectivePodConfiguration(common, pod) {
+  if (!common || !pod) return pod;
+  const result = { ...pod };
+  for (const field of commonFields) result[field] = structuredClone(common[field]);
+  for (const field of operationalFields) result[field] = structuredClone(pod[field]);
+  return result;
+}
+
+async function scopedSchedule(client, podId) {
+  if (!await hasScopedRevisions(client)) return null;
+  try {
+    const { plan, decision } = await lockedTimeline(client);
+    if (!podId) return { plan, decision };
+    const baseline = await getPodConfiguration(client,podId);
+    return { decision:{ ...decision, podId }, plan:plan.forPod(podId,baseline?.configuration) };
+  } catch (error) {
+    if (error.code) error.statusCode = 503;
+    throw error;
+  }
+}
+
+async function schedule(client, requested, optionsOnly = false, podId) {
+  const scoped = await scopedSchedule(client, podId);
+  if (scoped) return resolveSchedule(scoped, requested, optionsOnly);
+  const podConfiguration = podId ? await getPodConfiguration(client, podId) : null;
+  if (podConfiguration?.configuration) {
+    const common = await getCommonBookingConfiguration(client);
+    const configuration = effectivePodConfiguration(common, podConfiguration.configuration);
+    const commonVersion = common ? await client.query('SELECT configuration_version::text AS version FROM public.booking_settings WHERE id=1') : null;
+    const decision = { version: commonVersion ? `${commonVersion.rows[0].version}:${podConfiguration.configuration_version}` : podConfiguration.configuration_version, at: utcStamp() };
+    const today = localDate(decision.at);
+    const date = requested === undefined ? today : requested;
+    try { day(date); } catch {
+      throw Object.assign(new Error('Invalid workout date.'), {statusCode:400});
+    }
+    const rules = podPlan(configuration, decision).resolve(date);
+    const outside = () => Object.assign(new Error('Workout date outside the booking period.'), {statusCode:400});
+    if (date < today && !optionsOnly) throw outside();
+    if (!optionsOnly && rules.maxAdvanceBookingDays !== null && rules.maxAdvanceBookingDays !== undefined &&
+        Date.parse(date)-Date.parse(today) > rules.maxAdvanceBookingDays * 86400000) throw outside();
+    return projectSchedule(date, rules, decision);
+  }
   if (await readiness(client) !== 'versioned') return null;
-  const {plan, decision} = await lockedTimeline(client);
+  return resolveSchedule(await lockedTimeline(client), requested, optionsOnly);
+}
+
+function resolveSchedule({plan,decision}, requested, optionsOnly) {
   const today = localDate(decision.at);
   const date = requested === undefined ? today : requested;
   try { day(date); } catch {
@@ -40,9 +104,22 @@ function projectSchedule(date,rules,decision) {
   };
 }
 
-async function calendarSchedule(client) {
+async function calendarSchedule(client, podId) {
+  const scoped = await scopedSchedule(client, podId);
+  if (scoped) return projectCalendar(scoped);
+  const podConfiguration = podId ? await getPodConfiguration(client, podId) : null;
+  if (podConfiguration?.configuration) {
+    const common = await getCommonBookingConfiguration(client);
+    const configuration = effectivePodConfiguration(common, podConfiguration.configuration);
+    const commonVersion = common ? await client.query('SELECT configuration_version::text AS version FROM public.booking_settings WHERE id=1') : null;
+    const decision = { version: commonVersion ? `${commonVersion.rows[0].version}:${podConfiguration.configuration_version}` : podConfiguration.configuration_version, at: utcStamp() };
+    return projectCalendar({ plan:podPlan(configuration, decision), decision });
+  }
   if (await readiness(client) !== 'versioned') return null;
-  const { plan, decision } = await lockedTimeline(client);
+  return projectCalendar(await lockedTimeline(client));
+}
+
+function projectCalendar({ plan, decision }) {
   const today = localDate(decision.at);
   const horizon = plan.resolve(today).maxAdvanceBookingDays;
   return date => {
@@ -54,7 +131,8 @@ async function calendarSchedule(client) {
       .filter(([,w]) => w.active && w.weekday === weekday)
       .map(([id,{period:[start_time,end_time]}]) => ({id,start_time,end_time,
         startTime:new Date(date+'T'+start_time+':00+05:30').toISOString(),
-        endTime:new Date(date+'T'+end_time+':00+05:30').toISOString()}));
+        endTime:new Date(Date.parse(date+'T00:00:00+05:30') +
+          (Number(end_time.slice(0,2))*60 + Number(end_time.slice(3)))*60000).toISOString()}));
     const bookable = date >= today && (horizon === null || Date.parse(date)-Date.parse(today) <= horizon*86400000);
     return { ...projected, cleaningWindows, bookable };
   };
