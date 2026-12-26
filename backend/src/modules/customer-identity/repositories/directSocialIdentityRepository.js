@@ -12,6 +12,7 @@ const provisioningUnavailable = () => new SocialAuthError(503, "CUSTOMER_PROVISI
 // No default pool or provenance assumptions. Both come from an approved composition.
 function createDirectSocialIdentityRepository({
   pool,
+  existingOnly = false,
   isDirectMapping,
   canonicalUniquenessVerified = false,
   recordDirectMapping,
@@ -30,6 +31,7 @@ function createDirectSocialIdentityRepository({
           await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
         }
         const assertProvisioningReady = async () => {
+          if (existingOnly) throw provisioningUnavailable();
           const ready = typeof canonicalUniquenessVerified === "function"
             ? await canonicalUniquenessVerified(client) : canonicalUniquenessVerified;
           if (ready !== true || typeof recordDirectMapping !== "function" ||
@@ -59,6 +61,7 @@ function createDirectSocialIdentityRepository({
             if (await isDirectMapping?.(client, mapping, identity) !== true) throw provenanceUnknown();
             const { rows: users } = await client.query(
               `SELECT id, name, email, user_type, account_status, deleted_at,
+                 to_jsonb(u)->>'customer_session_version' AS session_version,
                  to_jsonb(u)->>'pending_contact_email' AS pending_contact_email,
                  to_jsonb(u)->>'email_verification_status' AS email_verification_status
                FROM public.users u WHERE id = $1 FOR UPDATE`,
@@ -76,7 +79,8 @@ function createDirectSocialIdentityRepository({
           async linkDirectCustomer({ userId, password }, mapped) {
             if (mapped && mapped.user.id !== userId) throw mappingConflict();
             const { rows: [row] } = await client.query(`SELECT id, name, email, user_type,
-              account_status, deleted_at, password_hash FROM public.users
+              account_status, deleted_at, password_hash,
+              to_jsonb(u)->>'customer_password_confirmed' AS password_confirmed FROM public.users u
               WHERE id = $1 AND user_type = 'CUSTOMER' AND account_status = 'ACTIVE' AND deleted_at IS NULL FOR UPDATE`, [userId]);
             if (!row || typeof row.password_hash !== "string" || !await bcrypt.compare(password, row.password_hash)) {
               throw new SocialAuthError(403, "ACCOUNT_REAUTHENTICATION_REQUIRED", "Verify your existing FitPod password to link an account.");
@@ -85,7 +89,10 @@ function createDirectSocialIdentityRepository({
               FROM public.customer_profiles WHERE user_id = $1 LIMIT 2 FOR UPDATE`, [userId]);
             if (profiles.length !== 1) throw mappingConflict();
             if (!mapped) await bind(userId);
-            const { password_hash: _passwordHash, ...user } = row;
+            if (row.password_confirmed === 'false') {
+              await client.query("UPDATE public.users SET customer_password_confirmed=true WHERE id=$1", [userId]);
+            }
+            const { password_hash: _passwordHash, password_confirmed: _confirmed, ...user } = row;
             return { user, profile: profiles[0] };
           },
           async findCanonicalEmailOwners() {
@@ -103,6 +110,20 @@ function createDirectSocialIdentityRepository({
             return result;
           },
         });
+        // Only after mapping provenance, eligibility and (for linking) reauthentication.
+        if (identity.verified === true && identity.provider === "GOOGLE" &&
+            identity.issuer === "https://accounts.google.com" &&
+            identity.emailEvidence === "google-authoritative" && identity.email &&
+            result?.user?.id && result.user.email?.trim().toLowerCase() === identity.email.trim().toLowerCase() &&
+            result.user.email_verification_status !== "verified") {
+          const verified = await client.query(
+            `UPDATE public.users SET email_verification_status = 'verified'
+             WHERE id = $1 AND lower(btrim(email)) = lower(btrim($2))
+               AND user_type = 'CUSTOMER' AND account_status = 'ACTIVE' AND deleted_at IS NULL
+               AND email_verification_status IS DISTINCT FROM 'verified'`,
+            [result.user.id, identity.email]);
+          if (verified.rowCount) result.user.email_verification_status = "verified";
+        }
         await client.query("COMMIT");
         active = false;
         return result;

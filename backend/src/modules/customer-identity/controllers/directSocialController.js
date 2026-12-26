@@ -6,7 +6,7 @@ const disabled = res => res.status(503).json(apiResponse(false, "Direct social a
 }));
 
 const logGoogleDiagnostic = (event, details = {}) => {
-  if (process.env.NODE_ENV !== "production") {
+  if (process.env.NODE_ENV === "development") {
     console.info("[GoogleAuth]", { event, ...details });
   }
 };

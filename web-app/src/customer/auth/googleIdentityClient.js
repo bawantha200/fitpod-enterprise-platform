@@ -46,14 +46,26 @@ export function renderGoogleAttempt({ sdk, element, clientId, challenge, state, 
       onCredential(response.credential, nonceProof);
     },
   });
-  sdk.renderButton(element, {
-    type: 'standard', theme: 'filled_black', size: 'large', shape: 'rectangular',
+  const options = {
+    type: 'standard', theme: 'outline', size: 'large', shape: 'pill',
     text: 'continue_with', locale: 'en', logo_alignment: 'left', state,
-    width: Math.min(element.clientWidth || 320, 400),
     click_listener: () => {
       if (!current() || selecting || consumed) return;
       selecting = true;
       onSelect();
     },
-  });
+  };
+  let width;
+  function render() {
+    const next = Math.min(element.clientWidth || 320, 400);
+    if (!current() || selecting || consumed || next === width) return;
+    width = next;
+    element.replaceChildren?.();
+    sdk.renderButton(element, { ...options, width });
+  }
+  render();
+  if (typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(render);
+  observer.observe(element);
+  return () => observer.disconnect();
 }

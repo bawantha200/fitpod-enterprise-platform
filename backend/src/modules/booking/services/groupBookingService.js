@@ -1,6 +1,7 @@
 const bookingRepository = require('../repositories/bookingRepository');
 const bookingService = require('./bookingService');
 const walletRepository = require('../../payments/index');
+const { financialMaintenanceEnabled } = require('../../../shared/http/financialMaintenance');
 const { toCents, splitGroupTotal } = require('../../../shared/money/groupBookingMoney');
 const { createHash, randomUUID } = require('node:crypto');
 const twoRound = require('../repositories/twoRoundGroupRepository');
@@ -207,7 +208,8 @@ const getDetailsForCustomer = async (bookingId, customerId, repository) => {
   const deadline = workflow?.round_number === 2 ? workflow.confirmation_expires_at : workflow?.invitation_expires_at;
   const updatedRequest = twoRounds && workflow.round_number === 2 && workflow.phase === 'INVITING' && !workflow.legacy_round_two;
   const roundOpen = workflow?.phase === 'INVITING' && (workflow.round_number === 1 || updatedRequest);
-  const actionable = (!workflow || (twoRounds && roundOpen && Date.parse(deadline) > Date.parse(booking.server_now)))
+  const financialAvailable = !financialMaintenanceEnabled();
+  const actionable = financialAvailable && (!workflow || (twoRounds && roundOpen && Date.parse(deadline) > Date.parse(booking.server_now)))
     && (!isOrganizer || updatedRequest) && participant?.status === 'PENDING' && booking.status === 'PENDING'
     && booking.payment_status === 'PENDING' && booking.is_expired === false;
   const walletEligible = twoRounds && actionable
@@ -223,7 +225,7 @@ const getDetailsForCustomer = async (bookingId, customerId, repository) => {
       isOrganizer,
       invitationId: isOrganizer && workflow?.round_number !== 2 ? null : participant?.invitation_id || null,
       invitationStatus: isOrganizer && workflow?.round_number !== 2 ? null : participant?.status || null,
-      canCancelInvitations: Boolean(isOrganizer && twoRounds && workflow.round_number === 1 && roundOpen
+      canCancelInvitations: Boolean(financialAvailable && isOrganizer && twoRounds && workflow.round_number === 1 && roundOpen
         && booking.status === 'PENDING' && Date.parse(deadline) > Date.parse(booking.server_now)),
       splitAmount: participant?.split_amount ?? null,
       deadline,

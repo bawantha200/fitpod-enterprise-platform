@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:customer-test": "vite --mode customer-test",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"

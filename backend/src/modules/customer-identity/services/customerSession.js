@@ -8,7 +8,8 @@ function issueCustomerSession(user, profile, {
   audience,
 } = {}) {
   const token = jwt.sign(
-    { userId: user.id, email: user.email, userType: user.user_type, role: null },
+    { userId: user.id, email: user.email, userType: user.user_type, role: null,
+      ...(user.session_version && { sessionVersion: user.session_version }) },
     signingKey,
     { expiresIn, jwtid: randomUUID(), ...(issuer && { issuer }), ...(audience && { audience }) }
   );

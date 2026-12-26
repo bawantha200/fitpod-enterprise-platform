@@ -27,8 +27,8 @@ export default function WalletMobile({ name, balance, formatPrice, isLoading, me
       <small>LKR</small>
     </section>
     {messages}
-    <button disabled={blocked} className="phone-add disabled:opacity-50" onClick={() => setAdding(true)}>Add Money <Plus size={18} /></button>
-    {adding && !blocked && !isReviewing && <MoneySheet close={() => setAdding(false)}>
+    {topup && <button disabled={blocked} className="phone-add disabled:opacity-50" onClick={() => setAdding(true)}>Add Money <Plus size={18} /></button>}
+    {topup && adding && !blocked && !isReviewing && <MoneySheet close={() => setAdding(false)}>
       <div onSubmit={() => setAdding(false)}>{topup}</div>
     </MoneySheet>}
     {history}

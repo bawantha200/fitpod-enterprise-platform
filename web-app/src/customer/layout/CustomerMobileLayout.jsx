@@ -1,11 +1,11 @@
-import { Link, useLocation } from 'react-router-dom';
-import { House, CalendarDays, Plus, Coffee, User, UserRound, Wallet, Bell } from 'lucide-react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
+import { House, CalendarDays, Plus, Coffee, User, Headphones, Wallet, Bell } from 'lucide-react';
 import './mobile.css';
 
 const home = '/customer/home';
 const tabs = [
   ['Home', House, home], ['Bookings', CalendarDays, '/customer/bookings'],
-  ['Create booking', Plus, '/customer/booking/new'], ['Cafe', Coffee, '/cafe-order'], ['Profile', User],
+  ['Create booking', Plus, '/customer/booking/new'], ['Cafe', Coffee, '/cafe-order'], ['Profile', User, '/profile'],
 ];
 
 export default function CustomerMobileLayout({ show, panel }) {
@@ -14,16 +14,14 @@ export default function CustomerMobileLayout({ show, panel }) {
   const cafe = pathname === '/cafe-order' || pathname.startsWith('/cafe-order/');
   const wallet = pathname === '/wallet';
   return <>
-    {!bookings && !pathname.startsWith('/customer/invitations') && !/^\/customer\/booking\/new\/?$/i.test(pathname) && <header className="phone-header">
+    <header className="phone-header">
       <Link to={home} className="phone-brand"><span>.</span>FitPod</Link>
-      {!wallet && <Link to="/wallet" aria-label="Wallet"><Wallet /></Link>}
-      <Link aria-label="Group invitations" to="/customer/invitations"><Bell /></Link>
-      {wallet && <button aria-label="Open profile" onClick={() => show('Profile')}><UserRound /></button>}
-    </header>}
+      <NavLink to="/contact" aria-label="Customer Support"><Headphones /></NavLink>
+      <NavLink to="/wallet" aria-label="Wallet"><Wallet /></NavLink>
+      <NavLink aria-label="Group invitations" to="/customer/invitations"><Bell /></NavLink>
+    </header>
     <nav aria-label="Customer" className="phone-tabs">
       {tabs.map(([label, Icon, to]) => {
-        if (!to) return <button key={label} onClick={() => show(label)} aria-pressed={panel === label}>
-          <Icon />{label}</button>;
         const create = Icon === Plus;
         return <Link key={label} to={to} aria-label={label}
           aria-current={(bookings ? to === '/customer/bookings' : cafe ? to === '/cafe-order' : to === pathname + hash) && !panel ? 'page' : undefined}>

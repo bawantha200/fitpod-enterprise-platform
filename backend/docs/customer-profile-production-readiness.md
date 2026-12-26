@@ -1,0 +1,66 @@
+# FitPod Customer Profile production readiness
+
+## Checkpoint
+
+The customer provisioning fix, test-branch profile and wallet repair, Profile persistence and calculations, password and session lifecycle, and photo lifecycle and limits are closed. The photo migration was applied and verified on the isolated Neon test branch. Fresh browser registration with an unused Google tester and repaired-customer browser login remain pending. The second check requires an approved identity for a repaired account.
+
+This checkpoint is a release plan based on source and test evidence. Production schema, permissions, customer records, and recovery settings remain unverified.
+
+## Working-tree inventory
+
+Paths below are relative to the repository root. Preserve the current staging and working-tree state. Review shared-file changes by hunk against the intended release base before staging any future release.
+
+| Scope | Files |
+|---|---|
+| Customer routes and application wiring | `backend/src/app.js`, `backend/src/modules/customer-identity/controllers/authController.js`, `backend/src/modules/customer-identity/routes/authRoutes.js`, `routes/profileRoutes.js`, `routes/profilePhotoRoutes.js` (last two under `backend/src/modules/customer-identity/`) |
+| Customer services | `backend/src/modules/customer-identity/services/authService.js`, `customerProvisioning.js`, `customerProfile.js`, `customerProfilePhoto.js` (same directory) |
+| Photo dependency | `backend/package.json`, `backend/package-lock.json` (Sharp and platform packages) |
+| Customer web | `web-app/src/customer/routes.jsx`, `web-app/src/customer/layout/CustomerLayout.jsx`, `web-app/src/customer/layout/CustomerMobileLayout.jsx`, `web-app/src/shared/services/auth/authService.js`, `web-app/src/customer/features/profile/{ProfilePage.jsx,ProfilePhoto.jsx,profile.css,profileModel.js}` |
+| Regression tests | `backend/test/{customerPasswordlessLogin.test.cjs,trackB.test.cjs,customerProfile.test.cjs,customerProfilePhoto.test.cjs,customerProvisioningPostgres.test.cjs}`, `web-app/tests/customerProfile.test.js` |
+| Isolated development harness | `backend/scripts/start-web-google-test.cjs` |
+| SQL proposals and readiness check | `backend/database/proposals/{customer_profile_photo_storage.sql,historical_customer_profile_wallet_repair.sql,historical_customer_profile_wallet_verify.sql}`, `backend/database/checks/customer_profile_production_readiness.sql` |
+
+The isolation launcher is development tooling. The historical repair and its verification were prepared for the test branch and carry that branch's target and baseline. Production deployment must explicitly select reviewed files and must leave `proposals/` outside automatic migration discovery.
+
+## Schema and release gates
+
+| Area | Required production state |
+|---|---|
+| Users and profiles | UUID primary keys, `customer_profiles.user_id NOT NULL UNIQUE` referencing `users.id`, and the existing writable name, phone, date of birth, height, weight, and timestamp fields. Registration expects insertable defaults for IDs and timestamps. Name remains on `users`. |
+| Wallets | `wallets.customer_id NOT NULL UNIQUE` referencing `customer_profiles.id`, writable numeric balance with a nonnegative check, and a new-customer initial balance of zero. Existing financial history stays attached to the same profile and wallet IDs. |
+| Photo storage | If absent, add `public.customer_profile_photos` with the locally rehearsed [exact SQL](../database/proposals/customer_profile_photo_storage.sql), SHA-256 `4f7bf7686320fad70bf80f5928539395b7d92b865a1b0accb9414812501f7bc6`. A table already present requires a definition, constraint, ownership, ACL, and data comparison before a release decision. |
+| Customer sessions | `revoked_auth_sessions` persistence and expiry are prerequisites for logout and password changes. Preserve existing token signing settings and revocation data. |
+| Google prerequisites | Valid canonical-email uniqueness on `lower(btrim(email))`, unique provider mappings and user/provider constraints, `direct_issuer` provenance, nonce and replay tables with their keys and expiry indexes, and the approved production Google web client and HTTPS origin. Relevant history is `20261204_create_user_auth_providers.sql`, `20261206_create_revoked_auth_sessions.sql`, `20261209_direct_social_runtime.sql`, and `20261209_users_fitpod_canonical_email_unique.sql` under `backend/database/migrations/`. These are prerequisites to verify rather than a batch to rerun. |
+| Passwordless policy | Web Google provisioning inserts a NULL password hash and writes `email_verification_status`. The Photo and Profile changes alone do not require loosening either `users` NOT NULL constraint. Compare the current state with `20261221_customer_passwordless_email.sql` and the [email schema history](customer-email-schema-history.md). That migration is evidenced on test only and also changes canonical email nullability. Any production passwordless or email-policy gap requires a separately reviewed auth migration or verification that the web Google path is out of the release configuration. Preserve the existing eligibility and recovery rules for all provider-backed accounts. |
+| Staff and Admin | Preserve the current login modes, roles, runtime restrictions, session stores, and trigger behavior. Shared roles use the `STAFF` identity in `users`; Admin eligibility is role-based. Confirm the discriminator and the appropriate password and canonical-email guarantees for the deployed schema. Check the active shared Staff migration entries against `shared-staff-migration-manifest.json` when the shared portal is in use. A missing or mismatched entry goes to the Staff owner as a separate issue. |
+
+The working tree's customer login now requires exactly one customer profile. Eligible missing profiles or unresolved sign-in identities are release-blocking for affected customers until an explicitly approved remedy or release decision exists. Missing wallets require financial reconciliation before a repair decision. Test-branch counts establish neither condition in production.
+
+## Proposed read-only production preflight
+
+The [exact psql queries](../database/checks/customer_profile_production_readiness.sql) use one repeatable-read, read-only transaction and finish with `ROLLBACK`. They inspect catalog metadata and aggregate data. They return no customer identifiers, email addresses, password hashes, tokens, or photo bytes. The checks cover customer gaps, duplicates, orphaned financial references, discrepancies among successful wallet payments and ledger entries, wallet-candidate financial evidence, Google provenance and prerequisites, password nullability and availability, Staff and Admin guards, and application and photo permissions.
+
+After approval, confirm the target and roles against the Neon console or approved inventory. Run `node backend/scripts/customer-profile-production-audit.cjs` from the repository root using the approved local backend secret configuration. The launcher pins the direct hostname and PostgreSQL target, checks the reviewed SQL checksum, and opens one libpq connection with `verify-full`, trusted roots, and a 5-second connection timeout. The SQL file is inert when passed directly to psql. The launcher supplies the reviewed payload over the same hostname-verified connection used for the audit. The guard checks the database, branch, endpoint, session user, effective role, isolation, and read-only state before the catalog and data checks. PostgreSQL compute TLS metadata is reported separately. Neon terminates client TLS at its proxy, so this launcher verifies transport to the proxy and makes no claim about every provider-internal segment. [Neon secure connections](https://neon.com/docs/connect/connect-securely#check-that-a-connection-is-encrypted)
+
+The SQL uses 2 seconds per lock, 8 seconds per statement, and 15 seconds idle in transaction. The launcher bounds the entire process to 60 seconds and disconnects on failure. Report the first failure for review and mark an optional section unverified if its underlying table is absent.
+
+Use the audit role's existing approved read access. A missing audit privilege is a blocker to that section, not a reason to assume an elevated role. Effective ACL checks do not prove RLS policy behavior. If catalog results show RLS, unexpected ACLs, a Net/Proxy identity mismatch, financial drift, or incompatible schema, review the policy/function definitions through a separate approved check before release. A clean audit count cannot establish whether transactions or wallets were removed outside retained history.
+
+## Migration, recovery and rollout
+
+1. **Verify ownership and recovery.** Obtain preflight approval and sign off the results with the customer auth owner, Staff/Admin owner, financial data owner, and database operator. Confirm an approved recovery mechanism, coverage of the change window, recovery time and data-loss targets, and who can authorize restore. Rehearse restoration to an isolated recovery target if required by release policy. Record the preflight baseline, previous release artifact, product feature configuration, and migration checksum. Creating a checkpoint or restoring a branch requires its own authorization.
+2. **Resolve prerequisite gaps separately.** Approve any missing auth migration, data repair, role grant, or dependent Staff issue on its own merits. For missing profiles, propose a fresh production-scoped and idempotent repair using the reviewed active customer cohort. For missing wallets, require evidence review for each eligible candidate before considering zero-balance initialization. Payment or ledger evidence, unresolved audit history, or inconsistent ownership blocks automatic wallet initialization. Keep unrelated migrations and historical test repair SQL outside the photo change.
+3. **Apply the exact photo SQL after explicit migration approval.** Use the verified target and a separate approved migration operator with schema creation and referenced-table permissions. Recheck table absence, UUID FK target, checksum, and recovery availability immediately before the change. Use the existing transaction, 2-second lock limit, and 10-second statement limit. A failed statement rolls back the transaction. After a lost commit response, verify catalog state on a new approved read-only connection before deciding whether a retry is safe.
+4. **Verify grants, then release backend before frontend.** Confirm the table owner, validated primary key, foreign key and size check, initial row count when newly created, and absence of `PUBLIC` or unrelated role access. The approved SQL contains no grants. If the customer runtime is separate from the table owner, arrange separate approval for its required photo reads, inserts, updates, and owner-scoped deletes. Confirm required grants and role inheritance from the preflight. Verify the deployed platform loads the locked Sharp runtime, HTTPS and same-origin API routing are correct, the proxy permits the approved image request size, and logs exclude photo payloads and credentials. Release the backend first, verify readiness, then deploy the matching frontend only after deployment approval.
+5. **Perform the approved post-deployment checks.** Re-run the catalog and aggregate checks around the change window. Compare integrity and counts with the preflight baseline, accounting for normal concurrent business writes. With approved production test identities and test writes, verify protected `/profile`, photo upload and WebP retrieval, reload and login persistence, replacement and removal, signed-out and cross-account denial, request and storage limits, and cleanup. Check existing customer password and Google sign-ins, Staff and Admin sign-ins, and unaffected bookings and payments through approved health checks. Do not create test financial transactions as a smoke check. Watch customer and Staff/Admin auth errors, photo `5xx` and `429` rates, and database latency while the rollout is monitored.
+
+### Rollback
+
+Use the previous frontend and backend release if the application rollout fails. Restore prior configuration and leave the additive table and saved photos intact so the photo feature can be restored later. Drop the table only with separate destructive-change approval, after serving code and photo writers are disabled. In a bounded transaction take an exclusive lock, verify the table is empty, and drop it with `RESTRICT`. If photos exist, preserve them under the approved privacy and retention process and stop before destructive rollback. A shared production point-in-time restore is an incident action needing separate authorization, business-write reconciliation, and a tested recovery plan. It is not the routine response to a photo release failure.
+
+## Approvals still required
+
+- Bounded read-only production probe and verified target and roles.
+- Recovery operations if required, exact production photo migration, and any additional grants or authentication schema changes.
+- Production historical repair only if evidence confirms gaps and financial review clears the proposed cohort.
+- Production deployment and any production smoke-test identities or writes.

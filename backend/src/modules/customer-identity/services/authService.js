@@ -8,6 +8,7 @@ const { provisionCustomer } = require("./customerProvisioning");
 const BCRYPT_HASH = /^\$2[aby]\$(?:0[4-9]|[12]\d|3[01])\$[./A-Za-z0-9]{53}$/;
 // Public timing fixture, never stored on accounts or accepted as a credential.
 const DUMMY_HASH = "$2b$10$STsWcB9fxGMPy5TbZ9xg8OYPUI4MI7daYIHWY3NHnapPDZ/yUALoy";
+const hasPassword = hash => typeof hash === "string" && BCRYPT_HASH.test(hash);
 
 const getBearerToken = authHeader => {
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -27,7 +28,7 @@ const isSessionRevoked = async token => {
   return result.rowCount > 0;
 };
 
-const revokeSession = async authHeader => {
+const revokeSession = async (authHeader, executor = pool) => {
   const token = getBearerToken(authHeader);
   let decoded;
   try {
@@ -43,7 +44,7 @@ const revokeSession = async authHeader => {
     throw error;
   }
   const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-  await pool.query(
+  await executor.query(
     `INSERT INTO revoked_auth_sessions (token_hash, expires_at)
      VALUES ($1, to_timestamp($2)) ON CONFLICT (token_hash) DO NOTHING`,
     [tokenHash, decoded.exp]
@@ -124,7 +125,8 @@ const register = async ({ name, email, password, phone }) => {
       await client.query("ROLLBACK");
     }
 
-    if (error.code === "23505") {
+    if (error.code === "23505" &&
+        ["users_email_key", "users_fitpod_canonical_email_unique"].includes(error.constraint)) {
       error.statusCode = 409;
       error.message = "Email address already registered";
     }
@@ -151,8 +153,10 @@ const login = async ({ email, password, customerOnly = false }) => {
 
   // Find user
   const userResult = await pool.query(
-    `SELECT id, name, email, password_hash, user_type, account_status
-     FROM users
+    `SELECT id, name, email, password_hash, user_type, account_status,
+       to_jsonb(u)->>'customer_session_version' AS session_version,
+       to_jsonb(u)->>'customer_password_confirmed' AS password_confirmed
+     FROM users u
      WHERE LOWER(email) = LOWER($1)
      AND deleted_at IS NULL${customerOnly ? " AND user_type = 'CUSTOMER'" : ""}`,
     [normalizedEmail]
@@ -160,7 +164,7 @@ const login = async ({ email, password, customerOnly = false }) => {
 
   const [user] = userResult.rows;
   const hash = user?.password_hash;
-  if (typeof hash !== "string" || !BCRYPT_HASH.test(hash)) {
+  if (!hasPassword(hash)) {
     // Keep missing accounts and accounts without a usable password on the same path.
     await bcrypt.compare(password, DUMMY_HASH);
     const error = new Error("Invalid email or password");
@@ -197,7 +201,19 @@ const login = async ({ email, password, customerOnly = false }) => {
       [user.id]
     );
 
-    profile = profileResult.rows[0] || null;
+    if (profileResult.rows.length !== 1) {
+      const error = new Error("Your customer profile is unavailable. Please contact support.");
+      error.statusCode = 409;
+      throw error;
+    }
+    profile = profileResult.rows[0];
+    // An older Google-only registration could have a random bcrypt placeholder.
+    // A successful password comparison proves a customer knows this credential.
+    if (user.password_confirmed === 'false') {
+      await pool.query(`UPDATE public.users SET customer_password_confirmed=true
+        WHERE id=$1 AND password_hash=$2 AND user_type='CUSTOMER' AND customer_password_confirmed=false`,
+        [user.id, hash]);
+    }
   } else if (user.user_type === "STAFF") {
     const profileResult = await pool.query(
       `SELECT sp.id, sp.employee_code, r.name AS role
@@ -217,6 +233,7 @@ const login = async ({ email, password, customerOnly = false }) => {
       email: user.email,
       userType: user.user_type,
       role: profile?.role || null,
+      ...(user.user_type === 'CUSTOMER' && user.session_version && { sessionVersion: user.session_version }),
     },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
@@ -270,6 +287,7 @@ const getMe = async (authHeader) => {
 
   const userResult = await pool.query(
     `SELECT id, name, email, user_type, account_status,
+       to_jsonb(u)->>'customer_session_version' AS session_version,
        to_jsonb(u)->>'pending_contact_email' AS "pendingContactEmail",
        to_jsonb(u)->>'email_verification_status' AS "emailVerificationStatus"
      FROM users u
@@ -292,6 +310,10 @@ const getMe = async (authHeader) => {
   }
 
   const safeUser = { ...user };
+  if (user.user_type === 'CUSTOMER' && user.session_version && decoded.sessionVersion !== user.session_version) {
+    throw Object.assign(new Error('Sign in again.'), { statusCode: 401 });
+  }
+  delete safeUser.session_version;
   delete safeUser.account_status;
   return safeUser;
 };
@@ -304,4 +326,5 @@ module.exports = {
   login,
   getMe,
   revokeSession,
+  hasPassword,
 };

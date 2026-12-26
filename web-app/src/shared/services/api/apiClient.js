@@ -25,14 +25,12 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    const requestPath = String(error.config?.url || '');
-    const isLoginRequest = /(?:^|\/)auth\/login(?:[?#]|$)/.test(requestPath);
-    if (typeof window !== 'undefined' && error.response?.status === 401
-      && !isLoginRequest && window.location.pathname !== '/login') {
-      window.localStorage.removeItem('fitpod_token');
-      window.localStorage.removeItem('fitpod_user');
-      const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-      window.location.replace(`/login?next=${encodeURIComponent(current)}`);
+    if (typeof window !== 'undefined' && !error.config?.customerValidation &&
+        [401, 403].includes(error.response?.status)) {
+      const token = window.localStorage.getItem('fitpod_token');
+      if (token && error.config?.headers?.Authorization === 'Bearer ' + token) {
+        window.dispatchEvent(new Event('fitpod-session-check'));
+      }
     }
     return Promise.reject(error);
   }

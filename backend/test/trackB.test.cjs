@@ -451,6 +451,36 @@ test("web Google routes use the browser composition and reject cross-origin requ
   });
 });
 
+test('web Google linking requires same origin, a customer session and password confirmation', async () => {
+  const password = 'synthetic-password';
+  const calls = [];
+  isolation.setFakePool({ query: async sql => sql.includes('revoked_auth_sessions')
+    ? { rowCount: 0 } : { rowCount: 1, rows: [{ id: user.id }] } });
+  const web = { isEnabled: () => true, socialLogin: async (...args) => {
+    calls.push(args);
+    return { linked: true };
+  } };
+  const router = express().set('trust proxy', 'loopback').use((req, _res, next) => {
+    req.headers.host = 'localhost:5173';
+    next();
+  }).use(express.json()).use('/api/auth', createAuthRouter({ googleWeb: web }));
+  const credential = { idToken: 'fixture-token', nonceProof: 'fixture-proof' };
+  const headers = { Origin: 'https://localhost:5173', 'X-Forwarded-Proto': 'https' };
+  const authorization = `Bearer ${jwt.sign({ userId: user.id, userType: 'CUSTOMER' }, process.env.JWT_SECRET)}`;
+  await request(router, async send => {
+    const path = '/api/auth/google/web/link';
+    assert.equal((await send(path, { ...credential, password }, headers)).status, 401);
+    assert.equal((await send(path, { ...credential, password }, { ...headers, authorization, Origin: 'https://elsewhere.test' })).status, 403);
+    assert.equal((await send(path, credential, { ...headers, authorization })).status, 400);
+    assert.equal(calls.length, 0);
+    const response = await send(path, { ...credential, password, userId: 'wrong-user' }, { ...headers, authorization });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).data, { linked: true });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0][2], { userId: user.id, password });
+  });
+});
+
 test("challenge proofs are process-local, bounded, paired with their nonce and single-use", () => {
   const guard = createInMemorySocialReplayGuard({ now, capacity: 2 });
   const otherInstance = createInMemorySocialReplayGuard({ now });
@@ -545,7 +575,8 @@ test("unverified proof, invalid subject, and an expired nonce never start identi
   await assert.rejects(login("GOOGLE", { idToken: "synthetic-token" }), { code: "INVALID_OR_REPLAYED_CREDENTIAL" });
 });
 
-function sqlFixture({ mappings = [], users = [user], profiles = [profile], owners = [], fault = {}, rollbackFails = false } = {}) {
+function sqlFixture({ mappings = [], users = [user], profiles = [profile], owners = [], fault = {},
+  rollbackFails = false, missingInsert = "" } = {}) {
   const statements = [];
   const failure = new Error("Synthetic DB failure");
   const client = {
@@ -553,14 +584,15 @@ function sqlFixture({ mappings = [], users = [user], profiles = [profile], owner
       statements.push([sql.split(/\s+/).filter(Boolean).join(" "), params]);
       const failCode = Object.entries(fault).find(([prefix]) => sql.startsWith(prefix))?.[1];
       if (failCode) throw Object.assign(failure, { code: failCode });
+      if (missingInsert && sql.startsWith(missingInsert)) return { rows: [] };
       if (sql === "ROLLBACK" && rollbackFails) throw new Error("Synthetic rollback failure");
       if (sql.includes("FROM public.user_auth_providers")) return { rows: mappings };
       if (sql.includes("FROM public.customer_profiles")) return { rows: profiles };
       if (sql.includes("lower(btrim(email))")) return { rows: owners };
       if (sql.includes("FROM public.users")) return { rows: users };
       if (sql.startsWith("INSERT INTO public.users")) return { rows: [{ ...user, email: params[1] }] };
-      if (sql.startsWith("INSERT INTO public.customer_profiles")) return { rows: [profile] };
-      if (sql.startsWith("INSERT INTO public.wallets")) return { rowCount: 1 };
+      if (sql.startsWith("INSERT INTO public.customer_profiles")) return { rows: [{ ...profile, user_id: params[0] }] };
+      if (sql.startsWith("INSERT INTO public.wallets")) return { rows: [{ customer_id: params[0], balance: "0.00" }] };
       if (sql.startsWith("INSERT INTO public.user_auth_providers")) return { rows: [{ id: "mapping", user_id: user.id }] };
       assert.match(sql, /^(?:BEGIN|COMMIT|ROLLBACK|SELECT pg_advisory_xact_lock)/);
       return { rows: [] };
@@ -586,7 +618,7 @@ test("SQL adapter refuses historical or ambiguous mappings and missing provision
   }
 });
 
-test("SQL adapter reads a proven mapping for its existing FitPod user without writing", async () => {
+test("Google mapping with a different canonical email cannot verify the FitPod address", async () => {
   const mapping = { id: "proven-mapping", user_id: user.id };
   const { pool, client, statements } = sqlFixture({ mappings: [mapping] });
   const repository = createDirectSocialIdentityRepository({
@@ -606,6 +638,18 @@ test("SQL adapter reads a proven mapping for its existing FitPod user without wr
   assert.deepEqual(statements.find(([sql]) => sql.includes("FROM public.user_auth_providers"))[1],
     ["GOOGLE", googleClaims.sub]);
   assert.equal(statements.filter(([sql]) => sql.startsWith("INSERT") || sql.includes("lower(btrim(email))")).length, 0);
+  assert.equal(statements.at(-2)[0], "COMMIT");
+});
+
+test("matching authoritative Google login verifies only the mapped customer before commit", async () => {
+  const { pool, statements } = sqlFixture({ mappings: [{ id: "mapped", user_id: user.id }],
+    users: [{ ...user, email: " TEST@gmail.com " }] });
+  const repository = createDirectSocialIdentityRepository({ pool, isDirectMapping: async () => true });
+  await loginFixture({ repository })("GOOGLE", { idToken: "synthetic-token" });
+  const updates = statements.filter(([sql]) => sql.includes("UPDATE public.users"));
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0][1][0], user.id);
+  assert.match(updates[0][0], /lower\(btrim\(email\)\)/);
   assert.equal(statements.at(-2)[0], "COMMIT");
 });
 
@@ -681,6 +725,33 @@ test("web Google writes verified canonical email, profile, wallet and mapping be
   assert.deepEqual(writes.map(([, params]) => params), [
     [user.name, "test@gmail.com"], [user.id, null], [profile.id], [user.id, "GOOGLE", googleClaims.sub],
   ]);
+});
+
+test("password and Google registration roll back when profile or wallet provisioning fails", async () => {
+  for (const missingInsert of ["INSERT INTO public.customer_profiles", "INSERT INTO public.wallets"]) {
+    const registration = sqlFixture({ missingInsert });
+    const query = registration.client.query;
+    registration.client.query = async (sql, params) => sql.includes("WHERE LOWER(email)")
+      ? { rows: [] } : query(sql, params);
+    isolation.setFakePool(registration.pool);
+    try {
+      const app = express().use(express.json()).use("/api/auth", createAuthRouter());
+      await request(app, async post => {
+        const response = await post("/api/auth/register", { name: user.name, email: user.email, password: "fixture-only" });
+        assert.equal(response.status, 500);
+        const body = await response.json();
+        assert.equal(body.message, "Registration failed");
+        assert.equal(body.data, null);
+      });
+      const repository = createDirectSocialIdentityRepository({ pool: registration.pool, canonicalUniquenessVerified: true });
+      const login = loginFixture({ repository, issueSession: () => assert.fail("Unexpected session") });
+      await assert.rejects(login("GOOGLE", { idToken: "synthetic-token" }, undefined, { passwordless: true }));
+      assert.equal(registration.statements.filter(([sql]) => sql === "ROLLBACK").length, 2);
+      assert.ok(!registration.statements.some(([sql]) => sql === "COMMIT" || sql.startsWith("INSERT INTO public.user_auth_providers")));
+    } finally {
+      isolation.setFakePool({});
+    }
+  }
 });
 
 test("concurrent attempts to provision the same email have one winner and one safe conflict", async () => {

@@ -11,6 +11,7 @@ const useWalletViewModel = () => {
   const [transactions, setTransactions] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [historyFailed, setHistoryFailed] = useState(false);
+  const [financialUnavailable, setFinancialUnavailable] = useState(false);
   const revision = useRef(0);
 
   const loadWallet = useCallback(async () => {
@@ -18,7 +19,11 @@ const useWalletViewModel = () => {
     setIsLoading(true);
     const [funds, ledger] = await Promise.allSettled([getWallet(), listWalletTransactions()]);
     if (revision.current !== request) return;
-    const read = result => result.status === 'fulfilled' && result.value.data?.success !== false
+    const unavailable = [funds, ledger].some(result => result.status === 'rejected'
+      && result.reason?.response?.status === 503
+      && result.reason.response.data?.code === 'FINANCIAL_MAINTENANCE');
+    setFinancialUnavailable(unavailable);
+    const read = result => !unavailable && result.status === 'fulfilled' && result.value.data?.success !== false
       ? getData(result.value) : null;
     const rows = activity(read(ledger)?.transactions);
     setBalance(walletBalance(read(funds)));
@@ -52,7 +57,7 @@ const useWalletViewModel = () => {
   );
 
   const topup = useTopup(loadWallet);
-  return { balance, transactions, historyFailed, isLoading, formatPrice, loadWallet, ...topup };
+  return { balance, transactions, historyFailed, isLoading, formatPrice, loadWallet, ...topup, financialUnavailable };
 };
 
 export default useWalletViewModel;

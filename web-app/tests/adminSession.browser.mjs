@@ -22,7 +22,11 @@ const shared = process.env.FITPOD_ADMIN_BROWSER_MODE === 'browser-v1';
 const persistent = shared || process.env.FITPOD_ADMIN_BROWSER_MODE === 'postgres';
 const qualifyManagement = process.env.FITPOD_STAFF_BROWSER_MODE === 'management';
 const qualifyStaff = qualifyManagement || process.env.FITPOD_STAFF_BROWSER_MODE === 'isolated';
+const qualifyFinancialMaintenance = process.env.FITPOD_VERIFY_FINANCIAL_MAINTENANCE === '1';
+const qualifyCafeStorefront = process.env.FITPOD_VERIFY_CAFE_STOREFRONT === '1';
 if (persistent && qualifyStaff) throw new Error('Run Staff and persistent Admin browser qualifications separately.');
+if (qualifyFinancialMaintenance && (persistent || qualifyStaff)) throw new Error('Financial maintenance uses the mock API fixture.');
+if (qualifyCafeStorefront && (persistent || qualifyStaff || qualifyFinancialMaintenance)) throw new Error('Run the Café storefront qualification separately with the mock API.');
 const localHost = persistent || qualifyStaff ? 'localhost' : '127.0.0.1';
 const verifyReporting = shared && process.env.FITPOD_VERIFY_BOOKING_UI === '1';
 const verifyBookingRedesign = process.env.FITPOD_VERIFY_BOOKING_REDESIGN === '1';
@@ -73,6 +77,8 @@ async function waitFor(check, message) {
   throw new Error(message);
 }
 
+let walletMaintenance = false;
+
 async function mockApi(req, res, next) {
   if (!req.url.startsWith('/api/')) return next();
   const path = req.url.split('?', 1)[0];
@@ -81,6 +87,10 @@ async function mockApi(req, res, next) {
   calls.push({ path, method: req.method, authorization: req.headers.authorization, body: Buffer.concat(chunks).toString() });
   let status = 404;
   let data;
+  if (walletMaintenance && (path === '/api/wallet' || path.startsWith('/api/wallet/'))) {
+    res.writeHead(503, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ success: false, code: 'FINANCIAL_MAINTENANCE' }));
+  }
   if (path.startsWith('/api/bookings/') || path.startsWith('/api/group-bookings/')) {
     return bookingFixture(req, res, path);
   }
@@ -128,7 +138,7 @@ async function mockApi(req, res, next) {
   res.end(JSON.stringify({ success: status === 200, data: status === 200 ? data : null }));
 }
 
-try {
+browserQualification: try {
   let postgresMiddleware;
   let bookingMiddleware;
   if (verifyBookingRedesign || verifyUnifiedBooking) {
@@ -292,6 +302,36 @@ try {
   }
   const waitForText = text => waitFor(() => evaluate('document.body?.innerText.includes(' + JSON.stringify(text) + ')'), 'Missing UI: ' + text);
   const navigate = path => send('Page.navigate', { url: origin + path });
+  if (qualifyFinancialMaintenance) {
+    await navigate('/login');
+    await waitFor(() => evaluate('Boolean(document.getElementById("login-password"))'), 'Customer login unavailable');
+    await evaluate(`(() => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      for (const [id, value] of [['login-email', 'customer@example.invalid'], ['login-password', 'customer fixture']]) {
+        const input = document.getElementById(id);
+        setValue.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      document.querySelector('form').requestSubmit();
+    })()`);
+    await waitForText('3,500');
+
+    walletMaintenance = true;
+    await navigate('/customer/home');
+    await waitForText('Wallet balance unavailable.');
+    await navigate('/wallet?payment=return&order_id=WT-FIXTURE');
+    await waitForText('Wallet and payment operations are temporarily unavailable.');
+    await waitForText('Payment status is temporarily unavailable.');
+    await waitForText('Transaction history unavailable.');
+    assert.equal(await evaluate('document.body.innerText.includes("Continue to review")'), false);
+    assert.equal(await evaluate('document.body.innerText.includes("Wallet topped up")'), false);
+    assert.equal(await evaluate('new URLSearchParams(location.search).get("order_id")'), 'WT-FIXTURE');
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await waitForText('Balance unavailable');
+    assert.equal(await evaluate('document.querySelector(".phone-add")'), null);
+    console.log('Customer dashboard and desktop/mobile wallet maintenance verified with the mock API.');
+    break browserQualification;
+  }
   async function reload() {
     const loaded = Promise.withResolvers();
     const onMessage = ({ data }) => {
@@ -315,6 +355,29 @@ try {
       assert.ok(await evaluate('!document.querySelector("dialog") || (() => { const r = document.querySelector("dialog").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.height > 0; })()'),
         'Dialog overflow at ' + width + 'px');
     }
+  }
+  async function checkCafeStorefront() {
+    await navigate('/cafe');
+    await waitForText('Fixture smoothie');
+    assert.equal(await evaluate('location.pathname'), '/cafe-order');
+    assert.ok(calls.some(call => call.path === '/api/cafe/menu' && !call.authorization));
+    assert.equal(await evaluate('Boolean(document.querySelector(\'[aria-label="Increase quantity of Fixture iced tea"]\'))'), false);
+    await evaluate('document.querySelector(\'article[aria-label="Fixture smoothie"] button\').click()');
+    await waitFor(() => evaluate('Boolean(document.querySelector(\'[role="dialog"][aria-modal="true"]\'))'), 'Café item details did not open');
+    await assertWidths();
+    await evaluate('document.querySelector(\'[role="dialog"] button[aria-label^="Add 1 to cart"]\').click()');
+    await waitFor(() => evaluate('Boolean(document.querySelector(\'[aria-label="Cart, 1 item"]\'))'), 'Café cart count did not update');
+    await evaluate('document.querySelector(\'[aria-label="Cart, 1 item"]\').click()');
+    await waitForText('Fixture smoothie');
+    assert.equal(await evaluate('location.pathname'), '/cafe-order/cart');
+    await evaluate('document.querySelector(\'[aria-label="Decrease quantity of Fixture smoothie"]\').click()');
+    await waitForText('Your cart is empty');
+  }
+  if (qualifyCafeStorefront) {
+    verificationStage = 'checking the Café storefront';
+    await checkCafeStorefront();
+    console.log('Café storefront redirect, public menu, item dialog and cart verified with the mock API.');
+    break browserQualification;
   }
   function submit(inspect = evaluate, email = user.email, credential = password) {
     const fields = JSON.stringify({ 'admin-email': email, 'admin-password': credential });

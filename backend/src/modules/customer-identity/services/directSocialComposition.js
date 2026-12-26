@@ -3,10 +3,11 @@ const { createDirectSocialLogin } = require("./directSocialLogin");
 const { createDirectSocialIdentityRepository } = require("../repositories/directSocialIdentityRepository");
 const { createDirectSocialReplayRepository } = require("../repositories/directSocialReplayRepository");
 
-function createDirectSocialComposition(pool, env = process.env, googleKeySet) {
+function createDirectSocialComposition(pool, env = process.env, googleKeySet, { existingOnly = false } = {}) {
   const replayGuard = createDirectSocialReplayRepository(pool);
   const repository = createDirectSocialIdentityRepository({
     pool,
+    existingOnly,
     async isDirectMapping(client, mapping, identity) {
       const { rowCount } = await client.query(`SELECT 1 FROM public.user_auth_providers
         WHERE id = $1 AND provider = $2 AND provider_user_id = $3 AND direct_issuer = $4`,
@@ -39,7 +40,7 @@ function createDirectSocialComposition(pool, env = process.env, googleKeySet) {
     googleWeb: {
       isEnabled: webEnabled,
       issueGoogleNonce: replayGuard.issueGoogleNonce,
-      socialLogin: (provider, credentials) => webLogin(provider, credentials, undefined, { passwordless: true }),
+      socialLogin: (provider, credentials, link) => webLogin(provider, credentials, link, { passwordless: true }),
     },
     socialLogin: createDirectSocialLogin({
       verifier: createDirectSocialIdentityVerifier({ env, googleKeySet,

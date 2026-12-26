@@ -17,6 +17,18 @@ import { staffFeatures } from '../src/staff/staffMenu.js';
 test('cart lines add items, change quantities, and remove a line at zero', () => {
   const item = { id: 'smoothie-uuid', name: 'Smoothie', isAvailable: true, price: 650, categoryId: 'drinks-uuid' };
   const empty = [];
+  {
+    const full = addToLines(empty, item, MAX_QUANTITY_PER_ITEM + 1);
+    assert.deepEqual(empty, []);
+    assert.equal(full.length, 1);
+    assert.equal(full[0].menuItemId, item.id);
+    assert.equal(full[0].unitPrice, item.price);
+    assert.equal(full[0].quantity, MAX_QUANTITY_PER_ITEM);
+    assert.equal(changeLineQuantity(full, item.id, 1), full);
+    const reduced = changeLineQuantity(full, item.id, -1);
+    assert.equal(reduced[0].quantity, MAX_QUANTITY_PER_ITEM - 1);
+    assert.deepEqual(changeLineQuantity(reduced, item.id, -MAX_QUANTITY_PER_ITEM), []);
+  }
   const added = addToLines(empty, item);
   assert.deepEqual(empty, []);
   assert.deepEqual(added, [{

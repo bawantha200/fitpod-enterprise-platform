@@ -1,4 +1,6 @@
 const bookingPayhereService = require('../services/bookingPayhereService');
+const { holdPayhereNotification } = require('../../payments/services/holdPayhereNotification');
+const { financialMaintenanceEnabled } = require('../../../shared/http/financialMaintenance');
 
 const createCheckout = async (req, res, next) => {
   try {
@@ -27,6 +29,7 @@ const getCheckoutStatus = async (req, res, next) => {
 
 const payhereNotify = async (req, res, next) => {
   try {
+    if (financialMaintenanceEnabled()) return await holdPayhereNotification(req.body || {}, res, ['BOOKING']);
     const result = await bookingPayhereService.processNotification(req.body || {});
     if (result.outcome === 'invalid_signature') return res.status(400).send('Invalid signature');
     if (result.outcome === 'unknown_order') return res.status(404).send('Unknown booking order');

@@ -25,6 +25,9 @@ test('the official popup uses the backend nonce and delivers a bound credential 
   assert.equal(JSON.stringify(options).includes(nonceProof), false);
   assert.equal(button.locale, 'en');
   assert.equal(button.text, 'continue_with');
+  assert.equal(button.theme, 'outline');
+  assert.equal(button.shape, 'pill');
+  assert.equal(button.size, 'large');
   assert.equal(button.width, 320);
   options.callback({ state: 'current-button', credential: 'before-click' });
   button.click_listener();
@@ -35,6 +38,30 @@ test('the official popup uses the backend nonce and delivers a bound credential 
   current = false;
   options.callback({ state: 'current-button', credential: 'after-cancel' });
   assert.deepEqual(events, ['selected', ['fixture-token', nonceProof]]);
+});
+
+test('resizing updates the official control without reissuing the challenge', t => {
+  const original = globalThis.ResizeObserver;
+  t.after(() => { globalThis.ResizeObserver = original; });
+  let resize;
+  let stopped = false;
+  globalThis.ResizeObserver = class {
+    constructor(callback) { resize = callback; }
+    observe() {}
+    disconnect() { stopped = true; }
+  };
+  const element = { clientWidth: 254 };
+  const widths = [];
+  let initializations = 0;
+  const stop = renderGoogleAttempt({ element, challenge: { nonce, nonceProof }, current: () => true,
+    sdk: { initialize() { initializations++; }, renderButton(_, options) { widths.push(options.width); } } });
+  resize();
+  element.clientWidth = 560;
+  resize();
+  stop();
+  assert.deepEqual(widths, [254,400]);
+  assert.equal(initializations, 1);
+  assert.equal(stopped, true);
 });
 
 test('an invalid challenge never initializes Google Identity Services', () => {

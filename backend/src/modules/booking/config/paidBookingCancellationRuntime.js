@@ -1,6 +1,11 @@
+const { financialMaintenanceEnabled } = require('../../../shared/http/financialMaintenance');
+
 const FEATURE_ENV = 'PAID_BOOKING_CANCELLATION_ENABLED';
 
 async function preparePaidBookingCancellationRuntime(db, env = process.env) {
+  if (financialMaintenanceEnabled(env)) {
+    return { mode: 'DISABLED', enabled: false, executor: null, reason: 'financial maintenance' };
+  }
   const setting = env[FEATURE_ENV];
   if (setting !== undefined && !['true', 'false'].includes(setting)) {
     throw new Error(`${FEATURE_ENV} must be true or false.`);

@@ -12,6 +12,22 @@ Set `VITE_GOOGLE_CLIENT_ID` and backend `GOOGLE_WEB_CLIENT_ID` to the same publi
 
 For local qualification, use `backend/scripts/start-web-google-test.cjs` with `DIRECT_SOCIAL_AUTH_ENABLED=true` and the approved `TEST_DATABASE_URL` and `TEST_DATABASE_NEON_BRANCH_ID`. The launcher verifies the isolated test branch before binding HTTPS on `127.0.0.1:5002`. Set `FITPOD_LOCAL_API_TLS_PORT=5002` for Vite and open `https://localhost:5173/register` or `/login`. New authoritative Google identities provision passwordless customer accounts. Existing canonical email collisions require the original sign-in method and the existing password-confirmed linking flow.
 
+### Google-linked password establishment
+
+The integrated test launcher (`backend/scripts/start-customer-integration-test.cjs`) enables Set Password on port 5004 after verifying the test branch and web client configuration. For this workflow keep the website on 5173 with the customer-test proxy. The separate 5002 launcher does not enable this feature.
+
+An active customer with a direct Google mapping, registered email and unconfirmed password can select Set Password under Profile → Account Security. The three authenticated, same-origin POST actions under `/api/auth/profile/password/setup/` are `nonce`, `verify` and `complete`. The verifier checks the Google signature, issuer, audience, timing, nonce and verified email. The server requires the previously linked Google subject and customer UUID. It does not create or merge mappings.
+
+Verification issues a single-use grant bound to the session and customer for at most two minutes. The server consumes the grant before hashing and rechecks the mapping, account state, expiry and session version at update time. A successful update saves the bcrypt verifier, confirms the password and rotates the session version together. If verification expires or fails, start a new challenge. Never record grant values or credentials.
+
+### Integrated test closure — 2026-12-26
+
+The customer confirmed Google login, fresh verification, password establishment, password login and dashboard access. Sanitized runtime logs showed HTTP 200 for Google sign-in, setup nonce, verification, completion and subsequent login. Read-only checks confirmed the original UUID, one active profile and the same direct Google mapping ID, subject, issuer and creation time as the previously matching production account. The test verifier changed and the previously absent session version is now populated.
+
+The successful completion path consumes its in-memory grant. There is no persistent grant receipt. Replay rejection and old-session rejection were exercised with isolated fixtures. No live secret was replayed at closure. All nine website routes returned 200 over HTTPS. Desktop and mobile navigation checks used isolated API fixtures. They did not exercise live financial or booking operations.
+
+Before production rollout, obtain separate approval, verify the schema and session checks on all runtimes, and provide a shared atomic single-use grant store for multiple instances. The current process-local grants expire on restart. Confirm the production Google origin, trusted HTTPS forwarding, rate limits and the [recovery prerequisites](customer-account-recovery.md#production-prerequisites).
+
 ## Android release
 
 Supply the HTTPS API URL and the approved Google Web client ID in the Android release build environment. Keep the existing release signer and its registered Android Google OAuth client for com.fitpod.customer.

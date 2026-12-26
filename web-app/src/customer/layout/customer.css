@@ -26,7 +26,7 @@ html[data-customer] { scrollbar-gutter: stable }
 }
 .customer-shell.compact { --rail: 76px }
 .customer-shell button { cursor: pointer; border-radius: 8px }
-.cp-wide nav {
+.cp-wide > nav {
   position: fixed;
   inset: 0 auto 0 0;
   z-index: 20;
@@ -39,7 +39,7 @@ html[data-customer] { scrollbar-gutter: stable }
   gap: 6px;
   overflow: auto;
 }
-.cp-wide nav > * {
+.cp-wide > nav > * {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -49,9 +49,9 @@ html[data-customer] { scrollbar-gutter: stable }
   font-size: 14px;
   font-weight: 600;
 }
-.cp-wide nav > :last-child { margin-top: auto }
-.cp-wide nav > :hover, .cp-wide nav [aria-current] { background: #242a17; color: var(--lime) }
-.cp-wide nav .cp-brand {
+.cp-wide > nav > :last-child { margin-top: auto }
+.cp-wide > nav > :hover, .cp-wide > nav [aria-current] { background: #242a17; color: var(--lime) }
+.cp-wide > nav .cp-brand {
   gap: 0;
   min-height: 76px;
   font-size: 25px;
@@ -144,10 +144,13 @@ dialog.cp-card::backdrop { background: #000b }
 .cp-card.cp-money a { justify-self: start; background: black; color: white; padding: 10px 14px; border-radius: 8px }
 .portal-wallet :is(input,select) { min-width: 0; max-width: 100% }
 @media (min-width: 1024px) {
-  .cp-wide.compact nav span { display: none }
+  .cp-wide.compact > nav span { display: none }
 }
 @media (max-width: 1023px) {
   .customer-shell { --rail: 76px }
-  .cp-wide nav span, .cp-bar .cp-toggle { display: none }
+  .cp-wide > nav span, .cp-bar .cp-toggle { display: none }
   .cp-summaries { grid-template-columns: repeat(2,minmax(0,1fr)) }
 }
+.customer-shell .cp-content.cp-public { position: relative; padding: 0 0 var(--bottom, 0px); max-width: none; }
+.cp-phone .phone-header a[aria-current="page"] { color: var(--lime); border-color: var(--lime); }
+.cp-phone .phone-tabs a[aria-current="page"] > span { outline: 2px solid var(--lime); outline-offset: 3px; }

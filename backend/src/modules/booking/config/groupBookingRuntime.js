@@ -1,3 +1,5 @@
+const { financialMaintenanceEnabled } = require('../../../shared/http/financialMaintenance');
+
 const workflowTables = {
   group_booking_workflows: ['booking_id', 'invitation_expires_at', 'confirmation_expires_at', 'phase', 'original_total', 'confirmed_by',
     'protocol_version', 'round_number', 'request_key', 'request_fingerprint', 'ready_at', 'single_deadline'],
@@ -61,6 +63,10 @@ function readSwitch(env, name) {
 }
 
 async function prepareGroupBookingRuntime(db, env = process.env) {
+  if (financialMaintenanceEnabled(env)) {
+    const schema = await inspectGroupBookingSchema(db);
+    return { schema, creationEnabled: false, executor: null };
+  }
   const creationEnabled = readSwitch(env, 'GROUP_BOOKING_CREATION_ENABLED');
   const settlementEnabled = readSwitch(env, 'GROUP_BOOKING_SETTLEMENT_ENABLED');
   if (creationEnabled && !settlementEnabled) throw new Error('Group Booking creation requires settlement to be enabled.');
