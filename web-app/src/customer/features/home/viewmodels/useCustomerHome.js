@@ -15,7 +15,7 @@ function useResource(load, list = true) {
       const invalid = list ? !Array.isArray(data) || data.some(row => !row) : data == null;
       setResult(invalid ? { message: 'Unavailable' } : { data });
     }).catch(() => {
-      if (active) setResult({ message: 'Could not load data.' });
+      if (active) setResult({ message: load === loadBalance ? 'Wallet balance unavailable.' : 'Could not load data.' });
     });
     return () => { active = false; };
   }, [attempt, list, load]);

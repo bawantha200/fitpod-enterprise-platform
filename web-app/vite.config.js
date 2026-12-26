@@ -20,7 +20,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
   if (!certPath || !keyPath || !caPath) {
     throw new Error('Configure the FitPod local HTTPS certificate, key and CA before starting Vite.');
   }
-  const apiPort = Number(env.FITPOD_LOCAL_API_TLS_PORT || 5001);
+  const apiPort = mode === 'customer-test' ? 5004 : Number(env.FITPOD_LOCAL_API_TLS_PORT || 5001);
   if (!Number.isInteger(apiPort) || apiPort < 1024 || apiPort > 65535) {
     throw new Error('FITPOD_LOCAL_API_TLS_PORT must be a port between 1024 and 65535.');
   }

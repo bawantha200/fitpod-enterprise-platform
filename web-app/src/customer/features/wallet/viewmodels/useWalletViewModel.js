@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { walletBalance, getWallet, listWalletTransactions, getWalletTopup, createWalletTopup } from '../services/walletService';
 
 const PRESET_AMOUNTS = [500, 1000, 2000, 5000, 10000];
@@ -8,8 +8,11 @@ const POLL_INTERVAL_MS = 1500;
 const POLL_MAX_TRIES = 20;
 
 const getData = (response) => response.data?.data;
+const isFinancialMaintenance = (error) => error.response?.status === 503
+  && error.response.data?.code === 'FINANCIAL_MAINTENANCE';
 
 const getErrorMessage = (error) => {
+  if (isFinancialMaintenance(error)) return 'Wallet and payment operations are temporarily unavailable.';
   if (error.response?.status === 401) return 'Your session has expired. Please sign in again.';
   if (!error.response && (error.code === 'ERR_NETWORK' || error.message === 'Network Error')) {
     return 'Cannot connect to FitPod right now. Check your connection and try again.';
@@ -36,7 +39,15 @@ const useWalletViewModel = () => {
   const [notice, setNotice] = useState(null);
   const [receipt, setReceipt] = useState(null);
   const [isReviewing, setIsReviewing] = useState(false);
-  const handledPaymentRef = useRef(false);
+  const [financialUnavailable, setFinancialUnavailable] = useState(false);
+
+  const showMaintenance = useCallback(() => {
+    setFinancialUnavailable(true);
+    setBalance(null);
+    setTransactions([]);
+    setReceipt(null);
+    setIsReviewing(false);
+  }, []);
 
   const loadWallet = useCallback(async () => {
     setIsLoading(true);
@@ -51,12 +62,14 @@ const useWalletViewModel = () => {
       const transactionData = getData(transactionsResponse);
       setBalance(walletBalance(wallet));
       setTransactions(transactionData?.transactions || []);
+      setFinancialUnavailable(false);
     } catch (loadError) {
+      if (isFinancialMaintenance(loadError)) showMaintenance();
       setError(getErrorMessage(loadError));
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [showMaintenance]);
 
   useEffect(() => {
     const timer = window.setTimeout(loadWallet, 0);
@@ -64,24 +77,20 @@ const useWalletViewModel = () => {
   }, [loadWallet]);
 
   useEffect(() => {
-    if (handledPaymentRef.current) return undefined;
-
     const params = new URLSearchParams(window.location.search);
     const paymentResult = params.get('payment');
     const orderId = params.get('order_id');
     if (!paymentResult) return undefined;
 
-    handledPaymentRef.current = true;
-
     if (paymentResult === 'cancel') {
-      clearPaymentQuery();
-      window.setTimeout(() => {
+      const timer = window.setTimeout(() => {
+        clearPaymentQuery();
         setNotice({
           type: 'info',
-          text: 'Checkout was cancelled. Your wallet has not been charged.',
+          text: 'Checkout was cancelled. Check your wallet for the payment status.',
         });
       }, 0);
-      return undefined;
+      return () => window.clearTimeout(timer);
     }
 
     if (paymentResult !== 'return' || !orderId) {
@@ -98,6 +107,7 @@ const useWalletViewModel = () => {
 
         try {
           const response = await getWalletTopup(orderId);
+          if (isCancelled) return;
           const topup = getData(response);
 
           if (topup?.status === 'paid') {
@@ -123,6 +133,12 @@ const useWalletViewModel = () => {
             return;
           }
         } catch (pollError) {
+          if (isCancelled) return;
+          if (isFinancialMaintenance(pollError)) {
+            showMaintenance();
+            setNotice({ type: 'pending', text: 'Payment status is temporarily unavailable. Keep your order reference and check again when wallet service resumes.' });
+            return;
+          }
           if (attempt === POLL_MAX_TRIES - 1 && !isCancelled) {
             setNotice({ type: 'error', text: getErrorMessage(pollError) });
             clearPaymentQuery();
@@ -142,11 +158,13 @@ const useWalletViewModel = () => {
       }
     };
 
-    confirmPayment();
+    // Let StrictMode dispose of its first effect before starting confirmation.
+    const timer = window.setTimeout(confirmPayment, 0);
     return () => {
       isCancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [loadWallet]);
+  }, [loadWallet, showMaintenance]);
 
   const selectPreset = useCallback((amount) => {
     setAmountText(String(amount));
@@ -158,6 +176,7 @@ const useWalletViewModel = () => {
   }, []);
 
   const startPayHereCheckout = useCallback(async () => {
+    if (financialUnavailable) return;
     const amount = Number(amountText);
     if (!Number.isFinite(amount) || amount < MIN_TOPUP || amount > MAX_TOPUP) {
       setError(`Enter an amount from Rs. ${MIN_TOPUP.toLocaleString('en-LK')} to Rs. ${MAX_TOPUP.toLocaleString('en-LK')}.`);
@@ -223,13 +242,15 @@ const useWalletViewModel = () => {
       document.body.appendChild(form);
       form.submit();
     } catch (checkoutError) {
+      if (isFinancialMaintenance(checkoutError)) showMaintenance();
       setError(getErrorMessage(checkoutError));
       setIsSubmitting(false);
       setIsReviewing(false);
     }
-  }, [amountText]);
+  }, [amountText, financialUnavailable, showMaintenance]);
 
   const openPaymentReview = useCallback(() => {
+    if (financialUnavailable) return;
     const amount = Number(amountText);
     if (!Number.isFinite(amount) || amount < MIN_TOPUP || amount > MAX_TOPUP) {
       setError(`Enter an amount from Rs. ${MIN_TOPUP.toLocaleString('en-LK')} to Rs. ${MAX_TOPUP.toLocaleString('en-LK')}.`);
@@ -238,7 +259,7 @@ const useWalletViewModel = () => {
     setError('');
     setReceipt(null);
     setIsReviewing(true);
-  }, [amountText]);
+  }, [amountText, financialUnavailable]);
 
   const formatPrice = useCallback(
     (amount) =>
@@ -256,6 +277,7 @@ const useWalletViewModel = () => {
     presetAmounts: PRESET_AMOUNTS,
     isLoading,
     isSubmitting,
+    financialUnavailable,
     error,
     notice,
     receipt,

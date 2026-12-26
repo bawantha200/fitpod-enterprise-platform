@@ -5,6 +5,17 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { getMe, login } = require("../src/modules/customer-identity/services/authService");
 
+test("expired and non-customer sessions cannot open customer routes", async () => {
+  const guard = require("../src/modules/customer-identity/middleware/customerAuth");
+  isolation.setFakePool({ query: async () => assert.fail("invalid session reached customer data") });
+  for (const [userType, expiresIn] of [["CUSTOMER", -10], ["STAFF", 600], ["ADMIN", 600]]) {
+    const token = jwt.sign({ userId: "fixture-user", userType }, process.env.JWT_SECRET, { expiresIn });
+    const response = { status(code) { this.code = code; return this; }, json() {} };
+    await guard({ headers: { authorization: "Bearer " + token } }, response, () => assert.fail("guard passed"));
+    assert.equal(response.code, 401);
+  }
+});
+
 test("password login rejects missing or unusable credentials with the same response and bcrypt work", async (t) => {
   const compare = t.mock.method(bcrypt, "compare");
   for (const rows of [[], [{ password_hash: null, account_status: "ACTIVE" }],
@@ -36,6 +47,8 @@ test("a customer with a password can still sign in and receives a valid customer
   assert.equal(session.user.profile.id, "fixture-profile");
   await assert.rejects(login({ email: user.email, password: "wrong", customerOnly: true }),
     { statusCode: 401, message: "Invalid email or password" });
+  isolation.setFakePool({ query: async sql => ({ rows: sql.includes("FROM customer_profiles") ? [] : [user] }) });
+  await assert.rejects(login({ email: user.email, password, customerOnly: true }), { statusCode: 409 });
 });
 
 test("the customer profile still returns stored email state and rejects a revoked session", async () => {

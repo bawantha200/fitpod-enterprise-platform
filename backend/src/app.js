@@ -59,7 +59,7 @@ app.options(/.*/, cors(corsOptions));
 
 const directSocial = createDirectSocialComposition(pool);
 
-const directSocialPath = /^\/api\/auth\/google(?:\/nonce|\/link|\/web(?:\/nonce)?)?\/?$/i;
+const directSocialPath = /^\/api\/auth\/google(?:\/nonce|\/link|\/web(?:\/nonce|\/link)?)?\/?$/i;
 const directSocialLimiter = rateLimit({
   windowMs: 60_000,
   max: 10,
@@ -128,6 +128,7 @@ app.use("/api", generalLimiter);
 const authLimiter = rateLimit({
   windowMs: 1 * 60 * 1000, 
   max: 5, 
+  skip: req => /^\/profile(?:\/|$)/i.test(req.path),
   message: { success: false, message: "Too many login attempts. Please try again after a minute." }
 });
 

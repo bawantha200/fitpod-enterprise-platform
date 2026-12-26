@@ -24,14 +24,32 @@ function requireWebOrigin(req, res, next) {
 
 function createAuthRouter(directSocial = {}) {
   const router = express.Router();
+  require('./passwordRecovery')(router);
   router.post("/register", authController.register);
 
-  router.post("/login", loginValidator, validateRequest, authController.login);
+  // The integrated test mailbox may use a plus alias. Keep the exact address
+  // after validation so a reset test never attempts login against its parent.
+  router.post("/login", (req, res, next) => {
+    const email = req.body?.email;
+    if (typeof email === 'string' && req.app?.locals?.customerAuthOnly &&
+        email.trim().toLowerCase() === req.app.locals.recoveryTestMailbox) {
+      res.locals.recoveryLogin = email.trim().toLowerCase();
+    }
+    next();
+  }, loginValidator, validateRequest, (req, res, next) => {
+    if (res.locals.recoveryLogin) req.body.email = res.locals.recoveryLogin;
+    return authController.login(req, res, next);
+  });
 
   router.post("/google/nonce", createGoogleNonceHandler(directSocial));
   router.post("/google", createDirectSocialHandler("GOOGLE", directSocial));
   router.post("/google/web/nonce", requireWebOrigin, createGoogleNonceHandler(directSocial.googleWeb));
   router.post("/google/web", requireWebOrigin, createDirectSocialHandler("GOOGLE", directSocial.googleWeb));
+  const webLink = createDirectSocialHandler("GOOGLE", directSocial.googleWeb, true);
+  router.post("/google/web/link", requireWebOrigin, (req, res, next) => {
+    if (!directSocial.googleWeb?.isEnabled?.()) return webLink(req, res);
+    return customerAuth(req, res, next);
+  }, webLink);
   const link = createDirectSocialHandler("GOOGLE", directSocial, true);
   router.post("/google/link", (req, res, next) => {
     if (!directSocial.isEnabled?.()) return link(req, res);
@@ -39,6 +57,7 @@ function createAuthRouter(directSocial = {}) {
   }, link);
   router.post("/logout", authController.logout);
   router.get("/me", authController.getMe);
+  router.use('/profile', require('./profileRoutes'));
   return router;
 }
 

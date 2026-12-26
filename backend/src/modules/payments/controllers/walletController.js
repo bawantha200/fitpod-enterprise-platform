@@ -3,6 +3,8 @@ const pool = require('../../../shared/db/db'); // path eka oyage folder ekata an
 const walletRepository = require('../repositories/walletRepository');
 const payhere = require('../services/payhereService');
 const requireCanonicalPaymentEmail = require('../services/requireCanonicalPaymentEmail');
+const { holdPayhereNotification } = require('../services/holdPayhereNotification');
+const { financialMaintenanceEnabled } = require('../../../shared/http/financialMaintenance');
 
 const MAX_TOPUP = 1000000; // sanity limit, change as you like
 
@@ -196,6 +198,7 @@ const getTopupStatus = async (req, res, next) => {
 const createPayhereNotify = (processBookingNotification) => async function payhereNotify(req, res, next) {
   try {
     const body = req.body || {};
+    if (financialMaintenanceEnabled()) return await holdPayhereNotification(body, res, ['TOPUP', 'BOOKING']);
 
     if (!payhere.verifyNotification(body)) {
       console.warn('PayHere notify: invalid signature', body.order_id);

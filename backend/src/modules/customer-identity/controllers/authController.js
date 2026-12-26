@@ -32,7 +32,7 @@ const register = async (req, res, next) => {
     return res.json(
       apiResponse(
         false,
-        error.message || "Registration failed",
+        res.statusCode < 500 ? error.message : "Registration failed",
         null
       )
     );

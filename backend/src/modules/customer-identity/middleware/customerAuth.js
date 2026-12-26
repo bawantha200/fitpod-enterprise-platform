@@ -33,7 +33,7 @@ const customerAuth = async (req, res, next) => {
     }
 
     const result = await pool.query(
-      `SELECT u.id FROM users u
+      `SELECT u.id, to_jsonb(u)->>'customer_session_version' AS session_version FROM users u
        JOIN customer_profiles cp ON cp.user_id = u.id
        WHERE u.id = $1 AND u.user_type = 'CUSTOMER'
          AND u.account_status = 'ACTIVE' AND u.deleted_at IS NULL`,
@@ -43,6 +43,11 @@ const customerAuth = async (req, res, next) => {
       return res.status(403).json({ success: false, message: "An active customer account is required" });
     }
 
+    if (result.rows[0].session_version && result.rows[0].session_version !== decoded.sessionVersion) {
+      return res.status(401).json({ success: false, message: 'Sign in again.' });
+    }
+    req.customerSession = { id: result.rows[0].id, tokenHash,
+      version: result.rows[0].session_version ?? null, expires: decoded.exp * 1000 };
     req.user = { id: result.rows[0].id, userId: result.rows[0].id };
     next();
   } catch (error) {

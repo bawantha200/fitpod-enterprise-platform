@@ -95,7 +95,7 @@ test('manual group PayHere checkout cannot create an order', async (t) => {
   t.mock.method(pool, 'connect', async () => ({
     query: async (sql) => {
       statements.push(sql.trim());
-      return { rows: [{ booking_type: 'SHARED', booking_status: 'PENDING', payment_status: 'PENDING' }] };
+      return { rows: [{ booking_type: 'SHARED', booking_status: 'PENDING', payment_status: 'PENDING', email: 'fixture@example.test' }] };
     },
     release() {},
   }));
@@ -237,7 +237,15 @@ test('invalid PayHere notification signatures are rejected before repository upd
   assert.equal(repositoryCalled, false);
 });
 
-test('valid BK notification signatures use the mobile merchant secret and reach booking processing', async () => {
+test('valid BK notification signatures use the mobile merchant secret and reach booking processing', async (t) => {
+  const configKeys = ['PAYHERE_MERCHANT_ID', 'PAYHERE_MERCHANT_SECRET'];
+  const previous = configKeys.map(key => process.env[key]);
+  t.after(() => configKeys.forEach((key, index) => {
+    if (previous[index] === undefined) delete process.env[key];
+    else process.env[key] = previous[index];
+  }));
+  process.env.PAYHERE_MERCHANT_ID = 'booking-fixture-merchant';
+  process.env.PAYHERE_MERCHANT_SECRET = 'booking-fixture-secret';
   const config = payhereService.getConfig();
   const body = {
     merchant_id: config.merchantId,

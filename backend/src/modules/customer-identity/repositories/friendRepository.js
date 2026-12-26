@@ -1,6 +1,6 @@
 const pool = require("../../../shared/db/db");
 
-const safeUserFields = `u.id AS customer_id, u.name, cp.phone`;
+const safeUserFields = `u.id AS customer_id, u.name`;
 
 const searchCustomers = async (userId, query) => {
   const result = await pool.query(
@@ -19,9 +19,9 @@ const searchCustomers = async (userId, query) => {
      JOIN customer_profiles cp ON cp.user_id = u.id
      WHERE u.user_type = 'CUSTOMER' AND u.account_status = 'ACTIVE'
        AND u.deleted_at IS NULL AND u.id <> $1
-       AND ($2 = '' OR u.name ILIKE '%' || $2 || '%' OR COALESCE(cp.phone, '') ILIKE '%' || $2 || '%')
+       AND length(btrim($2)) BETWEEN 3 AND 80 AND lower(btrim(u.name)) = lower(btrim($2))
      ORDER BY u.name
-     LIMIT 50`,
+     LIMIT 10`,
     [userId, query]
   );
   return result.rows;
@@ -31,7 +31,7 @@ const listRequests = async (userId, direction) => {
   const sender = direction === "received" ? "receiver" : "sender";
   const other = direction === "received" ? "sender" : "receiver";
   const result = await pool.query(
-    `SELECT fr.id AS request_id, fr.created_at, u.id AS customer_id, u.name, cp.phone
+    `SELECT fr.id AS request_id, fr.created_at, u.id AS customer_id, u.name
      FROM customer_friend_requests fr
      JOIN users u ON u.id = fr.${other}_customer_id
      JOIN customer_profiles cp ON cp.user_id = u.id
@@ -104,7 +104,7 @@ const transitionRequest = async (userId, requestId, action) => {
 
 const listFriends = async (userId) => {
   const result = await pool.query(
-    `SELECT DISTINCT ON (u.id) fr.id AS request_id, u.id AS customer_id, u.name, cp.phone, fr.created_at AS friends_since
+    `SELECT DISTINCT ON (u.id) fr.id AS request_id, u.id AS customer_id, u.name, fr.created_at AS friends_since
      FROM customer_friend_requests fr
      JOIN users u ON u.id = CASE WHEN fr.sender_customer_id = $1 THEN fr.receiver_customer_id ELSE fr.sender_customer_id END
      JOIN customer_profiles cp ON cp.user_id = u.id

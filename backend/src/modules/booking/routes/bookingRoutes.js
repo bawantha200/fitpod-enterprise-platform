@@ -4,6 +4,7 @@ const bookingPayhereController = require('../controllers/bookingPayhereControlle
 const { availabilityQueryValidators, createBookingValidators } = require('../validators/bookingValidators');
 const validateRequest = require('../../../shared/http/validateRequest');
 const { requireCustomerAuth } = require('../../customer-identity/index');
+const { requireFinancialAvailability } = require('../../../shared/http/financialMaintenance');
 
 
 const router = express.Router();
@@ -29,16 +30,16 @@ router.get(
 );
 
 // Create booking hold (Authenticated customer)
-router.post('/', requireCustomerAuth, createBookingValidators, validateRequest, bookingController.createBooking);
+router.post('/', requireCustomerAuth, requireFinancialAvailability, createBookingValidators, validateRequest, bookingController.createBooking);
 
 // Charge an existing booking hold to the authenticated customer's wallet.
-router.post('/:bookingId/pay-wallet', requireCustomerAuth, bookingController.payWithWallet);
-router.post('/:bookingId/cancel', requireCustomerAuth, bookingController.cancelBooking);
-router.post('/:bookingId/cancel-paid', requireCustomerAuth, bookingController.cancelPaid);
+router.post('/:bookingId/pay-wallet', requireCustomerAuth, requireFinancialAvailability, bookingController.payWithWallet);
+router.post('/:bookingId/cancel', requireCustomerAuth, requireFinancialAvailability, bookingController.cancelBooking);
+router.post('/:bookingId/cancel-paid', requireCustomerAuth, requireFinancialAvailability, bookingController.cancelPaid);
 
 // Create or resume the PayHere checkout for an existing booking hold.
-router.post('/:bookingId/payhere', requireCustomerAuth, bookingPayhereController.createCheckout);
-router.get('/:bookingId/payhere-status', requireCustomerAuth, bookingPayhereController.getCheckoutStatus);
+router.post('/:bookingId/payhere', requireCustomerAuth, requireFinancialAvailability, bookingPayhereController.createCheckout);
+router.get('/:bookingId/payhere-status', requireCustomerAuth, requireFinancialAvailability, bookingPayhereController.getCheckoutStatus);
 
 // Get logged-in customer's bookings
 router.get('/my', requireCustomerAuth, bookingController.getMyBookings);

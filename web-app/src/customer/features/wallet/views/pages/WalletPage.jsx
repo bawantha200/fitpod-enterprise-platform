@@ -17,7 +17,7 @@ const noticeStyles = {
 
 const WalletPage = () => {
   const {
-    balance, transactions, amountText, presetAmounts, isLoading, isSubmitting,
+    balance, transactions, amountText, presetAmounts, isLoading, isSubmitting, financialUnavailable,
     error, notice, receipt, isReviewing, setIsReviewing, formatPrice, loadWallet,
     selectPreset, handleAmountChange, startPayHereCheckout, openPaymentReview,
   } = useWalletViewModel();
@@ -60,7 +60,7 @@ const WalletPage = () => {
             <div className="mt-5 grid gap-3 text-sm sm:grid-cols-3"><p><span className="block text-xs text-white/45">Amount added</span><strong className="mt-1 block text-[#B6FF00]">{formatPrice(receipt.amount)}</strong></p><p><span className="block text-xs text-white/45">New balance</span><strong className="mt-1 block">{formatPrice(receipt.newBalance)}</strong></p><p className="min-w-0"><span className="block text-xs text-white/45">Receipt reference</span><strong className="mt-1 block truncate">{receipt.orderId}</strong></p></div>
           </section>}
   </>;
-  const topup = (
+  const topup = financialUnavailable ? null : (
             <section className="rounded-[28px] border border-white/[0.09] bg-[#101210] p-5 sm:p-7">
               <div className="flex items-start justify-between gap-4">{mobile ? <h2 className="text-[25px] font-extrabold">Add Money</h2> : <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-[#B6FF00]">Add funds</p><h2 className="mt-2 text-xl font-extrabold tracking-tight sm:text-2xl">Top up your wallet</h2></div>}<div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#B6FF00]/10 text-[#B6FF00]"><Plus size={20} /></div></div>
               <p className="mt-3 text-sm text-white/60">Choose an amount or enter a custom top-up.</p>

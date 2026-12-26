@@ -13,6 +13,7 @@ import CafePage from '../customer/features/cafe-storefront/views/pages/CafePage'
 import CafeCustomerRoutes from '../customer/features/cafe-storefront/routes';
 import WalletPage from '../customer/features/wallet/views/pages/WalletPage';
 import LoginPage from '../customer/auth/LoginPage';
+import PasswordRecovery from './auth/PasswordRecovery';
 import RegistrationPage from './auth/RegistrationPage';
 import WebsiteLayout from './layout/WebsiteLayout';
 import BookingsPage from './features/bookings/views/BookingsPage';
@@ -20,6 +21,8 @@ import CustomerHome from './features/home/views/pages/CustomerHome';
 import CustomerLayout from '../customer/layout/CustomerLayout';
 import { CustomerWebsiteContentBoundary } from '../customer/features/website/viewmodels/WebsiteContentProvider';
 import LegacyCustomerLogin from './auth/LegacyCustomerLogin';
+import ProfilePage from './features/profile/ProfilePage';
+import Friends from './features/profile/Friends';
 
 export function getCustomerRoutes() {
   return (
@@ -38,6 +41,8 @@ export function getCustomerRoutes() {
         <Route path="/customer/login" element={<LegacyCustomerLogin />} />
         <Route path="/login" element={<LoginPage />} />
       </Route>
+      <Route path="/forgot-password" element={<PasswordRecovery key="request" />} />
+      <Route path="/reset-password" element={<PasswordRecovery key="reset" reset />} />
       <Route element={<CustomerWebsiteContentBoundary />}>
         <Route path="/register" element={<RegistrationPage />} />
       </Route>
@@ -50,6 +55,8 @@ export function getCustomerRoutes() {
         <Route path="/customer/bookings/:bookingId/success" element={<BookingConfirmation />} />
         <Route path="/customer/bookings/:bookingId?" element={<BookingsPage />} />
         <Route path="/wallet" element={<WalletPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/friends" element={<Friends />} />
       </Route>
     </>
   );
