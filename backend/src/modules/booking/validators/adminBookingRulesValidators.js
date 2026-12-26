@@ -1,7 +1,7 @@
 'use strict';
 
 const { permitted, inspectOption } = require('../config/bookingRulesPolicy');
-const { requestKeys } = require('../services/bookingConfigurationResolver');
+const { commonKeys, podKeys } = require('../services/bookingConfigurationResolver');
 
 function valid(condition, code = 'VALIDATION_FAILED') {
   if (!condition) throw Object.assign(new Error(code), { code });
@@ -30,10 +30,10 @@ function option(key, value) {
   valid(result.qualified, 'OPTION_NOT_QUALIFIED');
 }
 
-function changeset(changes, scheduled) {
+function changeset(changes, scheduled, podId) {
   const controls = ['durations','cleaning','hours','exceptions'];
   const scalar = Object.keys(permitted).filter(k => k !== 'durationMinutes');
-  fields(changes, scheduled ? [...scalar,...controls] : requestKeys);
+  fields(changes, podId ? podKeys : scheduled ? [...scalar,...controls] : commonKeys);
   valid(Object.keys(changes).length);
   let count = 0;
   for (const [key,value] of Object.entries(changes)) {
@@ -50,7 +50,7 @@ function changeset(changes, scheduled) {
         date(id);
         if (item !== null) {
           fields(item,['period','reason']);
-          valid(typeof item.reason === 'string' && item.reason.length <= 250 && !item.reason.includes('\0'));
+          valid(Object.hasOwn(item, 'period') && typeof item.reason === 'string' && item.reason.length <= 250 && !item.reason.includes('\0'));
         }
       } else {
         uuid(id);
@@ -68,7 +68,7 @@ function command(action, req) {
   const preview = action === 'preview';
   const type = preview ? body?.type : {publish:'PUBLISH',replace:'REPLACE',cancel:'CANCEL'}[action];
   valid(['PUBLISH','REPLACE','CANCEL'].includes(type));
-  const keys = ['id','expectedVersion'];
+  const keys = ['id','expectedVersion','podId'];
   if (preview) keys.push('type','change');
   if (action === 'publish') keys.push('change');
   if (type !== 'PUBLISH') keys.push('previous');
@@ -80,8 +80,9 @@ function command(action, req) {
   const change = uuid(req.params.id ?? body.change);
   if (type !== 'PUBLISH') valid(uuid(previous) !== id);
   if (type === 'REPLACE' || effectiveDate !== undefined) date(effectiveDate);
-  if (type !== 'CANCEL') changeset(changes,effectiveDate !== undefined);
-  return { type, id:uuid(id), change, previous, effectiveDate, expectedVersion, changes };
+  const podId = Object.hasOwn(body, 'podId') ? uuid(body.podId) : undefined;
+  if (type !== 'CANCEL') changeset(changes,effectiveDate !== undefined,podId);
+  return { type, id:uuid(id), change, previous, effectiveDate, expectedVersion, changes, ...(podId && { podId }) };
 }
 
 function validate(action,req) {
@@ -90,6 +91,8 @@ function validate(action,req) {
   const dated = ['durations','effective','exceptions'].includes(action);
   const allowed = paged ? ['page','limit'] : [];
   if (dated) allowed.push('date');
+  if (['current','effective'].includes(action)) allowed.push('podId');
+  if (['history','scheduled'].includes(action)) allowed.push('scope');
   valid(Object.keys(q).every(k => allowed.includes(k)));
   if (req.method !== 'GET' && req.method !== 'HEAD') return command(action,req);
   valid(!req.body || Object.keys(req.body).length === 0);
@@ -97,7 +100,9 @@ function validate(action,req) {
   valid([page,limit].every(v => typeof v === 'string' && /^[1-9]\d{0,4}$/.test(v)));
   valid(Number(limit) <= 50 && Number(page) <= 10000);
   if (action === 'effective' || q.date !== undefined) date(q.date);
-  return { date:q.date, page:Number(page), limit:Number(limit), id:req.params.id && uuid(req.params.id) };
+  const scope = q.scope === undefined || ['all','global'].includes(q.scope) ? q.scope : uuid(q.scope);
+  return { date:q.date, page:Number(page), limit:Number(limit), id:req.params.id && uuid(req.params.id),
+    ...(scope && { scope }), ...(q.podId !== undefined && { podId:uuid(q.podId) }) };
 }
 
 module.exports = { validate };

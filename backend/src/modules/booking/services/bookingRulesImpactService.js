@@ -32,7 +32,7 @@ function conflicts(plan, commitments, at) {
     const config = plan.resolve(b.date);
     const weekday = new Date(b.date).getUTCDay();
     const exception = config.exceptions[b.date];
-    const periods = exception ? (exception.period ? [exception.period] : []) : config.hours[weekday];
+    const periods = exception ? (exception.period ? [exception.period] : []) : (config.hours[weekday] ?? []);
     // Compare the issued half-open occupancy, never the proposed global buffer.
     const fits = periods.some(([open,close]) => open <= b.start && b.end <= close + ':00.000000');
     const cleaning = Object.values(config.cleaning).some(w => w.active && w.weekday === weekday &&

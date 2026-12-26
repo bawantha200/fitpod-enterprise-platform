@@ -67,6 +67,16 @@ test('high-risk options cannot be submitted for qualification by clients',()=>{
     assert.throws(()=>input({...draft,effectiveDate:'2090-01-01',changes}),/OPTION_NOT_QUALIFIED/);
 });
 
+test('scoped commands accept full-day closures and keep operational changes out of common Apply Now', () => {
+  const podId = randomUUID();
+  const changes = { exceptions:{ '2091-04-14':{ period:null, reason:'Closed' } } };
+  assert.equal(input({...draft,podId,changes}).podId,podId);
+  assert.throws(() => input({...draft,changes}), /VALIDATION_FAILED/);
+  assert.throws(() => input({...draft,podId,changes:{availabilityIntervalMinutes:30}}), /VALIDATION_FAILED/);
+  assert.throws(() => input({...draft,podId,changes:{hours:{1:null}}}), /VALIDATION_FAILED/);
+  assert.throws(() => input({...draft,podId,changes:{exceptions:{'2091-04-14':{reason:'Missing period'}}}}), /VALIDATION_FAILED/);
+});
+
 test('preview summaries remove record identifiers and cap results',()=>{
   const result = summarize({issues:Array.from({length:60},(_,i)=>({id:'private',date:String(i),code:'UNRESOLVED_COMMITMENT'}))});
   assert.equal(result.conflictCount,60);

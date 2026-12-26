@@ -2,6 +2,8 @@
 
 const { inspectOption, permitted } = require('../config/bookingRulesPolicy');
 const requestKeys = ['soloHoldMinutes', 'groupSharedDeadlineMinutes', 'paidCancellationWindowMinutes', 'maxAdvanceBookingDays'];
+const commonKeys = [...requestKeys, 'availabilityIntervalMinutes', 'durations'];
+const podKeys = ['hours', 'cleaning', 'exceptions', 'changeoverDurationMinutes'];
 const collections = ['hours', 'durations', 'cleaning', 'exceptions'];
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 function check(condition, code = 'INVALID_CONFIGURATION') {
@@ -107,7 +109,7 @@ function apply(state, changes, baseline, date, touched) {
   validate(state);
 }
 
-function timeline(rows, { at, version }) {
+function timeline(rows, { at, version, scoped = false }) {
   instant(at);
   check(/^[1-9]\d*$/.test(version) && BigInt(version) <= BigInt(rows.length), 'MISSING_BASELINE_OR_REVISION');
   const visible = rows.filter(r => BigInt(r.version) <= BigInt(version))
@@ -126,6 +128,10 @@ function timeline(rows, { at, version }) {
     const prior = heads.get(r.change);
     check(i === 0 ? r.type === 'BASELINE' : ['PUBLISH','REPLACE','CANCEL'].includes(r.type));
     fields(r.changes, [...collections, ...requestKeys, 'availabilityIntervalMinutes','changeoverDurationMinutes']);
+    if (r.podId != null) {
+      check(i > 0 && uuid.test(r.podId));
+      fields(r.changes, podKeys);
+    }
     if (r.type !== 'CANCEL') check(Object.keys(r.changes).length);
     // A replacement cannot change the numeric meaning of even a superseded UUID.
     for (const [id,option] of Object.entries(r.changes.durations ?? {})) {
@@ -134,14 +140,15 @@ function timeline(rows, { at, version }) {
       identities.set(id,option.minutes);
     }
     if (['REPLACE','CANCEL'].includes(r.type)) {
-      check(prior && prior.id === r.previous && prior.type !== 'CANCEL' && prior.activation > r.recorded,
+      check(prior && (prior.podId ?? null) === (r.podId ?? null)
+        && prior.id === r.previous && prior.type !== 'CANCEL' && prior.activation > r.recorded,
         'CHANGE_NOT_EDITABLE');
     } else check(!prior && r.previous == null);
     const date = localDate(r.activation);
     if (r.type === 'CANCEL') {
       check(!Object.keys(r.changes).length && r.activation === r.recorded);
     } else if (r.activation === r.recorded) {
-      if (i) fields(r.changes, requestKeys);
+      if (i && r.podId == null) fields(r.changes, scoped ? commonKeys : requestKeys);
     } else check(i && r.activation > r.recorded && midnight(date) === r.activation);
     if (i && r.changes.exceptions) {
       for (const d of Object.keys(r.changes.exceptions)) check(day(d) >= date,'EXCEPTION_BEFORE_ACTIVATION');
@@ -153,7 +160,7 @@ function timeline(rows, { at, version }) {
   const state = { hours:{}, cleaning:{}, durations:{}, exceptions:{} };
   const seen = new Set();
   const points = [];
-  for (const r of events) {
+  for (const r of events.filter(event => event.podId == null)) {
     const date = localDate(r.activation);
     const baseline = r.type === 'BASELINE';
     if (baseline) check(collections.every(k => Object.hasOwn(r.changes,k)), 'INCOMPLETE_BASELINE');
@@ -166,7 +173,7 @@ function timeline(rows, { at, version }) {
     points.push({ date, activation:r.activation, value:structuredClone(state) });
   }
   const current = points.findLast(p => p.activation <= at).value;
-  return {
+  const plan = {
     // Replacements and cancellations can only precede activation. A past
     // day's final schedule is therefore stable. Never infer issued policy here.
     calendarDay(date) {
@@ -179,7 +186,37 @@ function timeline(rows, { at, version }) {
       for (const key of requestKeys) result[key] = current[key];
       return result;
     },
+    forPod(podId, baseline) {
+      check(object(baseline) && object(baseline.hours) && object(baseline.cleaning) && object(baseline.exceptions), 'CONFIGURATION_NOT_READY');
+      const operational = structuredClone(Object.fromEntries(podKeys.map(key => [key, baseline[key]])));
+      operational.hours = Object.fromEntries(Array.from({length:7}, (_, day) => [
+        day, Object.hasOwn(operational.hours, day) ? operational.hours[day] : [],
+      ]));
+      const next = { ...structuredClone(current), ...operational };
+      validate(next);
+      const podPoints = [];
+      const touched = new Set();
+      for (const event of events.filter(row => row.podId === podId)) {
+        const date = localDate(event.activation);
+        apply(next, event.changes, false, date, path => {
+          if (event.activation === event.recorded) return;
+          const key = date + '/' + path;
+          check(!touched.has(key), 'COMPETING_CHANGE');
+          touched.add(key);
+        });
+        podPoints.push({ date, value: structuredClone(Object.fromEntries(podKeys.map(key => [key, next[key]]))) });
+      }
+      const lookup = date => podPoints.findLast(point => point.date <= date)?.value ?? operational;
+      return {
+        resolve: date => ({ ...plan.resolve(date), ...structuredClone(lookup(date)) }),
+        calendarDay: date => {
+          const common = plan.calendarDay(date);
+          return common && { ...common, ...structuredClone(lookup(date)) };
+        },
+      };
+    },
   };
+  return plan;
 }
 
-module.exports = { timeline, check, day, localDate, midnight, requestKeys };
+module.exports = { timeline, check, day, localDate, midnight, requestKeys, commonKeys, podKeys };

@@ -5,6 +5,7 @@ const { coordinated } = require('../repositories/bookingConfigurationRepository'
 const { actorFor, namesFor } = require('../repositories/adminBookingRulesRepository');
 const { localDate, check } = require('./bookingConfigurationResolver');
 const publication = require('./bookingConfigurationPublication');
+const { getPodConfiguration } = require('../repositories/podBookingConfigurationRepository');
 
 const options = Object.fromEntries(Object.entries(policy.permitted).map(([key,values]) => [
   key, { supported:values, qualified:values.filter(value=>policy.inspectOption(key,value).qualified) }
@@ -21,14 +22,16 @@ async function eventView(client, rows, decision, action, input) {
     ? [...heads.values()].filter(e=>e.type !== 'CANCEL' && e.activation > decision.at)
       .sort((a,b)=>a.activation.localeCompare(b.activation))
     : [...rows].reverse();
+  const scopedEvents = input.scope === 'global' ? events.filter(e => !e.podId)
+    : input.scope && input.scope !== 'all' ? events.filter(e => e.podId === input.scope) : events;
   const result = input.id
     ? {items:events.filter(e=>(scheduled ? e.change : e.id) === input.id)}
-    : pageOf(events,input);
+    : pageOf(scopedEvents,input);
   check(!input.id || result.items.length === 1,'CHANGE_NOT_FOUND');
   const names = await namesFor(client,result.items);
   result.items = result.items.map(e => ({
     id:e.id,change:e.change,previous:e.previous,type:e.type,eventRevision:e.version,
-    recordedAt:e.recorded,activatesAt:e.activation,admin:names.get(e.id),changes:e.changes,
+    recordedAt:e.recorded,activatesAt:e.activation,admin:names.get(e.id),changes:e.changes,podId:e.podId ?? null,
     status:e.type === 'CANCEL' ? 'CANCELLED' : heads.get(e.change).id !== e.id ? 'SUPERSEDED'
       : e.activation > decision.at ? 'SCHEDULED' : 'APPLIED'
   }));
@@ -39,12 +42,19 @@ function retrieve(client, action, input) {
   return coordinated(client,false,async ({decision,rows,plan}) => {
     const today = localDate(decision.at);
     const meta = { revision:decision.version,serverNow:decision.at,localDate:today,
-      timezone:policy.timezone,publicationEnabled:policy.publicationEnabled };
+      timezone:policy.timezone,publicationEnabled:policy.publicationEnabled,scopedPublication:decision.scoped === true };
     if (action.startsWith('history') || action.startsWith('scheduled')) {
       return {...meta, ...await eventView(client,rows,decision,action,input)};
     }
     const date = input.date ?? today;
-    const configuration = plan.resolve(date);
+    let configuration;
+    if (input.podId) {
+      check(decision.scoped,'CONFIGURATION_NOT_READY');
+      const baseline = await getPodConfiguration(client,input.podId);
+      configuration = plan.forPod(input.podId,baseline?.configuration).resolve(date);
+    } else {
+      configuration = plan.resolve(date);
+    }
     if (action === 'durations') {
       const items = Object.entries(configuration.durations).map(([id,d])=>({id,...d}))
         .sort((a,b)=>a.order-b.order || a.minutes-b.minutes);
@@ -87,7 +97,7 @@ async function execute(pool,action,input,principal) {
     if (action === 'preview') {
       const report = await publication.preview(client,input);
       return { ...summarize(report), advisory:true,revision:input.expectedVersion,
-        activation:input.effectiveDate ?? 'IMMEDIATE',publicationEnabled:policy.publicationEnabled };
+        activation:input.effectiveDate ?? 'IMMEDIATE',podId:input.podId ?? null,publicationEnabled:policy.publicationEnabled };
     }
     return await retrieve(client,action,input);
   } finally {
