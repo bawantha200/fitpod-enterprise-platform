@@ -378,6 +378,14 @@ try {
   if (pageSettingsFixture) {
     verificationStage = 'checking Page Settings recovery';
     await checkPageSettingsRecovery({ evaluate, clickText, waitForText, waitFor, navigate, reload, submit, origin }, pageSettingsFixture);
+    if (process.env.FITPOD_PAGE_SETTINGS_EVIDENCE) {
+      for (const width of [390, 768, 1440]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+        assert.ok((await evaluate('document.documentElement.scrollWidth')) <= width);
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        await writeFile(join(process.env.FITPOD_PAGE_SETTINGS_EVIDENCE, `batch03-admin-${width}.png`), Buffer.from(data, 'base64'));
+      }
+    }
   } else if (rulesUiFixture) {
     verificationStage = 'checking Booking Settings workspace';
     await navigate('/admin/booking-rules');
