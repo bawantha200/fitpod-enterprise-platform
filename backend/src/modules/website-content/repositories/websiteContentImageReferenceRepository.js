@@ -4,6 +4,7 @@ const FIELD_PATHS = Object.freeze({
   'our-pod': ['sections.hero.image', 'sections.stepInside.images[0].image', 'sections.stepInside.images[1].image', 'sections.builtAroundYou.image'],
   services: ['sections.hero.image'],
   cafe: ['sections.hero.image', 'sections.cafeExperience.image'],
+  'shared-header': ['sections.brand.logoReference'],
 });
 
 const createWebsiteContentImageReferenceRepository = ({ db }) => {

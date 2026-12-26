@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowUp, CalendarDays, Clock, Dumbbell, FileText, LoaderCircle, Plus, ShieldCheck, Smartphone, Target, Trash2, Users,
+  AlertTriangle, ArrowDown, ArrowUp, CalendarDays, CheckCircle2, Clock, Dumbbell, FileText, LoaderCircle, Plus, ShieldCheck, Smartphone, Target, Trash2, Users,
 } from 'lucide-react';
 import usePageSettings from '../../viewmodels/usePageSettings';
 import AdminDialog from '../../../../../shared/components/Dialog';
@@ -29,7 +29,7 @@ const sharedSurfaceDescriptions = {
   'shared-footer': 'Shown on the public marketing pages and their marketing footer. Registration uses an application-controlled legal footer.',
 };
 
-function ImageReferencePreview({ src, alt }) {
+function ImageReferencePreview({ src, alt, showReference = true }) {
   const [failedSource, setFailedSource] = useState('');
   if (!isSafeImageReference(src)) {
     return <div className="grid min-h-36 place-items-center rounded-lg border border-dashed border-adm-line bg-adm-chip p-4 text-center text-xs text-adm-muted">Enter a valid image reference to preview it.</div>;
@@ -39,22 +39,22 @@ function ImageReferencePreview({ src, alt }) {
       {failedSource === src
         ? <div className="grid min-h-36 place-items-center p-4 text-center text-xs text-adm-muted">Image preview could not be loaded. Check the reference.</div>
         : <img src={src} alt={alt || ''} onError={() => setFailedSource(src)} className="max-h-64 min-h-36 w-full object-cover" />}
-      <p className="truncate border-t border-adm-line px-3 py-2 text-[10px] text-adm-muted">{src}</p>
+      {showReference && <p className="truncate border-t border-adm-line px-3 py-2 text-[10px] text-adm-muted">{src}</p>}
     </div>
   );
 }
 
-function PageSettingsImageField({ label, value, alt, fieldPath, validationError, uploadState, canUpload, onChange, onUpload, onReset, onApplyUpload }) {
+function PageSettingsImageField({ label, value, alt, fieldPath, validationError, uploadState, canUpload, onChange, onUpload, onReset, onApplyUpload, readOnlyReference = false, isLogo = false }) {
   const fileInput = useRef(null);
   const uploading = uploadState?.status === 'uploading';
   const uploadDisabled = !canUpload || uploading || uploadState?.status === 'uncertain';
   const errorId = `page-settings-error-${fieldPath}`;
   return (
     <div className="space-y-2 rounded-lg border border-adm-line bg-adm-chip/40 p-3">
-      <label className={textFieldClass}>{label}
+      {!readOnlyReference && <label className={textFieldClass}>{label}
         <input type="text" maxLength={2048} value={value} aria-invalid={Boolean(validationError)} aria-describedby={validationError ? errorId : undefined}
           onChange={(event) => onChange(fieldPath, event.target.value)} className={inputClass} />
-      </label>
+      </label>}
       {validationError && <p role="alert" id={errorId} className="text-xs text-adm-red">{validationError}</p>}
       <ImageReferencePreview src={value} alt={alt} />
       <div className="flex flex-wrap gap-2">
@@ -67,13 +67,14 @@ function PageSettingsImageField({ label, value, alt, fieldPath, validationError,
           }} />
         <button type="button" aria-describedby={uploadState?.message ? `${errorId}-upload` : undefined} onClick={() => fileInput.current?.click()} disabled={uploadDisabled}
           className="rounded-lg border border-adm-lime px-3 py-2 text-xs font-semibold text-adm-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-lime focus-visible:ring-offset-2 focus-visible:ring-offset-adm-card disabled:cursor-not-allowed disabled:opacity-40">
-          {uploading ? 'Uploading image…' : value ? 'Replace Image' : 'Upload Image'}
+          {uploading ? 'Uploading image…' : value ? (isLogo ? 'Change logo' : 'Replace image') : (isLogo ? 'Upload logo' : 'Upload image')}
         </button>
         <button type="button" onClick={() => onReset(fieldPath)} disabled={uploading}
           className="rounded-lg border border-adm-line px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Reset to Default</button>
         {uploadState?.status === 'stale' && <button type="button" disabled={!canUpload} onClick={() => onApplyUpload(fieldPath, uploadState.secureUrl)}
           className="rounded-lg border border-adm-line px-3 py-2 text-xs font-semibold text-adm-lime">Use completed upload</button>}
       </div>
+      <p className="text-[11px] text-adm-muted">JPEG, PNG or WebP · max 5 MiB</p>
       {uploading && <p id={`${errorId}-upload`} role="status" aria-live="polite" className="text-xs text-adm-muted">Uploading to secure image storage. This does not save or publish website content.</p>}
       {uploadState?.message && <p id={`${errorId}-upload`} role={uploadState.status === 'success' ? 'status' : 'alert'} aria-live="polite" className={`text-xs ${uploadState.status === 'success' ? 'text-adm-green' : 'text-adm-orange'}`}>{uploadState.message}</p>}
     </div>
@@ -84,14 +85,14 @@ function PageSettingsPage() {
   const {
     content, selectedPageId, selectedTarget, targets, sections, selectedSection, selectedSectionId, sectionContent,
     selectedSectionErrors, validationErrors, hasUnsavedChanges, previewOpen,
-    unsavedChangesByTarget, developmentMode, error, success,
+    unsavedChangesByTarget, error, success,
     apiConnection, apiLoading, apiLoadError, serverRecord, databaseRecordReady,
     serverVersion, isPublished, publishedVersion,
-    localDraft, browserDraftCompatible, hasDatabaseChanges, databaseSaving, databasePublishing,
+    localDraft, hasDatabaseChanges, databaseSaving, databasePublishing,
     databaseRefreshing, versionConflict, databaseUncertain, recordError, reviewRequired, canReview, retryDatabaseLoad,
     imageUploadByField, imageUploadInProgress,
-    selectPage, selectSection, updateField, updateItemField, updateSectionCollection, validateSection,
-    resetSection, discardChanges, saveDevelopmentDraft, saveDatabaseDraft, publishDatabaseDraft,
+    selectPage, selectSection, updateField, updateItemField, updateSectionCollection,
+    resetSection, discardChanges, saveDatabaseDraft, publishDatabaseDraft,
     getImageFieldPath, updateImageReference, resetImageReference, uploadImageForField, applyCompletedImageUpload,
     refreshDatabaseVersion, loadDatabaseDraftIntoEditor, getDraftReview, reconcileDraft, discardBrowserDraft, setPreviewOpen,
   } = usePageSettings();
@@ -113,12 +114,27 @@ function PageSettingsPage() {
     reset: ['Reset this section?', 'Restore source defaults in this section. Saving and publishing are separate actions.', resetSection],
     resetImage: ['Reset this image reference?', 'Restore the source image reference in the editor.', () => resetImageReference(resetImagePath)],
     discard: ['Discard unsaved edits?', 'Restore the draft last loaded or saved to the database in this editor.', discardChanges],
-    database: ['Load database draft?', 'Replace the editor values for this target with the latest database draft you fetched. Any saved browser recovery copy stays available.', loadDatabaseDraftIntoEditor],
-    discardBrowser: ['Discard saved browser draft?', 'Remove this recovery copy from this browser.', discardBrowserDraft],
-    saveBrowser: ['Replace saved browser draft?', 'Store the current editor values in place of the existing browser recovery copy.', saveDevelopmentDraft],
-    publish: ['Publish database draft?', `Publish the saved database draft for ${selectedTarget.label} at version ${publishConfirmation?.expectedVersion ?? 'unknown'} to the public website.`, () => publishDatabaseDraft(publishConfirmation)],
+    database: ['Load saved draft?', 'Replace the editor values for this target with the latest saved draft. Any unsaved recovery copy remains available for review.', loadDatabaseDraftIntoEditor],
+    discardBrowser: ['Discard recovery copy?', 'Remove this unsaved recovery copy from this browser.', discardBrowserDraft],
+    publish: ['Publish draft?', `Publish the saved draft for ${selectedTarget.label} to the public website.`, () => publishDatabaseDraft(publishConfirmation)],
   };
   const activeConfirmation = confirmations[confirmation];
+  const status = databaseSaving
+    ? { label: 'Saving', tone: 'text-adm-lime', Icon: LoaderCircle }
+    : databasePublishing
+      ? { label: 'Publishing', tone: 'text-adm-lime', Icon: LoaderCircle }
+      : versionConflict
+        ? { label: 'Conflict detected', tone: 'text-adm-orange', Icon: AlertTriangle }
+        : error || recordError
+          ? { label: 'Save failed', tone: 'text-adm-red', Icon: AlertTriangle }
+          : hasUnsavedChanges
+            ? { label: 'Unsaved changes', tone: 'text-adm-orange', Icon: AlertTriangle }
+            : success?.startsWith('Draft saved') || (serverRecord && !isPublished)
+              ? { label: 'Draft saved', tone: 'text-adm-lime', Icon: CheckCircle2 }
+              : isPublished
+                ? { label: 'Published', tone: 'text-adm-lime', Icon: CheckCircle2 }
+                : { label: 'Published', tone: 'text-adm-muted', Icon: CheckCircle2 };
+  const StatusIcon = status.Icon;
 
   useEffect(() => {
     if (!dirty) return undefined;
@@ -151,13 +167,16 @@ function PageSettingsPage() {
     const value = sectionContent[field.key] ?? '';
     const invalid = sectionError(field.key);
     const isImage = field.type === 'image';
+    const readOnlyReference = selectedTarget.id === 'shared-header' && selectedSectionId === 'brand' && field.key === 'logoReference';
     const imageFieldPath = isImage ? getImageFieldPath(selectedSectionId, field.key) : null;
     if (imageFieldPath) {
       const uploadState = imageUploadByField[`${selectedPageId}\u0000${imageFieldPath}`];
       return <PageSettingsImageField key={field.key} label={field.label} value={value} alt={sectionContent.imageAlt}
         fieldPath={imageFieldPath} validationError={invalid} uploadState={uploadState} canUpload={databaseRecordReady}
         onChange={updateImageReference} onUpload={uploadImageForField} onReset={requestImageReset}
-        onApplyUpload={(path, url) => applyCompletedImageUpload(selectedPageId, path, url)} />;
+        onApplyUpload={(path, url) => applyCompletedImageUpload(selectedPageId, path, url)}
+        readOnlyReference={readOnlyReference}
+        isLogo={readOnlyReference} />;
     }
     if (field.type === 'readonly') return <div key={field.key} className="rounded-lg border border-adm-line bg-adm-chip p-3 text-xs"><span className="block font-medium text-adm-muted">{field.label}</span><span className="mt-1 block whitespace-pre-wrap text-white">{value}</span>{field.hint && <span className="mt-1 block text-[11px] text-adm-orange">{field.hint}</span>}</div>;
     const fieldErrorId = `page-settings-error-${selectedSectionId}-${field.key}`;
@@ -169,7 +188,7 @@ function PageSettingsPage() {
           : <input id={`page-settings-field-${selectedSectionId}-${field.key}`} type="text" maxLength={isImage ? 2048 : field.maxLength || 500} value={value} aria-invalid={Boolean(invalid)} aria-describedby={invalid || field.hint ? fieldErrorId : undefined} onChange={(event) => updateField(field.key, event.target.value)} className={inputClass} />}
         {field.hint && <span id={fieldErrorId} className="mt-1 block text-[11px] text-adm-orange">{field.hint}</span>}
         {invalid && <span id={fieldErrorId} role="alert" aria-live="polite" className="mt-1 block text-xs text-adm-red">{invalid}</span>}
-        {isImage && <div className="mt-3"><ImageReferencePreview src={value} alt={sectionContent.imageAlt} /></div>}
+        {isImage && <div className="mt-3"><ImageReferencePreview src={value} alt={sectionContent.imageAlt} showReference={!readOnlyReference} /></div>}
       </label>
     );
   };
@@ -198,11 +217,11 @@ function PageSettingsPage() {
       return <p className="rounded-lg border border-adm-line bg-adm-chip p-3 text-xs text-adm-orange">The copyright symbol and current year are generated by the preview. Copyright wording is editable here, but requires business confirmation before live publication.</p>;
     }
     if (selectedTarget.id === 'shared-header' && selectedSectionId === 'brand') {
-      return <p className="rounded-lg border border-adm-line bg-adm-chip p-3 text-xs text-adm-orange">The brand stays linked to the application-controlled Home route <code>/</code>. The decorative image alt value and accessible link label “FitPod home” remain fixed. Changing the wordmark may have accessibility implications; review it before publication.</p>;
+      return <p className="rounded-lg bg-adm-chip p-3 text-xs text-adm-muted">FitPod home link and accessibility labels are managed by the application.</p>;
     }
     if (selectedTarget.id === 'shared-header' && selectedSectionId === 'navigation') {
       return <div className="space-y-3">
-        <p className="rounded-lg border border-adm-line bg-adm-chip p-3 text-xs text-adm-muted">Labels are editable. The six IDs, destinations, order, icons, and Home exact-route matching are controlled by the application. “Bookings” currently points to <code>/our-pod</code>; confirm this pairing before publication.</p>
+        <p className="rounded-lg bg-adm-chip p-3 text-xs text-adm-muted">Navigation labels are editable. Destinations, order and icons are managed by FitPod.</p>
         {sectionContent.items.map((item, index) => {
           const definition = headerNavigationDefinitions[index];
           return <fieldset key={item.id} className="grid min-w-0 gap-2 rounded-lg border border-adm-line p-3 sm:grid-cols-[minmax(0,1fr)_150px] sm:items-end">
@@ -315,8 +334,7 @@ function PageSettingsPage() {
   return (
     <div className="min-w-0 space-y-5 overflow-x-hidden text-white">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div><p className="text-xs font-semibold uppercase tracking-widest text-adm-lime">Website content</p><h1 className="mt-2 text-2xl font-bold">Page Settings</h1><p className="mt-1 max-w-2xl text-sm text-adm-muted">Edit website copy and shared content. Save changes as a draft, then publish them when they are ready.</p></div>
-        {developmentMode && <span className="rounded-full border border-amber-700/60 bg-amber-950/40 px-3 py-1.5 text-xs font-semibold text-amber-200">Development draft mode</span>}
+        <div><p className="text-xs font-semibold uppercase tracking-widest text-adm-lime">Website content</p><h1 className="mt-2 text-2xl font-bold">Page Settings</h1><p className="mt-1 max-w-2xl text-sm text-adm-muted">Edit website copy, save a draft and publish when ready.</p></div>
       </div>
 
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-adm-line bg-adm-card p-4" aria-live="polite">
@@ -344,14 +362,14 @@ function PageSettingsPage() {
 
         <div className="min-w-0 space-y-4">
           <section className="rounded-xl border border-adm-line bg-adm-card p-4 sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><FileText size={17} className="text-adm-lime" /><h2 className="text-lg font-semibold">{selectedTarget.id === 'home' ? 'Home Page editor' : selectedTarget.category === 'shared' ? `Shared ${selectedTarget.label} editor` : `${selectedTarget.label} editor`}</h2></div><p className="mt-1 max-w-3xl text-xs text-adm-muted">{selectedTarget.id === 'home' ? 'Seven sections · routes and business behavior are locked' : selectedTarget.category === 'shared' ? sharedSurfaceDescriptions[selectedTarget.id] : `${sections.length} sections · application behavior and internal routes are locked`}</p></div><span role="status" className={`rounded-full px-3 py-1 text-xs font-semibold ${hasUnsavedChanges ? 'bg-adm-amber-bg text-adm-orange' : 'bg-adm-chip text-adm-muted'}`}>{hasUnsavedChanges ? 'Unsaved editor changes' : serverRecord ? (isPublished && publishedVersion === serverVersion ? 'Published and current' : 'Saved draft · not published') : 'Database status unavailable'}</span></div>
+            <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><FileText size={17} className="text-adm-lime" /><h2 className="text-lg font-semibold">{selectedTarget.id === 'home' ? 'Home Page editor' : selectedTarget.category === 'shared' ? `Shared ${selectedTarget.label} editor` : `${selectedTarget.label} editor`}</h2></div><p className="mt-1 max-w-3xl text-xs text-adm-muted">{selectedTarget.id === 'home' ? 'Seven sections · routes and business behavior are locked' : selectedTarget.category === 'shared' ? sharedSurfaceDescriptions[selectedTarget.id] : `${sections.length} sections · application behavior and internal routes are locked`}</p></div><span role="status" className="inline-flex items-center gap-1.5 rounded-full bg-adm-chip px-3 py-1 text-xs font-semibold"><StatusIcon size={14} className={status.tone} aria-hidden="true" />{status.label}</span></div>
             <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 2xl:grid-cols-4">
               {sections.map((section, index) => {
                 const invalid = Object.keys(validationErrors).some((key) => key.startsWith(`${section.id}.`));
                 return <button key={section.id} type="button" onClick={() => selectSection(section.id)} aria-current={selectedSectionId === section.id ? 'step' : undefined} className={`rounded-lg border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-lime ${selectedSectionId === section.id ? 'border-adm-lime bg-adm-lime/10' : 'border-adm-line bg-adm-chip hover:border-neutral-500'}`}><span className="flex items-center justify-between gap-2"><span className="text-sm font-semibold">{String(index + 1).padStart(2, '0')} · {section.label}</span>{invalid && <span className="text-[10px] text-adm-red">Needs attention</span>}</span><span className="mt-1 block text-[11px] leading-4 text-adm-muted">{section.description}</span></button>;
               })}
             </div>
-            <p className="mt-3 text-xs text-adm-muted">Your edits remain in this editor when you switch targets or sections. {localDraft?.savedAt && `Browser draft saved ${new Date(localDraft.savedAt).toLocaleString()}.`}</p>
+            <p className="mt-3 text-xs text-adm-muted">Your edits remain in this editor when you switch targets or sections.</p>
           </section>
 
           <div className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-2">
@@ -359,7 +377,6 @@ function PageSettingsPage() {
               <div><p className="text-[10px] font-bold uppercase tracking-widest text-adm-lime">{selectedSection.label}</p><h2 className="mt-1 text-lg font-semibold">Edit section content</h2><p className="mt-1 text-xs text-adm-muted">Text is rendered as plain text. HTML and executable values are not accepted.</p></div>
               {!serverRecord && <p className="rounded-lg border border-adm-orange/40 bg-amber-950/20 p-3 text-xs text-amber-100" role="status">The database draft is unavailable. This editor shows a working copy for reference. Save and Publish require a verified database draft.</p>}
               {error && <div role="alert" className="rounded-lg border border-adm-red/40 bg-adm-red-bg p-3 text-xs text-adm-red">{error}</div>}
-              {success && <div role="status" className="rounded-lg border border-adm-green/40 bg-adm-green-bg p-3 text-xs text-adm-green">{success}</div>}
               {selectedTarget.fieldDefinitions[selectedSectionId]?.map(renderField)}
               {renderRepeatedFields()}
               {selectedTarget.sectionWarnings?.[selectedSectionId] && <p className="rounded-lg border border-amber-700/50 bg-amber-950/30 p-3 text-xs text-amber-200">{selectedTarget.sectionWarnings[selectedSectionId]}</p>}
@@ -368,35 +385,32 @@ function PageSettingsPage() {
                 <ul className="mt-1 list-disc pl-4">{Object.entries(selectedSectionErrors).map(([field, message]) => <li key={field}>{field} · {message}</li>)}</ul>
               </div>}
               <div className="flex flex-wrap gap-2 border-t border-adm-line pt-4">
-                <button onClick={validateSection} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs font-semibold hover:border-adm-lime">Validate section</button>
                 <button onClick={() => setConfirmation('reset')} disabled={busy} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs font-semibold hover:border-adm-lime">Reset section</button>
                 <button onClick={() => setConfirmation('discard')} disabled={!hasUnsavedChanges || busy} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs font-semibold disabled:opacity-40">Discard unsaved edits</button>
               </div>
             </section>
 
             <section className="min-w-0 rounded-xl border border-adm-line bg-adm-card p-4 sm:p-5">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-widest text-adm-lime">Admin only</p><h2 className="mt-1 text-lg font-semibold">Section preview</h2></div><button onClick={() => setPreviewOpen((open) => !open)} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs">{previewOpen ? 'Hide preview' : 'Show preview'}</button></div>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-widest text-adm-lime">Preview</p><h2 className="mt-1 text-lg font-semibold">Section preview</h2></div><button onClick={() => setPreviewOpen((open) => !open)} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs">{previewOpen ? 'Hide preview' : 'Show preview'}</button></div>
               <div className="min-w-0 [overflow-wrap:anywhere]">
                 {previewOpen ? renderPreview() : <p className="rounded-lg bg-adm-chip p-4 text-sm text-adm-muted">Preview hidden.</p>}
               </div>
-              <p className="mt-3 text-[11px] text-adm-muted">Preview only. Buttons and links are visual and do not start bookings, payments, authentication, or wallet operations.</p>
+              <p className="mt-3 text-[11px] text-adm-muted">Preview only · actions are disabled.</p>
             </section>
           </div>
 
-          <section className="space-y-4 rounded-xl border border-adm-line bg-adm-card p-4">
+          <section className="space-y-3 rounded-xl border border-adm-line bg-adm-card p-3">
             <div className="flex flex-wrap items-start justify-between gap-4">
-              <div><p className="text-sm font-semibold">Content status</p><p className="mt-1 text-xs text-adm-muted">{serverRecord ? `Version ${serverVersion} · ${isPublished ? `Published version ${publishedVersion}` : 'Not published'} · Updated ${serverRecord.updated_at}${isPublished ? ` · Published ${serverRecord.published_at}` : ''}` : 'No saved version loaded.'} Saving updates the draft only.</p></div>
-              {databaseSaving || databasePublishing || databaseRefreshing ? <span className="inline-flex items-center gap-2 text-xs text-adm-muted"><LoaderCircle size={14} className="animate-spin" />{databaseSaving ? 'Saving draft…' : databasePublishing ? 'Publishing…' : 'Refreshing latest version…'}</span> : null}
+              <div className="inline-flex items-center gap-2"><StatusIcon size={16} className={status.tone} aria-hidden="true" /><p className="text-sm font-semibold">{status.label}</p></div>
             </div>
             {recordError && <p role="alert" className="text-xs text-adm-red">{recordError}</p>}
             {localDraft && <div className="rounded-lg border border-amber-700/40 bg-amber-950/20 p-3">
-              <p className="text-xs text-amber-100">{localDraft.error || (browserDraftCompatible
-                ? 'A browser recovery draft matches the current database version. Review it before applying.'
-                : 'A saved browser draft has an older or unverified baseline. Review individual changes before applying.')}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {!localDraft.error && <button onClick={() => setReview(getDraftReview('browser'))} disabled={!canReview || busy} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs disabled:opacity-40">Review saved browser draft</button>}
-                {localDraft.raw != null && <button onClick={() => setConfirmation('discardBrowser')} disabled={busy} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs disabled:opacity-40">Discard browser draft</button>}
-              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2"><p className="inline-flex items-center gap-2 text-xs font-semibold text-amber-100"><AlertTriangle size={14} aria-hidden="true" />Unsaved changes found</p>
+              <div className="flex gap-2">
+                {!localDraft.error && <button onClick={() => setReview(getDraftReview('browser'))} disabled={!canReview || busy} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-1.5 text-xs disabled:opacity-40">Review changes</button>}
+                {localDraft.raw != null && <button onClick={() => setConfirmation('discardBrowser')} disabled={busy} className="rounded-lg border border-adm-line px-3 py-1.5 text-xs disabled:opacity-40">Discard</button>}
+              </div></div>
+              {localDraft.error && <p role="alert" className="mt-1 text-xs text-adm-red">Recovery copy could not be read.</p>}
             </div>}
             {canReview && reviewRequired && <div className="rounded-lg border border-adm-orange/50 bg-amber-950/20 p-3 text-xs text-adm-orange" role="status">The editor is based on a different database draft. Review and reconcile your edits or load the latest draft before saving.</div>}
             {versionConflict && <div className="rounded-lg border border-adm-orange/50 bg-amber-950/20 p-3 text-xs text-adm-orange" role="alert">Version conflict: your editor changes are retained. Refresh the latest server version and review before saving again.</div>}
@@ -409,14 +423,10 @@ function PageSettingsPage() {
               {reviewRequired && <button onClick={() => setReview(getDraftReview('editor'))} disabled={!canReview || busy} className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs disabled:opacity-40">Review and reconcile changes</button>}
             </div>
             {!databaseRecordReady && <p className="text-xs text-adm-muted">Save and publish are unavailable until the latest content version is loaded.</p>}
-            {hasDatabaseChanges && serverRecord && <p id="page-settings-publication-help" className="text-xs text-adm-orange" role="status">Editor content differs from the database draft. Save it before publishing.</p>}
-            {!hasDatabaseChanges && isPublished && publishedVersion === serverVersion && <p id="page-settings-publication-help" className="text-xs text-adm-muted" role="status">This draft is already published at version {serverVersion}. Make a content change before publishing again.</p>}
+            {hasDatabaseChanges && serverRecord && <p id="page-settings-publication-help" className="text-xs text-adm-orange" role="status">Editor content differs from the saved draft. Save it before publishing.</p>}
+            {!hasDatabaseChanges && isPublished && publishedVersion === serverVersion && <p id="page-settings-publication-help" className="text-xs text-adm-muted" role="status">This draft is already published. Make a content change before publishing again.</p>}
           </section>
 
-          {developmentMode && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-adm-line bg-adm-card p-4">
-            <div><p className="text-sm font-semibold">Local development draft</p><p className="mt-1 text-xs text-adm-muted">{selectedTarget.label} draft is saved independently in this browser only. Not written to Neon or published to customers.</p></div>
-            <button onClick={() => localDraft?.raw != null ? setConfirmation('saveBrowser') : saveDevelopmentDraft()} disabled={!developmentMode || busy} className="rounded-lg bg-adm-lime px-4 py-2.5 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40">Save {selectedTarget.label} draft</button>
-          </section>}
         </div>
       </div>
 

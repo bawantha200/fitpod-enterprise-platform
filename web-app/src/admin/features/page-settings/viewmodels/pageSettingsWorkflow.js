@@ -190,7 +190,7 @@ export const createPageSettingsWorkflow = ({ api, available = false }) => {
         }
         publishState({ records: { ...state.records, [contentKey]: saved }, conflictByTarget: { ...state.conflictByTarget, [contentKey]: false } });
         patchTarget('uncertainByTarget', contentKey, false);
-        patchTarget('successByTarget', contentKey, `Database draft saved at version ${saved.version}. It has not been published.`);
+        patchTarget('successByTarget', contentKey, `Draft saved at version ${saved.version}. It has not been published.`);
         return saved;
       } catch (error) {
         reportFailure(contentKey, error);
@@ -221,7 +221,7 @@ export const createPageSettingsWorkflow = ({ api, available = false }) => {
         }
         publishState({ records: { ...state.records, [contentKey]: published }, conflictByTarget: { ...state.conflictByTarget, [contentKey]: false } });
         patchTarget('uncertainByTarget', contentKey, false);
-        patchTarget('successByTarget', contentKey, `Database draft published at version ${published.published_version}.`);
+        patchTarget('successByTarget', contentKey, `Published at version ${published.published_version}.`);
         return published;
       } catch (error) {
         reportFailure(contentKey, error);

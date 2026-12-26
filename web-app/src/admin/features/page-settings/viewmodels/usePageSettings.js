@@ -282,44 +282,6 @@ export default function usePageSettings() {
     }));
   };
 
-  const saveDevelopmentDraft = () => {
-    workflow.clearMessage(selectedTarget.id);
-    if (!import.meta.env.DEV) {
-      setErrorByTarget((current) => ({ ...current, [selectedTarget.id]: 'Local development drafts are disabled outside development builds.' }));
-      setSuccessByTarget((current) => ({ ...current, [selectedTarget.id]: '' }));
-      return false;
-    }
-    const errors = validateContentTarget(selectedTarget.id, content);
-    setValidationErrorsByTarget((current) => ({ ...current, [selectedTarget.id]: errors }));
-    if (Object.keys(errors).length) {
-      setErrorByTarget((current) => ({ ...current, [selectedTarget.id]: 'Fix the validation errors before saving this local development draft.' }));
-      setSuccessByTarget((current) => ({ ...current, [selectedTarget.id]: '' }));
-      return false;
-    }
-    const savedAt = new Date().toISOString();
-    try {
-      const payload = { ...content, savedAt, base: baseline ?? null };
-      const raw = JSON.stringify(payload);
-      if (window.localStorage.getItem(selectedTarget.draftKey) !== (localDraft?.raw ?? null)) {
-        throw new Error('Browser draft changed in another tab.');
-      }
-      window.localStorage.setItem(selectedTarget.draftKey, raw);
-      setLocalDraftByTarget((current) => ({
-        ...current, [selectedTarget.id]: { content, base: baseline ?? null, savedAt, raw, error: '' },
-      }));
-      setErrorByTarget((current) => ({ ...current, [selectedTarget.id]: '' }));
-      setSuccessByTarget((current) => ({
-        ...current,
-        [selectedTarget.id]: `Saved as a local development draft. This does not update Neon or publish the ${selectedTarget.label}.`,
-      }));
-      return true;
-    } catch {
-      setErrorByTarget((current) => ({ ...current, [selectedTarget.id]: 'Could not save the local draft in this browser. Your current edits remain open.' }));
-      setSuccessByTarget((current) => ({ ...current, [selectedTarget.id]: '' }));
-      return false;
-    }
-  };
-
   const saveDatabaseDraft = async () => {
     const targetId = selectedTarget.id;
     if (imageUploadGuard.hasPending(targetId)) {
@@ -475,7 +437,6 @@ export default function usePageSettings() {
     hasUnsavedChanges,
     unsavedChangesByTarget,
     previewOpen,
-    developmentMode: import.meta.env.DEV,
     error: workflowState.errorByTarget[selectedTarget.id] || errorByTarget[selectedTarget.id] || (!apiAvailable ? workflowState.loadError : ''),
     success: workflowState.successByTarget[selectedTarget.id] || successByTarget[selectedTarget.id],
     apiConnection: workflowState.connection,
@@ -513,7 +474,6 @@ export default function usePageSettings() {
     validateSection: validateCurrentSection,
     resetSection,
     discardChanges,
-    saveDevelopmentDraft,
     saveDatabaseDraft,
     publishDatabaseDraft,
     refreshDatabaseVersion,

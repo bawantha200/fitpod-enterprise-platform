@@ -89,7 +89,7 @@ export const footerFieldDefinitions = {
 export const headerFieldDefinitions = {
   brand: [
     { key: 'wordmark', label: 'Wordmark' },
-    { key: 'logoReference', label: 'Logo image reference', type: 'image', hint: 'Development preview only. Approval of the logo reference and media policy is required before publication.' },
+    { key: 'logoReference', label: 'Current logo', type: 'image' },
   ],
   bookingCta: [{ key: 'label', label: 'Booking button label' }],
 };
