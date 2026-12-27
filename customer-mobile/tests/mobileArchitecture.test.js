@@ -118,7 +118,7 @@ test('PayHere SDK maps fields and booking distinguishes dismissal, failure and s
   let outcome;
   let reads = 0;
   const sdk = load('features/payments/payHereSdk.js', {
-    'react-native': { NativeModules: { PayhereOfficial: {} } },
+    'react-native': { NativeModules: { PayhereOfficial: { startPayment() {} } } },
     '@payhere/payhere-mobilesdk-reactnative': { default: {
       startPayment(order, success, failure, dismiss) {
         assert.equal(order.order_id, 'fixture');

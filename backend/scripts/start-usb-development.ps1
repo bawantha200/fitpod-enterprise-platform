@@ -1,4 +1,4 @@
-param([string]$LanHost, [switch]$SimpleLan)
+param([string]$LanHost, [switch]$SimpleLan, [switch]$SandboxCallbacks)
 
 $ErrorActionPreference = 'Stop'
 if ($env:NODE_ENV -eq 'production') { throw 'Local profiles require development mode.' }
@@ -68,6 +68,11 @@ try {
     }
     foreach ($key in $settings.Keys) {
         [Environment]::SetEnvironmentVariable($key, $settings[$key], 'Process')
+    }
+    if ($SandboxCallbacks) {
+        & node scripts/sandbox-callback-intake.cjs --settle
+        if ($LASTEXITCODE -ne 0) { throw 'Sandbox callback listener failed.' }
+        return
     }
     $nodemon = Join-Path $PSScriptRoot '..\node_modules\.bin\nodemon.cmd'
     if (-not (Test-Path -LiteralPath $nodemon -PathType Leaf)) { throw 'Backend dependencies are not installed; nodemon is unavailable.' }

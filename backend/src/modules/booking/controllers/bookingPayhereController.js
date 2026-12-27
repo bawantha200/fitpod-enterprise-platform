@@ -7,6 +7,7 @@ const createCheckout = async (req, res, next) => {
     const data = await bookingPayhereService.createCheckout({
       bookingId: req.params.bookingId,
       userId: req.user?.id,
+      simpleLan: res.locals?.simpleLan,
     });
     return res.status(201).json({ success: true, data });
   } catch (error) {

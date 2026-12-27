@@ -1,10 +1,12 @@
 const { coordinateRecovery } = require('./bookingReadiness');
 const crypto = require('crypto');
 const pool = require('../../../shared/db/bookingPools').getBookingPool();
+const customerPool = require('../../../shared/db/db');
 const { hashPasscode, encryptPasscode } = require('../access/passcodeCrypto');
 const requireCanonicalPaymentEmail = require('../../payments/services/requireCanonicalPaymentEmail');
+const { requireSandboxPhone } = require('../../payments/services/payhereService');
 
-const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
+const createCheckoutOrder = async ({ bookingId, userId, orderId, simpleLan }) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -14,17 +16,16 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
               b.status AS booking_status, b.hold_expires_at,
               b.booking_type,
               (b.hold_expires_at IS NULL OR b.hold_expires_at <= clock_timestamp()) AS hold_expired,
-              u.name, u.email, cp.phone
+              u.name, cp.phone ${pool === customerPool ? ', u.email' : ''}
          FROM bookings b
          JOIN customer_profiles cp ON cp.id = b.customer_id
          JOIN users u ON u.id = cp.user_id
         WHERE b.id = $1 AND cp.user_id = $2 AND b.deleted_at IS NULL
-        FOR UPDATE OF b FOR SHARE OF u`,
+        FOR UPDATE OF b ${pool === customerPool ? 'FOR SHARE OF u' : ''}`,
       [bookingId, userId]
     );
     const booking = bookingResult.rows[0];
     if (!booking) throw Object.assign(new Error('Booking not found.'), { statusCode: 404 });
-    requireCanonicalPaymentEmail(booking.email);
     if (booking.booking_type === 'SHARED') {
       throw Object.assign(new Error('Group bookings do not support PayHere checkout.'), { statusCode: 409 });
     }
@@ -36,6 +37,16 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
       throw Object.assign(new Error('Booking hold has expired or is already paid.'), { statusCode: 409 });
     }
 
+    if (pool !== customerPool) {
+      const { rows } = await customerPool.query(
+        'SELECT u.email FROM customer_profiles cp JOIN users u ON u.id = cp.user_id WHERE cp.id = $1 AND u.id = $2',
+        [booking.customer_id, userId]
+      );
+      booking.email = rows[0]?.email;
+    }
+    requireCanonicalPaymentEmail(booking.email);
+    if (simpleLan) booking.phone = requireSandboxPhone(booking.phone);
+
     const existingResult = await client.query(
       `SELECT merchant_order_id
          FROM payments
@@ -46,6 +57,10 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId }) => {
       [bookingId]
     );
     let checkoutOrderId = existingResult.rows[0]?.merchant_order_id;
+    if (simpleLan && checkoutOrderId) {
+      await client.query('COMMIT');
+      return { bookingId, orderId: checkoutOrderId, status: 'pending' };
+    }
 
     if (!checkoutOrderId) {
       checkoutOrderId = orderId;

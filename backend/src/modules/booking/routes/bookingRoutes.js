@@ -40,8 +40,8 @@ router.post('/:bookingId/cancel', requireCustomerAuth, requireFinancialAvailabil
 router.post('/:bookingId/cancel-paid', requireCustomerAuth, requireFinancialAvailability, fields.empty, bookingController.cancelPaid);
 
 // Create or resume the PayHere checkout for an existing booking hold.
-router.post('/:bookingId/payhere', requireCustomerAuth, fields.empty, bookingPayhereController.createCheckout);
-router.get('/:bookingId/payhere-status', requireCustomerAuth, fields.paymentStatus, bookingPayhereController.getCheckoutStatus);
+router.post('/:bookingId/payhere', requireCustomerAuth, requireFinancialAvailability, fields.empty, bookingPayhereController.createCheckout);
+router.get('/:bookingId/payhere-status', requireCustomerAuth, requireFinancialAvailability, fields.paymentStatus, bookingPayhereController.getCheckoutStatus);
 
 // Get logged-in customer's bookings
 router.get('/my', requireCustomerAuth, fields.empty, bookingController.getMyBookings);

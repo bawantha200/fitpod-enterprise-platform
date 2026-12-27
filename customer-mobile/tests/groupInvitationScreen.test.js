@@ -483,7 +483,9 @@ test('Wallet screen displays verified zero and funded balances and labels failed
     render(); focus(); await tick();
     const content = words(render());
     if (fixture.balance === undefined) {
-      assert.match(content, /Balance unavailable.*Wallet endpoint unavailable/);
+      assert.match(content, /Balance unavailable.*Could not load wallet\. Check your connection and try again\./);
+      assert.match(content, /Retry/);
+      assert.doesNotMatch(content, /Wallet endpoint unavailable/);
       assert.doesNotMatch(content, /Rs\. 0\.00/);
     } else {
       assert.ok(content.includes(`Rs. ${fixture.balance.toLocaleString('en-US', { minimumFractionDigits: 2 })}`));

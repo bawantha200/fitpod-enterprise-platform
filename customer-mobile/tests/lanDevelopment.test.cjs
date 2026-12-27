@@ -16,6 +16,66 @@ const { XML } = require('expo/config-plugins');
 const withUsbDebugTrust = require('../plugins/withUsbDebugTrust');
 const { load } = require('./helpers/groupBookingApiRender');
 
+test('Simple LAN checks the bridge before creating a top-up and reconciles an uncertain SDK result', async t => {
+  const previous = process.env.EXPO_PUBLIC_FITPOD_PROFILE;
+  process.env.EXPO_PUBLIC_FITPOD_PROFILE = 'lan';
+  t.after(() => {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_FITPOD_PROFILE;
+    else process.env.EXPO_PUBLIC_FITPOD_PROFILE = previous;
+  });
+  const native = {};
+  const stages = [];
+  t.mock.method(console, 'info', (_, stage) => stages.push(stage));
+  let launches = 0;
+  const sdk = load('features/payments/payHereSdk.js', {
+    'react-native': { NativeModules: native },
+    '@payhere/payhere-mobilesdk-reactnative': { default: {
+      startPayment(fields, _success, failure) {
+        launches++;
+        assert.equal(fields.sandbox, true);
+        assert.equal(fields.order_id, 'WT-TEST');
+        failure('private provider details');
+      },
+    } },
+  });
+  const order = { sandbox: true, merchantId: 'test', orderId: 'WT-TEST', items: 'Top-up',
+    firstName: 'Test', lastName: 'User', email: 'private@example.invalid', phone: '0770000000',
+    address: 'Colombo', city: 'Colombo', country: 'Sri Lanka', amount: '100.00', currency: 'LKR',
+    notifyUrl: 'https://fixture.invalid/api/wallet/payhere/notify', hash: 'A'.repeat(32) };
+  let pending = null;
+  let status = { status: 'pending' };
+  let posts = 0;
+  const service = load('services/paymentService.js', {
+    '../features/payments/payHereSdk': sdk,
+    '../features/payments/paymentRequest': { async paymentRequest(url, options) {
+      if (url.endsWith('/pending')) return pending;
+      if (options) {
+        posts++;
+        pending = { orderId: order.orderId };
+        return order;
+      }
+      return status;
+    } },
+  });
+  await assert.rejects(service.startPayment({ amount: 100 }), /unavailable/);
+  assert.equal(posts, 0);
+  native.PayhereOfficial = {};
+  assert.throws(() => sdk.requirePayHere(), /unavailable/);
+  native.PayhereOfficial.startPayment = () => {};
+  assert.throws(() => sdk.openPayHere({ ...order, phone: '' }), /incomplete/);
+  assert.deepEqual(await service.startPayment({ amount: 100 }), { status: 'pending', orderId: order.orderId, checkout: 'error' });
+  assert.equal((await service.startPayment({ amount: 100 })).status, 'pending');
+  assert.equal(launches, 1);
+  assert.equal(posts, 1);
+  assert.deepEqual(stages, ['MODULE_UNAVAILABLE', 'MODULE_UNAVAILABLE', 'INVALID_CHECKOUT', 'SDK_START', 'error']);
+  status = { status: 'paid', newBalance: null };
+  assert.equal((await service.checkTopup(order.orderId)).status, 'pending');
+  status = { status: 'paid', newBalance: 240, amount: 100 };
+  assert.deepEqual(await service.checkTopup(order.orderId), { status: 'success', orderId: order.orderId, newBalance: 240, amount: 100 });
+  status = { status: 'failed' };
+  assert.equal((await service.checkTopup(order.orderId)).status, 'failed');
+});
+
 test('shared Simple LAN build needs no CA files and generates debug-only HTTP policy', async t => {
   const { build } = require('../eas.json');
   const profile = build.development;
@@ -134,6 +194,18 @@ test('LAN Axios requests reject foreign URLs before reading a stored token', asy
   const config = await intercept({ baseURL, url: '/wallet', headers: {} });
   assert.equal(config.headers.Authorization, 'Bearer fixture-token');
   assert.equal(config.maxRedirects, 0);
+});
+
+test('Simple LAN rejects non-sandbox checkout before starting the native SDK', t => {
+  const previous = process.env.EXPO_PUBLIC_FITPOD_PROFILE;
+  t.after(() => {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_FITPOD_PROFILE;
+    else process.env.EXPO_PUBLIC_FITPOD_PROFILE = previous;
+  });
+  process.env.EXPO_PUBLIC_FITPOD_PROFILE = 'lan';
+  const { openPayHere } = load('features/payments/payHereSdk.js');
+  assert.throws(() => openPayHere({ sandbox: false }), /sandbox orders/);
+  assert.throws(() => openPayHere({}), /sandbox orders/);
 });
 
 function certificates(t) {

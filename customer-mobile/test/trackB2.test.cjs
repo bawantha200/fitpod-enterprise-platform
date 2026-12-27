@@ -321,7 +321,7 @@ test("booking, wallet and PayHere requests use the stored FitPod session after G
       "../../services/api/apiClient": client,
     }),
     "../features/payments/payHereSdk": compile("features/payments/payHereSdk.js")({
-      "react-native": { NativeModules: { PayhereOfficial: {} } },
+      "react-native": { NativeModules: { PayhereOfficial: { startPayment() {} } } },
       "@payhere/payhere-mobilesdk-reactnative": {
         default: { startPayment(_order, completed) { completed("synthetic-payment"); } },
       },
