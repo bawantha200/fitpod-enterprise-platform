@@ -13,6 +13,61 @@ const POD_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_POD_ID = '22222222-2222-4222-8222-222222222222';
 const DURATION_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
 const START = '2030-05-12T22:30:00.000Z';
+
+test('Simple LAN reports incomplete commitments safely after customer authentication and rolls back the hold', async t => {
+  const express = require('express');
+  const { once } = require('node:events');
+  const { createCustomerApi } = require('../src/config/localCustomerApi');
+  const { discoverLan, localSubnet } = require('../../scripts/lan-development.cjs');
+  const adapter = process.env.FITPOD_TEST_SIMPLE_LAN === '1' ? discoverLan(process.env, true) : null;
+  const host = adapter?.address || '127.0.0.1';
+  const app = express();
+  app.use(express.json());
+  app.use('/api/bookings', bookingRoutes);
+  app.use(require('../src/shared/http/errorMiddleware'));
+  const server = createCustomerApi(app, {
+    lan: true, simpleLan: true, simpleSubnet: adapter ? localSubnet(adapter) : ip => ip === host,
+  }).listen(0, host);
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await once(server, 'listening');
+  const logs = [];
+  t.mock.method(console, 'error', (_, event) => logs.push(event));
+  const statements = [];
+  t.mock.method(pool, 'query', async sql => sql.includes('revoked_auth_sessions')
+    ? { rowCount: 0, rows: [] } : { rowCount: 1, rows: [{ id: POD_ID }] });
+  t.mock.method(pool, 'connect', async () => ({
+    async query(sql) {
+      statements.push(sql);
+      if (sql.startsWith('SELECT u.email')) return { rows: [{ email: 'private@example.invalid' }] };
+      if (sql.includes('AS restricted,')) return { rows: [{ id: 1, restricted: true, gate: true, revisions: true, evidence: 4 }] };
+      if (sql.includes('AS required,')) return { rows: [{ required: true, baseline: true, retirement: true }] };
+      if (sql.includes('AS commitments')) return { rows: [{ guards: true, restricted_insert: true, commitments: false }] };
+      return { rowCount: 1, rows: [] };
+    },
+    release() {},
+  }));
+  const url = `http://${host}:${server.address().port}/api/bookings`;
+  const options = { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingType: 'SOLO', podId: POD_ID, durationId: DURATION_ID, startTime: START }) };
+  assert.equal((await fetch(url, options)).status, 401);
+  assert.equal(statements.length, 0);
+  const previous = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'synthetic-lan-booking-test-key';
+  t.after(() => {
+    if (previous === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previous;
+  });
+  const token = jwt.sign({ userId: POD_ID, userType: 'CUSTOMER' }, process.env.JWT_SECRET);
+  options.headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(url, options);
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.code, 'BOOKING_NOT_READY');
+  assert.match(body.message, /Keep your selection/);
+  assert.deepEqual(logs, [{ status: 503, operation: 'CREATE_BOOKING_HOLD', code: 'BOOKING_NOT_READY', check: 'INCOMPLETE_COMMITMENTS' }]);
+  assert.equal(statements.at(-1), 'ROLLBACK');
+  assert.ok(!statements.some(sql => sql.includes('issue_booking(')));
+});
 const SNAPSHOT = {
   settings: { timezone: 'Asia/Colombo', availability_interval_minutes: 15, changeover_duration_minutes: 15 },
   pod: { id: POD_ID, name: 'Pod 1', status: 'AVAILABLE' },

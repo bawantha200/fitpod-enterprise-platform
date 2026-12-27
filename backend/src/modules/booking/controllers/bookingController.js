@@ -77,6 +77,7 @@ const createBooking = async (req, res, next) => {
       201
     );
   } catch (error) {
+    error.operation = 'CREATE_BOOKING_HOLD';
     next(error);
   }
 };

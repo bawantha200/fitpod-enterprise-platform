@@ -32,12 +32,12 @@ router.get(
 );
 
 // Create booking hold (Authenticated customer)
-router.post('/', requireCustomerAuth, fields.solo, createBookingValidators, validateRequest, bookingController.createBooking);
+router.post('/', requireCustomerAuth, requireFinancialAvailability, fields.solo, createBookingValidators, validateRequest, bookingController.createBooking);
 
 // Charge an existing booking hold to the authenticated customer's wallet.
-router.post('/:bookingId/pay-wallet', requireCustomerAuth, fields.empty, bookingController.payWithWallet);
-router.post('/:bookingId/cancel', requireCustomerAuth, fields.empty, bookingController.cancelBooking);
-router.post('/:bookingId/cancel-paid', requireCustomerAuth, fields.empty, bookingController.cancelPaid);
+router.post('/:bookingId/pay-wallet', requireCustomerAuth, requireFinancialAvailability, fields.empty, bookingController.payWithWallet);
+router.post('/:bookingId/cancel', requireCustomerAuth, requireFinancialAvailability, fields.empty, bookingController.cancelBooking);
+router.post('/:bookingId/cancel-paid', requireCustomerAuth, requireFinancialAvailability, fields.empty, bookingController.cancelPaid);
 
 // Create or resume the PayHere checkout for an existing booking hold.
 router.post('/:bookingId/payhere', requireCustomerAuth, fields.empty, bookingPayhereController.createCheckout);

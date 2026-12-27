@@ -10,6 +10,18 @@ function holdStore(api = {}) {
   return load('services/bookingHoldService.js', { './api/apiClient': api });
 }
 
+test('the held price and server clock survive a return to the payment screen', async () => {
+  const now = Date.now();
+  const booking = { id: 'hold', total_amount: '1250.50', status: 'PENDING', payment_status: 'PENDING',
+    server_now: new Date(now + 60000).toISOString(), hold_expires_at: new Date(now + 360000).toISOString() };
+  const response = { data: { data: { booking } } };
+  const holds = holdStore({ post: async () => response, get: async () => ({ data: { data: booking } }) });
+  const held = await holds.createBookingHold({ totalPrice: 2000, selectedPodId: 'pod' });
+  assert.equal(held.bookingParams.totalPrice, 1250.50);
+  assert.equal(holds.getBookingHoldRemainingSeconds(held), 300);
+  assert.equal((await holds.validateActiveBookingHold()).booking.bookingParams.totalPrice, 1250.50);
+});
+
 test('root booking routes reach nested tabs with unchanged params, tab callers navigate directly', () => {
   const { navigateBookingTab } = load('navigation/bookingRoutes.js', {});
   const calls = [];

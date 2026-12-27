@@ -130,10 +130,10 @@ const calculateBookingPricing = ({
     );
 
     if (!rule) {
-      throw createServiceError(
+      throw Object.assign(createServiceError(
         'Booking price has not been configured for the selected time.',
         503
-      );
+      ), { code: 'BOOKING_PRICE_UNAVAILABLE' });
     }
 
     const pricePerHour = Number(rule.price_per_hour);

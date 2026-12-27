@@ -16,6 +16,7 @@ const fields = require('../validators/customerFields');
 const router = express.Router();
 
 router.use(requireCustomerAuth);
+router.use((req, res, next) => req.method === 'POST' ? requireFinancialAvailability(req, res, next) : next());
 router.use(async (req, res, next) => {
   if (!await isActiveBookingCustomer(req.user.id)) {
     return res.status(403).json({ success: false, message: 'An active customer account is required.' });

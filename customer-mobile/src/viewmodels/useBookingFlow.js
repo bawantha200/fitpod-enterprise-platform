@@ -136,13 +136,18 @@ export default function useBookingFlow(navigation, booking, ready) {
       const bookingParams = booking.getPaymentNavigationParams();
       const heldBooking = await createBookingHold(bookingParams);
       setActiveHold(heldBooking);
-      (navigation.getParent() ?? navigation).navigate('Payment', { ...bookingParams, bookingHold: heldBooking });
+      (navigation.getParent() ?? navigation).navigate('Payment', {
+        ...(heldBooking.bookingParams || bookingParams), bookingHold: heldBooking,
+      });
     } catch (error) {
-      clearSelectedTime();
-      refreshAvailability();
+      const stale = [409, 410].includes(error.response?.status);
+      if (stale) {
+        clearSelectedTime();
+        refreshAvailability();
+      }
       Alert.alert(
-        error.response?.status === 409 ? 'Time slot no longer available' : 'Unable to reserve this time',
-        error.response?.data?.message || error.message || 'Please choose another available time and try again.'
+        stale ? 'Time slot no longer available' : 'Unable to reserve this time',
+        error.response?.data?.message || 'Check My Bookings for a reservation before retrying.'
       );
     } finally {
       creatingHoldRef.current = false;

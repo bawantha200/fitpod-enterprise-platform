@@ -1,8 +1,8 @@
 'use strict';
 
-function requireState(ok) {
+function requireState(ok, reason) {
   if (!ok) throw Object.assign(new Error('Booking configuration unavailable.'), {
-    code: 'BOOKING_NOT_READY', statusCode: 503,
+    code: 'BOOKING_NOT_READY', statusCode: 503, bookingCheck: reason,
   });
 }
 
@@ -19,33 +19,33 @@ async function readiness(client) {
     FROM booking_settings WHERE id=1
     AND (to_regclass('public.bookings') IS NULL OR to_regclass('public.bookings')='bookings'::regclass)
     AND (to_regclass('public.booking_settings') IS NULL OR to_regclass('public.booking_settings')='booking_settings'::regclass)`);
-  requireState(catalog?.id === 1);
+  requireState(catalog?.id === 1, 'SETTINGS_OR_SCHEMA');
   if (!catalog.gate) {
-    requireState(!catalog.restricted && !catalog.revisions && !catalog.evidence);
+    requireState(!catalog.restricted && !catalog.revisions && !catalog.evidence, 'MISSING_VERSION_GATE');
     return 'legacy';
   }
-  requireState(catalog.revisions && catalog.evidence === 4);
+  requireState(catalog.revisions && catalog.evidence === 4, 'MISSING_VERSION_EVIDENCE');
   if (catalog.restricted) {
     const lock = await client.query('SELECT id FROM public.booking_settings WHERE id=1 FOR SHARE');
-    requireState(lock.rowCount === 1);
+    requireState(lock.rowCount === 1, 'SETTINGS_LOCK');
   }
   const {rows:[mode]} = await client.query(`SELECT public.booking_version_required() AS required,
     ${retirementAvailable} AS retirement,
     EXISTS(SELECT FROM public.booking_configuration_revisions WHERE event_type='BASELINE') AS baseline,
     EXISTS(SELECT FROM public.bookings WHERE configuration_revision IS NOT NULL) AS issued`);
   if (mode.required === false) {
-    requireState(!catalog.restricted && !mode.issued);
+    requireState(!catalog.restricted && !mode.issued, 'VERSION_GATE_CLOSED');
     return mode.baseline ? 'transition' : 'additive';
   }
-  requireState(mode.required === true && catalog.restricted && mode.baseline);
+  requireState(mode.required === true && catalog.restricted && mode.baseline, 'ROLE_OR_BASELINE');
   const {rows:[proof]} = await client.query(`SELECT
     (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND
       ((tgrelid='public.bookings'::regclass AND tgname IN
        ('booking_decision_guard','booking_delete_guard','booking_truncate_guard','guard_booking_commitments'))
        OR (tgrelid='public.booking_passcodes'::regclass AND tgname IN
-       ('booking_confirmation_guard','booking_confirmation_retention'))))=6
-    AND NOT has_table_privilege('public.bookings','INSERT')
-    AND NOT EXISTS(SELECT FROM public.bookings b WHERE b.deleted_at IS NULL AND
+       ('booking_confirmation_guard','booking_confirmation_retention'))))=6 AS guards,
+    NOT has_table_privilege('public.bookings','INSERT') AS restricted_insert,
+    NOT EXISTS(SELECT FROM public.bookings b WHERE b.deleted_at IS NULL AND
       ${mode.retirement === true ? "NOT (b.status='COMPLETED' AND EXISTS (SELECT FROM public.m026_retired_ids() r(id) WHERE r.id=b.id)) AND" : ''}
       (b.status IN ('PENDING','CONFIRMED') OR (b.status='COMPLETED' AND
        (b.occupied_until IS NULL OR b.occupied_until>clock_timestamp()))) AND
@@ -53,8 +53,10 @@ async function readiness(client) {
        OR (b.status='PENDING' AND b.hold_expires_at IS NULL)
        OR (b.status='CONFIRMED' AND NOT EXISTS(
          SELECT FROM public.booking_passcodes p WHERE p.booking_id=b.id AND p.created_at IS NOT NULL))))
-    AS safe`);
-  requireState(proof.safe);
+    AS commitments`);
+  requireState(proof?.guards, 'BOOKING_GUARDS');
+  requireState(proof.restricted_insert, 'DIRECT_INSERT_PRIVILEGE');
+  requireState(proof.commitments, 'INCOMPLETE_COMMITMENTS');
   return 'versioned';
 }
 
