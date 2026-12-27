@@ -146,13 +146,17 @@ function createReactHarness() {
   };
 }
 
-function createMobileHarness({ post, native, sessionFetch, ...sdkOptions } = {}) {
+function createMobileHarness({ post, native, sessionFetch, simpleLan, ...sdkOptions } = {}) {
   const requests = [];
   const alerts = [];
   const navigation = [];
   const storage = new Map();
   const secure = new Map();
   const config = { API_BASE_URL: "https://fitpod.example.invalid/api", TOKEN_KEY: "fitpod_token", USER_KEY: "fitpod_user", REMEMBER_KEY: "fitpod_remember" };
+  if (simpleLan) Object.assign(config, {
+    SIMPLE_LAN: true, LAN_DEVELOPMENT: true, API_BASE_URL: "http://192.168.2.3:5105/api",
+    TOKEN_KEY: "fitpod_simple_lan_token", USER_KEY: "fitpod_simple_lan_user", REMEMBER_KEY: "fitpod_simple_lan_remember",
+  });
   const platform = { OS: "android" };
   const session = loadSession({
     "../config/api": config,
@@ -231,6 +235,18 @@ const button = (tree, label) => {
   return result.props;
 };
 
+test("Simple LAN never migrates or clears a secure session", async () => {
+  const mobile = createMobileHarness({ simpleLan: true });
+  mobile.storage.set("authToken", "legacy-token");
+  mobile.secure.set("fitpod_token", "secure-token");
+  assert.equal(await mobile.session.getStoredAuthToken(), null);
+  await mobile.session.saveAuthSession(token, user);
+  assert.equal(await mobile.session.getStoredAuthToken(), token);
+  await mobile.session.clearAuthSession();
+  assert.equal(mobile.secure.get("fitpod_token"), "secure-token");
+  assert.equal(mobile.storage.get("authToken"), "legacy-token");
+});
+
 test("Google button requests a bound nonce, calls the SDK, and stores only the returned FitPod JWT", async () => {
   const mobile = createMobileHarness();
   const loginScreen = mobile.render();
@@ -305,7 +321,7 @@ test("booking, wallet and PayHere requests use the stored FitPod session after G
       "../../services/api/apiClient": client,
     }),
     "../features/payments/payHereSdk": compile("features/payments/payHereSdk.js")({
-      "react-native": { NativeModules: { PayhereOfficial: {} } },
+      "react-native": { NativeModules: { PayhereOfficial: { startPayment() {} } } },
       "@payhere/payhere-mobilesdk-reactnative": {
         default: { startPayment(_order, completed) { completed("synthetic-payment"); } },
       },

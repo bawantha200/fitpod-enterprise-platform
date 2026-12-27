@@ -2,7 +2,7 @@ const payhere = require('../../payments/index');
 const bookingPayhereRepository = require('../repositories/bookingPayhereRepository');
 
 const createCheckout = async (
-  { bookingId, userId },
+  { bookingId, userId, simpleLan },
   { repository = bookingPayhereRepository, payhereService = payhere } = {}
 ) => {
   if (!bookingId || !userId) {
@@ -11,15 +11,19 @@ const createCheckout = async (
 
   const config = payhereService.getConfig();
   const publicBaseUrl = String(process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  if (!config.merchantId || !config.merchantSecret || !publicBaseUrl) {
+  if (!config.merchantId || !config.merchantSecret || (!simpleLan && !publicBaseUrl)) {
     throw Object.assign(new Error('PayHere booking payments are not configured on the backend.'), { statusCode: 503 });
   }
 
+  const notifyUrl = simpleLan ? payhere.requireSandboxCallback(config)
+    : `${publicBaseUrl}/api/bookings/payhere/notify`;
   const order = await repository.createCheckoutOrder({
     bookingId,
     userId,
+    simpleLan,
     orderId: payhereService.generateOrderId('BK'),
   });
+  if (order.status === 'pending') return order;
   const currency = 'LKR';
   const amount = payhereService.formatAmount(order.amount);
 
@@ -27,7 +31,7 @@ const createCheckout = async (
     bookingId: order.bookingId,
     orderId: order.orderId,
     merchantId: config.merchantId,
-    notifyUrl: `${publicBaseUrl}/api/bookings/payhere/notify`,
+    notifyUrl,
     sandbox: config.sandbox,
     amount,
     currency,

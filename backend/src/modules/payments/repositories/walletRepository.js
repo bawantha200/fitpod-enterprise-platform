@@ -132,21 +132,48 @@ const getCustomerId = async (client, userId) => {
   return r.rows[0]?.id || null;
 };
 
-const createTopup = async ({ orderId, userId, amount }) => {
+const findPendingTopup = async (customerId, executor = pool) => {
+  const { rows: [pending] } = await executor.query(
+    `SELECT * FROM payments WHERE customer_id = $1 AND payment_type = 'TOPUP'
+     AND payment_gateway = 'PAYHERE' AND status = 'PENDING'
+     ORDER BY created_at DESC, id DESC LIMIT 1`, [customerId]
+  );
+  return toTopup(pending);
+};
+
+const createTopup = async ({ orderId, userId, amount, simpleLan }) => {
   const pool = require('../../../shared/db/bookingPools').getBookingPool();
   const customerId = await getCustomerId(pool, userId);
   if (!customerId) throw new Error('Customer profile not found');
 
-  const result = await pool.query(
-    `INSERT INTO payments
-       (customer_id, payment_type, amount, payment_gateway, merchant_order_id, status)
-     VALUES ($1, 'TOPUP', $2, 'PAYHERE', $3, 'PENDING')
-     RETURNING *`,
-    [customerId, amount, orderId]
-  );
+  const insert = async executor => {
+    const result = await executor.query(
+      `INSERT INTO payments
+         (customer_id, payment_type, amount, payment_gateway, merchant_order_id, status)
+       VALUES ($1, 'TOPUP', $2, 'PAYHERE', $3, 'PENDING')
+       RETURNING *`,
+      [customerId, amount, orderId]
+    );
+    return toTopup({ ...result.rows[0], user_id: userId });
+  };
+  if (!simpleLan) return insert(pool);
 
-  // INSERT eke user_id naha, so methana add karanawa
-  return toTopup({ ...result.rows[0], user_id: userId });
+  // A lost 201 or two devices submitting together must not launch two checkouts.
+  // Customer profiles are read-only for this role, including for row locks.
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('wallet-topup:' || $1::text, 0))", [customerId]);
+    const pending = await findPendingTopup(customerId, client);
+    const topup = pending || await insert(client);
+    await client.query('COMMIT');
+    return topup;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 };
 
 const findTopupByOrderId = async (orderId) => {
@@ -299,6 +326,7 @@ module.exports = {
   getBookingWalletEligibility,
   getExactBookingWalletEligibility,
   createTopup,
+  findPendingTopup,
   findTopupByOrderId,
   getBalance,
   getTransactions,

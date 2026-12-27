@@ -1,11 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { API_BASE_URL, REMEMBER_KEY, TOKEN_KEY, USER_KEY } from '../config/api';
+import { API_BASE_URL, LAN_DEVELOPMENT, SIMPLE_LAN, REMEMBER_KEY, TOKEN_KEY, USER_KEY } from '../config/api';
 
-const LEGACY_TOKEN_KEYS = [TOKEN_KEY, 'authToken'];
-const LEGACY_SESSION_KEYS = [...LEGACY_TOKEN_KEYS, USER_KEY, 'user', 'fitpod_user', REMEMBER_KEY];
-const SESSION_STATE_KEY = 'fitpod_session_storage_state';
+// HTTP test sessions must never import or erase a token from a different profile.
+const LEGACY_TOKEN_KEYS = SIMPLE_LAN ? [] : [TOKEN_KEY, 'authToken'];
+const LEGACY_SESSION_KEYS = SIMPLE_LAN ? [USER_KEY, REMEMBER_KEY]
+  : [...LEGACY_TOKEN_KEYS, USER_KEY, 'user', 'fitpod_user', REMEMBER_KEY];
+const SESSION_STATE_KEY = SIMPLE_LAN ? 'fitpod_simple_lan_session_state' : 'fitpod_session_storage_state';
 
 const apiRoot = API_BASE_URL.replace(/\/+$/, '').replace(/\/api$/i, '');
 const currentUserUrl = `${apiRoot}/api/auth/me`;
@@ -78,7 +80,7 @@ const removeLegacyTokenCopies = async () => {
 const readStorageState = async () => {
   const [[, state]] = await AsyncStorage.multiGet([SESSION_STATE_KEY]);
   if (storageBlocked || (state && state !== 'active')) return { token: null, canMigrate: false };
-  return { token: await readCurrentToken(), canMigrate: !state };
+  return { token: await readCurrentToken(), canMigrate: !SIMPLE_LAN && !state };
 };
 
 // Persist a non-secret marker so interrupted multi-store updates fail closed on restart.
@@ -207,6 +209,7 @@ export const revokeAuthSession = async token => {
   try {
     response = await fetch(logoutUrl, {
       method: 'POST',
+      ...(LAN_DEVELOPMENT && { redirect: 'error' }),
       headers: { Authorization: `Bearer ${token}` },
     });
   } catch {
@@ -229,6 +232,7 @@ export const revokeAuthSession = async token => {
 export const getCurrentUser = async token => {
   const response = await fetch(currentUserUrl, {
     method: 'GET',
+    ...(LAN_DEVELOPMENT && { redirect: 'error' }),
     headers: { Authorization: `Bearer ${token}` },
   });
   console.info(`[AuthSession] /api/auth/me responded with HTTP ${response.status}.`);

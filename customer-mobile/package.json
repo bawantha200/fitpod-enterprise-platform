@@ -37,6 +37,8 @@
   },
   "scripts": {
     "start": "node scripts/start-development.cjs",
+    "start:lan": "node scripts/start-development.cjs --lan",
+    "start:lan:secure": "node scripts/start-development.cjs --lan-secure",
     "lint": "node ./scripts/checkSource.cjs",
     "test": "node --test test/trackB2.test.cjs \"tests/*.test.js\" \"tests/*.test.cjs\"",
     "test:track-b2": "node ./test/trackB2.test.cjs",

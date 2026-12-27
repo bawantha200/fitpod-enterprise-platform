@@ -61,7 +61,7 @@ const useWalletViewModel = (navigation) => {
       .then((rawUser) => {
         if (rawUser) setUserName(JSON.parse(rawUser).name || '');
       })
-      .catch((error) => console.warn('Could not load logged-in user:', error));
+      .catch(() => console.warn('Could not load logged-in user.'));
   }, []);
 
   const loadWallet = useCallback(async () => {
@@ -99,7 +99,7 @@ const useWalletViewModel = (navigation) => {
       setBalance(null);
       setUpdatedAt('');
       setTransactions([]);
-      setLoadError(error.response?.data?.message || error.message || 'Could not load wallet.');
+      setLoadError(error.response?.data?.message || 'Could not load wallet. Check your connection and try again.');
     } finally {
       setIsLoading(false);
     }
@@ -117,7 +117,7 @@ const useWalletViewModel = (navigation) => {
   const [isCustom, setIsCustom] = useState(false);
 
   const amount = Number(amountText) || 0;
-  const canContinue = amount > 0 && amount <= 1000000;
+  const canContinue = amount > 0 && amount <= 1000000 && Number(amount.toFixed(2)) === amount;
 
   const formatPrice = useCallback(
     (value) =>

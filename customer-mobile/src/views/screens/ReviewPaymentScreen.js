@@ -28,6 +28,7 @@ const ReviewPaymentScreen = ({ navigation, route }) => {
     amount,
     amountText,
     isProcessing,
+    checkingStatus,
     isDemoMode,
     handleBack,
     handleConfirm,
@@ -154,7 +155,7 @@ const ReviewPaymentScreen = ({ navigation, route }) => {
           ) : (
             <>
               <Text className="mr-2 text-base font-extrabold text-black">
-                Confirm Payment
+                {checkingStatus ? 'Check payment status' : 'Confirm Payment'}
               </Text>
 
               <Lock size={18} color={BACKGROUND} strokeWidth={2} />

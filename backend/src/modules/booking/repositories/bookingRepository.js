@@ -1,6 +1,7 @@
 const { readiness, coordinateRecovery } = require('./bookingReadiness');
 const { schedule } = require('./bookingSchedule');
 const pool = require('../../../shared/db/bookingPools').getBookingPool();
+const customerPool = require('../../../shared/db/db');
 const walletRepository = require('../../payments/index');
 const groupWalletWorkflow = require('./groupWalletWorkflowRepository');
 const { toCents, toDecimal, splitGroupTotal } = require('../../../shared/money/groupBookingMoney');
@@ -161,6 +162,14 @@ const createBookingHold = async ({
   try {
     await client.query('BEGIN');
 
+    // The restricted writer has no access to users.email. Reuse the transaction
+    // only in single-pool deployments, where a second checkout could deadlock.
+    const emailReader = executorPool === customerPool ? client : customerPool;
+    const { rows: [customer] } = await emailReader.query(
+      'SELECT u.email FROM customer_profiles cp JOIN users u ON u.id = cp.user_id WHERE cp.id = $1',
+      [customerId]
+    );
+    requireCanonicalPaymentEmail(customer?.email);
     const mode = await readiness(client);
     // Lock the pod row to prevent simultaneous booking conflicts
     const pod = await client.query(
@@ -1103,8 +1112,20 @@ const getScheduleException = async (date, executor = pool) => {
 
 // Get all active pricing rules
 const getActivePricingRules = async (executor = pool, podId = null, scoped = false) => {
-  try {
-    const result = await executor.query(
+  if (!scoped) {
+    // An undefined-column error aborts the surrounding transaction before a fallback can run.
+    const { rows } = await executor.query(`SELECT EXISTS (
+      SELECT 1 FROM pg_attribute WHERE attrelid = 'booking_pricing_rules'::regclass
+        AND attname = 'pod_id' AND NOT attisdropped
+    ) AS pod_pricing`);
+    if (rows[0]?.pod_pricing === false) {
+      const result = await executor.query(`SELECT id,rule_name,start_time,end_time,price_per_hour,
+        is_default,applicable_days FROM booking_pricing_rules WHERE is_active = TRUE
+        ORDER BY is_default ASC, created_at DESC`);
+      return result.rows;
+    }
+  }
+  const result = await executor.query(
       `SELECT
        id,
        rule_name,
@@ -1121,16 +1142,8 @@ const getActivePricingRules = async (executor = pool, podId = null, scoped = fal
        ORDER BY
        r.is_default ASC,
        r.created_at DESC`, [podId,scoped]
-    );
-    return result.rows;
-  } catch (error) {
-    // Isolated pre-migration fixtures retain the global pricing contract.
-    if (scoped || error?.code !== '42703') throw error;
-    const result = await executor.query(`SELECT id,rule_name,start_time,end_time,price_per_hour,
-      is_default,applicable_days FROM booking_pricing_rules WHERE is_active = TRUE
-      ORDER BY is_default ASC, created_at DESC`);
-    return result.rows;
-  }
+  );
+  return result.rows;
 };
 
 const getPodForAvailability = async (podId, executor = pool) => {

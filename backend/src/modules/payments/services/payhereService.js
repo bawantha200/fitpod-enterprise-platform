@@ -18,6 +18,24 @@ const getConfig = () => {
   };
 };
 
+function requireSandboxCallback(config) {
+  const url = URL.parse(config.notifyUrl);
+  if (config.sandbox !== true || url?.protocol !== 'https:' || url.username || url.password ||
+      url.pathname !== '/api/wallet/payhere/notify' || url.search || url.hash) {
+    throw Object.assign(new Error('The sandbox notification endpoint is unavailable.'), { statusCode: 503 });
+  }
+  return url.href;
+}
+
+function requireSandboxPhone(phone) {
+  const number = typeof phone === 'string' ? phone.trim().replace(/[ ()-]/g, '') : '';
+  // Keep legacy Sri Lankan local numbers and the international profile format.
+  if (!/^(?:0\d{9}|\+[1-9]\d{6,14})$/.test(number)) {
+    throw Object.assign(new Error('Add a valid phone number to your profile before using PayHere.'), { statusCode: 400 });
+  }
+  return number;
+}
+
 // Order ids look like: WT-261114-A3F9C1
 const generateOrderId = (prefix = 'WT') => {
   const now = new Date();
@@ -76,6 +94,8 @@ const verifyNotification = (body = {}) => {
 
 module.exports = {
   getConfig,
+  requireSandboxCallback,
+  requireSandboxPhone,
   generateOrderId,
   formatAmount,
   generateCheckoutHash,

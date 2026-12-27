@@ -1,6 +1,7 @@
 module.exports = {
   get createWalletRouter() { return require('./routes/walletRoutes').createWalletRouter; },
   get getConfig() { return require('./services/payhereService').getConfig; },
+  get requireSandboxCallback() { return require('./services/payhereService').requireSandboxCallback; },
   get generateOrderId() { return require('./services/payhereService').generateOrderId; },
   get formatAmount() { return require('./services/payhereService').formatAmount; },
   get generateCheckoutHash() { return require('./services/payhereService').generateCheckoutHash; },

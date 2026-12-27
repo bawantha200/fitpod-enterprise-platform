@@ -50,7 +50,7 @@ const login = async (req, res, next) => {
     const result = await authService.login({
       email,
       password,
-      customerOnly: req.app?.locals.customerAuthOnly === true,
+      customerOnly: res.locals?.customerAuthOnly === true || req.app?.locals.customerAuthOnly === true,
     });
 
     return res.status(200).json(
@@ -84,6 +84,9 @@ const getMe = async (req, res, next) => {
 
     // Call get current user service
     const user = await authService.getMe(authHeader);
+    if (res.locals?.customerAuthOnly && user.user_type !== 'CUSTOMER') {
+      return res.status(403).json(apiResponse(false, 'Customer authentication required', null));
+    }
 
     return res.status(200).json(
       apiResponse(

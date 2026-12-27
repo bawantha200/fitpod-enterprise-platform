@@ -78,6 +78,25 @@ test('web and mobile wallet top-ups select their own merchant secret and format 
   }
 });
 
+test('Simple LAN requires a sandbox callback and phone before creating a top-up', async t => {
+  const config = { sandbox: true, merchantId: 'fixture', merchantSecret: 'test',
+    notifyUrl: 'https://fixture.invalid/api/wallet/payhere/notify' };
+  t.mock.method(payhere, 'getConfig', () => config);
+  t.mock.method(pool, 'query', async () => ({ rows: [{ id: 'customer', email: 'fixture@example.invalid', phone: '' }] }));
+  t.mock.method(walletRepository, 'createTopup', () => assert.fail('Unexpected order'));
+  const res = { locals: { simpleLan: true }, status(code) { this.code = code; return this; }, json(value) { return value; } };
+  const post = () => walletController.createTopup({ user: { id: 'customer' }, body: { amount: 500 } }, res, e => { throw e; });
+  await assert.rejects(post(), { statusCode: 400, message: /phone number/ });
+  assert.throws(() => payhere.requireSandboxPhone('invalid'), { statusCode: 400 });
+  assert.equal(payhere.requireSandboxPhone('077 000 0000'), '0770000000');
+  assert.equal(payhere.requireSandboxPhone('+94 77 000 0000'), '+94770000000');
+  config.sandbox = false;
+  await assert.rejects(post(), { statusCode: 503 });
+  config.sandbox = true;
+  config.notifyUrl = 'http://fixture.invalid/api/wallet/payhere/notify';
+  await assert.rejects(post(), { statusCode: 503 });
+});
+
 test('no canonical email rejects a top-up before creating an order', async (t) => {
   t.mock.method(pool, 'query', async () => ({ rows: [{ id: 'customer-user', email: null }] }));
   t.mock.method(walletRepository, 'createTopup', () => assert.fail('top-up attempted'));
@@ -100,8 +119,10 @@ test('PayHere checkout uses canonical email and rejects missing email before ins
   }));
   const order = { bookingId: 'booking', userId: 'customer', orderId: 'fixture-order' };
   await assert.rejects(bookingPayhereRepository.createCheckoutOrder(order), { statusCode: 403 });
-  assert.equal(queries.length, 3);
-  assert.equal(queries[2], 'ROLLBACK');
+  assert.equal(queries[0], 'BEGIN');
+  assert.ok(queries.some(sql => sql.includes('FROM bookings b')));
+  assert.equal(queries.some(sql => sql.includes('INSERT INTO payments')), false);
+  assert.equal(queries.at(-1), 'ROLLBACK');
   queries.length = 0;
   email = 'customer@example.invalid';
   assert.equal((await bookingPayhereRepository.createCheckoutOrder(order)).email, email);

@@ -6,8 +6,7 @@ export async function paymentRequest(url, { method = 'GET', data, sessionRequire
   try {
     response = await apiClient.request({
       url, method, data,
-      // Preserve the legacy write deadline. A client timeout cannot prove a charge failed.
-      ...(method === 'POST' ? { timeout: 0 } : {}),
+      ...(method === 'POST' ? { timeout: 15000 } : {}),
       sessionRequiredMessage: sessionRequiredMessage || 'Please log in before making a payment.',
       headers: { 'ngrok-skip-browser-warning': 'true' },
     });
@@ -16,7 +15,11 @@ export async function paymentRequest(url, { method = 'GET', data, sessionRequire
     response = error.response;
   }
   if (response.status < 200 || response.status >= 300 || !response.data?.success) {
-    throw new Error(response.data?.message || `Request failed (${response.status})`);
+    const error = new Error(response.status >= 500
+      ? 'Payment is temporarily unavailable. Check your wallet before retrying.'
+      : response.data?.message || 'The payment request could not be completed.');
+    error.status = response.status;
+    throw error;
   }
   return response.data.data;
 }

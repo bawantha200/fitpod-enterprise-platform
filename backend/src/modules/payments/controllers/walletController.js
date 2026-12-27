@@ -86,7 +86,8 @@ const createTopup = async (req, res, next) => {
   try {
     const amount = Number(req.body?.amount);
 
-    if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_TOPUP) {
+    if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_TOPUP ||
+        Number(amount.toFixed(2)) !== amount) {
       return res
         .status(400)
         .json({ success: false, message: 'Invalid top-up amount.' });
@@ -96,6 +97,12 @@ const createTopup = async (req, res, next) => {
     requireCanonicalPaymentEmail(user.email);
     const config = payhere.getConfig();
     const isWeb = req.body?.platform === 'web';
+    const simpleLan = res.locals?.simpleLan === true;
+    if (simpleLan) {
+      payhere.requireSandboxCallback(config);
+      if (isWeb) return res.status(400).json({ success: false, message: 'Use mobile checkout on Simple LAN.' });
+      user.phone = payhere.requireSandboxPhone(user.phone);
+    }
     const merchantSecret = isWeb
       ? config.webMerchantSecret
       : config.merchantSecret;
@@ -111,12 +118,18 @@ const createTopup = async (req, res, next) => {
 
     const orderId = payhere.generateOrderId(isWeb ? 'WB' : 'WT');
 
-    await walletRepository.createTopup({
+    const topup = await walletRepository.createTopup({
       orderId,
       userId: user.id,
       amount,
       currency: 'LKR',
+      simpleLan,
     });
+    if (topup?.orderId && topup.orderId !== orderId) {
+      return res.status(200).json({ success: true, data: {
+        status: 'pending', orderId: topup.orderId, amount: topup.amount,
+      } });
+    }
 
     const data = {
       orderId,
@@ -166,6 +179,13 @@ const createTopup = async (req, res, next) => {
 const getTopupStatus = async (req, res, next) => {
   try {
     const user = await getUser(req);
+    if (res.locals?.simpleLan && req.params.orderId === 'pending') {
+      const { rows: [profile] } = await pool.query('SELECT id FROM customer_profiles WHERE user_id = $1', [user.id]);
+      const pending = profile && await walletRepository.findPendingTopup(profile.id);
+      return res.json({ success: true, data: pending
+        ? { status: 'pending', orderId: pending.orderId, amount: pending.amount }
+        : null });
+    }
     const topup = await walletRepository.findTopupByOrderId(req.params.orderId);
 
     if (!topup || String(topup.userId) !== String(user.id)) {
@@ -201,7 +221,7 @@ const createPayhereNotify = (processBookingNotification) => async function payhe
     if (financialMaintenanceEnabled()) return await holdPayhereNotification(body, res, ['TOPUP', 'BOOKING']);
 
     if (!payhere.verifyNotification(body)) {
-      console.warn('PayHere notify: invalid signature', body.order_id);
+      console.warn('PayHere notify: invalid signature');
       return res.status(400).send('Invalid signature');
     }
 
@@ -236,7 +256,7 @@ const createPayhereNotify = (processBookingNotification) => async function payhe
       Number(body.payhere_amount) !== Number(topup.amount) ||
       body.payhere_currency !== topup.currency
     ) {
-      console.warn('PayHere notify: amount mismatch', body.order_id);
+      console.warn('PayHere notify: amount mismatch');
       return res.status(400).send('Amount mismatch');
     }
 

@@ -1,17 +1,45 @@
 const express = require('express');
 const { networkInterfaces } = require('node:os');
+const { privateIPv4 } = require('../../../scripts/lan-development.cjs');
 
 function validMobileHost(host, interfaces = networkInterfaces()) {
   if (host === '127.0.0.1') return true;
-  return /^(?:192\.168\.|10\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)
+  return privateIPv4(host)
     && Object.values(interfaces).flat().some(item =>
       item?.family === 'IPv4' && !item.internal && item.address === host);
 }
 
 // Forward only Customer operations. The main app still owns authentication,
-// validation and rate limits. Provider callbacks stay off the USB listener.
-function createUsbCustomerApi(app) {
+// validation and rate limits. Provider callbacks stay off both mobile listeners.
+function createCustomerApi(app, { lan = false, simpleLan = false, simpleSubnet } = {}) {
   const mobile = express();
+  mobile.use((_req, res, next) => {
+    res.locals.customerAuthOnly = true;
+    res.locals.simpleLan = simpleLan;
+    next();
+  });
+  if (lan) {
+    mobile.disable('x-powered-by');
+    mobile.use((req, res, next) => {
+      if (simpleLan && (!simpleSubnet(req.socket.remoteAddress) ||
+          req.headers.host !== `${req.socket.localAddress}:${req.socket.localPort}` || req.headers.origin)) {
+        return res.sendStatus(403);
+      }
+      // Only accept origin-form paths. Keep forwarded identity and method overrides off this listener.
+      if (!/^\/api\/[a-zA-Z0-9_./-]+$/.test(req.path) || !req.url.startsWith('/api/') ||
+          /(?:^|\/)\.{1,2}(?:\/|$)/.test(req.path)) return res.sendStatus(404);
+      for (const name of Object.keys(req.headers)) {
+        if (name === 'forwarded' || name.startsWith('x-forwarded-') || name === 'x-http-method-override') {
+          delete req.headers[name];
+        }
+      }
+      next();
+    });
+    mobile.get('/api/health', (_req, res) => {
+      if (simpleLan) res.set('X-FitPod-LAN-Mode', 'simple');
+      res.set('Cache-Control', 'no-store').json({ success: true });
+    });
+  }
   mobile.get([
     '/api/auth/me', '/api/pods', '/api/banners/active',
     '/api/website-contents', '/api/website-contents/:key',
@@ -40,4 +68,4 @@ function createUsbCustomerApi(app) {
   return mobile;
 }
 
-module.exports = { validMobileHost, createUsbCustomerApi };
+module.exports = { validMobileHost, createCustomerApi, createUsbCustomerApi: createCustomerApi };

@@ -128,9 +128,13 @@ export const createBookingHold = async (bookingParams) => {
   if (!booking?.id || !booking?.hold_expires_at) {
     throw new Error('The booking hold could not be confirmed. Please try again.');
   }
+  const totalPrice = Number(booking.total_amount);
+  if (!Number.isFinite(totalPrice) || totalPrice <= 0) {
+    throw new Error('Check My Bookings for the reservation and its price before retrying.');
+  }
   return setActiveBookingHold({
     ...booking,
     client_received_at: Date.now(),
-    bookingParams,
+    bookingParams: { ...bookingParams, totalPrice },
   });
 };

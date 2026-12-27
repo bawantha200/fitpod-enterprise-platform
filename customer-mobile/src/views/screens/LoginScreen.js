@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Mail, Lock, Eye, EyeOff } from 'lucide-react-native';
-import { API_BASE_URL } from '../../config/api';
+import { API_BASE_URL, LAN_DEVELOPMENT } from '../../config/api';
 import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
 import { isAuthSessionRevisionCurrent, reserveAuthSessionRevision } from '../../services/authSessionService';
 import { directSocialFeedback } from '../../services/directSocialAuth';
@@ -68,6 +68,7 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
         ? await isolatedAuth.post('/api/auth/login', credentials)
         : await fetch(`${API_BASE_URL}/auth/login`, {
           method: 'POST',
+          ...(LAN_DEVELOPMENT && { redirect: 'error' }),
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(credentials),
         });

@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const express = require('express');
-const { validMobileHost, createUsbCustomerApi } = require('../src/config/localCustomerApi');
+const { validMobileHost, createCustomerApi, createUsbCustomerApi } = require('../src/config/localCustomerApi');
 
 test('mobile TLS accepts only explicit IPv4 loopback or an attached private address', () => {
   const addresses = ['10.2.3.4', '172.31.1.2', '192.168.1.36'];
@@ -18,14 +18,24 @@ test('mobile TLS accepts only explicit IPv4 loopback or an attached private addr
   }
 });
 
-test('USB forwards Customer requests intact and rejects other requests before the app', async t => {
+for (const profile of ['USB', 'Secure LAN', 'Simple LAN']) {
+  test(`${profile} forwards only Customer requests to the app`, t => verifyRoutes(t, profile));
+}
+
+async function verifyRoutes(t, profile) {
+  const lan = profile !== 'USB';
+  const simpleLan = profile === 'Simple LAN';
   const target = express();
   const forwarded = [];
   target.use((req, res) => {
+    assert.equal(res.locals.customerAuthOnly, true);
+    assert.equal(res.locals.simpleLan, simpleLan);
     forwarded.push([req.method, req.url]);
     res.sendStatus(204);
   });
-  const server = createUsbCustomerApi(target).listen(0, '127.0.0.1');
+  const mobile = lan ? createCustomerApi(target, { lan, simpleLan, simpleSubnet: ip => ip === '127.0.0.1' })
+    : createUsbCustomerApi(target);
+  const server = mobile.listen(0, '127.0.0.1');
   t.after(() => new Promise(resolve => server.close(resolve)));
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -54,14 +64,26 @@ test('USB forwards Customer requests intact and rejects other requests before th
       assert.deepEqual(forwarded.pop(), [method, url]);
     }
   }
+  if (lan) {
+    const response = await fetch(base + '/api/health');
+    assert.deepEqual(await response.json(), { success: true });
+    assert.equal(response.headers.get('x-fitpod-lan-mode'), simpleLan ? 'simple' : null);
+    if (simpleLan) {
+      assert.equal((await fetch(base + '/api/pods', { headers: { Origin: 'https://example.invalid' } })).status, 403);
+    }
+    for (const path of ['bookings/%2fadmin', 'auth/%2e%2e%2fstaff', 'bookings/1%5cadmin', 'migrations', 'internal', 'diagnostics']) {
+      assert.equal((await fetch(base + '/api/' + path)).status, 404);
+    }
+  }
   for (const path of ['admin/auth/login', 'ADMIN/roles', 'admin/staff', 'admin/permissions',
     'admin/bookings', 'admin/booking-pricing', 'admin/booking-rules', 'admin/website-contents',
     'staff/auth/me', 'staff/inventory/samples/stock', 'staff/cafe/orders', 'cafe/auth/login',
     'cafe/admin/categories', 'cafe/admin/items', 'cafe/admin/orders', 'cafe/admin/reports',
     'wallet/payhere/notify', 'bookings/payhere/notify', 'auth/google/web', 'health', 'unknown']) {
     for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']) {
+      if (lan && path === 'health' && ['GET', 'HEAD'].includes(method)) continue;
       assert.equal((await fetch(base + '/api/' + path, { method })).status, 404, method + ' ' + path);
     }
   }
   assert.deepEqual(forwarded, []);
-});
+}

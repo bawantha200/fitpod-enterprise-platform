@@ -148,7 +148,7 @@ test('disposable loopback cluster: booking enforcement', {
       await a.query("CREATE OR REPLACE FUNCTION public.booking_version_required() RETURNS boolean LANGUAGE sql STABLE AS 'SELECT true'");
       await assert.rejects(a.query(legacy),{code:'42501'});
       await assert.rejects(b.query(legacy),{code:'42501'});
-      await assert.rejects(readiness(b),{code:'BOOKING_NOT_READY'});
+      await assert.rejects(readiness(b),{code:'BOOKING_NOT_READY',statusCode:503,bookingCheck:'INCOMPLETE_COMMITMENTS'});
       await a.query("BEGIN");
       await a.query("CREATE OR REPLACE FUNCTION public.booking_version_required() RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false'");
       await a.query("UPDATE bookings SET status='EXPIRED'");
@@ -177,6 +177,7 @@ test('disposable loopback cluster: booking enforcement', {
       assert.ok(slots.slots.length>0);
       await a.query(`GRANT UPDATE(id) ON pods TO fitpod_booking_v4;
         GRANT SELECT ON customer_profiles,booking_participants TO fitpod_booking_v4;
+        GRANT SELECT(id) ON users TO fitpod_booking_v4;
         GRANT UPDATE(status) ON booking_participants TO fitpod_booking_v4;
         GRANT UPDATE(updated_at) ON bookings TO fitpod_booking_v4;
         GRANT INSERT ON booking_price_breakdowns TO fitpod_booking_v4`);
@@ -184,13 +185,17 @@ test('disposable loopback cluster: booking enforcement', {
       try {
         await c.query('SET SESSION AUTHORIZATION fitpod_booking_v4');
         const connections=[b,c];
-        t.mock.method(pool,'query',b.query.bind(b));
+        // Model the shared customer runtime separately from the restricted writer.
+        t.mock.method(pool,'query',a.query.bind(a));
         const hook=t.mock.method(pool,'connect',async()=>{
           const client=connections.shift();
           return {query:client.query.bind(client),release(){connections.push(client);}};
         });
+        const repository = require('../src/modules/booking/repositories/bookingRepository');
+        const writer = { connect: pool.connect.bind(pool) };
         const solo=()=>service.createBooking({userId:'10000000-0000-4000-8000-000000000001',podId,
-          bookingType:'SOLO',startTime:'2090-01-14T09:00:00+05:30',durationId:duration.id});
+          bookingType:'SOLO',startTime:'2090-01-14T09:00:00+05:30',durationId:duration.id},
+          { repository: { ...repository, createBookingHold: args => repository.createBookingHold(args, writer) } });
         const results=await Promise.allSettled([solo(),solo()]);
         assert.equal(results.filter(r=>r.status==='fulfilled').length,1,results[0].reason?.stack);
         assert.equal(results.find(r=>r.status==='rejected').reason.statusCode,409);
@@ -301,7 +306,20 @@ test('disposable loopback cluster: booking enforcement', {
       const runtime={mode:'WALLET_REFUND',enabled:true,schemaReady:true,executor:pool};
       const next=await service.createBooking({userId:input.userId,podId,bookingType:'SOLO',
         startTime:'2090-01-18T09:00:00+05:30',durationId:duration.id});
+      const unpaid=await service.createBooking({userId:input.userId,podId,bookingType:'SOLO',
+        startTime:'2090-01-19T09:00:00+05:30',durationId:duration.id});
+      assert.equal((await repository.cancelBookingHold({bookingId:unpaid.booking.id,userId:input.userId})).cancelled,true);
       await repository.payBookingWithWallet({bookingId:next.booking.id,userId:input.userId});
+      const historyReader=t.mock.method(pool,'query',b.query.bind(b));
+      try {
+        const history=await service.getMyBookings(input.userId);
+        const confirmed=history.find(item=>item.id===next.booking.id);
+        assert.equal(confirmed.status,'CONFIRMED');
+        assert.equal(confirmed.payment_status,'COMPLETED');
+        assert.equal(Number(confirmed.total_amount),1500);
+        assert.equal(history.find(item=>item.id===unpaid.booking.id).status,'CANCELLED');
+        assert.equal(history.find(item=>item.id===created.booking.id).status,'CONFIRMED');
+      } finally {historyReader.mock.restore();}
       for(const [id,minutes] of [[created.booking.id,60],[next.booking.id,75]]) {
         const preview=await cancel.getPaidCancellationPreview(id,created.booking.customer_id,runtime);
         const anchor=(await a.query('SELECT created_at FROM booking_passcodes WHERE booking_id=$1',[id])).rows[0];

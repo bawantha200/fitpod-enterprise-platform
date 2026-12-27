@@ -8,6 +8,8 @@
     "test:track-b42": "node --require ./test/trackBIsolation.cjs ./test/trackB42.test.cjs",
     "start:track-b42": "node ./qualification/google/serve.cjs",
     "dev": "node scripts/start-development.cjs",
+    "dev:lan": "node scripts/start-development.cjs --lan",
+    "dev:lan:secure": "node scripts/start-development.cjs --lan-secure",
     "start": "node src/server.js"
   },
   "keywords": [],

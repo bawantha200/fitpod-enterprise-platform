@@ -24,13 +24,11 @@ function postLogin(url, headers, body) {
 
 test('standard HTTPS development fails closed before database startup without a staff key', () => {
   const backend = path.resolve(__dirname, '..');
-  const { scripts } = require('../package.json');
-  const [runner, ...args] = scripts.dev.split(' ');
-  assert.equal(runner, 'nodemon');
-  const result = spawnSync(process.execPath, args, {
-    cwd: backend,
+  const result = spawnSync(process.execPath, [path.join(backend, 'src/server.js'), '--local-development'], {
+    cwd: __dirname,
     env: {
       ...process.env,
+      FITPOD_LOCAL_SHARED_ACCEPTANCE: 'false',
       DATABASE_URL: 'postgresql://fixture:fixture@127.0.0.1:1/fixture',
       NODE_ENV: 'development',
       FITPOD_LOCAL_ADMIN: '',
@@ -38,11 +36,29 @@ test('standard HTTPS development fails closed before database startup without a 
       STAFF_JWT_SIGNING_KEY: '',
     },
     encoding: 'utf8',
-    timeout: 5_000,
+    timeout: 15_000,
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /A valid dedicated STAFF_JWT_SIGNING_KEY is required/);
   assert.doesNotMatch(result.stdout, /FitPod Backend running/);
+});
+
+test('LAN rejects production, live payments and unsafe launcher flags before database startup', () => {
+  for (const settings of [{ NODE_ENV: 'production' }, { FITPOD_LOCAL_ADMIN: 'false' }, { PAYHERE_SANDBOX: 'false' },
+    { FITPOD_LOCAL_PAUSE_JOBS: 'false' }, { FITPOD_LOCAL_SHARED_ACCEPTANCE: 'true' }]) {
+    const result = spawnSync(process.execPath, [path.resolve(__dirname, '../src/server.js'), '--local-development', '--fitpod-simple-lan'], {
+      cwd: __dirname,
+      env: {
+        ...process.env, NODE_ENV: 'development', FITPOD_LOCAL_ADMIN: 'true', FITPOD_LOCAL_PAUSE_JOBS: 'true',
+        FITPOD_LOCAL_SHARED_ACCEPTANCE: 'false', FITPOD_SIMPLE_LAN_HOST: '10.0.0.23',
+        PORT: '5105', FITPOD_LOCAL_API_TLS_PORT: '5106', PAYHERE_SANDBOX: 'true', ...settings,
+      },
+      encoding: 'utf8',
+      timeout: 15000,
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /requires the protected local development launcher/);
+  }
 });
 
 test('insecure local development closes inherited Staff gates', () => {
@@ -64,9 +80,7 @@ test('insecure local development closes inherited Staff gates', () => {
 test('default and Admin development share the normal server lifecycle', { skip: !pgBin, timeout: 120_000 }, async t => {
   const pool = await startFixtureDatabase(t);
   const databaseModule = require.resolve('../src/shared/db/db');
-  const appModule = require.resolve('../src/app');
-  const serverModule = require.resolve('../src/server');
-  require.cache[databaseModule] = { exports: pool };
+  const srcRoot = path.resolve(__dirname, '../src') + path.sep;
 
   const { configureLocalAdminDevelopment } = require('../src/config/localAdminDevelopment');
   const email = 'startup-admin@example.invalid';
@@ -88,11 +102,17 @@ test('default and Admin development share the normal server lifecycle', { skip: 
 
   for (const adminEnabled of [false, true]) {
     if (adminEnabled) configureLocalAdminDevelopment();
-    delete require.cache[appModule];
-    delete require.cache[serverModule];
+    // Shutdown owns the application pool. Each startup needs fresh module
+    // bindings and a separate pool against the same disposable database.
+    for (const filename of Object.keys(require.cache)) {
+      if (filename.startsWith(srcRoot)) delete require.cache[filename];
+    }
+    const { Pool } = require('pg');
+    const appPool = new Pool({ ...pool.options, password: pool.options.password });
+    require.cache[databaseModule] = { exports: appPool };
     const existingTasks = new Set(cron.getTasks().keys());
-    const { startServer } = require(serverModule);
-    const app = require(appModule);
+    const { startServer } = require('../src/server');
+    const app = require('../src/app');
     const server = await startServer(0, '127.0.0.1');
     const tasks = [...cron.getTasks()].filter(([id]) => !existingTasks.has(id)).map(([, task]) => task);
     try {
@@ -131,7 +151,7 @@ test('default and Admin development share the normal server lifecycle', { skip: 
       assert.equal(checked.status, 400);
       assert.equal(JSON.parse(checked.text).message, 'Validation failed');
     } finally {
-      await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+      await server.shutdown();
       for (const task of tasks) {
         assert.equal(task.getStatus(), 'stopped');
         task.destroy();

@@ -1,6 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
-import { API_BASE_URL } from '../config/api';
+import { API_BASE_URL, SIMPLE_LAN } from '../config/api';
 import { createNativeAndroidSocialAuth } from './directSocialAuth';
 
 const { normalizeApiUrl } = require('../config/apiUrl.cjs');
@@ -8,10 +8,14 @@ const { normalizeApiUrl } = require('../config/apiUrl.cjs');
 export function nativeCustomerAuth(link) {
   let normalized;
   try {
+    const dev = typeof __DEV__ !== 'undefined' && __DEV__ === true;
+    if (SIMPLE_LAN && (!dev || Platform.OS !== 'android' || !/^http:\/\/[\d.]+:5105\/api$/.test(API_BASE_URL))) {
+      throw new Error('Invalid Simple LAN API.');
+    }
     normalized = normalizeApiUrl(API_BASE_URL, {
       platform: Platform.OS,
-      dev: typeof __DEV__ !== 'undefined' && __DEV__ === true,
-      allowInsecureDevLan: process.env.EXPO_PUBLIC_ALLOW_INSECURE_DEV_LAN,
+      dev,
+      allowInsecureDevLan: SIMPLE_LAN ? 'true' : process.env.EXPO_PUBLIC_ALLOW_INSECURE_DEV_LAN,
     });
   } catch {
     throw new Error('A secure FitPod API URL is required.');

@@ -57,6 +57,19 @@ test('direct PayHere checkout uses the booking amount, ID, merchant and callback
   }
 });
 
+test('Simple LAN sends booking notifications to the sandbox intake and returns a pending order without checkout fields', async t => {
+  const payhere = require('../src/modules/payments');
+  const notifyUrl = 'https://fixture.invalid/api/wallet/payhere/notify';
+  t.mock.method(payhereService, 'getConfig', () => ({ merchantId: 'fixture', merchantSecret: 'test', sandbox: true, notifyUrl }));
+  const input = { bookingId, userId: 'customer', simpleLan: true };
+  const repository = { createCheckoutOrder: async () => ({ bookingId, orderId: 'BK-TEST', amount: 100 }) };
+  const checkout = await bookingPayhereService.createCheckout(input, { repository, payhereService: payhere });
+  assert.equal(checkout.notifyUrl, notifyUrl);
+  const pending = { bookingId, orderId: 'BK-TEST', status: 'pending' };
+  repository.createCheckoutOrder = async () => pending;
+  assert.deepEqual(await bookingPayhereService.createCheckout(input, { repository }), pending);
+});
+
 test('PayHere retries reuse the order without extending the five-minute booking expiry', async () => {
   const originalConnect = pool.connect;
   const statements = [];

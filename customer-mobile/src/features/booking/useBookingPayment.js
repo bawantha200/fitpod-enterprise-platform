@@ -49,7 +49,8 @@ export default function useBookingPayment({ navigation, route }) {
       : 0
   ));
   const remainingSecondsRef = useRef(remainingSeconds);
-  const [holdState, setHoldState] = useState(bookingHoldId ? 'active' : 'missing');
+  const [holdState, setHoldState] = useState(bookingHold?.payHereOrderId && process.env.EXPO_PUBLIC_FITPOD_PROFILE === 'lan'
+    ? 'payment_pending' : bookingHoldId ? 'active' : 'missing');
   const [payHereOrderId, setPayHereOrderId] = useState(bookingHold?.payHereOrderId || null);
   const expiryCheckRef = useRef(false);
   const processingRef = useRef(false);
@@ -71,8 +72,8 @@ export default function useBookingPayment({ navigation, route }) {
       setBalanceLoading(true);
       const balance = await getWalletBalance();
       setWalletBalance(balance);
-    } catch (error) {
-      console.warn('Wallet balance error:', error.message);
+    } catch {
+      setWalletBalance(0);
     } finally {
       setBalanceLoading(false);
     }
@@ -195,7 +196,9 @@ export default function useBookingPayment({ navigation, route }) {
             setPaymentMessage('PayHere reported a successful payment after this reservation expired. The booking is not confirmed; the payment has been recorded for review.');
           }
         } else if (status === 'FAILED') {
+          setPayHereOrderId(null);
           if (remainingSecondsRef.current > 0) {
+            setActiveBookingHold({ ...bookingHold, payHereOrderId: null });
             setHoldState('active');
             setPaymentMessage('PayHere reported that payment failed. You can retry while the booking hold is valid.');
           } else {
@@ -215,12 +218,12 @@ export default function useBookingPayment({ navigation, route }) {
       active = false;
       clearInterval(timer);
     };
-  }, [holdState, payHereOrderId, bookingHoldId, goToBookingConfirmation]);
+  }, [holdState, payHereOrderId, bookingHoldId, bookingHold, goToBookingConfirmation]);
 
   const returnToBooking = () => navigation.navigate('MainTabs', { screen: 'Bookings' });
 
   const cancelBooking = async () => {
-    if (cancellingRef.current || !bookingHoldId) return;
+    if (cancellingRef.current || processingRef.current || holdState === 'payment_pending' || !bookingHoldId) return;
     cancellingRef.current = true;
     setCancelling(true);
     try {
@@ -326,7 +329,10 @@ export default function useBookingPayment({ navigation, route }) {
         return;
       }
       if (result.status === 'pending') {
-        setPaymentMessage('Payment is still being verified by PayHere. Your booking is not confirmed until the server reports completion. Check the status before retrying.');
+        setHoldState('payment_pending');
+        setPaymentMessage(result.checkout === 'error' ? 'PayHere could not complete checkout. Checking the payment status.'
+          : result.checkout === 'dismissed' ? 'You closed PayHere. Checking the payment status.'
+          : 'Waiting for PayHere confirmation. Check your booking status before retrying.');
         return;
       }
       if (result.booking?.payment_status !== 'COMPLETED') {

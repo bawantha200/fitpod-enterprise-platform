@@ -1,7 +1,7 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { Alert } from 'react-native';
 
-import { startPayment, isDemoMode } from '../services/paymentService';
+import { startPayment, checkTopup, isDemoMode } from '../services/paymentService';
 
 
 const formatNumber = (value) =>
@@ -12,59 +12,64 @@ const formatNumber = (value) =>
 
 const useReviewPaymentViewModel = ({ navigation, route }) => {
   const amount = route?.params?.amount ?? 0;
-  const currentBalance = route?.params?.balance ?? 0;
-
+  const processing = useRef(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [pendingOrder, setPendingOrder] = useState(null);
 
   const handleBack = useCallback(() => {
     if (!isProcessing) navigation.goBack();
   }, [isProcessing, navigation]);
 
   const handleConfirm = useCallback(async () => {
-    if (isProcessing || amount <= 0) return;
-
+    if (processing.current || amount <= 0) return;
+    processing.current = true;
     setIsProcessing(true);
 
     try {
-      const result = await startPayment({ amount });
+      const result = pendingOrder ? await checkTopup(pendingOrder) : await startPayment({ amount });
 
       if (result.status === 'success') {
         // replace => user cannot go "back" into the payment screen
         navigation.replace('PaymentSuccess', {
-          amount,
+          amount: result.amount ?? amount,
           orderId: result.orderId,
-          newBalance: result.newBalance ?? currentBalance + amount,
+          newBalance: result.newBalance,
         });
         return;
       }
 
       if (result.status === 'pending') {
+        setPendingOrder(result.orderId || null);
         Alert.alert(
-          'Confirming your payment',
-          'Your payment is being confirmed. Your wallet will update shortly.'
+          'Payment awaiting confirmation',
+          result.checkout === 'error'
+            ? 'PayHere could not complete checkout. Check the payment status before trying again.'
+            : result.checkout === 'dismissed'
+              ? 'You closed PayHere. Check the payment status before trying again.'
+              : 'Your wallet will update after the server confirms this payment. Check its status before trying again.'
         );
-        navigation.reset({
-          index: 0,
-          routes: [{ name: 'MainTabs', params: { screen: 'Wallet' } }],
-        });
         return;
       }
 
-      // cancelled -> stay on this screen
-      setIsProcessing(false);
+      setPendingOrder(null);
+      Alert.alert('Payment unsuccessful', 'The server reported a failed or cancelled payment. You can try again.');
     } catch (error) {
-      setIsProcessing(false);
       Alert.alert(
-        'Payment failed',
-        error?.message || 'Something went wrong. Please try again.'
+        'Unable to start payment',
+        error?.status === 400 || error?.status === 403 || error?.message?.startsWith('PayHere is unavailable')
+          ? error.message : 'Check your connection and wallet status before trying again.'
       );
+    } finally {
+      processing.current = false;
+      setIsProcessing(false);
     }
-  }, [amount, currentBalance, isProcessing, navigation]);
+  }, [amount, pendingOrder, navigation]);
 
   return {
     amount,
     amountText: formatNumber(amount),
     isProcessing,
+    checkingStatus: Boolean(pendingOrder),
     isDemoMode,
     handleBack,
     handleConfirm,
