@@ -1,42 +1,73 @@
 require("dotenv").config();
 
-const { readFileSync } = require('node:fs');
+const { existsSync, readFileSync } = require('node:fs');
 const { createServer: createHttpServer } = require('node:http');
 const { createServer: createHttpsServer } = require('node:https');
 const { join } = require('node:path');
-const { validMobileHost, createUsbCustomerApi } = require('./config/localCustomerApi');
-const { X509Certificate } = require('node:crypto');
+const { X509Certificate, randomBytes } = require('node:crypto');
 const express = require('express');
 const localDevelopment = require.main === module && process.argv.includes('--local-development');
+const simpleLan = localDevelopment && process.argv.includes('--fitpod-simple-lan');
+const secureLan = localDevelopment && process.argv.includes('--fitpod-lan');
+const lan = simpleLan || secureLan;
+const lanHost = simpleLan ? process.env.FITPOD_SIMPLE_LAN_HOST : process.env.FITPOD_LOCAL_MOBILE_TLS_HOST;
 if (localDevelopment) {
   try {
+    if (lan && (process.env.NODE_ENV !== 'development' || process.env.FITPOD_LOCAL_ADMIN !== 'true' ||
+        process.env.FITPOD_LOCAL_SHARED_ACCEPTANCE !== 'false' || process.env.FITPOD_LOCAL_PAUSE_JOBS !== 'true' ||
+        process.env.PAYHERE_SANDBOX !== 'true' || process.env.PORT !== '5105' ||
+        process.env.FITPOD_LOCAL_API_TLS_PORT !== '5106' || !lanHost || lanHost === '127.0.0.1' ||
+        (simpleLan && secureLan))) {
+      throw new Error('LAN requires the protected local development launcher.');
+    }
     require('./config/localSharedBooking').configureLocalSharedBooking();
   } catch (error) {
     console.error(error.message);
     process.exit(1);
   }
 }
-const secureDevelopment = localDevelopment && process.env.FITPOD_LOCAL_ADMIN !== 'false';
-const localStaff = secureDevelopment && Boolean(process.env.FITPOD_SHARED_STAFF_DATABASE_URL);
-const pauseLocalJobs = localDevelopment && (process.env.FITPOD_LOCAL_PAUSE_JOBS === 'true'
-  || (localStaff && process.env.FITPOD_LOCAL_PAUSE_JOBS !== 'false'));
+let secureDevelopment = localDevelopment && process.env.FITPOD_LOCAL_ADMIN !== 'false';
+let localStaff = false;
 let localTls;
 let localApiPort;
 let localMobileTls;
 let localMobileHost;
+let simpleSubnet;
 
 if (localDevelopment) {
   try {
+    if (lan) {
+      const { discoverLan, readLanTls, localSubnet } = require('../../scripts/lan-development.cjs');
+      const adapter = discoverLan(process.env, simpleLan);
+      if (adapter.address !== lanHost) throw new Error('LAN address changed. Restart the backend.');
+      localMobileHost = adapter.address;
+      if (secureLan) localMobileTls = readLanTls(adapter);
+      if (simpleLan) simpleSubnet = localSubnet(adapter);
+    }
+    if (simpleLan) {
+      require('./shared/db/bookingPools').validateSimpleLanDatabase(process.env);
+      // HTTP sessions belong only to this test server, even with inherited production settings.
+      if (!process.env.ACCESS_PASSCODE_ENCRYPTION_KEY && process.env.JWT_SECRET) {
+        process.env.ACCESS_PASSCODE_ENCRYPTION_KEY = process.env.JWT_SECRET;
+      }
+      process.env.JWT_SECRET = randomBytes(32).toString('hex');
+      process.env.FITPOD_ANDROID_AUTH_EVIDENCE = 'false';
+    }
     if (secureDevelopment) {
-      const { configureLocalAdminDevelopment } = require('./config/localAdminDevelopment');
-      configureLocalAdminDevelopment({ https: true });
       if (!process.env.DATABASE_URL?.trim()) throw new Error('DATABASE_URL is required.');
       const directory = join(process.env.LOCALAPPDATA || require('node:os').homedir(), 'FitPod', 'local-https');
       const certPath = process.env.FITPOD_LOCAL_TLS_CERT || (directory && join(directory, 'localhost.pem'));
       const keyPath = process.env.FITPOD_LOCAL_TLS_KEY || (directory && join(directory, 'localhost-key.pem'));
       if (!certPath || !keyPath) throw new Error('Configure the FitPod local HTTPS certificate and key before starting Express.');
-      localTls = { cert: readFileSync(certPath), key: readFileSync(keyPath) };
-      if (process.env.FITPOD_LOCAL_MOBILE_TLS_HOST) {
+      // The browser API is optional for Simple LAN and always uses loopback TLS.
+      if (simpleLan && !existsSync(certPath) && !existsSync(keyPath)) {
+        secureDevelopment = false;
+      } else {
+        require('./config/localAdminDevelopment').configureLocalAdminDevelopment({ https: true });
+        localTls = { cert: readFileSync(certPath), key: readFileSync(keyPath) };
+      }
+      if (!lan && process.env.FITPOD_LOCAL_MOBILE_TLS_HOST) {
+        const { validMobileHost } = require('./config/localCustomerApi');
         localMobileHost = process.env.FITPOD_LOCAL_MOBILE_TLS_HOST;
         if (!validMobileHost(localMobileHost)) {
           throw new Error('Mobile HTTPS requires 127.0.0.1 or a local private IPv4 address.');
@@ -54,6 +85,7 @@ if (localDevelopment) {
         throw new Error('Use a dedicated loopback port for FITPOD_LOCAL_API_TLS_PORT.');
       }
     }
+    localStaff = secureDevelopment && Boolean(process.env.FITPOD_SHARED_STAFF_DATABASE_URL);
     const { configureLocalStaffDevelopment } = require('./config/localStaffDevelopment');
     configureLocalStaffDevelopment({ enabled: localStaff, origin: process.env.ADMIN_SESSION_ORIGIN });
   } catch (error) {
@@ -61,6 +93,8 @@ if (localDevelopment) {
     process.exit(1);
   }
 }
+const pauseLocalJobs = localDevelopment && (process.env.FITPOD_LOCAL_PAUSE_JOBS === 'true'
+  || (localStaff && process.env.FITPOD_LOCAL_PAUSE_JOBS !== 'false'));
 
 const app = require("./app");
 const pool = require("./shared/db/db");
@@ -125,20 +159,19 @@ async function startServer(port = PORT, host) {
 
   let mobileApp = app;
   let webServer;
-  if (localTls) {
-    if (localMobileHost === '127.0.0.1') {
-      mobileApp = createUsbCustomerApi(app);
-    } else {
-      mobileApp = express();
-      mobileApp.use(/^\/api\/(?:admin|staff|cafe\/(?:admin|auth))(?=\/|$)/i, (_req, res) => res.sendStatus(404));
-      mobileApp.use(app);
-    }
-    webServer = createHttpsServer(localTls, app);
+  if (simpleLan || localMobileTls) {
+    const { createCustomerApi } = require('./config/localCustomerApi');
+    mobileApp = createCustomerApi(app, { lan: localMobileHost !== '127.0.0.1', simpleLan, simpleSubnet });
+  } else if (localTls) {
+    mobileApp = express();
+    mobileApp.use(/^\/api\/(?:admin|staff|cafe\/(?:admin|auth))(?=\/|$)/i, (_req, res) => res.sendStatus(404));
+    mobileApp.use(app);
   }
+  if (localTls) webServer = createHttpsServer(localTls, app);
   const server = localMobileTls ? createHttpsServer(localMobileTls, mobileApp) : createHttpServer(mobileApp);
   try {
     if (webServer) await listen(webServer, localApiPort, '127.0.0.1');
-    await listen(server, port, localMobileHost || host);
+    await listen(server, port, localMobileHost || (localDevelopment ? '127.0.0.1' : host));
   } catch (error) {
     if (webServer?.listening) webServer.close();
     throw error;
@@ -170,6 +203,8 @@ async function startServer(port = PORT, host) {
     server.shutdown().catch(error => console.error('Backend shutdown failed', error.code));
   });
   console.log(`FitPod Backend running on port ${server.address().port}`);
+  if (simpleLan) console.log('Simple LAN Customer HTTP ready. Use isolated test data only. Start npm run start:lan.');
+  if (secureLan) console.log('Secure LAN Customer HTTPS ready. Start npm run start:lan:secure.');
   return server;
 }
 

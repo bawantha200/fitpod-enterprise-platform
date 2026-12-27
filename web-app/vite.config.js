@@ -13,7 +13,8 @@ export default defineConfig(({ command, isPreview, mode }) => {
   if (command !== 'serve' || isPreview || mode === 'test') return config;
   const env = loadEnv(mode, process.cwd(), 'FITPOD_LOCAL_');
   const profile = readLocalDevelopmentProfile({ env: { ...process.env, ...env } });
-  if (env.FITPOD_LOCAL_ADMIN === 'false' && !profile.usb) return config;
+  const protectedProfile = profile.usb || profile.lan;
+  if (env.FITPOD_LOCAL_ADMIN === 'false' && !protectedProfile) return config;
 
   const directory = join(process.env.LOCALAPPDATA || homedir(), 'FitPod', 'local-https');
   const certPath = env.FITPOD_LOCAL_TLS_CERT || (directory && join(directory, 'localhost.pem'));
@@ -22,7 +23,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
   if (!certPath || !keyPath || !caPath) {
     throw new Error('Configure the FitPod local HTTPS certificate, key and CA before starting Vite.');
   }
-  const apiPort = Number(env.FITPOD_LOCAL_API_TLS_PORT || (profile.usb ? 5106 : 5001));
+  const apiPort = Number(env.FITPOD_LOCAL_API_TLS_PORT || (protectedProfile ? 5106 : 5001));
   if (!Number.isInteger(apiPort) || apiPort < 1024 || apiPort > 65535) {
     throw new Error('FITPOD_LOCAL_API_TLS_PORT must be a port between 1024 and 65535.');
   }

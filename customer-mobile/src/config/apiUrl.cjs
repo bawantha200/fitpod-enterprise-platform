@@ -48,7 +48,24 @@ function normalizeApiUrl(value, options = {}) {
   return url.href.replace(/\/+$/, '');
 }
 
-function resolveApiBaseUrl({ configuredUrl, platform, dev, allowInsecureDevLan } = {}) {
+function lanApiUrl({ platform, dev, scriptUrl, configuredUrl, profile }) {
+  if (typeof scriptUrl !== 'string') throw new Error('Open the FitPod LAN QR code in the shared Android development build.');
+  const match = /^(https?):\/\/([\d.]+):8098\/[^?#\\\s]+\.bundle(?:\?[^#\\\s]*)?$/.exec(scriptUrl);
+  const protocol = profile === 'lan' ? 'http' : 'https';
+  if (platform !== 'android' || dev !== true || !match || match[1] !== protocol || !isPrivateIPv4(match[2])) {
+    throw new Error('Open the FitPod LAN QR code in the shared Android development build.');
+  }
+  const expected = `${protocol}://${match[2]}:5105/api`;
+  if (configuredUrl !== expected) {
+    throw new Error('FitPod LAN endpoints disagree. Restart the backend and Metro and scan the new QR code.');
+  }
+  return expected;
+}
+
+function resolveApiBaseUrl({ configuredUrl, platform, dev, allowInsecureDevLan, profile, scriptUrl } = {}) {
+  if (profile === 'lan' || profile === 'lan-secure') {
+    return lanApiUrl({ platform, dev, scriptUrl, configuredUrl, profile });
+  }
   if (configuredUrl) return normalizeApiUrl(configuredUrl, { platform, dev, allowInsecureDevLan });
   if (platform === 'web') return 'https://localhost:5001/api';
   throw new Error('Set EXPO_PUBLIC_API_URL to an approved HTTPS API URL before starting native mobile.');

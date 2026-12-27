@@ -88,6 +88,7 @@ test('app composes staff auth with the existing pool, fails closed, and preserve
   const calls = [];
   let failQuery;
   const pool = {
+    async connect() { assert.fail('Unexpected database connection'); },
     async query(sql, values) {
       calls.push({ sql, values });
       if (failQuery && sql.includes(failQuery)) throw failure;
@@ -173,5 +174,20 @@ test('app composes staff auth with the existing pool, fails closed, and preserve
     } finally {
       await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
+  }
+  const { createCustomerApi } = require('../src/config/localCustomerApi');
+  const mobile = createCustomerApi(configured, { lan: true, simpleLan: true, simpleSubnet: () => true });
+  const server = mobile.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/api`;
+    const me = await fetch(base + '/auth/me', { headers: { Authorization: `Bearer ${customerToken}` } });
+    assert.equal(me.status, 200);
+    const denied = await fetch(base + '/wallet');
+    assert.equal(denied.status, 401);
+    assert.equal((await fetch(base + '/admin/roles')).status, 404);
+    assert.equal((await fetch(base + '/staff/auth/me')).status, 404);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
   }
 });

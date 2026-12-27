@@ -40,17 +40,31 @@ class BoundClient extends Client {
   }
 }
 
-function restrictedPool(variable, login, max) {
-  const value = process.env[variable];
-  if (!value) return sharedPool;
-  if (pools.has(login)) return pools.get(login);
-  const url = new URL(value);
+function validateRestrictedEndpoint(value, login) {
+  const url = URL.parse(value);
+  if (!url || !url.password) throw new Error('Invalid restricted development endpoint');
   if (!['postgres:', 'postgresql:'].includes(url.protocol) || url.hostname !== targetHost ||
       url.username !== login || url.pathname !== '/fitpod_db' || (url.port && url.port !== '5432') ||
       url.searchParams.get('sslmode') !== 'verify-full' ||
       url.searchParams.get('channel_binding') !== 'require' || [...url.searchParams].length !== 2) {
     throw new Error('Invalid restricted booking endpoint');
   }
+}
+
+function validateSimpleLanDatabase(env) {
+  validateRestrictedEndpoint(env.DATABASE_URL, 'fitpod_shared_runtime');
+  validateRestrictedEndpoint(env.FITPOD_BOOKING_DATABASE_URL, 'fitpod_booking_v4');
+  validateRestrictedEndpoint(env.FITPOD_BOOKING_PUBLISHER_DATABASE_URL, 'fitpod_booking_publisher');
+  if (env.DATABASE_NEON_BRANCH_ID !== targetBranch || env.FITPOD_BOOKING_PUBLICATION_BRANCH !== targetBranch) {
+    throw new Error('Simple LAN requires the approved isolated development branch.');
+  }
+}
+
+function restrictedPool(variable, login, max) {
+  const value = process.env[variable];
+  if (!value) return sharedPool;
+  if (pools.has(login)) return pools.get(login);
+  validateRestrictedEndpoint(value, login);
   const options = databasePoolOptions(value);
   const pool = new Pool({
     ...options, Client: BoundClient, enableChannelBinding: true, max,
@@ -126,4 +140,4 @@ async function closeBookingPools() {
   pools.clear();
 }
 
-module.exports = { getBookingPool, getPublisherPool, verifyBookingPoolIsolation, closeBookingPools };
+module.exports = { getBookingPool, getPublisherPool, verifyBookingPoolIsolation, closeBookingPools, validateSimpleLanDatabase };

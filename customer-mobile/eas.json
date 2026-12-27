@@ -8,9 +8,20 @@
       "developmentClient": true,
       "distribution": "internal",
       "environment": "development",
+      "env": {
+        "FITPOD_DEVELOPMENT_APP": "true",
+        "FITPOD_SIMPLE_LAN_DEBUG": "true"
+      },
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleDebug -PfitpodTrackBAllowProviderAuth=true"
+      }
+    },
+    "development-secure": {
+      "extends": "development",
+      "env": {
+        "FITPOD_SIMPLE_LAN_DEBUG": "false",
+        "FITPOD_SHARED_DEBUG": "true"
       }
     },
     "preview": {

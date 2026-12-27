@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { API_BASE_URL } from '../../config/api';
+import { API_BASE_URL, LAN_DEVELOPMENT } from '../../config/api';
 import { getStoredAuthToken } from '../authSessionService';
 
 const apiClient = axios.create({
@@ -11,6 +11,13 @@ const apiClient = axios.create({
 });
 
 apiClient.interceptors.request.use(async (config) => {
+  if (LAN_DEVELOPMENT) {
+    if (config.baseURL !== API_BASE_URL || typeof config.url !== 'string' || !/^\/(?!\/)[^\\\s#]+$/.test(config.url) ||
+        /(?:^|\/)\.{1,2}(?:\/|$)/.test(config.url.split('?')[0])) {
+      throw new Error('FitPod LAN requests must use the selected local API.');
+    }
+    config.maxRedirects = 0;
+  }
   if (config.skipAuth === true) {
     if (typeof config.headers?.delete === 'function') config.headers.delete('Authorization');
     else if (config.headers) delete config.headers.Authorization;
@@ -25,5 +32,14 @@ apiClient.interceptors.request.use(async (config) => {
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
+
+if (LAN_DEVELOPMENT) {
+  apiClient.interceptors.response.use(undefined, error => {
+    if (error.code === 'ERR_NETWORK' || error.code === 'ECONNABORTED') {
+      error.message = 'FitPod LAN unavailable. Check Wi-Fi, the backend and the selected development profile, then rescan the QR code.';
+    }
+    throw error;
+  });
+}
 
 export default apiClient;

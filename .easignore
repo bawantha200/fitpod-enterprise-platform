@@ -1,0 +1,40 @@
+﻿node_modules/
+.env
+dist/
+.expo/
+customer-mobile/android/
+AI_CONTEXT.md
+
+# Local browser captures and disposable benchmark reruns
+/web-app/artifacts/
+/qualification/m026/dense.json
+/qualification/m026/sparse.json
+/qualification/m026/repeat[12].json
+
+# FitPod mobile cloud build exclusions
+/.git/
+/backend/
+/web-app/
+/qualification/
+/.vscode/
+
+**/node_modules/
+**/.expo/
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/*.clixml
+**/credentials.json
+**/local.properties
+
+/customer-mobile/android/
+/customer-mobile/ios/
+
+# Required local mobile build assets
+!/customer-mobile/app.config.js
+!/customer-mobile/assets/fitpod-icon.png

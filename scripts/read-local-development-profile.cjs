@@ -12,19 +12,24 @@ function profilePath(env = process.env) {
   return path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'fitpod', 'development', 'startup.json');
 }
 
-function readLocalDevelopmentProfile({ env = process.env, file = profilePath(env) } = {}) {
+function readLocalDevelopmentProfile({ env = process.env, file = profilePath(env), override } = {}) {
   let config;
   if (fs.existsSync(file)) {
     try { config = JSON.parse(fs.readFileSync(file, 'utf8')); }
     catch { throw new Error(`The local development profile is invalid: ${file}`); }
   }
-  const selected = typeof env.FITPOD_LOCAL_PROFILE === 'string' && env.FITPOD_LOCAL_PROFILE.trim()
-    ? env.FITPOD_LOCAL_PROFILE.trim() : config?.selectedProfile;
-  if (selected !== 'usb') return { selectedProfile: selected || null, file, usb: false };
-  if (config?.selectedProfile !== 'usb' && !env.FITPOD_LOCAL_PROFILE) {
-    throw new Error(`The selected USB development profile is unavailable: ${file}`);
+  const selected = override || env.FITPOD_LOCAL_PROFILE?.trim() || config?.selectedProfile || null;
+  if (selected !== null && !['usb', 'lan', 'lan-secure'].includes(selected)) {
+    throw new Error('Choose the usb, lan or lan-secure development profile.');
   }
-  return { selectedProfile: 'usb', file, usb: true, bundlePath: config?.bundlePath || null };
+  if (selected && env.NODE_ENV === 'production') {
+    throw new Error('Local development profiles require a development environment.');
+  }
+  return {
+    selectedProfile: selected, file, usb: selected === 'usb', lan: selected === 'lan' || selected === 'lan-secure',
+    simpleLan: selected === 'lan',
+    bundlePath: config?.bundlePath || null,
+  };
 }
 
 module.exports = { profilePath, readLocalDevelopmentProfile };

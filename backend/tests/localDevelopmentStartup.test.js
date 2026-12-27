@@ -4,6 +4,84 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { readLocalDevelopmentProfile } = require('../../scripts/read-local-development-profile.cjs');
+const { selectLan, lanEndpoints, localSubnet } = require('../../scripts/lan-development.cjs');
+
+test('LAN is a process override and preserves the registered USB bundle', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fitpod-profile-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'startup.json');
+  const config = { selectedProfile: 'usb', bundlePath: 'approved.clixml' };
+  fs.writeFileSync(file, JSON.stringify(config));
+  const lan = readLocalDevelopmentProfile({ file, env: {}, override: 'lan' });
+  assert.equal(lan.lan, true);
+  assert.equal(lan.simpleLan, true);
+  assert.equal(readLocalDevelopmentProfile({ file, env: {}, override: 'lan-secure' }).simpleLan, false);
+  assert.equal(lan.usb, false);
+  assert.equal(lan.bundlePath, config.bundlePath);
+  assert.equal(readLocalDevelopmentProfile({ file, env: {} }).usb, true);
+  assert.equal(readLocalDevelopmentProfile({ file, env: { FITPOD_LOCAL_PROFILE: 'lan' } }).lan, true);
+  assert.throws(() => readLocalDevelopmentProfile({ file, env: { FITPOD_LOCAL_PROFILE: 'typo' } }));
+  assert.throws(() => readLocalDevelopmentProfile({ file, env: { NODE_ENV: 'production' }, override: 'lan' }));
+});
+
+test('both LAN profiles follow DHCP and the simple listener accepts only its subnet', () => {
+  for (const address of ['10.1.2.4', '192.168.7.12']) {
+    const adapter = { address, cidr: address + '/24' };
+    const simple = lanEndpoints(adapter, true);
+    assert.equal(simple.metro, `http://${address}:8098`);
+    assert.equal(simple.api, `http://${address}:5105/api`);
+    assert.equal(simple.key, undefined);
+    assert.equal(lanEndpoints(adapter, false).api, `https://${address}:5105/api`);
+    const allowed = localSubnet(adapter);
+    assert.ok(allowed(address));
+    assert.ok(allowed(address.replace(/\.\d+$/, '.78')));
+    assert.equal(allowed('192.168.9.1'), false);
+    assert.equal(allowed('8.8.8.8'), false);
+  }
+  assert.throws(() => lanEndpoints({ address: '1.2.3.4' }, true));
+});
+
+test('Simple LAN rejects unapproved database roles, endpoints and branch settings', t => {
+  const path = require.resolve('../src/shared/db/db');
+  const previous = require.cache[path];
+  require.cache[path] = { exports: {} };
+  t.after(() => {
+    if (previous) require.cache[path] = previous;
+    else delete require.cache[path];
+  });
+  const { validateSimpleLanDatabase } = require('../src/shared/db/bookingPools');
+  const env = {
+    DATABASE_URL: 'postgresql://fixture:fixture@localhost:1/test',
+    FITPOD_BOOKING_DATABASE_URL: 'postgresql://fixture:fixture@localhost:1/test',
+    FITPOD_BOOKING_PUBLISHER_DATABASE_URL: 'postgresql://fixture:fixture@localhost:1/test',
+  };
+  assert.throws(() => validateSimpleLanDatabase(env), /restricted booking endpoint/);
+  assert.throws(() => validateSimpleLanDatabase({}), /restricted development endpoint/);
+});
+
+test('LAN selects active private Wi-Fi, rejects virtual links and follows DHCP', () => {
+  const address = (value, internal = false) => [{ address: value, family: 'IPv4', internal }];
+  const interfaces = {
+    WiFi: address('192.168.1.20'), Ethernet: address('10.0.0.4'),
+    Public: address('8.8.8.8'), Down: address('10.0.0.5'), Loop: address('10.0.0.6', true),
+    Docker: address('172.18.0.1'), VPN: address('10.0.0.7'), Switch: address('10.0.0.8'),
+    Invalid: address('192.168.4.999'), IPv6: [{ family: 'IPv6', address: 'fd00::1' }],
+  };
+  const adapters = Object.keys(interfaces).map(name => ({
+    name, wifi: name !== 'Ethernet', up: name !== 'Down', description: name === 'Switch' ? 'Hyper-V' : '',
+  }));
+  assert.equal(selectLan(interfaces, adapters).address, '192.168.1.20');
+  interfaces.WiFi = address('172.31.22.1');
+  assert.equal(selectLan(interfaces, adapters).address, '172.31.22.1');
+  assert.equal(selectLan(interfaces, adapters, 'Ethernet').address, '10.0.0.4');
+  assert.throws(() => selectLan(interfaces, adapters, 'VPN'), /No eligible/);
+  interfaces.Other = address('10.0.0.10');
+  adapters.push({ name: 'Other', wifi: true, up: true });
+  assert.throws(() => selectLan(interfaces, adapters), /FITPOD_LAN_INTERFACE/);
+  assert.equal(selectLan(interfaces, adapters, 'Other').address, '10.0.0.10');
+  interfaces.Other.push(...address('10.0.0.11'));
+  assert.throws(() => selectLan(interfaces, adapters, 'Other'), /multiple private/);
+});
 
 test('local profile selection is explicit and never chooses a newest file', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fitpod-profile-'));
