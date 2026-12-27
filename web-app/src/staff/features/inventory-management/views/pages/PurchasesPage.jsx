@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Eye, Plus, Trash2 } from 'lucide-react';
+import useInventorySave from '../../viewmodels/useInventorySave';
+import RestockNotice from '../components/RestockNotice';
 import useInventory from '../../viewmodels/useInventory';
 import { TODAY_ISO, dayOffset, fmtDateFull, fmtLKR, fmtNum, sum } from '../../models/inventoryHelpers';
 import { Badge, Button, Card, Field, IconButton, Modal, PageHeader, SearchBox, StatCard, Table, inputCls } from '../components/ui';
@@ -14,6 +16,9 @@ function PurchaseForm({ presetMaterialId, onClose }) {
   const [lines, setLines] = useState([
     preset ? { ...blankLine(preset), qty: String(Math.max(preset.minStock * 2 - preset.stock, 1)) } : blankLine(),
   ]);
+  const [requestId] = useState(() => crypto.randomUUID());
+  const { saving, failure, submit, dismiss } = useInventorySave(onClose,
+    'Purchase conflict. Check the invoice and current inventory before retrying.');
   const [tried, setTried] = useState(false);
 
   const upd = (i, patch) => setLines(lines.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
@@ -25,7 +30,7 @@ function PurchaseForm({ presetMaterialId, onClose }) {
   const total = sum(lines, (l) => (Number(l.qty) || 0) * (Number(l.unitCost) || 0));
   const suppliers = [...new Set([...purchases.map((p) => p.supplier), ...activeMaterials.map((m) => m.supplier)].filter(Boolean))];
   const headErr = !head.supplier.trim() ? 'Enter the supplier' : '';
-  const dateErr = !head.date ? 'Choose a date' : head.date > TODAY_ISO ? 'Date cannot be in the future' : '';
+  const dateErr = head.date && head.date < dayOffset(-365) ? 'Choose a date within the past year' : !head.date ? 'Choose a date' : head.date > TODAY_ISO ? 'Date cannot be in the future' : '';
 
   const duplicate = head.invoice.trim() && purchases.some(p =>
     p.supplier.toLowerCase() === head.supplier.trim().toLowerCase() &&
@@ -33,29 +38,29 @@ function PurchaseForm({ presetMaterialId, onClose }) {
   const save = () => {
     setTried(true);
     if (duplicate || headErr || dateErr || !lines.length || lines.some(lineBad)) return;
-    actions.recordPurchase({ ...head, supplier: head.supplier.trim(), lines });
-    onClose();
+    submit(() => actions.recordPurchase({ ...head, supplier: head.supplier.trim(), invoice: head.invoice.trim(), requestId, lines }));
   };
 
   return (
     <Modal
-      size="lg" title="Record purchase" subtitle="Saving adds the quantities to stock and updates unit costs (weighted average)." onClose={onClose}
+      size="lg" title="Record purchase" subtitle="Saving adds the quantities to stock and updates unit costs (weighted average)." onClose={dismiss}
       footer={
         <>
           <span className="mr-auto self-center text-sm">Total <b className="text-adm-lime">{fmtLKR(total, 2)}</b></span>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!available} onClick={save}>Save purchase</Button>
+          <Button disabled={saving} onClick={dismiss}>Cancel</Button>
+          <Button variant="primary" disabled={!available || saving} onClick={save}>{saving ? 'Saving...' : 'Save purchase'}</Button>
         </>
       }
     >
+      {failure && <p role="alert" className="mb-2 text-sm text-adm-red">{failure}</p>}
       {duplicate && <p role="alert" className="mb-2 text-sm text-adm-red">This supplier invoice is already recorded.</p>}
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Purchase date" error={tried ? dateErr : ''}><input type="date" max={TODAY_ISO} min={dayOffset(-365)} className={inputCls} value={head.date} onChange={(e) => setHead({ ...head, date: e.target.value })} /></Field>
         <Field label="Supplier" error={tried ? headErr : ''}>
-          <input list="supplier-list" className={inputCls} value={head.supplier} onChange={(e) => setHead({ ...head, supplier: e.target.value })} placeholder="Supplier name" />
+          <input maxLength={150} list="supplier-list" className={inputCls} value={head.supplier} onChange={(e) => setHead({ ...head, supplier: e.target.value })} placeholder="Supplier name" />
           <datalist id="supplier-list">{suppliers.map((s) => <option key={s} value={s} />)}</datalist>
         </Field>
-        <Field label="Invoice no." hint="Optional"><input className={inputCls} value={head.invoice} onChange={(e) => setHead({ ...head, invoice: e.target.value })} /></Field>
+        <Field label="Invoice no." hint="Optional"><input maxLength={100} className={inputCls} value={head.invoice} onChange={(e) => setHead({ ...head, invoice: e.target.value })} /></Field>
       </div>
 
       <h4 className="mb-2 mt-5 text-xs font-semibold text-adm-muted">Items purchased</h4>
@@ -68,7 +73,7 @@ function PurchaseForm({ presetMaterialId, onClose }) {
                 <Field label="Material">
                   <select className={inputCls} value={l.materialId} onChange={(e) => pickMaterial(i, e.target.value)}>
                     <option value="">Choose material</option>
-                    {activeMaterials.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    {activeMaterials.filter(x => !lines.some(other => other !== l && other.materialId === x.id)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                   </select>
                 </Field>
                 <Field label={`Quantity${m ? ` (${m.unit})` : ''}`} error={tried && l.materialId && !(Number(l.qty) > 0) ? 'Enter quantity' : ''}>
@@ -85,7 +90,7 @@ function PurchaseForm({ presetMaterialId, onClose }) {
           );
         })}
       </div>
-      <Button className="mt-3" icon={Plus} onClick={() => setLines([...lines, blankLine()])}>Add item</Button>
+      <Button className="mt-3" disabled={lines.length >= Math.min(50, activeMaterials.length)} icon={Plus} onClick={() => setLines([...lines, blankLine()])}>Add item</Button>
     </Modal>
   );
 }
@@ -117,7 +122,7 @@ export default function PurchasesPage() {
   const [detail, setDetail] = useState(null);
 
   const month = purchases.filter((p) => p.date >= dayOffset(-29));
-  const bySupplier = {};
+  const bySupplier = Object.create(null);
   month.forEach((p) => { bySupplier[p.supplier] = (bySupplier[p.supplier] || 0) + p.total; });
   const top = Object.entries(bySupplier).sort((a, b) => b[1] - a[1])[0];
   const rows = purchases.filter((p) => `${p.id} ${p.supplier} ${p.invoice}`.toLowerCase().includes(q.toLowerCase()));
@@ -125,9 +130,10 @@ export default function PurchasesPage() {
   return (
     <div>
       <PageHeader eyebrow="Inventory" title="Purchases" subtitle="Supplier purchases and their stock and cost details." actions={can('purchases.record') && <Button variant="primary" icon={Plus} onClick={() => setForm({})}>Record purchase</Button>} />
+      <RestockNotice />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <StatCard label="Spent · last 30 days" value={available ? fmtLKR(sum(month, (p) => p.total)) : '—'} note={available ? `${month.length} purchases` : undefined} tone="muted" />
-        <StatCard label="Top supplier" value={top ? top[0] : '—'} note={top ? fmtLKR(top[1]) : undefined} tone="muted" />
+        <StatCard label="Spent · last 30 days" value={available ? fmtLKR(sum(month, (p) => p.total), 2) : '—'} note={available ? `${month.length} purchases` : undefined} tone="muted" />
+        <StatCard label="Top supplier" value={top ? top[0] : '—'} note={top ? fmtLKR(top[1], 2) : undefined} tone="muted" />
         <StatCard label="Latest purchase" value={purchases[0] ? purchases[0].id : '—'} note={purchases[0] ? fmtDateFull(purchases[0].date) : ''} tone="muted" />
       </div>
       <Card flush className="overflow-hidden" title="Purchase history">
@@ -141,7 +147,7 @@ export default function PurchasesPage() {
             { key: 'supplier', header: 'Supplier' },
             { key: 'invoice', header: 'Invoice', render: (p) => p.invoice || <span className="text-adm-muted">—</span> },
             { key: 'items', header: 'Items', render: (p) => <Badge>{p.lines.length} item{p.lines.length === 1 ? '' : 's'}</Badge> },
-            { key: 'total', header: 'Total', align: 'right', render: (p) => fmtLKR(p.total) },
+            { key: 'total', header: 'Total', align: 'right', render: (p) => fmtLKR(p.total, 2) },
             { key: 'a', header: '', align: 'right', render: (p) => <IconButton label={`View ${p.id}`} icon={Eye} onClick={(e) => { e.stopPropagation(); setDetail(p); }} /> },
           ]}
         />

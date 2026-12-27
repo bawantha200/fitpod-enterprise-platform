@@ -20,9 +20,10 @@ async function liveInventory(db, page, permissions) {
   if (!grants[page]) return { status: 403 };
 
   const stock = ['alerts', 'reports'].includes(page) || permissions.includes('inventory.stock.read');
+  const wasteCost = page === 'wastage' && grants.materials && permissions.includes('inventory.waste.record');
   const { rows: materials } = await db.query(`SELECT m.id, map.legacy_id AS code, map.legacy_id AS "legacyId", m.name,
       map.source_category AS category, m.unit, m.is_active AS active,
-      ${['materials', 'reports'].includes(page) ? 'map.source_unit_cost::float AS "unitCost"' : 'NULL::float AS "unitCost"'}
+      ${['materials', 'reports'].includes(page) || (page === 'purchases' && grants.materials && permissions.includes('inventory.purchases.record')) ? 'map.source_unit_cost::float AS "unitCost", map.source_supplier AS supplier' : wasteCost ? 'map.source_unit_cost::float AS "unitCost"' : 'NULL::float AS "unitCost"'}
       ${stock ? ', m.current_quantity::float AS stock, m.minimum_quantity::float AS "minStock"' : ''}
     FROM public.raw_materials m
     LEFT JOIN public.inventory_material_map map ON map.material_id = m.id
@@ -77,13 +78,13 @@ async function liveInventory(db, page, permissions) {
       const cost = unitCost == null ? null : Math.abs(qty * unitCost);
       if (includeMoves) data.movements.push({ ...move, unitCost, occurredAt, date, time, by });
       if (includePurchases && move.type === 'purchase') {
-        if (!receipts.has(ref)) receipts.set(ref, { id: ref, date, by, supplier: note, lines: [], total: 0 });
+        if (!receipts.has(ref)) receipts.set(ref, { id: ref, date, by, supplier: move.detail || note || 'Unknown', invoice: move.detail ? note : null, lines: [], total: 0 });
         const receipt = receipts.get(ref);
         receipt.lines.push({ materialId, qty, unitCost });
         if (cost != null) receipt.total += cost;
       }
       if (includeWaste && move.type === 'wastage') {
-        data.wastage.push({ id: ref, date, time, by, materialId, qty: -qty, reason: note, cost });
+        data.wastage.push({ id: ref, date, time, by, materialId, qty: -qty, reason: move.detail || note, note: move.detail ? note : null, cost });
       }
     }
     data.purchases = [...receipts.values()];

@@ -37,7 +37,6 @@ export default function OverviewPage() {
           {key:'name', header:'Material'}, {key:'stock', header:'Available', render:m => fmtNum(m.stock) + ' ' + m.unit},
           {key:'minStock', header:'Minimum', render:m => fmtNum(m.minStock) + ' ' + m.unit},
           {key:'status', header:'Status', render:m => <StockBadge state={stockState(m)} />},
-          {key:'action', header:'', render:m => can('purchases.read') && can('purchases.record') && <Button size="sm" onClick={() => go('purchases', {open:true, materialId:m.id})}>Restock</Button>},
         ]} />
       </Card>
       <div className="grid gap-4 xl:grid-cols-3">

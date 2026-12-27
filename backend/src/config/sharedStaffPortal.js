@@ -58,7 +58,7 @@ function runtimeGateFailure(state) {
 }
 
 function mountSharedStaffPortal(app, env = process.env, createPool = options => new Pool(options),
-  { cafeOrderOperations, readSamples, readInventory } = {}) {
+  { cafeOrderOperations, saveInventory, readSamples, readInventory } = {}) {
   if (env.FITPOD_SHARED_STAFF_API !== 'true' && env.FITPOD_SHARED_STAFF_MANAGEMENT !== 'true') return;
   const staffEnabled = env.FITPOD_SHARED_STAFF_API === 'true';
   const managementEnabled = env.FITPOD_SHARED_STAFF_MANAGEMENT === 'true';
@@ -130,7 +130,7 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
     ? createStaffManagementRoutes({ pool, origin: adminOrigin, shared: true, authorizeWrite })
     : null;
   app.use('/api/staff', gate('staff-api', state => state.staff_api ? undefined : 'staff-api-disabled'), createOperationalStaffRouter({
-    pool, origin: staffOrigin, shared: true, setup: management?.setup, cafeOrderOperations, readSamples, readInventory,
+    pool, origin: staffOrigin, shared: true, setup: management?.setup, cafeOrderOperations, saveInventory, readSamples, readInventory,
   }));
   if (management) {
     const readGate = gate('management-read', state => state.management_reads ? undefined : 'management-reads-disabled');

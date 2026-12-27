@@ -20,13 +20,23 @@ test('sample screens check grants before reading the sample schema', async () =>
 test('recipe-only sample access excludes stock levels and costs', async () => {
   const db = { async query(sql) {
     assert.match(sql, /^SELECT/);
-    assert.match(sql, /FROM m05_demo\./);
-    assert.doesNotMatch(sql, /public\.|unit_cost|m05_demo\.stock/);
-    return { rows: sql.includes('FROM m05_demo.recipes')
+    assert.match(sql, /FROM inventory\./);
+    assert.doesNotMatch(sql, /public\.|unit_cost|inventory\.stock/);
+    return { rows: sql.includes('FROM inventory.recipes')
       ? [{ id: 'R', name: 'Shake', ingredients: [{ materialId: 'M', qty: 2 }] }]
       : [{ id: 'M' }] };
   } };
   const { data } = await sampleInventory(db, 'recipes', ['inventory.recipes.read']);
   assert.deepEqual(data.recipes.R, [{ materialId: 'M', qty: 2 }]);
   assert.equal(data.menuItems[0].name, 'Shake');
+});
+
+test('wastage entry gets material costs and stock only with corresponding access', async () => {
+  const grants = ['inventory.waste.read', 'inventory.waste.record', 'inventory.materials.read', 'inventory.stock.read'];
+  for (const permissions of [grants, ['inventory.waste.read']]) {
+    const queries = [];
+    await sampleInventory({query: async sql => {queries.push(sql); return {rows:[]};}}, 'wastage', permissions);
+    assert.equal(queries[0].includes('unit_cost'), permissions === grants);
+    assert.equal(queries[0].includes('inventory.stock'), permissions === grants);
+  }
 });

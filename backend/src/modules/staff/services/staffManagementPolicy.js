@@ -14,7 +14,9 @@ const catalogue = proposal.permissions.map(item => {
     throw new Error('Invalid or duplicate Staff permission registration.');
   }
   seen.add(item.code);
-  const implemented = ['cafe.menu.read', 'cafe.categories.read', 'cafe.menu.set_availability',
+  const implemented = ['operations.inventory_reports.read', 'operations.inventory_reports.export', 'operations.cafe_reports.read',
+    'inventory.stock.read', 'inventory.recipes.read', 'inventory.recipes.create',
+    'cafe.menu.read', 'cafe.categories.read', 'cafe.menu.set_availability',
     'cafe.orders.read', 'cafe.orders.create_walk_in', 'cafe.orders.accept', 'cafe.orders.reject',
     'cafe.orders.prepare', 'cafe.orders.mark_ready', 'cafe.orders.complete'].includes(item.code);
   const assignable = item.classification === 'operational' && item.is_operationally_assignable === true

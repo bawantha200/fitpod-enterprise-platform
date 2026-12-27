@@ -50,6 +50,13 @@ test('live movement reads preserve actor, note and null historical cost', async 
   assert.equal(result.data.movements[0].date, '2026-12-25');
 });
 
+test('explicit export grants survive the Staff session permission filter and still require read access', async () => {
+  const {isOperational} = require('../src/modules/staff/services/staffManagementPolicy');
+  const grants = ['operations.inventory_reports.read','operations.inventory_reports.export'].filter(isOperational);
+  assert.equal((await liveInventory(dbFixture(), 'reports', grants)).data.allowExport, true);
+  assert.equal((await liveInventory(dbFixture(), 'reports', ['operations.inventory_reports.export'])).status, 403);
+});
+
 test('live reports do not enable export from the read permission alone', async () => {
   const db = dbFixture();
   const result = await liveInventory(db, 'reports', ['operations.inventory_reports.read']);

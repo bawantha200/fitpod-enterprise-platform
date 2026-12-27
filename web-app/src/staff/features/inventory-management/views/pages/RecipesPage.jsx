@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Calculator, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { MaterialForm } from './RawMaterialsPage';
 import useInventory from '../../viewmodels/useInventory';
 import { fmtNum } from '../../models/inventoryHelpers';
@@ -19,6 +19,7 @@ function RecipeEditor({ item, initial, onCancel, onSaved }) {
   const validQty = value => /^\d{1,9}(?:\.\d{1,3})?$/.test(String(value)) && Number(value) > 0;
   const bad = (r, i) => !materials.some(m => m.id === r.materialId && m.active) || !validQty(r.qty) || dup(r, i);
   const unitOf = (id) => materials.find((m) => m.id === id)?.unit ?? '';
+  const fruit = id => materials.find(m => m.id === id)?.category?.toLowerCase() === 'fruit';
   const mats = materials.filter((m) => m.active || rows.some((r) => r.materialId === m.id));
 
   const [saving, setSaving] = useState(false);
@@ -33,7 +34,7 @@ function RecipeEditor({ item, initial, onCancel, onSaved }) {
       const id = await actions.saveRecipe(item?.id, rows, name);
       onSaved(id);
     } catch {
-      setFailure('Recipe could not be saved locally. Check browser storage and your Staff permissions.');
+      setFailure('Could not save this recipe. Check your ingredients and permissions.');
     } finally {
       setSaving(false);
     }
@@ -43,7 +44,7 @@ function RecipeEditor({ item, initial, onCancel, onSaved }) {
     <fieldset disabled={saving} className="min-w-0">
       <legend className="mb-3 text-sm font-semibold">Recipe details</legend>
       <label className="mb-4 block text-xs text-adm-muted">Recipe name
-        <input className={inputCls} value={name} maxLength={150} readOnly={Boolean(item && !item.local)}
+        <input className={inputCls} value={name} maxLength={150} readOnly={Boolean(item && !item.local && !actions.canRenameRecipe)}
           onChange={event => setName(event.target.value)} placeholder="e.g. Banana oat smoothie" />
       </label>
       {(duplicate || (tried && !name.trim())) && <p role="alert" className="mb-3 text-xs text-adm-red">
@@ -61,7 +62,8 @@ function RecipeEditor({ item, initial, onCancel, onSaved }) {
         {rows.map((r, i) => (
           <div key={i} className="flex flex-wrap items-start gap-2">
             <div className="min-w-[180px] flex-1">
-              <select aria-label="Ingredient" className={inputCls} value={r.materialId} onChange={(e) => upd(i, 'materialId', e.target.value)}>
+              <select aria-label="Ingredient" className={inputCls} value={r.materialId} onChange={(e) => setRows(rows.map((line, index) => index !== i ? line :
+                  {materialId:e.target.value, qty:fruit(e.target.value) && unitOf(e.target.value) === 'pcs' ? '1' : ''}))}>
                 <option value="">Choose ingredient</option>
                 {mats.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
@@ -73,6 +75,13 @@ function RecipeEditor({ item, initial, onCancel, onSaved }) {
                 <input aria-label="Quantity" type="number" min="0" step="any" className={`${inputCls} pr-10`} value={r.qty} onChange={(e) => upd(i, 'qty', e.target.value)} placeholder="Qty" />
                 <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-adm-muted">{unitOf(r.materialId)}</span>
               </div>
+              {fruit(r.materialId) && <div className="mt-1 text-xs text-adm-muted">
+                Estimate per serving
+                {unitOf(r.materialId) === 'pcs' && <div className="mt-1 flex gap-1">
+                  {['0.5','1','2'].map(q => <button type="button" key={q} className="rounded bg-adm-chip px-2 py-1 text-adm-lime"
+                    onClick={() => upd(i,'qty',q)}>{q === '0.5' ? '1/2' : q}</button>)}
+                </div>}
+              </div>}
               {tried && r.materialId && !validQty(r.qty) && <p className="mt-1 text-[11px] text-adm-red">Use a positive quantity with up to three decimal places.</p>}
             </div>
             <IconButton label="Remove ingredient" icon={Trash2} tone="danger" onClick={() => setRows(rows.filter((_, idx) => idx !== i))} />
@@ -88,40 +97,6 @@ function RecipeEditor({ item, initial, onCancel, onSaved }) {
         <Button variant="primary" disabled={!available} onClick={save}>{saving ? 'Saving…' : initial.length ? 'Update recipe' : 'Save recipe'}</Button>
       </div>
     </fieldset>
-  );
-}
-
-function Requirements({ recipe }) {
-  const { materials } = useInventory();
-  const [servings, setServings] = useState('10');
-  const n = Number(servings);
-  const valid = Number.isSafeInteger(n) && n > 0;
-  const lines = recipe.map((r) => {
-    const m = materials.find((x) => x.id === r.materialId);
-    const need = r.qty * n;
-    return { id: r.materialId, name: m.name, unit: m.unit, need, have: m.stock, short: Math.max(0, need - m.stock), cap: Math.floor(m.stock / r.qty) };
-  });
-  const max = Math.min(...lines.map((l) => l.cap));
-  return (
-    <Card title="Calculate required ingredients" subtitle="Plan a batch and check it against current stock" action={<Calculator size={15} className="text-adm-muted" />}>
-      <div className="mb-3 flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-xs text-adm-muted">
-          Servings
-          <input type="number" min="1" className={`${inputCls} w-24`} value={servings} onChange={(e) => setServings(e.target.value)} />
-        </label>
-        <Badge tone={max > 0 ? 'green' : 'red'}>Stock covers {fmtNum(max, 0)} serving{max === 1 ? '' : 's'}</Badge>
-      </div>
-      {!valid ? <p role="alert" className="text-adm-red">Enter a positive whole number of servings.</p> : <Table
-        rowKey="id"
-        columns={[
-          { key: 'name', header: 'Ingredient' },
-          { key: 'need', header: 'Needed', align: 'right', render: (l) => `${fmtNum(l.need)} ${l.unit}` },
-          { key: 'have', header: 'In stock', align: 'right', render: (l) => `${fmtNum(l.have)} ${l.unit}` },
-          { key: 'ok', header: 'Check', render: (l) => (l.short > 0 ? <Badge tone="red">Short by {fmtNum(l.short)} {l.unit}</Badge> : <Badge tone="green">Enough</Badge>) },
-        ]}
-        rows={lines}
-      />}
-    </Card>
   );
 }
 
@@ -145,7 +120,7 @@ export default function RecipesPage() {
   const incomplete = recipe && (!recipe.length || recipe.some(r => !(r.qty > 0) || !materials.some(m => m.id === r.materialId && m.active)));
   const lines = (incomplete ? [] : recipe || []).map((r) => {
     const m = materials.find((x) => x.id === r.materialId);
-    return { id: r.materialId, name: m.name, qty: r.qty, unit: m.unit };
+    return { id: r.materialId, name: m.name, qty: r.qty, estimated:m.category?.toLowerCase() === 'fruit', unit: m.unit };
   });
 
   return (
@@ -178,14 +153,14 @@ export default function RecipesPage() {
         </Card>
 
         <div className="min-w-0 space-y-4">
-          {creating ? <Card title="Add recipe" subtitle="Saved in this browser only">
+          {creating ? <Card title="Add recipe">
             <RecipeEditor initial={[]} onCancel={closeEditor} onSaved={saved} />
           </Card> : item ? <Card
             title={item.name} subtitle={item.categoryName}
             action={
               !editing && (recipe ? can('recipes.update') : canCreate) && (
                 <div className="flex gap-2">
-                  <Button size="sm" icon={recipe ? Pencil : Plus} variant={recipe ? 'ghost' : 'primary'} onClick={() => setEditing(true)}>{recipe ? 'Edit recipe' : 'Create recipe'}</Button>
+                  <Button size="sm" icon={recipe ? Pencil : Plus} variant={recipe ? 'ghost' : 'primary'} onClick={() => setEditing(true)}>{recipe ? 'Update recipe' : 'Create recipe'}</Button>
                   {recipe && actions.removeRecipe && <Button size="sm" variant="danger" icon={Trash2} disabled={!available} onClick={() => setConfirm(true)}>Remove</Button>}
                 </div>
               )
@@ -193,14 +168,14 @@ export default function RecipesPage() {
           >
             {editing ? (
               <RecipeEditor key={selId} item={item} initial={recipe || []} onCancel={closeEditor} onSaved={saved} />
-            ) : incomplete ? <Callout title="Incomplete recipe">Review inactive or missing ingredients and quantities before calculating servings.</Callout> : recipe ? (
+            ) : incomplete ? <Callout title="Incomplete recipe">Review inactive or missing ingredients and quantities.</Callout> : recipe ? (
               <>
                 <div className="-mx-4 border-t border-adm-line">
                   <Table
                     rowKey="id"
                     columns={[
                       { key: 'name', header: 'Ingredient' },
-                      { key: 'qty', header: 'Quantity', align: 'right', render: (l) => `${fmtNum(l.qty, 3)} ${l.unit}` },
+                      { key: 'qty', header: 'Quantity', align: 'right', render: (l) => `${l.estimated ? 'About ' : ''}${fmtNum(l.qty, 3)} ${l.unit}` },
                     ]}
                     rows={lines}
                   />
@@ -211,7 +186,6 @@ export default function RecipesPage() {
                 !materials.some(m => m.active) ? 'An active raw material is required before adding a recipe.' : 'Choose Create recipe to add ingredients per serving.'} />
             )}
           </Card> : <Card title="Recipe details"><EmptyState title="No recipe selected" hint={canCreate ? 'Use Add recipe to enter a name and ingredients.' : 'Select a recipe from the list.'} /></Card>}
-          {recipe && can('stock.read') && !incomplete && !editing && <Requirements recipe={recipe} />}
         </div>
       </div>
 

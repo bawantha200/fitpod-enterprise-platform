@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { staffRequest } from '../../../auth/staffApi';
 import { Button } from '../views/components/ui';
 import { useStaffSession } from '../../../auth/staffSessionContext';
+import { staffEdits } from './useStaffEdits';
 import { emptyInventory } from '../models/localInventory';
 import { stockState } from '../models/inventoryHelpers';
 import InventoryContext from './InventoryContext';
@@ -23,20 +24,23 @@ function SampleInventory({ page, session, children }) {
   }, [page, revision]);
   if (error) return <p role="alert">{error} <Button onClick={() => { setError(''); setRevision(n => n + 1); }}>Retry</Button></p>;
   if (!sample) return <p role="status">Loading inventory…</p>;
-  return <SampleRecords sample={sample} session={session}>{children}</SampleRecords>;
+  return <SampleRecords setSample={setSample} page={page} sample={sample} session={session}>{children}</SampleRecords>;
 }
 
-export function SampleRecords({ sample, session, children }) {
+export function SampleRecords({ sample, session, children, page, setSample }) {
+  const { actions, can } = staffEdits(session, page, setSample);
   const value = {
-    ...emptyInventory(), ...sample, available: true, actions: {},
+    ...emptyInventory(), ...sample, available: true, actions,
+    allowCafeOrders: session.permissions.includes('cafe.orders.read'),
+    allowMetadata: can('materials.create'),
     allowExport: sample.allowExport === true && session.permissions.includes('operations.inventory_reports.read'),
-    alerts: sample.materials.filter(m => stockState(m) !== 'ok').map(material => ({
+    alerts: sample.materials.filter(m => m.active && stockState(m) !== 'ok').map(material => ({
       id: material.id, kind: 'stock', state: stockState(material), material, acknowledged: false,
     })),
-    activeMaterials: sample.materials,
-    categories: [...new Set(sample.materials.map(m => m.category))],
-    units: [...new Set(sample.materials.map(m => m.unit))],
-    can: code => code.endsWith('.read') && session.permissions.includes('inventory.' + code),
+    activeMaterials: sample.materials.filter(m => m.active),
+    categories: sample.categories ?? [...new Set([...sample.materials.map(m => m.category), ...emptyInventory().categories])],
+    units: sample.units ?? [...new Set([...sample.materials.map(m => m.unit), 'g', 'ml', 'pcs'])],
+    can,
   };
   return <InventoryContext.Provider value={value}>
     {children}
