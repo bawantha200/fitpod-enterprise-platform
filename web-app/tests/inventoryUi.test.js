@@ -42,9 +42,9 @@ test('Inventory screens render with isolated fixtures and with the offline Staff
           const sample = {materials:stock, allowExport};
           const session = {permissions:['operations.inventory_reports.read']};
           const html = renderToStaticMarkup(h(MemoryRouter, null, h(SampleRecords, {sample,session}, h(Page))));
-          const buttons = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g).filter(b => /Print|Export CSV/.test(b));
-          assert.equal(buttons.length, 2);
-          for (const b of buttons) assert.equal(/ disabled=/.test(b), !allowExport || !stock.length);
+          const buttons = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g).filter(b => /Print|PDF|Excel|CSV|All reports/.test(b));
+          assert.equal(buttons.length, 5);
+          for (const b of buttons) assert.equal(/ disabled=/.test(b), !allowExport || (!b.includes('All reports') && !stock.length));
         }
       }
     }
@@ -98,14 +98,14 @@ test('local recipes can be added, updated, reloaded and isolated by Staff identi
   render('one');
   const materialId = state.materials[0].id;
   const id = state.actions.saveRecipe(null, [{materialId,qty:'1.125'}], 'Latte');
-  assert.match(render('one'), /Edit recipe/);
+  assert.match(render('one'), /Update recipe/);
   assert.equal(state.recipes[id][0].qty, 1.125);
   state.actions.saveRecipe(id, [{materialId,qty:'2'}], 'Double latte');
   assert.match(render('one'), /Double latte/);
   assert.equal(state.recipes[id][0].qty, 2);
   assert.equal(state.materials[0].stock, 100);
   assert.doesNotMatch(render('two'), /Double latte/);
-  assert.doesNotMatch(render('one', []), /Add recipe|Edit recipe/);
+  assert.doesNotMatch(render('one', []), /Add recipe|Update recipe/);
   assert.throws(() => state.actions.saveRecipe(id, [], 'Changed'), /Access denied/);
   render('one');
   state.actions.removeRecipe(id);
@@ -132,4 +132,90 @@ test('live canonical Cafe recipes render all five items and fifteen ingredients'
   for (const item of menuItems) assert.match(markup, new RegExp(item.name));
   assert.match(markup, /Flour/);
   assert.match(markup, /3 ingredients/);
+});
+
+test('Staff forms save through the authenticated API and use the returned records', async t => {
+  const vite = await createServer({configFile:false, envDir:false, mode:'test',
+    server:{middlewareMode:true,hmr:false}, optimizeDeps:{noDiscovery:true}});
+  t.after(() => vite.close());
+  const {staffEdits} = await vite.ssrLoadModule('/src/staff/features/inventory-management/viewmodels/useStaffEdits.js');
+  const permissions = ['stock.read','materials.read','materials.create','recipes.read','recipes.create','recipes.update',
+    'waste.read','waste.record'].map(code => 'inventory.'+code);
+  let state = {recipes:{r:[]}};
+  const update = change => {state = typeof change === 'function' ? change(state) : change;};
+  const calls = [];
+  t.mock.method(globalThis,'fetch',async (url,options) => {
+    assert.equal(options.method,'POST');
+    assert.equal(options.credentials,'same-origin');
+    calls.push(url);
+    return Response.json({data:{id:'new',inventory:{materials:[{id:'m'}],saved:true}}});
+  });
+  const materials = staffEdits({permissions}, 'materials', update);
+  assert.equal(materials.can('materials.update'),false);
+  assert.equal(materials.can('purchases.record'),false);
+  const editor = staffEdits({permissions:[...permissions,'inventory.materials.update',
+    'inventory.purchases.read','inventory.purchases.record']},'materials',update);
+  await editor.actions.updateMaterial('m',{name:'Chia'});
+  await editor.actions.setActive('m',false);
+  await editor.actions.setActive('m',true);
+  await editor.actions.restock({id:'m',qty:2});
+  assert.equal(state.saved,true);
+  await materials.actions.addUnit('scoop');
+  await materials.actions.addCategory('Powders');
+  const recipes = staffEdits({permissions}, 'recipes', update);
+  await recipes.actions.recordUsage('r',1,[],'test');
+  state = {recipes:{r:[]}};
+  await recipes.actions.addMaterial({stock:''});
+  assert.deepEqual(state.recipes,{r:[]});
+  assert.equal(state.materials[0].id,'m');
+  assert.equal(await recipes.actions.saveRecipe(null,[], 'Tea'),'new');
+  await recipes.actions.saveRecipe('r',[], 'Coffee');
+  await staffEdits({permissions},'wastage',update).actions.recordWastage({qty:1});
+  assert.equal(state.saved,true);
+  assert.deepEqual(calls,['updateMaterial','setActive','setActive','restock','units','categories','usage','materials','recipes','updateRecipe','wastage'].map(a=>'/api/staff/inventory/entries/'+a));
+  await assert.rejects(staffEdits({permissions:[]},'recipes',update).actions.saveRecipe('r',[],'Denied'),/Access denied/);
+});
+
+test('Inventory shows only completed Cafe orders once, newest first', async t => {
+  const vite = await createServer({configFile:false, envDir:false, mode:'test',
+    server:{middlewareMode:true,hmr:false}, optimizeDeps:{noDiscovery:true}});
+  t.after(() => vite.close());
+  const {loadCafeOrders} = await vite.ssrLoadModule('/src/staff/features/inventory-management/viewmodels/loadCafeOrders.js');
+  const order = (id,status) => ({id,orderNumber:id,status,source:'walk_in',total:1,
+    statusHistory:[{status:'completed',at:'2026-12-1'+(9-Number(id))+'T12:00:00Z'}],
+    createdAt:'2026-12-0'+id+'T12:00:00Z',items:[{name:'Pineapple Mint',quantity:1}]});
+  t.mock.method(globalThis,'fetch',async url => {
+    assert.match(url,/^\/api\/staff\/cafe\/orders\?/);
+    const params = new URL(url, 'https://localhost').searchParams;
+    assert.equal(params.get('bucket'), 'history');
+    assert.equal(params.get('status'), 'completed');
+    return Response.json({data:[order('4','accepted'),order('1','rejected'),order('3','completed'),
+      order('2','completed'),order('2','completed'),order('5','cancelled')]});
+  });
+  const rows = await loadCafeOrders();
+  assert.deepEqual(rows.map(o=>o.orderNumber),['2','3']);
+  assert.equal(rows[0].completedAt,'2026-12-17T12:00:00Z');
+  assert.equal(rows[1].status,'completed');
+  assert.equal(rows[0].items[0].name,'Pineapple Mint');
+});
+
+test('Purchases shows a passive shortage notice and gates recording by permission', async t => {
+  const vite = await createServer({configFile:false, envDir:false, mode:'test',
+    server:{middlewareMode:true,hmr:false}, optimizeDeps:{noDiscovery:true}});
+  t.after(() => vite.close());
+  const base = '/src/staff/features/inventory-management/';
+  const {SampleRecords} = await vite.ssrLoadModule(base+'viewmodels/StaffInventoryProvider.jsx');
+  const {default: Purchases} = await vite.ssrLoadModule(base+'views/pages/PurchasesPage.jsx');
+  const permissions = ['inventory.stock.read','inventory.materials.read','inventory.purchases.read'];
+  const render = stock => renderToStaticMarkup(h(MemoryRouter, null,
+    h(SampleRecords, {page:'purchases',setSample:()=>{},session:{permissions},sample:{materials:[
+      {id:'a',name:'Milk',stock,minStock:2,active:true,unit:'L'},
+      {id:'b',name:'Inactive',stock:0,minStock:1,active:false,unit:'kg'},
+    ]}}, h(Purchases))));
+  assert.match(render(2), /Restock needed/);
+  assert.doesNotMatch(render(0), /Record purchase|Inactive|>Restock<\/button>/);
+  assert.doesNotMatch(render(3), /Restock needed/);
+  permissions.push('inventory.purchases.record');
+  assert.match(render(0), /Record purchase/);
+  assert.match(render(0), /Out of stock/);
 });

@@ -44,7 +44,7 @@ function createFixture() {
           serverNow: new Date() }] };
       }
       if (sql.includes('staff_roles')) return { rows: [{ permissions }] };
-      if (sql.includes('m05_demo.raw_materials')) return { rows: [{ id: 'M-1', code: 'M-1', name: 'Flour' }] };
+      if (sql.includes('inventory.raw_materials')) return { rows: [{ id: 'M-1', code: 'M-1', name: 'Flour' }] };
       assert.fail(`Unexpected query: ${sql}`);
     },
   };

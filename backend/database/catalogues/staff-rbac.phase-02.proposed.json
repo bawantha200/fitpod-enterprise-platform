@@ -792,7 +792,7 @@
         "operations.inventory_reports.read"
       ],
       "implementation": "planned_api",
-      "grant_policy": "optional",
+      "grant_policy": "standard",
       "default_roles": []
     },
     {

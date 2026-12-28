@@ -36,7 +36,7 @@ const statusPermission = Object.freeze({
   completed: 'cafe.orders.complete',
 });
 
-function createOperationalStaffRouter({ pool, origin, setup, shared = false, cafeOrderOperations, readSamples, readInventory }) {
+function createOperationalStaffRouter({ pool, origin, setup, shared = false, cafeOrderOperations, saveInventory, readSamples, readInventory }) {
   const parsed = new URL(origin);
   if (origin !== parsed.origin || (shared ? parsed.protocol !== 'https:'
     : process.env.NODE_ENV === 'production' || parsed.hostname !== 'localhost')) {
@@ -165,6 +165,14 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
   router.post('/auth/refresh', handle((_req, token) => service.identity(token)));
   router.post('/auth/activity', handle((_req, token) => service.activity(token)));
   router.post('/auth/logout', handle((_req, token) => service.logout(token), { authenticated: false }));
+  if (saveInventory) {
+    router.post('/inventory/entries/:action', express.json({ limit:'12kb', inflate:false }),
+      handle(async (req, token) => {
+        const access = await service.identity(token);
+        if (access.status !== 200) return access;
+        return saveInventory(req.params.action, req.body, access.data);
+      }));
+  }
   // readSamples is retained only for disposable isolated fixtures. Production
   // wiring supplies readInventory, which is required to read the public M05
   // projection and never falls back to m05_demo.

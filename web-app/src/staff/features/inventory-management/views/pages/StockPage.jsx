@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { loadCafeOrders } from '../../viewmodels/loadCafeOrders.js';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { SlidersHorizontal } from 'lucide-react';
 import useInventory from '../../viewmodels/useInventory';
@@ -6,8 +7,8 @@ import { ADJUST_REASONS } from '../../config/moduleConfig';
 import { fmtDate, fmtNum, stockState } from '../../models/inventoryHelpers';
 import { Badge, Button, Card, Field, Modal, PageHeader, SearchBox, Segmented, StockBar, Table, inputCls, StockBadge } from '../components/ui';
 
-const typeTone = { purchase: 'green', adjustment: 'amber', order: 'grey', wastage: 'red', usage: 'grey' };
-const typeLabel = { purchase: 'Purchase', adjustment: 'Adjustment', order: 'Cafe order', wastage: 'Wastage', usage: 'Usage' };
+const typeTone = { usage: 'amber', purchase: 'green', order: 'grey', wastage: 'red', adjustment: 'amber' };
+const typeLabel = { usage: 'Recipe usage', purchase: 'Purchase', order: 'Cafe order', wastage: 'Wastage', adjustment: 'Adjustment' };
 
 function AdjustForm({ material: m, onClose }) {
   const { actions, available } = useInventory();
@@ -36,9 +37,51 @@ function AdjustForm({ material: m, onClose }) {
   );
 }
 
+function CafeOrders() {
+  const [channel, setChannel] = useState('mobile');
+  const [orders, setOrders] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    loadCafeOrders(controller.signal).then(rows => {
+      if (!controller.signal.aborted) setOrders(rows);
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
+    });
+    return () => controller.abort();
+  }, [revision]);
+  const refresh = () => { setOrders(null); setFailed(false); setRevision(n => n + 1); };
+  const source = o => o.source === 'walk_in' ? 'Walk-in' : 'Mobile';
+  const items = o => o.items.map(i => i.quantity + ' × ' + i.name).join(', ');
+  const rows = orders?.filter(o => channel === 'all' || o.source === channel).filter(o => ['#' + o.orderNumber, source(o), items(o), o.status]
+    .join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  return <Card flush className="overflow-hidden">
+    <div className="flex flex-wrap gap-2 px-4 pb-3">
+      <SearchBox className="min-w-[200px] flex-1" value={query} onChange={setQuery} placeholder="Search by order, item, source or status" />
+      <select aria-label="Order source" className={inputCls + ' w-auto'} value={channel} onChange={e => setChannel(e.target.value)}>
+        <option value="mobile">Customer orders (mobile)</option>
+        <option value="walk_in">Walk-in orders</option>
+        <option value="all">All orders</option>
+      </select>
+      <Button disabled={!failed && !orders} onClick={refresh}>{failed ? 'Retry' : 'Refresh'}</Button>
+    </div>
+    {failed ? <p className="p-4" role="alert">Could not load Café orders.</p>
+      : !rows ? <p className="p-4" role="status">Loading Café orders...</p>
+      : <Table rows={rows} empty={query.trim() ? 'No matching completed orders.' : 'No completed orders for this source.'} columns={[
+        { key:'date', header:'Completed at', render:o => !o.completedAt ? 'Unavailable' : new Date(o.completedAt).toLocaleString('en-GB', { timeZone:'Asia/Colombo', dateStyle:'medium', timeStyle:'short' }) },
+        { key:'order', header:'Order', render:o => '#' + o.orderNumber },
+        { key:'items', header:'Items ordered', render:items },
+        { key:'source', header:'Source', render:source },
+        { key:'status', header:'Status', render:o => <Badge tone={o.status === 'completed' ? 'green' : 'grey'}>{o.status}</Badge> },
+      ]} />}
+  </Card>;
+}
+
 export default function StockPage() {
   const loc = useLocation();
-  const { activeMaterials, materials, movements, available, allowAdjustment } = useInventory();
+  const { activeMaterials, materials, movements, available, allowAdjustment, allowCafeOrders } = useInventory();
   const [tab, setTab] = useState(loc.state?.tab ?? 'levels');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
@@ -48,12 +91,12 @@ export default function StockPage() {
   const nameOf = (id) => materials.find((m) => m.id === id);
 
   const levels = activeMaterials.filter((m) => m.name.toLowerCase().includes(q.toLowerCase()) && (status === 'all' || stockState(m) === status));
-  const moves = movements.filter((m) => (tab === 'orders' ? m.type === 'order' : type === 'all' || m.type === type) && [nameOf(m.materialId)?.name, m.ref, m.by].join(' ').toLowerCase().includes(q.toLowerCase()));
+  const moves = movements.filter((m) => (type === 'all' || m.type === type) && [nameOf(m.materialId)?.name, m.ref, m.by].join(' ').toLowerCase().includes(q.toLowerCase()));
 
   return (
     <div>
-      <PageHeader eyebrow="Inventory" title="Stock & movements" subtitle="Review stock levels, deliveries, wastage and Café order deductions." />
-      <div className="mb-4"><Segmented label="Stock views" value={tab} onChange={setTab} options={[{ value: 'levels', label: 'Current stock' }, { value: 'movements', label: 'Movement history' }, { value: 'orders', label: 'Café orders' }]} /></div>
+      <PageHeader eyebrow="Inventory" title="Stock & movements" subtitle="Review stock levels, deliveries, wastage and completed Café orders." />
+      <div className="mb-4"><Segmented label="Stock views" value={tab} onChange={setTab} options={[{ value: 'levels', label: 'Current stock' }, { value: 'movements', label: 'Movement history' }, ...(allowCafeOrders ? [{ value: 'orders', label: 'Café orders' }] : [])]} /></div>
 
       {tab === 'levels' && (
         <Card flush className="overflow-hidden">
@@ -76,11 +119,13 @@ export default function StockPage() {
         </Card>
       )}
 
-      {tab !== 'levels' && (
+      {tab === 'orders' && allowCafeOrders && <CafeOrders />}
+
+      {tab === 'movements' && (
         <Card flush className="overflow-hidden">
           <div className="flex flex-wrap gap-2 px-4 pb-3">
             <SearchBox className="min-w-[200px] flex-1" value={q} onChange={setQ} placeholder="Search by material, reference or staff" />
-            <select hidden={tab === 'orders'} aria-label="Movement type"  className={`${inputCls} w-auto`} value={type} onChange={(e) => { setType(e.target.value); setLimit(30); }}>
+            <select aria-label="Movement type"  className={`${inputCls} w-auto`} value={type} onChange={(e) => { setType(e.target.value); setLimit(30); }}>
               <option value="all">All types</option>{Object.entries(typeLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
           </div>

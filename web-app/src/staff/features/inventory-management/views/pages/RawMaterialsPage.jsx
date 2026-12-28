@@ -1,11 +1,11 @@
+import useInventorySave from '../../viewmodels/useInventorySave';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Eye, Pencil, Plus, Power, Tags } from 'lucide-react';
+import RestockNotice from '../components/RestockNotice';
 import useInventory from '../../viewmodels/useInventory';
-import { BASE_PATH } from '../../config/moduleConfig';
-import { fmtDate, fmtLKR, fmtNum, stockState } from '../../models/inventoryHelpers';
+import { fmtDateFull, fmtDate, fmtLKR, fmtNum, stockState } from '../../models/inventoryHelpers';
 import {
-  Badge, Button, Card, ConfirmDialog, Field, IconButton, Modal, PageHeader, SearchBox, StockBar, Table, inputCls, StockBadge,
+  Badge, Button, Card, Field, IconButton, Modal, PageHeader, SearchBox, StockBar, Table, inputCls, StockBadge,
 } from '../components/ui';
 
 export function MaterialForm({ material, onClose }) {
@@ -15,14 +15,16 @@ export function MaterialForm({ material, onClose }) {
     name: material?.name ?? '', category: material?.category ?? categories[0] ?? '', unit: material?.unit ?? units[0] ?? '',
     stock: '', minStock: material?.minStock ?? '', unitCost: material?.unitCost ?? '', supplier: material?.supplier ?? '', expiry: material?.expiry ?? '',
   });
+  const { saving, failure, submit, dismiss } = useInventorySave(onClose);
   const [tried, setTried] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
+  const decimal = value => /^\d{1,9}(?:\.\d{1,3})?$/.test(value);
   const errors = {
     name: !f.name.trim() ? 'Enter a material name' : materials.some((m) => m.id !== material?.id && m.name.toLowerCase() === f.name.trim().toLowerCase()) ? 'This material already exists' : '',
-    minStock: f.minStock === '' || Number(f.minStock) < 0 ? 'Enter 0 or more' : '',
-    unitCost: f.unitCost === '' || Number(f.unitCost) <= 0 ? 'Enter a cost above 0' : '',
-    stock: !editing && f.stock !== '' && Number(f.stock) < 0 ? 'Cannot be negative' : '',
+    minStock: !decimal(f.minStock) ? 'Enter zero or more with up to three decimal places' : '',
+    unitCost: !decimal(f.unitCost) || Number(f.unitCost) <= 0 ? 'Enter a positive cost with up to three decimal places' : '',
+    stock: !editing && f.stock !== '' && !decimal(f.stock) ? 'Enter zero or more with up to three decimal places' : '',
   };
   const valid = !Object.values(errors).some(Boolean);
   const show = (k) => (tried ? errors[k] : '');
@@ -30,18 +32,17 @@ export function MaterialForm({ material, onClose }) {
   const save = () => {
     setTried(true);
     if (!valid) return;
-    if (editing) actions.updateMaterial(material.id, f);
-    else actions.addMaterial(f);
-    onClose();
+    submit(() => editing ? actions.updateMaterial(material.id, f) : actions.addMaterial(f));
   };
 
   return (
     <Modal
       title={editing ? `Edit ${material.name}` : 'Add raw material'}
       subtitle={editing ? material.code : 'Create an ingredient you buy and stock.'}
-      onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!available} onClick={save}>{editing ? 'Save changes' : 'Add material'}</Button></>}
+      onClose={dismiss}
+      footer={<><Button disabled={saving} onClick={dismiss}>Cancel</Button><Button variant="primary" disabled={!available || saving} onClick={save}>{editing ? 'Save changes' : 'Add material'}</Button></>}
     >
+      {failure && <p role="alert" className="mb-3 text-sm text-adm-red">{failure}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Material name" error={show('name')} className="sm:col-span-2">
           <input className={inputCls} value={f.name} onChange={set('name')} placeholder="e.g. Greek yogurt" autoFocus />
@@ -72,9 +73,24 @@ function CategoriesUnits({ onClose }) {
   const [cat, setCat] = useState('');
   const [unit, setUnit] = useState('');
   const dup = (list, v) => list.some((x) => x.toLowerCase() === v.trim().toLowerCase());
-  const add = (list, v, fn, reset) => { if (v.trim() && !dup(list, v)) { fn(v); reset(''); } };
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const add = async (list, v, fn, reset) => {
+    if (pending || !available || !allowMetadata || !v.trim() || dup(list,v)) return;
+    setPending(true);
+    setError('');
+    try {
+      await fn(v.trim());
+      reset('');
+    } catch (err) {
+      setError(err.status === 409 ? 'Already saved. Refresh to see the latest list.' : 'Could not save this option. Try again.');
+    } finally {
+      setPending(false);
+    }
+  };
   return (
     <Modal title="Categories & units" subtitle="Used when adding raw materials." onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+      {error && <p role="alert" className="text-adm-red">{error}</p>}
       <div className="grid gap-6 sm:grid-cols-2">
         {[
           { title: 'Material categories', list: categories, val: cat, setVal: setCat, fn: actions.addCategory, ph: 'New category' },
@@ -84,8 +100,8 @@ function CategoriesUnits({ onClose }) {
             <h4 className="mb-2 text-xs font-semibold text-adm-muted">{s.title}</h4>
             <div className="mb-3 flex flex-wrap gap-1.5">{s.list.map((x) => <span key={x} className="rounded-md bg-adm-chip px-2 py-1 text-xs">{x}</span>)}</div>
             <div className="flex gap-2">
-              <input aria-label={s.ph} className={inputCls} value={s.val} placeholder={s.ph} onChange={(e) => s.setVal(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add(s.list, s.val, s.fn, s.setVal)} />
-              <Button icon={Plus} onClick={() => add(s.list, s.val, s.fn, s.setVal)} disabled={!allowMetadata || !available || !s.val.trim() || dup(s.list, s.val)}>Add</Button>
+              <input disabled={pending || !allowMetadata} maxLength={s.list === units ? 24 : 100} aria-label={s.ph} className={inputCls} value={s.val} placeholder={s.ph} onChange={(e) => s.setVal(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add(s.list, s.val, s.fn, s.setVal)} />
+              <Button icon={Plus} onClick={() => add(s.list, s.val, s.fn, s.setVal)} disabled={pending || !allowMetadata || !available || !s.val.trim() || dup(s.list, s.val)}>Add</Button>
             </div>
             {s.val.trim() && dup(s.list, s.val) && <p className="mt-1 text-[11px] text-adm-red">Already in the list</p>}
           </div>
@@ -95,15 +111,28 @@ function CategoriesUnits({ onClose }) {
   );
 }
 
-function MaterialDetail({ material: m, onClose, onEdit }) {
-  const navigate = useNavigate();
-  const { recipes, menuItems, movements, can } = useInventory();
+function MaterialAction({ material, used, onClose }) {
+  const { actions } = useInventory();
+  const { saving, failure, submit, dismiss } = useInventorySave(onClose);
+  const label = material.active ? 'Deactivate' : 'Reactivate';
+  const save = () => submit(() => actions.setActive(material.id, !material.active));
+  return <Modal title={label + ' ' + material.name} onClose={dismiss}
+    footer={<><Button disabled={saving} onClick={dismiss}>Cancel</Button>
+      <Button variant="primary" disabled={saving} onClick={save}>{label}</Button></>}>
+    {failure && <p role="alert" className="text-adm-red">{failure}</p>}
+    <p>{material.active
+      ? (used ? 'Used in ' + used + ' recipe(s). ' : '') + 'Hide from new purchases, wastage and alerts? Existing records and stock will stay.'
+      : 'Make this material available for purchases, wastage and alerts again?'}</p>
+  </Modal>;
+}
+
+function MaterialDetail({ material: m, onClose }) {
+  const { recipes, menuItems, movements } = useInventory();
   const usedIn = menuItems.filter((i) => recipes[i.id]?.some((r) => r.materialId === m.id));
   const recent = movements.filter((x) => x.materialId === m.id).slice(0, 5);
   return (
     <Modal
       size="lg" title={m.name} subtitle={`${m.code} · ${m.category}`} onClose={onClose}
-      footer={<><Button disabled={!can('materials.update')} onClick={onEdit} icon={Pencil}>Edit</Button><Button disabled={!m.active || !can('purchases.read') || !can('purchases.record')} variant="primary" onClick={() => navigate(`${BASE_PATH}/purchases`, { state: { open: true, materialId: m.id } })}>Restock</Button></>}
     >
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
@@ -133,7 +162,7 @@ function MaterialDetail({ material: m, onClose, onEdit }) {
 }
 
 export default function RawMaterialsPage() {
-  const { materials, categories, recipes, menuItems, actions, available, can } = useInventory();
+  const { materials, categories, recipes, menuItems, available, can } = useInventory();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('All');
   const [status, setStatus] = useState('all');
@@ -142,7 +171,7 @@ export default function RawMaterialsPage() {
   const rows = materials.filter((m) => {
     const s = stockState(m);
     return (
-      (m.name.toLowerCase().includes(q.toLowerCase()) || m.code.toLowerCase().includes(q.toLowerCase())) &&
+      (m.name.toLowerCase().includes(q.toLowerCase()) || (m.code || '').toLowerCase().includes(q.toLowerCase())) &&
       (cat === 'All' || m.category === cat) &&
       (status === 'all' ? true : status === 'inactive' ? !m.active : m.active && s === status)
     );
@@ -151,6 +180,7 @@ export default function RawMaterialsPage() {
 
   const columns = [
     { key: 'name', header: 'Material', render: (m) => <div><p className="font-semibold">{m.name}</p><p className="text-[11px] text-adm-muted">{m.code} · {m.category}</p></div> },
+    { key: 'createdDate', header: 'Date added', render: m => m.createdDate ? fmtDateFull(m.createdDate) : 'Unknown' },
     { key: 'stock', header: 'In stock', render: (m) => <div className="space-y-1.5"><span className="tabular-nums">{fmtNum(m.stock)} {m.unit}</span><StockBar stock={m.stock} min={m.minStock} /></div> },
     { key: 'min', header: 'Minimum', render: (m) => <span className="tabular-nums text-adm-muted">{fmtNum(m.minStock)} {m.unit}</span> },
     { key: 'cost', header: 'Unit cost', align: 'right', render: (m) => `${fmtLKR(m.unitCost, 2)}/${m.unit}` },
@@ -161,7 +191,7 @@ export default function RawMaterialsPage() {
         <div className="flex justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
           <IconButton label={`View ${m.name}`} icon={Eye} onClick={() => setDialog({ type: 'view', material: m })} />
           <IconButton label={`Edit ${m.name}`} icon={Pencil} disabled={!can('materials.update')} onClick={() => setDialog({ type: 'edit', material: m })} />
-          <IconButton label={m.active ? `Deactivate ${m.name}` : `Reactivate ${m.name}`} icon={Power} disabled={!available || !can('materials.update')} tone={m.active ? 'danger' : 'quiet'} onClick={() => (m.active ? setDialog({ type: 'deactivate', material: m }) : actions.toggleMaterial(m.id))} />
+          <IconButton label={m.active ? `Deactivate ${m.name}` : `Reactivate ${m.name}`} icon={Power} disabled={!available || !can('materials.update')} tone={m.active ? 'danger' : 'quiet'} onClick={() => setDialog({ type: 'status', material: m })} />
         </div>
       ),
     },
@@ -174,6 +204,7 @@ export default function RawMaterialsPage() {
         subtitle="Every ingredient you buy, with its stock level, unit and minimum level."
         actions={<><Button icon={Tags} onClick={() => setDialog({ type: 'meta' })}>Categories & units</Button><Button variant="primary" icon={Plus} disabled={!can('materials.create')} onClick={() => setDialog({ type: 'add' })}>Add raw material</Button></>}
       />
+      <RestockNotice />
       <Card flush className="overflow-hidden">
         <div className="flex flex-wrap gap-2 px-4 pb-3">
           <SearchBox className="min-w-[200px] flex-1" value={q} onChange={setQ} placeholder="Search by name or code" />
@@ -190,13 +221,10 @@ export default function RawMaterialsPage() {
       {dialog?.type === 'add' && <MaterialForm onClose={() => setDialog(null)} />}
       {dialog?.type === 'edit' && <MaterialForm material={dialog.material} onClose={() => setDialog(null)} />}
       {dialog?.type === 'meta' && <CategoriesUnits onClose={() => setDialog(null)} />}
-      {dialog?.type === 'view' && <MaterialDetail material={dialog.material} onClose={() => setDialog(null)} onEdit={() => setDialog({ type: 'edit', material: dialog.material })} />}
-      {dialog?.type === 'deactivate' && (
-        <ConfirmDialog
-          danger title={`Deactivate ${dialog.material.name}?`} confirmLabel="Deactivate"
-          message={usedCount(dialog.material.id) ? `It is used in ${usedCount(dialog.material.id)} recipe(s). It will stop appearing in new purchases, wastage and alerts, but existing records stay.` : 'It will stop appearing in new purchases, wastage and alerts. Existing records stay.'}
-          disabled={!available} onConfirm={() => actions.toggleMaterial(dialog.material.id)} onClose={() => setDialog(null)}
-        />
+      {dialog?.type === 'view' && <MaterialDetail material={dialog.material} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'status' && (
+        <MaterialAction material={dialog.material}
+          used={usedCount(dialog.material.id)} onClose={() => setDialog(null)} />
       )}
     </div>
   );

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Download, Printer } from 'lucide-react';
-import useReports, { REPORT_TYPES } from '../../viewmodels/useReports';
+import useReports, { REPORT_TYPES, buildReport } from '../../viewmodels/useReports';
 import useInventory from '../../viewmodels/useInventory';
 import ReportCharts, { ActivityCharts } from '../components/ReportCharts';
 import './reports.css';
@@ -8,37 +8,61 @@ import { downloadCSV, fmtLKR, dayOffset, TODAY_ISO } from '../../models/inventor
 import { Button, Card, PageHeader, Segmented, Table, inputCls } from '../components/ui';
 
 export default function ReportsPage() {
-  const { available, notify, materials, movements, allowExport } = useInventory();
+  const inventory = useInventory();
+  const { available, materials, movements, allowExport } = inventory;
   const [type, setType] = useState('stock');
   const [from, setFrom] = useState(dayOffset(-29));
   const [to, setTo] = useState(TODAY_ISO);
   const [material, setMaterial] = useState('');
   const meta = REPORT_TYPES.find((r) => r.key === type);
-  const invalid = meta.dated && (!from || !to || from > to || to > TODAY_ISO);
+  const badDates = !from || !to || from > to || to > TODAY_ISO;
+  const invalid = meta.dated && badDates;
   const report = useReports(type, from, to, material);
   const rows = report.rows.map((r, i) => ({ ...r, _k: i }));
   const disabled = !available || !allowExport || invalid || !rows.length;
   const [failure, setFailure] = useState('');
 
-  const exportCsv = () => {
-    if (disabled) return;
+  const [busy, setBusy] = useState(false);
+  const scope = materials.find(m => m.id === material)?.name ?? 'All materials';
+  async function download(format) {
+    if (busy || !available || !allowExport || (format === 'zip' ? badDates : disabled)) return;
+    setBusy(true);
     setFailure('');
     try {
-      downloadCSV(`fitpod-${type}-report-${TODAY_ISO}.csv`, report.columns, report.rows);
-      notify?.('CSV download started');
+      if (format === 'csv') {
+        downloadCSV(`fitpod-${type}-report-${TODAY_ISO}.csv`, report.columns, report.rows);
+      } else {
+        const { downloadReports } = await import('../../models/reportExport');
+        const selected = format === 'zip' ? REPORT_TYPES : [meta];
+        await downloadReports(format, selected.map(item => ({
+          ...item, scope, period: item.dated ? from + ' to ' + to : 'As of ' + TODAY_ISO,
+          ...(item.key === type ? report : buildReport(inventory, item.key, from, to, material)),
+        })), TODAY_ISO);
+      }
     } catch {
-      setFailure('Could not download CSV. Check your browser download settings and retry.');
+      setFailure('Could not generate the download. Please retry.');
+    } finally {
+      setBusy(false);
     }
-  };
+  }
 
   return (
     <div className="inventory-report">
       <PageHeader eyebrow="Inventory operations" title="Inventory Reports" subtitle="Choose a report and period to review inventory activity."
-        actions={<div className="flex gap-2 print:hidden">
+        actions={<div role="group" aria-label="Inventory report actions" className="flex flex-wrap items-center gap-2 print:hidden">
           <Button icon={Printer} disabled={disabled} onClick={() => window.print()}>Print</Button>
-          <Button variant="primary" icon={Download} onClick={exportCsv} disabled={disabled}>Export CSV</Button>
+          {['pdf','xlsx','csv'].map(f => <Button key={f} icon={Download} disabled={busy || disabled} onClick={() => download(f)}>
+            {f === 'xlsx' ? 'Excel (.xlsx)' : f.toUpperCase()}
+          </Button>)}
+          <Button variant="primary" title={`PDF and Excel for all six reports ? ${scope} ? ${from} to ${to} ? Current stock`} icon={Download} disabled={busy || !available || !allowExport || badDates} onClick={() => download('zip')}>All reports (.zip)</Button>
         </div>} />
-      {failure && <p role="alert" className="mb-3 text-sm text-adm-red print:hidden">{failure}</p>}
+      <div className="print:hidden">
+        {badDates && !meta.dated && <p className="mb-3 text-xs">Reset filters to restore a valid date range for the ZIP.</p>}
+        {available && !allowExport && <p className="mt-2 text-sm text-amber-300">Your staff role needs inventory report export permission to print or download.</p>}
+        {available && allowExport && !rows.length && <p className="mt-2 text-xs">No results for this report. You can still download all reports as a ZIP.</p>}
+        {busy && <p role="status">Preparing download...</p>}
+        {failure && <p role="alert" className="text-adm-red">{failure}</p>}
+      </div>
       <p className="mb-4 hidden print:block">FitPod · {meta.label} · {materials.find(m => m.id === material)?.name ?? 'All materials'} · {meta.dated ? from + ' – ' + to : TODAY_ISO}</p>
       <div className="mb-4 flex flex-wrap items-center gap-3 print:hidden">
         <Segmented label="Report type" value={type} onChange={setType}
@@ -55,7 +79,7 @@ export default function ReportsPage() {
       </div>
       {available && !invalid && (type === 'stock' ? <ReportCharts materials={materials} movements={movements} material={material}
         from="" to={TODAY_ISO} /> : <ActivityCharts key={type} charts={report.charts} />)}
-      {type === 'purchases' && material && <p className="mb-3 text-xs text-adm-muted">Totals include the full receipt for each matching purchase.</p>}
+      {type === 'purchases' && material && <p className="mb-3 text-xs text-adm-muted">Totals include only the selected material.</p>}
       {invalid ? <p role="alert" className="text-adm-red">Choose a valid date range ending no later than today.</p> :
       <Card flush title={meta.label + ' report'} subtitle={available ? rows.length + ' results' : 'Awaiting inventory data'}>
         <Table
