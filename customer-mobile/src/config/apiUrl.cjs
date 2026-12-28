@@ -71,4 +71,4 @@ function resolveApiBaseUrl({ configuredUrl, platform, dev, allowInsecureDevLan, 
   throw new Error('Set EXPO_PUBLIC_API_URL to an approved HTTPS API URL before starting native mobile.');
 }
 
-module.exports = { normalizeApiUrl, resolveApiBaseUrl };
+module.exports = { isPrivateIPv4, normalizeApiUrl, resolveApiBaseUrl };

@@ -15,6 +15,15 @@ if (isolatedEntry) {
 
 const nativewindConfig = withNativewind(config);
 const nativewindResolveRequest = nativewindConfig.resolver.resolveRequest;
+if (process.env.EXPO_PUBLIC_FITPOD_PROFILE === 'lan' && process.env.EXPO_PUBLIC_FITPOD_LAN_METRO_URL) {
+  const { createPayHereDiagnosticMiddleware } = require('./scripts/metro-payhere-diagnostics.cjs');
+  const diagnostics = createPayHereDiagnosticMiddleware(new URL(process.env.EXPO_PUBLIC_FITPOD_LAN_METRO_URL).host);
+  const enhance = nativewindConfig.server.enhanceMiddleware;
+  nativewindConfig.server.enhanceMiddleware = (middleware, server) => {
+    const next = enhance ? enhance(middleware, server) : middleware;
+    return (req, res, done) => diagnostics(req, res, () => next(req, res, done));
+  };
+}
 
 nativewindConfig.resolver.resolveRequest = (context, moduleName, platform) => {
   const origin = context.originModulePath.replace(/\\/g, "/");

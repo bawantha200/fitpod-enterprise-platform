@@ -21,6 +21,8 @@
     },
     "plugins": [
       "./plugins/withUsbDebugTrust.js",
+      "./plugins/withPayHereLogPrivacy.js",
+      "./plugins/withPayHereAndroidRepository.js",
       "@react-native-community/datetimepicker",
       "expo-status-bar",
       "expo-font",

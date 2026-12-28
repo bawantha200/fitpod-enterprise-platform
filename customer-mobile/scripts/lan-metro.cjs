@@ -111,6 +111,7 @@ async function startLanMetro(lan, env, trace) {
   Object.assign(env, {
     EXPO_PUBLIC_API_URL: lan.api,
     EXPO_PUBLIC_FITPOD_PROFILE: lan.simple ? 'lan' : 'lan-secure',
+    EXPO_PUBLIC_FITPOD_LAN_METRO_URL: lan.simple ? lan.metro : '',
     EXPO_PUBLIC_ALLOW_INSECURE_DEV_LAN: 'false',
     EXPO_PACKAGER_PROXY_URL: lan.metro,
     REACT_NATIVE_PACKAGER_HOSTNAME: lan.address,

@@ -22,13 +22,13 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  *   { status: 'pending',   orderId }          paid, but backend not confirmed yet
  * Throws an Error when the payment fails.
  */
-export const startPayment = async ({ amount, bookingId }) => {
+export const startPayment = async ({ amount, bookingId, onStage }) => {
   if (PAYMENT_MODE === 'demo') {
     await wait(1200);
     return { status: 'success', orderId: `WT-${Date.now()}` };
   }
 
-  return bookingId ? startPayHereBookingPayment({ bookingId }) : startPayHerePayment({ amount });
+  return bookingId ? startPayHereBookingPayment({ bookingId }) : startPayHerePayment({ amount, onStage });
 };
 
 export const checkTopup = async (orderId, attempts = 1) => {
@@ -71,7 +71,7 @@ const startPayHereBookingPayment = async ({ bookingId }) => {
   return waitUntilBookingPaid(order.orderId);
 };
 
-const startPayHerePayment = async ({ amount }) => {
+const startPayHerePayment = async ({ amount, onStage }) => {
   const simpleLan = process.env.EXPO_PUBLIC_FITPOD_PROFILE === 'lan';
   if (simpleLan) {
     const pending = await paymentRequest('/wallet/topups/pending');
@@ -82,18 +82,21 @@ const startPayHerePayment = async ({ amount }) => {
   try {
     order = await paymentRequest('/wallet/topups', { method: 'POST', data: { amount } });
   } catch (error) {
-    if (error.status >= 400 && error.status < 500) throw error;
+    if (error.status === 503 || (error.status >= 400 && error.status < 500)) throw error;
     return { status: 'pending' };
   }
   if (!order?.orderId) return { status: 'pending' };
   if (order.status === 'pending') return checkTopup(order.orderId);
   let outcome;
   try {
+    onStage?.('Opening PayHere…');
     outcome = await openPayHere(order);
   } catch {
     outcome = { type: 'error' };
   }
+  onStage?.('Awaiting payment confirmation…');
   const result = await checkTopup(order.orderId, outcome.type === 'completed' ? POLL_MAX_TRIES : 1);
-  if (result.status === 'pending') return { ...result, checkout: outcome.type };
+  if (result.status === 'pending') return { ...result, checkout: outcome.type,
+    ...(outcome.diagnostic && { diagnostic: outcome.diagnostic }) };
   return result;
 };

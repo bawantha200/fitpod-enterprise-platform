@@ -32,6 +32,7 @@ export default function useBookingPayment({ navigation, route }) {
   }, []);
 
   const [loading, setLoading] = useState(false);
+  const [loadingMessage, setLoadingMessage] = useState('');
   const [paymentMessage, setPaymentMessage] = useState(null);
   const [cancelling, setCancelling] = useState(false);
   const cancellingRef = useRef(false);
@@ -54,6 +55,7 @@ export default function useBookingPayment({ navigation, route }) {
   const [payHereOrderId, setPayHereOrderId] = useState(bookingHold?.payHereOrderId || null);
   const expiryCheckRef = useRef(false);
   const processingRef = useRef(false);
+  const checkPendingPayHereRef = useRef(null);
   const holdCreatedAtMs = new Date(bookingHold?.created_at).getTime();
   const holdDurationSeconds = Number.isFinite(holdCreatedAtMs) && Number.isFinite(holdExpiresAtMs)
     ? Math.max(1, (holdExpiresAtMs - holdCreatedAtMs) / 1000)
@@ -212,10 +214,12 @@ export default function useBookingPayment({ navigation, route }) {
         checking = false;
       }
     };
+    checkPendingPayHereRef.current = checkPendingPayHere;
     checkPendingPayHere();
     const timer = setInterval(checkPendingPayHere, 3000);
     return () => {
       active = false;
+      checkPendingPayHereRef.current = null;
       clearInterval(timer);
     };
   }, [holdState, payHereOrderId, bookingHoldId, bookingHold, goToBookingConfirmation]);
@@ -282,6 +286,7 @@ export default function useBookingPayment({ navigation, route }) {
 
     processingRef.current = true;
     setLoading(true);
+    setLoadingMessage(paymentMethod === 'WALLET' ? 'Processing payment…' : 'Preparing payment…');
     setPaymentMessage(null);
     let activeBooking = null;
     try {
@@ -319,6 +324,9 @@ export default function useBookingPayment({ navigation, route }) {
         if (!mounted.current) return;
         setPayHereOrderId(order.orderId);
         setActiveBookingHold({ ...bookingHold, payHereOrderId: order.orderId });
+        if (order.status !== 'pending') setLoadingMessage('Opening PayHere…');
+      }, () => {
+        if (mounted.current) setLoadingMessage('Awaiting payment confirmation…');
       });
       if (result.status === 'cancelled') {
         setPaymentMessage('Payment was cancelled. Your booking has not been paid. Retry payment while the booking hold is valid.');
@@ -330,9 +338,10 @@ export default function useBookingPayment({ navigation, route }) {
       }
       if (result.status === 'pending') {
         setHoldState('payment_pending');
-        setPaymentMessage(result.checkout === 'error' ? 'PayHere could not complete checkout. Checking the payment status.'
-          : result.checkout === 'dismissed' ? 'You closed PayHere. Checking the payment status.'
-          : 'Waiting for PayHere confirmation. Check your booking status before retrying.');
+        const message = result.checkout === 'error' ? 'PayHere could not complete checkout. Checking the payment status.'
+          : result.checkout === 'dismissed' ? 'PayHere checkout closed. Checking the payment status.'
+          : 'Waiting for PayHere confirmation. Check your booking status before retrying.';
+        setPaymentMessage(result.diagnostic ? `${message}\nPayHere diagnostic ${result.diagnostic}` : message);
         return;
       }
       if (result.booking?.payment_status !== 'COMPLETED') {
@@ -367,9 +376,10 @@ export default function useBookingPayment({ navigation, route }) {
 
   return {
     booking, paymentMethod, totalPrice, duration, hourlyRate, endTime, formattedDate,
-    loading, paymentMessage, cancelling, bookingHoldId, remainingSeconds, holdState,
+    loading, loadingMessage, paymentMessage, cancelling, bookingHoldId, remainingSeconds, holdState,
     holdDurationSeconds, walletBalance, balanceLoading, hasSufficientBalance,
     remainingBalance, canConfirmPayment, returnToBooking, cancelBooking, handleConfirmPayment,
+    checkPaymentStatus() { void checkPendingPayHereRef.current?.(); },
     selectPaymentMethod(method) {
       setPaymentMessage(null);
       setMethod(method);
