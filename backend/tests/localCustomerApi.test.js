@@ -22,6 +22,24 @@ for (const profile of ['USB', 'Secure LAN', 'Simple LAN']) {
   test(`${profile} forwards only Customer requests to the app`, t => verifyRoutes(t, profile));
 }
 
+test('Simple LAN session checks cannot exhaust the sign-in limit', async t => {
+  const app = require('../src/app');
+  const mobile = createCustomerApi(app, { lan: true, simpleLan: true, simpleSubnet: ip => ip === '127.0.0.1' });
+  const server = mobile.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/api/auth`;
+  const staleJwt = require('jsonwebtoken').sign({ userId: 'fixture', userType: 'CUSTOMER' }, 'previous-fixture-signing-key');
+  const restore = () => fetch(base + '/me', { headers: { Authorization: `Bearer ${staleJwt}` } });
+  const login = () => fetch(base + '/login', { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } });
+  for (let i = 0; i < 5; i++) assert.equal((await restore()).status, 401);
+  const limited = await restore();
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers.get('Retry-After')) > 0);
+  for (let i = 0; i < 5; i++) assert.equal((await login()).status, 400);
+  assert.equal((await login()).status, 429);
+});
+
 async function verifyRoutes(t, profile) {
   const lan = profile !== 'USB';
   const simpleLan = profile === 'Simple LAN';
@@ -68,6 +86,7 @@ async function verifyRoutes(t, profile) {
     const response = await fetch(base + '/api/health');
     assert.deepEqual(await response.json(), { success: true });
     assert.equal(response.headers.get('x-fitpod-lan-mode'), simpleLan ? 'simple' : null);
+    assert.equal(response.headers.get('x-fitpod-payhere'), simpleLan ? 'unavailable' : null);
     if (simpleLan) {
       assert.equal((await fetch(base + '/api/pods', { headers: { Origin: 'https://example.invalid' } })).status, 403);
     }

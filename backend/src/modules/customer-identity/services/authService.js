@@ -255,20 +255,7 @@ const login = async ({ email, password, customerOnly = false }) => {
 // GET CURRENT USER
 // ==========================================
 const getMe = async (authHeader) => {
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    const error = new Error("No token provided");
-    error.statusCode = 401;
-    throw error;
-  }
-
-  const token = authHeader.split(" ")[1];
-
-  if (await isSessionRevoked(token)) {
-    const error = new Error("Invalid or expired token");
-    error.statusCode = 401;
-    throw error;
-  }
-
+  const token = getBearerToken(authHeader);
   let decoded;
 
   try {

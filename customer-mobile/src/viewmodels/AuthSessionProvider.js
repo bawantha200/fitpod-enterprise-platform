@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   cacheRestoredSessionUser,
   clearAuthSession,
@@ -6,9 +6,11 @@ import {
   getStoredAuthToken,
   isAuthSessionRevisionCurrent,
   normalizeUser,
+  retryAfterMs,
   revokeAuthSession,
   runAuthSessionChange,
   saveAuthSession,
+  subscribeToRejectedSession,
 } from '../services/authSessionService';
 
 const AuthSessionContext = createContext(null);
@@ -21,6 +23,8 @@ export const AuthSessionProvider = ({ children }) => {
   const [status, setStatus] = useState('checking');
   const [user, setUser] = useState(null);
   const [startupError, setStartupError] = useState('');
+  const nextStartupAttempt = useRef(0);
+  const retrying = useRef(false);
 
   const initialize = useCallback((isActive = () => true) => runAuthSessionChange(async revision => {
     const isCurrent = () => isActive() && isAuthSessionRevisionCurrent(revision);
@@ -39,14 +43,21 @@ export const AuthSessionProvider = ({ children }) => {
       console.info('[AuthSession] Saved token found during startup.');
       const { response, result } = await getCurrentUser(token);
       if (!isCurrent()) return;
-      const userNotFound = response.status === 404 && result.message === 'User not found';
+      const userNotFound = response.status === 404 && result?.message === 'User not found';
       if (response.status === 401 || response.status === 403 || userNotFound) {
         if (!await clearAuthSession('startup rejected', revision, token, isActive) || !isCurrent()) return;
         setUser(null);
         setStatus('anonymous');
         return;
       }
-      if (!response.ok || !result.success || !result.data) {
+      if (response.status === 429) {
+        nextStartupAttempt.current = Date.now() + retryAfterMs(response);
+        setUser(null);
+        setStartupError('Too many session checks. Wait a minute and try again.');
+        setStatus('unavailable');
+        return;
+      }
+      if (!response.ok || !result?.success || !result.data) {
         throw new Error('Could not verify your saved session.');
       }
 
@@ -69,7 +80,20 @@ export const AuthSessionProvider = ({ children }) => {
     initialize(() => active);
     return () => { active = false; };
   }, [initialize]);
-  const retryInitialization = useCallback(() => initialize(), [initialize]);
+  useEffect(() => subscribeToRejectedSession(() => {
+    setUser(null);
+    setStartupError('');
+    setStatus('anonymous');
+  }), []);
+  const retryInitialization = useCallback(async () => {
+    if (retrying.current || Date.now() < nextStartupAttempt.current) return;
+    retrying.current = true;
+    try {
+      await initialize();
+    } finally {
+      retrying.current = false;
+    }
+  }, [initialize]);
 
   const establishSession = useCallback((token, nextUser, remember = true, requestedRevision) => runAuthSessionChange(async revision => {
     const normalizedUser = normalizeUser(nextUser);

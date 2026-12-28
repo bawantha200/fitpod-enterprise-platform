@@ -1,6 +1,6 @@
 import axios from 'axios';
-import { API_BASE_URL, LAN_DEVELOPMENT } from '../../config/api';
-import { getStoredAuthToken } from '../authSessionService';
+import { API_BASE_URL, LAN_DEVELOPMENT, SIMPLE_LAN } from '../../config/api';
+import { getAuthSessionRevision, getStoredAuthToken, invalidateRejectedSession } from '../authSessionService';
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -9,6 +9,7 @@ const apiClient = axios.create({
     'Content-Type': 'application/json',
   },
 });
+const requestSessions = new WeakMap();
 
 apiClient.interceptors.request.use(async (config) => {
   if (LAN_DEVELOPMENT) {
@@ -25,16 +26,24 @@ apiClient.interceptors.request.use(async (config) => {
     delete config.sessionRequiredMessage;
     return config;
   }
+  const revision = SIMPLE_LAN ? getAuthSessionRevision() : null;
   const token = await getStoredAuthToken();
   if (!token && config.sessionRequiredMessage) throw new Error(config.sessionRequiredMessage);
   delete config.skipAuth;
   delete config.sessionRequiredMessage;
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+    if (revision !== null) requestSessions.set(config, { token, revision });
+  }
   return config;
 });
 
 if (LAN_DEVELOPMENT) {
-  apiClient.interceptors.response.use(undefined, error => {
+  apiClient.interceptors.response.use(undefined, async error => {
+    const session = requestSessions.get(error.config);
+    if (error.response?.status === 401 && session) {
+      await invalidateRejectedSession(session.token, session.revision);
+    }
     if (error.code === 'ERR_NETWORK' || error.code === 'ECONNABORTED') {
       error.message = 'FitPod LAN unavailable. Check Wi-Fi, the backend and the selected development profile, then rescan the QR code.';
     }
