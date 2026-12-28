@@ -247,6 +247,58 @@ test("Simple LAN never migrates or clears a secure session", async () => {
   assert.equal(mobile.storage.get("authToken"), "legacy-token");
 });
 
+test("Simple LAN API clears one rejected session and a late 401 cannot clear the next sign-in", async () => {
+  const mobile = createMobileHarness({ simpleLan: true });
+  mobile.secure.set("fitpod_token", "secure-token");
+  const baseURL = "http://192.168.2.3:5105/api";
+  let intercept, reject;
+  compile("services/api/apiClient.js")({
+    "../../config/api": { API_BASE_URL: baseURL, LAN_DEVELOPMENT: true, SIMPLE_LAN: true },
+    "../authSessionService": mobile.session,
+    axios: { create: () => ({ interceptors: {
+      request: { use(handler) { intercept = handler; } },
+      response: { use(_, handler) { reject = handler; } },
+    } }) },
+  });
+  let rejectedSessions = 0;
+  const unsubscribe = mobile.session.subscribeToRejectedSession(() => rejectedSessions++);
+  await mobile.authContext.establishSession(token, user);
+  const request = () => intercept({ baseURL, url: "/wallet", headers: {} });
+  const unauthenticated = config => assert.rejects(reject(Object.assign(new Error("Fixture 401"), {
+    config, response: { status: 401 },
+  })), /Fixture 401/);
+  const [a, b, late] = await Promise.all([request(), request(), request()]);
+  await Promise.all([unauthenticated(a), unauthenticated(b)]);
+  assert.equal(rejectedSessions, 1);
+  assert.equal(await mobile.session.getStoredAuthToken(), null);
+  assert.equal((await request()).headers.Authorization, undefined);
+  await mobile.authContext.establishSession("fixture-new-session", user);
+  await unauthenticated(late);
+  assert.equal(await mobile.session.getStoredAuthToken(), "fixture-new-session");
+  assert.equal(mobile.secure.get("fitpod_token"), "secure-token");
+  unsubscribe();
+});
+
+test("session restoration clears a non-JSON 401 and honors Retry-After after a 429", async () => {
+  let status = 429;
+  let checks = 0;
+  const mobile = createMobileHarness({ simpleLan: true, sessionFetch() {
+    checks++;
+    return new Response("Fixture", { status, headers: { "Retry-After": "60" } });
+  } });
+  await mobile.authContext.establishSession(token, user);
+  await Promise.all([mobile.authContext.retryInitialization(), mobile.authContext.retryInitialization()]);
+  await mobile.authContext.retryInitialization();
+  assert.equal(checks, 1);
+  assert.equal(await mobile.session.getStoredAuthToken(), token);
+
+  status = 401;
+  const restarted = createMobileHarness({ simpleLan: true, sessionFetch() { return new Response("Expired", { status }); } });
+  await restarted.authContext.establishSession(token, user);
+  await restarted.authContext.retryInitialization();
+  assert.equal(await restarted.session.getStoredAuthToken(), null);
+});
+
 test("Google button requests a bound nonce, calls the SDK, and stores only the returned FitPod JWT", async () => {
   const mobile = createMobileHarness();
   const loginScreen = mobile.render();
@@ -321,6 +373,7 @@ test("booking, wallet and PayHere requests use the stored FitPod session after G
       "../../services/api/apiClient": client,
     }),
     "../features/payments/payHereSdk": compile("features/payments/payHereSdk.js")({
+      "./payHereDiagnosticStages.cjs": require("../src/features/payments/payHereDiagnosticStages.cjs"),
       "react-native": { NativeModules: { PayhereOfficial: { startPayment() {} } } },
       "@payhere/payhere-mobilesdk-reactnative": {
         default: { startPayment(_order, completed) { completed("synthetic-payment"); } },

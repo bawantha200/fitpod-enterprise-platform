@@ -288,7 +288,7 @@ test('synthetic PayHere callbacks preserve booking settlement and wallet account
     }
   });
 
-  if (!guardedNeon) await t.test('Simple LAN retries reconcile a single sandbox order through the loopback intake', async t => {
+  if (!guardedNeon) await t.test('two Simple LAN developers route concurrent orders to their own intake and reconcile exactly once', async t => {
     const { createCustomerApi } = require('../src/config/localCustomerApi');
     const { createIntake } = require('../scripts/sandbox-callback-intake.cjs');
     const { createWalletRouter } = require('../src/modules/payments/routes/walletRoutes');
@@ -296,7 +296,7 @@ test('synthetic PayHere callbacks preserve booking settlement and wallet account
     const jwt = require('jsonwebtoken');
     const previous = { ...process.env };
     process.env.PAYHERE_SANDBOX = 'true';
-    process.env.PAYHERE_NOTIFY_URL = 'https://fixture.invalid/api/wallet/payhere/notify';
+    process.env.PAYHERE_NOTIFY_URL = 'https://stale-fixture.invalid/api/wallet/payhere/notify';
     process.env.JWT_SECRET = randomUUID();
     t.after(() => {
       for (const key of ['PAYHERE_SANDBOX', 'PAYHERE_NOTIFY_URL', 'JWT_SECRET']) {
@@ -313,23 +313,53 @@ test('synthetic PayHere callbacks preserve booking settlement and wallet account
     const app = express();
     app.use(express.json());
     app.use('/api/wallet', createWalletRouter({ processBookingNotification: processVerifiedBookingNotification }));
-    const base = await listen(createCustomerApi(app, { lan: true, simpleLan: true, simpleSubnet: ip => ip === '127.0.0.1' }));
+    app.use('/api/bookings', require('../src/modules/booking/routes/bookingRoutes'));
+    app.use(require('../src/shared/http/errorMiddleware'));
+    const notifyUrlA = 'https://developer-a.ngrok-free.dev/api/wallet/payhere/notify';
+    const notifyUrlB = 'https://developer-b.ngrok-free.app/api/wallet/payhere/notify';
+    let firstNotifyUrl = notifyUrlA;
+    const createDeveloper = getPayhereNotifyUrl => listen(createCustomerApi(app, {
+      lan: true, simpleLan: true, simpleSubnet: ip => ip === '127.0.0.1', getPayhereNotifyUrl,
+    }));
+    const [base, secondBase] = await Promise.all([createDeveloper(() => firstNotifyUrl), createDeveloper(() => notifyUrlB)]);
     const intake = await listen(createIntake({ settle: true }));
+    const secondIntake = await listen(createIntake({ settle: true }));
+    const routes = new Map([[notifyUrlA, intake], [notifyUrlB, secondIntake]]);
     const token = jwt.sign({ userId: owner.userId, userType: 'CUSTOMER' }, process.env.JWT_SECRET);
     const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
     const submit = () => fetch(base + '/topups', { method: 'POST', headers, body: JSON.stringify({ amount: price }) });
     assert.equal((await submit()).status, 400);
     await db.query("UPDATE customer_profiles SET phone='0770000000' WHERE id=$1", [owner.id]);
-    const responses = await Promise.all([submit(), submit()]);
+    const { rows: [second] } = await db.query(`UPDATE customer_profiles SET phone='0770000001'
+      WHERE id=(SELECT id FROM customer_profiles WHERE id<>$1 ORDER BY id LIMIT 1)
+      RETURNING id, user_id AS "userId"`, [owner.id]);
+    const secondToken = jwt.sign({ userId: second.userId, userType: 'CUSTOMER' }, process.env.JWT_SECRET);
+    const secondHeaders = { ...headers, Authorization: `Bearer ${secondToken}` };
+    const { rows: [hold] } = await db.query(`INSERT INTO bookings
+      (customer_id, pod_id, booking_type, start_time, end_time, hold_expires_at, total_amount)
+      VALUES ($1, $2, 'SOLO', now() + interval '2 days', now() + interval '49 hours', now() + interval '5 minutes', $3)
+      RETURNING id`, [second.id, podId, price]);
+    const bookingUrl = secondBase.replace('/wallet', `/bookings/${hold.id}`);
+    const [responses, bookingResponse] = await Promise.all([
+      Promise.all([submit(), submit()]),
+      fetch(bookingUrl + '/payhere', { method: 'POST', headers: secondHeaders, body: '{}' }),
+    ]);
     assert.deepEqual(responses.map(r => r.status).sort(), [200, 201]);
+    assert.equal(bookingResponse.status, 201);
+    const { data: booking } = await bookingResponse.json();
+    assert.equal(booking.notifyUrl, notifyUrlB);
     const [order, pending] = await Promise.all(responses.sort((a,b) => b.status - a.status).map(async r => (await r.json()).data));
     assert.equal(pending.orderId, order.orderId);
     assert.equal(pending.status, 'pending');
     assert.equal(order.sandbox, true);
-    assert.equal(order.notifyUrl, process.env.PAYHERE_NOTIFY_URL);
+    assert.equal(order.notifyUrl, notifyUrlA);
     const status = async id => (await (await fetch(base + '/topups/' + id, { headers })).json()).data;
     assert.equal((await status('pending')).orderId, order.orderId);
     assert.equal((await status(order.orderId)).newBalance, null);
+    assert.equal((await fetch(secondBase + '/topups/' + order.orderId, { headers: secondHeaders })).status, 404);
+    firstNotifyUrl = null;
+    assert.equal((await submit()).status, 503);
+    assert.equal((await status(order.orderId)).status, 'pending');
     const before = await walletState();
     const fields = { merchant_id: order.merchantId, order_id: order.orderId,
       payhere_amount: order.amount, payhere_currency: 'LKR', status_code: '2', payment_id: randomUUID() };
@@ -339,7 +369,13 @@ test('synthetic PayHere callbacks preserve booking settlement and wallet account
     assert.deepEqual(await walletState(), before);
     const md5 = value => createHash('md5').update(value).digest('hex').toUpperCase();
     fields.md5sig = md5(order.merchantId + order.orderId + order.amount + 'LKR2' + md5(process.env.PAYHERE_MERCHANT_SECRET));
-    assert.deepEqual((await Promise.all([send(intake), send(intake)])).map(r => r.status), [200, 200]);
+    const bookingFields = { ...fields, order_id: booking.orderId, payment_id: `receipt-${booking.orderId}`,
+      md5sig: md5(booking.merchantId + booking.orderId + booking.amount + 'LKR2' + md5(process.env.PAYHERE_MERCHANT_SECRET)) };
+    assert.deepEqual((await Promise.all([
+      send(routes.get(order.notifyUrl)), send(routes.get(order.notifyUrl)),
+      fetch(routes.get(booking.notifyUrl) + '/payhere/notify', { method: 'POST', body: new URLSearchParams(bookingFields) }),
+    ])).map(r => r.status), [200, 200, 200]);
+    await assertConfirmed(booking.orderId);
     const paid = await status(order.orderId);
     assert.equal(paid.status, 'paid');
     assert.equal(Math.round(paid.newBalance * 100), Math.round(Number(before.balance) * 100) + 123456);

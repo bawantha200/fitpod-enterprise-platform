@@ -84,7 +84,9 @@ test('Simple LAN requires a sandbox callback and phone before creating a top-up'
   t.mock.method(payhere, 'getConfig', () => config);
   t.mock.method(pool, 'query', async () => ({ rows: [{ id: 'customer', email: 'fixture@example.invalid', phone: '' }] }));
   t.mock.method(walletRepository, 'createTopup', () => assert.fail('Unexpected order'));
-  const res = { locals: { simpleLan: true }, status(code) { this.code = code; return this; }, json(value) { return value; } };
+  let verifiedUrl = config.notifyUrl;
+  const res = { locals: { simpleLan: true, getPayhereNotifyUrl: async () => verifiedUrl },
+    status(code) { this.code = code; return this; }, json(value) { return value; } };
   const post = () => walletController.createTopup({ user: { id: 'customer' }, body: { amount: 500 } }, res, e => { throw e; });
   await assert.rejects(post(), { statusCode: 400, message: /phone number/ });
   assert.throws(() => payhere.requireSandboxPhone('invalid'), { statusCode: 400 });
@@ -93,8 +95,10 @@ test('Simple LAN requires a sandbox callback and phone before creating a top-up'
   config.sandbox = false;
   await assert.rejects(post(), { statusCode: 503 });
   config.sandbox = true;
-  config.notifyUrl = 'http://fixture.invalid/api/wallet/payhere/notify';
+  verifiedUrl = 'http://fixture.invalid/api/wallet/payhere/notify';
   await assert.rejects(post(), { statusCode: 503 });
+  verifiedUrl = null;
+  await assert.rejects(post(), { statusCode: 503, code: 'PAYHERE_UNAVAILABLE' });
 });
 
 test('no canonical email rejects a top-up before creating an order', async (t) => {

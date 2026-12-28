@@ -34,11 +34,12 @@ const PaymentScreen = ({ navigation, route }) => {
   const insets = useSafeAreaInsets();
   const {
     booking, paymentMethod, totalPrice, duration, hourlyRate, endTime, formattedDate,
-    loading, paymentMessage, cancelling, bookingHoldId, remainingSeconds, holdState,
+    loading, loadingMessage, paymentMessage, cancelling, bookingHoldId, remainingSeconds, holdState,
     holdDurationSeconds, walletBalance, balanceLoading, hasSufficientBalance,
     remainingBalance, canConfirmPayment, returnToBooking, cancelBooking, handleConfirmPayment,
-    selectPaymentMethod,
+    selectPaymentMethod, checkPaymentStatus,
   } = useBookingPayment({ navigation, route });
+  const verifyingPayment = holdState === 'payment_pending';
 
   const podName =
     booking.selectedPod?.name || 'FitPod Private Fitness Pod';
@@ -369,18 +370,21 @@ const PaymentScreen = ({ navigation, route }) => {
 
           <TouchableOpacity
             className={`h-14 rounded-xl flex-row items-center justify-center ${
-              canConfirmPayment && !loading ? 'bg-[#B6FF00]' : 'bg-[#555555]'
+              (canConfirmPayment || verifyingPayment) && !loading ? 'bg-[#B6FF00]' : 'bg-[#555555]'
             }`}
-            onPress={handleConfirmPayment}
+            onPress={verifyingPayment ? checkPaymentStatus : handleConfirmPayment}
             activeOpacity={0.85}
-            disabled={!canConfirmPayment || loading || holdState === 'payment_pending'}
+            disabled={(!canConfirmPayment && !verifyingPayment) || loading}
           >
             {loading ? (
-              <ActivityIndicator color="#000000" />
+              <>
+                <ActivityIndicator color="#000000" />
+                <Text className="ml-2 text-sm font-extrabold text-black">{loadingMessage}</Text>
+              </>
             ) : (
               <>
                 <Text className="text-black text-sm font-extrabold mr-2">
-                  {paymentMessage ? 'Retry Payment' : 'Confirm Payment'}
+                  {verifyingPayment ? 'Check payment status' : paymentMessage ? 'Retry Payment' : 'Confirm Payment'}
                 </Text>
 
                 <CheckCircle2 size={20} color="#000000" />
@@ -388,7 +392,7 @@ const PaymentScreen = ({ navigation, route }) => {
             )}
           </TouchableOpacity>
 
-          {bookingHoldId && holdState !== 'cancelled' && (
+          {bookingHoldId && holdState !== 'cancelled' && !verifyingPayment && (
             <TouchableOpacity
               className="h-11 rounded-xl flex-row items-center justify-center border border-[#8F3A3A] mt-3"
               onPress={confirmCancelBooking}

@@ -6,7 +6,7 @@ import {
 const POLL_INTERVAL_MS = 1500;
 const POLL_MAX_TRIES = 20;
 
-export const startBookingPayHerePayment = async (bookingId, onCheckoutReady) => {
+export const startBookingPayHerePayment = async (bookingId, onCheckoutReady, onCheckingStatus) => {
   const simpleLan = process.env.EXPO_PUBLIC_FITPOD_PROFILE === 'lan';
   if (simpleLan) requirePayHere();
   const order = await createBookingCheckout(bookingId);
@@ -21,11 +21,13 @@ export const startBookingPayHerePayment = async (bookingId, onCheckoutReady) => 
     return { status: 'pending', orderId: order.orderId, checkout: 'error' };
   }
   if (simpleLan && checkout.type !== 'completed') {
-    return { status: 'pending', orderId: order.orderId, checkout: checkout.type };
+    return { status: 'pending', orderId: order.orderId, checkout: checkout.type,
+      ...(checkout.diagnostic && { diagnostic: checkout.diagnostic }) };
   }
   if (checkout.type === 'dismissed') return { status: 'cancelled', orderId: order.orderId };
   if (checkout.type === 'error') return { status: 'failed', orderId: order.orderId };
 
+  onCheckingStatus?.();
   for (let attempt = 0; attempt < POLL_MAX_TRIES; attempt += 1) {
     let paymentStatus;
     try {

@@ -11,11 +11,12 @@ function validMobileHost(host, interfaces = networkInterfaces()) {
 
 // Forward only Customer operations. The main app still owns authentication,
 // validation and rate limits. Provider callbacks stay off both mobile listeners.
-function createCustomerApi(app, { lan = false, simpleLan = false, simpleSubnet } = {}) {
+function createCustomerApi(app, { lan = false, simpleLan = false, simpleSubnet, getPayhereNotifyUrl, isPayhereReady } = {}) {
   const mobile = express();
   mobile.use((_req, res, next) => {
     res.locals.customerAuthOnly = true;
     res.locals.simpleLan = simpleLan;
+    if (simpleLan) res.locals.getPayhereNotifyUrl = getPayhereNotifyUrl;
     next();
   });
   if (lan) {
@@ -36,7 +37,10 @@ function createCustomerApi(app, { lan = false, simpleLan = false, simpleSubnet }
       next();
     });
     mobile.get('/api/health', (_req, res) => {
-      if (simpleLan) res.set('X-FitPod-LAN-Mode', 'simple');
+      if (simpleLan) {
+        res.set('X-FitPod-LAN-Mode', 'simple');
+        res.set('X-FitPod-PayHere', isPayhereReady?.() ? 'ready' : 'unavailable');
+      }
       res.set('Cache-Control', 'no-store').json({ success: true });
     });
   }

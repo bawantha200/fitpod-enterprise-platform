@@ -15,7 +15,8 @@ export async function paymentRequest(url, { method = 'GET', data, sessionRequire
     response = error.response;
   }
   if (response.status < 200 || response.status >= 300 || !response.data?.success) {
-    const error = new Error(response.status >= 500
+    const payHereUnavailable = response.status === 503 && response.data?.code === 'PAYHERE_UNAVAILABLE';
+    const error = new Error(payHereUnavailable ? 'PayHere is temporarily unavailable. Please try again later.' : response.status >= 500
       ? 'Payment is temporarily unavailable. Check your wallet before retrying.'
       : response.data?.message || 'The payment request could not be completed.');
     error.status = response.status;

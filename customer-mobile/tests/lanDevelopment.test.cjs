@@ -18,8 +18,12 @@ const { load } = require('./helpers/groupBookingApiRender');
 
 test('Simple LAN checks the bridge before creating a top-up and reconciles an uncertain SDK result', async t => {
   const previous = process.env.EXPO_PUBLIC_FITPOD_PROFILE;
+  const previousDev = globalThis.__DEV__;
+  globalThis.__DEV__ = true;
   process.env.EXPO_PUBLIC_FITPOD_PROFILE = 'lan';
   t.after(() => {
+    if (previousDev === undefined) delete globalThis.__DEV__;
+    else globalThis.__DEV__ = previousDev;
     if (previous === undefined) delete process.env.EXPO_PUBLIC_FITPOD_PROFILE;
     else process.env.EXPO_PUBLIC_FITPOD_PROFILE = previous;
   });
@@ -34,6 +38,7 @@ test('Simple LAN checks the bridge before creating a top-up and reconciles an un
         launches++;
         assert.equal(fields.sandbox, true);
         assert.equal(fields.order_id, 'WT-TEST');
+        assert.equal(Object.hasOwn(fields, 'hash'), false);
         failure('private provider details');
       },
     } },
@@ -41,16 +46,18 @@ test('Simple LAN checks the bridge before creating a top-up and reconciles an un
   const order = { sandbox: true, merchantId: 'test', orderId: 'WT-TEST', items: 'Top-up',
     firstName: 'Test', lastName: 'User', email: 'private@example.invalid', phone: '0770000000',
     address: 'Colombo', city: 'Colombo', country: 'Sri Lanka', amount: '100.00', currency: 'LKR',
-    notifyUrl: 'https://fixture.invalid/api/wallet/payhere/notify', hash: 'A'.repeat(32) };
+    notifyUrl: 'https://fixture.invalid/api/wallet/payhere/notify' };
   let pending = null;
   let status = { status: 'pending' };
   let posts = 0;
+  let available = true;
   const service = load('services/paymentService.js', {
     '../features/payments/payHereSdk': sdk,
     '../features/payments/paymentRequest': { async paymentRequest(url, options) {
       if (url.endsWith('/pending')) return pending;
       if (options) {
         posts++;
+        if (!available) throw Object.assign(new Error('PayHere is temporarily unavailable.'), { status: 503 });
         pending = { orderId: order.orderId };
         return order;
       }
@@ -63,17 +70,132 @@ test('Simple LAN checks the bridge before creating a top-up and reconciles an un
   assert.throws(() => sdk.requirePayHere(), /unavailable/);
   native.PayhereOfficial.startPayment = () => {};
   assert.throws(() => sdk.openPayHere({ ...order, phone: '' }), /incomplete/);
-  assert.deepEqual(await service.startPayment({ amount: 100 }), { status: 'pending', orderId: order.orderId, checkout: 'error' });
+  available = false;
+  await assert.rejects(service.startPayment({ amount: 100 }), { status: 503 });
+  available = true;
+  assert.deepEqual(await service.startPayment({ amount: 100 }), {
+    status: 'pending', orderId: order.orderId, checkout: 'error', diagnostic: 'SDK_ERROR_UNRECOGNIZED_MESSAGE',
+  });
   assert.equal((await service.startPayment({ amount: 100 })).status, 'pending');
   assert.equal(launches, 1);
-  assert.equal(posts, 1);
-  assert.deepEqual(stages, ['MODULE_UNAVAILABLE', 'MODULE_UNAVAILABLE', 'INVALID_CHECKOUT', 'SDK_START', 'error']);
+  assert.equal(posts, 2);
+  assert.deepEqual(stages, ['MODULE_UNAVAILABLE', 'MODULE_UNAVAILABLE', 'INVALID_CHECKOUT', 'SDK_START', 'SDK_ERROR_UNRECOGNIZED_MESSAGE']);
   status = { status: 'paid', newBalance: null };
   assert.equal((await service.checkTopup(order.orderId)).status, 'pending');
   status = { status: 'paid', newBalance: 240, amount: 100 };
   assert.deepEqual(await service.checkTopup(order.orderId), { status: 'success', orderId: order.orderId, newBalance: 240, amount: 100 });
   status = { status: 'failed' };
   assert.equal((await service.checkTopup(order.orderId)).status, 'failed');
+});
+
+test('Simple LAN Android sends only fixed SDK stages to Metro and suppresses production diagnostics', async t => {
+  const { createPayHereDiagnosticMiddleware } = require('../scripts/metro-payhere-diagnostics.cjs');
+  const { diagnosticPrefix } = require('../src/features/payments/payHereDiagnosticStages.cjs');
+  const metroHost = '192.168.4.12:8098';
+  const received = [];
+  const requests = [];
+  const diagnostic = createPayHereDiagnosticMiddleware(metroHost, (label, stage) => received.push([label, stage]));
+  const server = http.createServer((req, res) => diagnostic(req, res, () => { res.statusCode = 404; res.end(); }));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const local = `http://127.0.0.1:${server.address().port}`;
+  const postStage = (path, { headers, body } = {}) => new Promise((resolve, reject) => {
+    const req = http.request(local + path, {
+      method: 'POST', headers: { Host: metroHost, 'Content-Length': Buffer.byteLength(body || ''), ...headers },
+    }, res => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+
+  const previousProfile = process.env.EXPO_PUBLIC_FITPOD_PROFILE;
+  const previousUrl = process.env.EXPO_PUBLIC_FITPOD_LAN_METRO_URL;
+  const previousDev = globalThis.__DEV__;
+  process.env.EXPO_PUBLIC_FITPOD_PROFILE = 'lan';
+  process.env.EXPO_PUBLIC_FITPOD_LAN_METRO_URL = `http://${metroHost}`;
+  globalThis.__DEV__ = true;
+  t.after(() => {
+    if (previousProfile === undefined) delete process.env.EXPO_PUBLIC_FITPOD_PROFILE;
+    else process.env.EXPO_PUBLIC_FITPOD_PROFILE = previousProfile;
+    if (previousUrl === undefined) delete process.env.EXPO_PUBLIC_FITPOD_LAN_METRO_URL;
+    else process.env.EXPO_PUBLIC_FITPOD_LAN_METRO_URL = previousUrl;
+    if (previousDev === undefined) delete globalThis.__DEV__;
+    else globalThis.__DEV__ = previousDev;
+  });
+  t.mock.method(globalThis, 'fetch', (url, options) => {
+    assert.equal(new URL(url).host, metroHost);
+    assert.deepEqual(options, { method: 'POST', credentials: 'omit', redirect: 'error' });
+    const response = postStage(new URL(url).pathname);
+    requests.push(response);
+    return response;
+  });
+  const modules = {
+    'react-native': { Platform: { OS: 'android' }, NativeModules: { PayhereOfficial: { startPayment() {} } } },
+    '@payhere/payhere-mobilesdk-reactnative': { default: { startPayment(_, __, fail) {
+      fail(new Error('Invalid hash for private.customer@example.invalid, token=private, card=4111111111111111'));
+    } } },
+  };
+  const order = { sandbox: true, merchantId: 'test', orderId: 'BK-TEST', items: 'Booking',
+    firstName: 'Synthetic', lastName: 'Test', phone: '0770000000', email: 'test@example.invalid',
+    address: 'Colombo', city: 'Colombo', country: 'Sri Lanka', amount: '100.00', currency: 'LKR',
+    notifyUrl: 'https://fixture.invalid/api/wallet/payhere/notify' };
+  const { openPayHere } = load('features/payments/payHereSdk.js', modules);
+  const result = await openPayHere(order);
+  assert.deepEqual(result, { type: 'error', diagnostic: 'SDK_INVALID_SIGNATURE' });
+  for (const status of await Promise.all(requests)) assert.equal(status, 204);
+  assert.deepEqual(received.map(([, stage]) => stage).sort(), ['SDK_INVALID_SIGNATURE', 'SDK_START', 'SDK_WRAPPER_READY']);
+  assert.equal(await postStage(diagnosticPrefix + 'SDK_START', { headers: { Origin: 'http://other.invalid' } }), 403);
+  assert.equal(await postStage(diagnosticPrefix + 'SDK_START', { body: 'raw private content' }), 400);
+  assert.equal(await postStage(diagnosticPrefix + 'untrusted'), 404);
+  assert.equal(received.length, 3);
+  globalThis.__DEV__ = false;
+  const production = load('features/payments/payHereSdk.js', modules);
+  assert.deepEqual(await production.openPayHere(order), { type: 'error' });
+  assert.equal(requests.length, 3);
+});
+
+test('Android native PayHere privacy patch removes the bridge log and is safe to apply twice', () => {
+  const { disablePaymentLogging } = require('../plugins/withPayHereLogPrivacy');
+  const pkg = require.resolve('@payhere/payhere-mobilesdk-reactnative/package.json');
+  const source = fs.readFileSync(path.join(path.dirname(pkg), 'android', 'src', 'main', 'java', 'lk', 'payhere', 'PayhereOfficialModule.java'), 'utf8');
+  const patched = disablePaymentLogging(source);
+  assert.doesNotMatch(patched, /Log\.d\("PayHere"/);
+  assert.match(patched, /public void startPayment\(/);
+  assert.equal(disablePaymentLogging(patched), patched);
+});
+
+test('SDK errors expose only known Android messages and bounded HTTP codes', () => {
+  const { sdkErrorStage, isPayHereStage } = require('../src/features/payments/payHereDiagnosticStages.cjs');
+  for (const [input, expected] of [
+    ['Invalid amount', 'SDK_INVALID_AMOUNT'],
+    ['Invalid merchant ID', 'SDK_INVALID_MERCHANT_ID'],
+    ['Unknown Error Occurred. PayHere Response was null.', 'SDK_RESPONSE_WITHOUT_DATA'],
+    ['Unknown error occurred while extracting error message', 'SDK_RESPONSE_PARSE_FAILED'],
+    ['Init Payment method call failed with HTTP 429 for private.customer@example.invalid', 'SDK_PROVIDER_HTTP_429'],
+    ['The package name private.application.name was not accepted', 'SDK_APP_REGISTRATION_ERROR'],
+    ['Unrecognized provider value private.customer@example.invalid', 'SDK_ERROR_UNRECOGNIZED_MESSAGE'],
+    [{ message: 'raw provider data' }, 'SDK_ERROR_UNRECOGNIZED_OBJECT'],
+    [new Error('Init Payment method call failed: read timed out'), 'SDK_NETWORK_TIMEOUT'],
+    ['Invalid notify_url https://private.invalid', 'SDK_INVALID_CALLBACK_URL'],
+    ['Merchant account is disabled', 'SDK_MERCHANT_INACTIVE'],
+    ['Order ID already exists', 'SDK_DUPLICATE_ORDER'],
+    ['PHResponse{status=-7, data=private}', 'SDK_SESSION_EXPIRED'],
+    ['Error code: -4', 'SDK_NETWORK_ERROR'],
+    [{ code: -3, message: 'private data' }, 'SDK_PARAMETER_VALIDATION'],
+    [{ code: 403 }, 'SDK_PROVIDER_HTTP_403'],
+    [{ code: 'private-token', message: 'private data' }, 'SDK_ERROR_UNRECOGNIZED_OBJECT'],
+    ['Payment declined for private.customer@example.invalid', 'SDK_PAYMENT_DECLINED'],
+    ['Unrecognized code 123456789', 'SDK_ERROR_UNRECOGNIZED_MESSAGE'],
+    [null, 'SDK_ERROR_MESSAGE_MISSING'],
+    [123456789, 'SDK_ERROR_UNEXPECTED_TYPE'],
+  ]) {
+    assert.equal(sdkErrorStage(input), expected);
+    assert.ok(isPayHereStage(expected));
+  }
+  assert.equal(isPayHereStage('SDK_PROVIDER_HTTP_123'), false);
 });
 
 test('shared Simple LAN build needs no CA files and generates debug-only HTTP policy', async t => {
@@ -203,7 +325,7 @@ test('Simple LAN rejects non-sandbox checkout before starting the native SDK', t
     else process.env.EXPO_PUBLIC_FITPOD_PROFILE = previous;
   });
   process.env.EXPO_PUBLIC_FITPOD_PROFILE = 'lan';
-  const { openPayHere } = load('features/payments/payHereSdk.js');
+  const { openPayHere } = load('features/payments/payHereSdk.js', {});
   assert.throws(() => openPayHere({ sandbox: false }), /sandbox orders/);
   assert.throws(() => openPayHere({}), /sandbox orders/);
 });

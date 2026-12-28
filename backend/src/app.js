@@ -158,6 +158,11 @@ const authLimiter = rateLimit({
   skip: req => /^\/profile(?:\/|$)/i.test(req.path),
   message: { success: false, message: "Too many login attempts. Please try again after a minute." }
 });
+const simpleLanSessionLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 5,
+  message: { success: false, message: 'Too many session checks. Please try again after a minute.' },
+});
 
 // ==========================================
 // 3. Routes
@@ -201,7 +206,10 @@ app.use("/api/friends", friendRoutes);
 
 app.use("/api/group-bookings", groupBookingRoutes);
 app.use("/api/pods", podRoutes);
-app.use("/api/auth", authLimiter, createAuthRouter(directSocial));
+app.use('/api/auth', (req, res, next) => {
+  const sessionCheck = res.locals.simpleLan && req.method === 'GET' && /^\/me\/?$/i.test(req.path);
+  return (sessionCheck ? simpleLanSessionLimiter : authLimiter)(req, res, next);
+}, createAuthRouter(directSocial));
 app.use("/api/website-contents", publicWebsiteContentRoutes);
 
 app.use("/api/banners", bannerRoutes);

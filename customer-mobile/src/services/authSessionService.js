@@ -17,6 +17,7 @@ let sessionRevision = 0;
 let changingRevision = null;
 let storageQueue = Promise.resolve();
 let storageBlocked = false;
+const rejectedSessionListeners = new Set();
 
 export const getAuthSessionRevision = () => changingRevision === sessionRevision ? null : sessionRevision;
 export const reserveAuthSessionRevision = () => ++sessionRevision;
@@ -202,6 +203,32 @@ export const clearAuthSession = (_reason, revision = sessionRevision, expectedTo
   return true;
 });
 
+export function subscribeToRejectedSession(listener) {
+  rejectedSessionListeners.add(listener);
+  return () => { rejectedSessionListeners.delete(listener); };
+}
+
+export async function invalidateRejectedSession(token, revision) {
+  if (!token || revision === null || revision !== getAuthSessionRevision()) return;
+  await runAuthSessionChange(async currentRevision => {
+    let cleared;
+    try {
+      cleared = await clearAuthSession('request rejected', currentRevision, token);
+    } catch {
+      cleared = true;
+      console.warn('[AuthSession] Saved session cleanup could not complete.');
+    }
+    if (!cleared || !isAuthSessionRevisionCurrent(currentRevision)) return;
+    for (const listener of rejectedSessionListeners) listener();
+  });
+}
+
+export function retryAfterMs(response) {
+  const value = response.headers?.get?.('Retry-After');
+  const milliseconds = /^\d+$/.test(value || '') ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(milliseconds) ? Math.max(0, milliseconds) : 60_000;
+}
+
 export const revokeAuthSession = async token => {
   if (!token) return;
 
@@ -236,7 +263,7 @@ export const getCurrentUser = async token => {
     headers: { Authorization: `Bearer ${token}` },
   });
   console.info(`[AuthSession] /api/auth/me responded with HTTP ${response.status}.`);
-  const result = await response.json();
+  const result = await response.json().catch(() => null);
   return { response, result };
 };
 

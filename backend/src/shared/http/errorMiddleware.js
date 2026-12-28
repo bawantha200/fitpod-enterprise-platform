@@ -4,6 +4,7 @@ const publicFailures = {
   BOOKING_NOT_READY: 'Booking setup is temporarily unavailable. Keep your selection and try again later.',
   BOOKING_PRICE_UNAVAILABLE: 'Pricing is unavailable for this time. Try another time or contact support.',
   DATABASE_UNAVAILABLE: 'Database temporarily unavailable. Please try again.',
+  PAYHERE_UNAVAILABLE: 'PayHere is temporarily unavailable. Please try again later.',
 };
 
 const errorMiddleware = (err, req, res, next) => {

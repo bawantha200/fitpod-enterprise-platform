@@ -28,6 +28,7 @@ const ReviewPaymentScreen = ({ navigation, route }) => {
     amount,
     amountText,
     isProcessing,
+    processingMessage,
     checkingStatus,
     isDemoMode,
     handleBack,
@@ -151,7 +152,10 @@ const ReviewPaymentScreen = ({ navigation, route }) => {
           activeOpacity={0.85}
         >
           {isProcessing ? (
-            <ActivityIndicator color={BACKGROUND} />
+            <>
+              <ActivityIndicator color={BACKGROUND} />
+              <Text className="ml-2 text-sm font-extrabold text-black">{processingMessage}</Text>
+            </>
           ) : (
             <>
               <Text className="mr-2 text-base font-extrabold text-black">
