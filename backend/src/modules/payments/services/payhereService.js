@@ -1,5 +1,6 @@
 // backend/src/services/payhereService.js
 const crypto = require('crypto');
+const SANDBOX_NOTIFY_PATH = '/api/wallet/payhere/notify';
 
 const md5Upper = (text) =>
   crypto.createHash('md5').update(String(text)).digest('hex').toUpperCase();
@@ -7,7 +8,7 @@ const md5Upper = (text) =>
 const getConfig = () => {
   const publicBaseUrl = String(process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const notifyUrl = String(process.env.PAYHERE_NOTIFY_URL
-    || (publicBaseUrl ? `${publicBaseUrl}/api/wallet/payhere/notify` : '')).trim().replace(/\/+$/, '');
+    || (publicBaseUrl ? `${publicBaseUrl}${SANDBOX_NOTIFY_PATH}` : '')).trim().replace(/\/+$/, '');
   return {
     merchantId: process.env.PAYHERE_MERCHANT_ID,
     merchantSecret: process.env.PAYHERE_MERCHANT_SECRET,
@@ -19,10 +20,12 @@ const getConfig = () => {
 };
 
 function requireSandboxCallback(config) {
-  const url = URL.parse(config.notifyUrl);
+  const url = typeof config.notifyUrl === 'string' ? URL.parse(config.notifyUrl) : null;
   if (config.sandbox !== true || url?.protocol !== 'https:' || url.username || url.password ||
-      url.pathname !== '/api/wallet/payhere/notify' || url.search || url.hash) {
-    throw Object.assign(new Error('The sandbox notification endpoint is unavailable.'), { statusCode: 503 });
+      url.pathname !== SANDBOX_NOTIFY_PATH || url.search || url.hash) {
+    throw Object.assign(new Error('PayHere is temporarily unavailable. Please try again later.'), {
+      statusCode: 503, code: 'PAYHERE_UNAVAILABLE',
+    });
   }
   return url.href;
 }
@@ -93,6 +96,7 @@ const verifyNotification = (body = {}) => {
 };
 
 module.exports = {
+  SANDBOX_NOTIFY_PATH,
   getConfig,
   requireSandboxCallback,
   requireSandboxPhone,

@@ -61,13 +61,16 @@ test('Simple LAN sends booking notifications to the sandbox intake and returns a
   const payhere = require('../src/modules/payments');
   const notifyUrl = 'https://fixture.invalid/api/wallet/payhere/notify';
   t.mock.method(payhereService, 'getConfig', () => ({ merchantId: 'fixture', merchantSecret: 'test', sandbox: true, notifyUrl }));
-  const input = { bookingId, userId: 'customer', simpleLan: true };
+  const input = { bookingId, userId: 'customer', simpleLan: true, getPayhereNotifyUrl: async () => notifyUrl };
   const repository = { createCheckoutOrder: async () => ({ bookingId, orderId: 'BK-TEST', amount: 100 }) };
   const checkout = await bookingPayhereService.createCheckout(input, { repository, payhereService: payhere });
   assert.equal(checkout.notifyUrl, notifyUrl);
   const pending = { bookingId, orderId: 'BK-TEST', status: 'pending' };
   repository.createCheckoutOrder = async () => pending;
   assert.deepEqual(await bookingPayhereService.createCheckout(input, { repository }), pending);
+  await assert.rejects(bookingPayhereService.createCheckout({ ...input, getPayhereNotifyUrl: async () => null }, {
+    repository: { createCheckoutOrder: () => assert.fail('Unexpected payment write') },
+  }), { statusCode: 503, code: 'PAYHERE_UNAVAILABLE' });
 });
 
 test('PayHere retries reuse the order without extending the five-minute booking expiry', async () => {

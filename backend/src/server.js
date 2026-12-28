@@ -159,9 +159,13 @@ async function startServer(port = PORT, host) {
 
   let mobileApp = app;
   let webServer;
+  const sandbox = simpleLan ? require('../scripts/simple-lan-payhere.cjs').createSimpleLanPayhere() : null;
   if (simpleLan || localMobileTls) {
     const { createCustomerApi } = require('./config/localCustomerApi');
-    mobileApp = createCustomerApi(app, { lan: localMobileHost !== '127.0.0.1', simpleLan, simpleSubnet });
+    mobileApp = createCustomerApi(app, {
+      lan: localMobileHost !== '127.0.0.1', simpleLan, simpleSubnet,
+      getPayhereNotifyUrl: sandbox?.getNotifyUrl, isPayhereReady: sandbox?.isReady,
+    });
   } else if (localTls) {
     mobileApp = express();
     mobileApp.use(/^\/api\/(?:admin|staff|cafe\/(?:admin|auth))(?=\/|$)/i, (_req, res) => res.sendStatus(404));
@@ -196,15 +200,16 @@ async function startServer(port = PORT, host) {
       listener.close(error => error ? reject(error) : resolve());
       listener.closeIdleConnections?.();
     });
-    await Promise.all([close(server), close(webServer), running, reconciliationRun]);
+    await Promise.all([close(server), close(webServer), sandbox?.stop(), running, reconciliationRun]);
     await Promise.all([pool.end(), closeBookingPools(), app.locals.closeSharedStaffPool?.()]);
   })();
   server.once('close', () => {
     server.shutdown().catch(error => console.error('Backend shutdown failed', error.code));
   });
-  console.log(`FitPod Backend running on port ${server.address().port}`);
-  if (simpleLan) console.log('Simple LAN Customer HTTP ready. Use isolated test data only. Start npm run start:lan.');
+  console.log(`FitPod Backend ${simpleLan ? 'ready' : 'running'} on port ${server.address().port}`);
+  if (simpleLan) console.log('Customer API ready on Simple LAN. Use isolated test data only. Start npm run start:lan.');
   if (secureLan) console.log('Secure LAN Customer HTTPS ready. Start npm run start:lan:secure.');
+  if (sandbox) void sandbox.start();
   return server;
 }
 

@@ -98,16 +98,20 @@ const createTopup = async (req, res, next) => {
     const config = payhere.getConfig();
     const isWeb = req.body?.platform === 'web';
     const simpleLan = res.locals?.simpleLan === true;
+    let notifyUrl = config.notifyUrl;
     if (simpleLan) {
-      payhere.requireSandboxCallback(config);
       if (isWeb) return res.status(400).json({ success: false, message: 'Use mobile checkout on Simple LAN.' });
+      notifyUrl = payhere.requireSandboxCallback({
+        sandbox: config.sandbox,
+        notifyUrl: await res.locals.getPayhereNotifyUrl?.(),
+      });
       user.phone = payhere.requireSandboxPhone(user.phone);
     }
     const merchantSecret = isWeb
       ? config.webMerchantSecret
       : config.merchantSecret;
 
-    if (!config.merchantId || !merchantSecret || !config.notifyUrl) {
+    if (!config.merchantId || !merchantSecret || !notifyUrl) {
       return res.status(503).json({
         success: false,
         message: isWeb
@@ -134,7 +138,7 @@ const createTopup = async (req, res, next) => {
     const data = {
       orderId,
       merchantId: config.merchantId,
-      notifyUrl: config.notifyUrl,
+      notifyUrl,
       sandbox: config.sandbox,
       amount: payhere.formatAmount(amount),
       currency: 'LKR',
