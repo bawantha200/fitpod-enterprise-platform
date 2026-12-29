@@ -6,7 +6,7 @@ const disabled = res => res.status(503).json(apiResponse(false, "Direct social a
 }));
 
 const logGoogleDiagnostic = (event, details = {}) => {
-  if (process.env.NODE_ENV === "development") {
+  if (process.env.NODE_ENV !== "production" && (process.env.NODE_ENV === "development" || process.argv.includes("--local-development"))) {
     console.info("[GoogleAuth]", { event, ...details });
   }
 };
@@ -28,6 +28,7 @@ function createSocialEndpoint(operation, { isEnabled = () => false } = {}, diagn
         if (diagnosticFlow) logGoogleDiagnostic(diagnosticFlow, { step: "rejected", status: error.statusCode, errorCode: error.code });
         return res.status(error.statusCode).json(apiResponse(false, error.message, { code: error.code }));
       }
+      res.authFailureCode = error?.code;
       if (diagnosticFlow) logGoogleDiagnostic(diagnosticFlow, { step: "rejected", status: 500, errorCode: "SOCIAL_AUTH_FAILED" });
       return res.status(500).json(apiResponse(false, "Social authentication failed.", {
         code: "SOCIAL_AUTH_FAILED",

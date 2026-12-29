@@ -13,7 +13,7 @@ test('real PostgreSQL enforces the auth migrations, shared challenges, identity 
   assert.equal(connection.port, '54419');
   assert.equal(connection.pathname, '/fitpod_auth_fixture');
   assert.equal(connection.search, '');
-  const pools = Array.from({ length: 2 }, () => new Pool({ connectionString: connection.href, ssl: false }));
+  const pools = Array.from({ length: 2 }, () => new Pool({ connectionString: connection.href, ssl: false, max: 1 }));
   const [pool] = pools;
   const sql = name => readFileSync(resolve(__dirname, '../database/migrations', name), 'utf8');
 
@@ -55,6 +55,26 @@ test('real PostgreSQL enforces the auth migrations, shared challenges, identity 
     const { generateKeyPair, SignJWT } = await import('jose');
     const { publicKey, privateKey } = await generateKeyPair('RS256');
     const env = { DIRECT_SOCIAL_AUTH_ENABLED: 'true', GOOGLE_CLIENT_ID: 'fixture-web', GOOGLE_ANDROID_CLIENT_ID: 'fixture-android' };
+    // Opt in only on a dedicated disposable cluster with a fixture administrator.
+    const restricted = process.env.FITPOD_AUTH_ROLE_FIXTURE === '1';
+    if (restricted) {
+      await pool.query(`
+        CREATE ROLE fitpod_shared_runtime NOLOGIN;
+        ALTER TABLE public.customer_profiles ADD COLUMN updated_at timestamptz;
+        GRANT USAGE ON SCHEMA public TO fitpod_shared_runtime;
+        GRANT SELECT, INSERT ON users, customer_profiles, user_auth_providers, revoked_auth_sessions TO fitpod_shared_runtime;
+        GRANT UPDATE ON users TO fitpod_shared_runtime;
+        GRANT UPDATE (direct_issuer) ON user_auth_providers TO fitpod_shared_runtime;
+        GRANT SELECT, INSERT (customer_id, balance) ON wallets TO fitpod_shared_runtime;
+        GRANT SELECT, INSERT, DELETE ON direct_social_consumed_credentials, direct_social_google_challenges TO fitpod_shared_runtime;
+        GRANT UPDATE (credential_hash) ON direct_social_consumed_credentials TO fitpod_shared_runtime;
+        GRANT UPDATE (proof_hash) ON direct_social_google_challenges TO fitpod_shared_runtime;
+      `);
+      for (const runtime of pools) {
+        await runtime.query('SET ROLE fitpod_shared_runtime');
+        assert.equal((await runtime.query('SELECT current_user')).rows[0].current_user, 'fitpod_shared_runtime');
+      }
+    }
     const runtimes = pools.map(value => createDirectSocialComposition(value, env, publicKey));
     const providerToken = async (nonce, subject, email) => new SignJWT({ nonce, email, email_verified: true,
       name: 'Fixture Customer', azp: 'fixture-android' }).setProtectedHeader({ alg: 'RS256' })
@@ -78,6 +98,33 @@ test('real PostgreSQL enforces the auth migrations, shared challenges, identity 
     const stored = await pool.query(`SELECT direct_issuer FROM public.user_auth_providers WHERE user_id = $1`, [user.id]);
     assert.equal(stored.rows[0].direct_issuer, 'https://accounts.google.com');
 
+    if (restricted) {
+      const { createDirectSocialHandler } = require('../src/modules/customer-identity/controllers/directSocialController');
+      const { requestLine, isRequestLine } = require('../src/shared/http/developmentRequestLog');
+      const signIn = async () => {
+        const challenge = await runtimes[0].issueGoogleNonce();
+        const req = { method: 'POST', originalUrl: '/api/auth/google', is: () => true, body: {
+          idToken: await providerToken(challenge.nonce, 'new-google-account', 'new@gmail.com'),
+          nonceProof: challenge.nonceProof,
+        } };
+        const res = { set() {}, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; } };
+        await createDirectSocialHandler('GOOGLE', runtimes[0])(req, res);
+        return { res, line: requestLine(req, res, 1) };
+      };
+      const failed = await signIn();
+      assert.equal(failed.res.statusCode, 500);
+      assert.equal(failed.res.authFailureCode, '42501');
+      assert.equal(failed.res.body.data.code, 'SOCIAL_AUTH_FAILED');
+      assert.ok(isRequestLine(failed.line));
+      assert.match(failed.line, /db_permission_42501$/);
+      await pool.query('RESET ROLE');
+      await pool.query(readFileSync(resolve(__dirname, '../database/permissions/google_profile_lock_review.sql'), 'utf8'));
+      await pool.query('SET ROLE fitpod_shared_runtime');
+      await assert.rejects(pool.query('UPDATE customer_profiles SET phone = NULL WHERE false'), { code: '42501' });
+      const restored = await signIn();
+      assert.equal(restored.res.statusCode, 200);
+      assert.equal(jwt.verify(restored.res.body.data.token, process.env.JWT_SECRET).userId, user.id);
+    }
     const first = await runtimes[0].issueGoogleNonce();
     const firstToken = await providerToken(first.nonce, 'existing-google-account', 'existing@gmail.com');
     await assert.rejects(runtimes[0].socialLogin('GOOGLE', { idToken: firstToken, nonceProof: first.nonceProof }),
@@ -88,11 +135,13 @@ test('real PostgreSQL enforces the auth migrations, shared challenges, identity 
       { userId: existing.id, password }), { linked: true });
     await assert.rejects(pool.query(`INSERT INTO public.users (name,email,password_hash,user_type,account_status)
       VALUES ('Duplicate',' NEW@gmail.com ','fixture','CUSTOMER','ACTIVE')`), { code: '23505' });
+    if (restricted) await pool.query('RESET ROLE');
     const history = await pool.query(`SELECT
       (SELECT count(*)::int FROM public.better_auth_user_mappings WHERE fitpod_user_id = $1) AS better_auth_count,
       (SELECT direct_issuer FROM public.user_auth_providers WHERE provider_user_id = 'legacy-subject') AS legacy_issuer,
       (SELECT count(*)::int FROM public.customer_profiles) AS profile_count`, [existing.id]);
     assert.deepEqual(history.rows[0], { better_auth_count: 1, legacy_issuer: null, profile_count: 2 });
+    if (restricted) await pool.query('SET ROLE fitpod_shared_runtime');
     const dbModule = require.resolve('../src/shared/db/db');
     // Exercise the real auth paths while confining them to the verified fixture connection.
     require.cache[dbModule] = { id: dbModule, filename: dbModule, loaded: true, exports: pools[1] };

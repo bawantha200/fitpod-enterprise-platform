@@ -257,14 +257,28 @@ export const revokeAuthSession = async token => {
 };
 
 export const getCurrentUser = async token => {
-  const response = await fetch(currentUserUrl, {
-    method: 'GET',
-    ...(LAN_DEVELOPMENT && { redirect: 'error' }),
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  console.info(`[AuthSession] /api/auth/me responded with HTTP ${response.status}.`);
-  const result = await response.json().catch(() => null);
-  return { response, result };
+  const controller = new AbortController();
+  let timer;
+  try {
+    // Bound both connection and body reads, even if native fetch ignores abort.
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('Session verification timed out.'));
+        controller.abort();
+      }, 10000);
+    });
+    const response = await Promise.race([fetch(currentUserUrl, {
+      ...(LAN_DEVELOPMENT && { redirect: 'error' }),
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    }), deadline]);
+    if ([401, 403, 429].includes(response.status)) return { response, result: null };
+    const result = await Promise.race([response.json(), deadline]);
+    return { response, result };
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 export const normalizeUser = user => ({
