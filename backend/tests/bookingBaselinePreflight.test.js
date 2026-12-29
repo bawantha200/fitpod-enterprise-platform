@@ -94,10 +94,13 @@ async function verifySeedAndGrants(setup, runner) {
 }
 
 async function verifyPublicHold(runner, { customerId, durationId }) {
+  const appDb = require('../src/shared/db/db');
   const repository = require('../src/modules/booking/repositories/bookingRepository');
   const service = require('../src/modules/booking/services/bookingService');
   const { rows: [pod] } = await runner.query("INSERT INTO public.pods (name, status) VALUES ('Local schema preflight', 'AVAILABLE') RETURNING id, capacity");
+  const query = appDb.query;
   try {
+    appDb.query = runner.query.bind(runner);
     assert.match(pod.id, /^[a-f0-9-]{36}$/);
     assert.equal(pod.capacity, 3);
     const { rows: [{ date }] } = await runner.query("SELECT ((now() AT TIME ZONE 'Asia/Colombo')::date + 1)::text AS date");
@@ -124,6 +127,7 @@ async function verifyPublicHold(runner, { customerId, durationId }) {
     assert.deepEqual(timing, { hold_starts_at_creation: true, creation_at_or_after_transaction_start: true });
     await assert.rejects(runner.query("UPDATE public.bookings SET status = 'INVALID' WHERE id = $1", [booking.id]), { code: '23514' });
   } finally {
+    appDb.query = query;
     await runner.query(`DELETE FROM public.booking_price_breakdowns WHERE booking_id IN
       (SELECT id FROM public.bookings WHERE pod_id = $1)`, [pod.id]);
     await runner.query('DELETE FROM public.bookings WHERE pod_id = $1', [pod.id]);

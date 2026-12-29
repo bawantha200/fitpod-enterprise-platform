@@ -1,20 +1,13 @@
-const { createHash } = require('node:crypto');
 const { Pool } = require('pg');
 const { databasePoolOptions } = require('../shared/db/databasePoolOptions');
 const { attachPoolErrorHandler } = require('../shared/db/databaseLifecycle');
 const { createOperationalStaffRouter } = require('../modules/staff/index');
 const { createStaffManagementRoutes } = require('../modules/staff/index');
+const { approvedSharedDatabaseTarget, validateEndpoint, TARGETS } = require('./sharedDatabaseTarget');
 const manifest = require('../../database/checks/shared-staff-migration-manifest.json');
 
-const branch = 'br-green-sunset-ao1gag58';
-const endpoint = '3891e7dfddd9';
-
-function auditedRuntimeOptions(value) {
-  const url = new URL(value);
-  const direct = url.hostname.replace(/-pooler(?=\.)/, '');
-  const hash = createHash('sha256').update(direct).digest('hex').slice(0, 12);
-  if (hash !== endpoint || !direct.endsWith('.neon.tech') || url.pathname !== '/fitpod_db'
-      || !url.username || url.username === 'neondb_owner') throw new Error('Staff runtime database does not match the reviewed target.');
+function auditedRuntimeOptions(value, target = approvedSharedDatabaseTarget()) {
+  validateEndpoint(value, 'fitpod_staff_app', target, { staff: true });
   return databasePoolOptions(value);
 }
 
@@ -44,10 +37,10 @@ const databaseErrorCategories = new Map([
   ['ETIMEDOUT', 'database-connection-timed-out'],
 ]);
 
-function runtimeGateFailure(state) {
+function runtimeGateFailure(state, target = approvedSharedDatabaseTarget()) {
   if (!state) return 'activation-row-missing';
   if (state.database !== 'fitpod_db') return 'database-mismatch';
-  if (state.branch !== branch) return 'branch-mismatch';
+  if (state.branch !== target.branch) return 'branch-mismatch';
   if (!state.runtime) return 'runtime-role-missing';
   if (state.owner_member) return 'owner-role-membership';
   if (state.bypass) return 'elevated-database-privilege';
@@ -58,7 +51,7 @@ function runtimeGateFailure(state) {
 }
 
 function mountSharedStaffPortal(app, env = process.env, createPool = options => new Pool(options),
-  { cafeOrderOperations, saveInventory, readSamples, readInventory } = {}) {
+  { adminPool, cafeOrderOperations, saveInventory, readSamples, readInventory } = {}) {
   if (env.FITPOD_SHARED_STAFF_API !== 'true' && env.FITPOD_SHARED_STAFF_MANAGEMENT !== 'true') return;
   const staffEnabled = env.FITPOD_SHARED_STAFF_API === 'true';
   const managementEnabled = env.FITPOD_SHARED_STAFF_MANAGEMENT === 'true';
@@ -67,7 +60,26 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
   if (!authorizationEnabled || (managementEnabled && !staffEnabled)) return;
   const staffOrigin = httpsOrigin(env.FITPOD_SHARED_STAFF_ORIGIN);
   const adminOrigin = managementEnabled ? httpsOrigin(env.FITPOD_SHARED_STAFF_ADMIN_ORIGIN) : staffOrigin;
-  const pool = createPool({ ...auditedRuntimeOptions(env.FITPOD_SHARED_STAFF_DATABASE_URL), max: 5, query_timeout: 5500 });
+  const target = approvedSharedDatabaseTarget(env);
+  const pool = createPool({ ...auditedRuntimeOptions(env.FITPOD_SHARED_STAFF_DATABASE_URL, target),
+    ...(target === TARGETS.qualification && { Client: require('../shared/db/boundClient').BoundClient, enableChannelBinding: true }),
+    max: 5, query_timeout: 5500 });
+  if (target === TARGETS.qualification) {
+    app.locals.verifyQualificationStaff = async () => {
+      const { rows: [state] } = await pool.query(`SELECT current_database() AS database,
+        current_setting('neon.branch_id',true) AS branch, session_user='fitpod_staff_app'
+        AND current_user=session_user AND pg_has_role('fitpod_staff_runtime','USAGE')
+        AND (SELECT count(*) FROM pg_auth_members WHERE member=r.oid)=1 AS runtime,
+        pg_has_role('neondb_owner','MEMBER') AS owner_member,
+        (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication) AS bypass,
+        (SELECT count(*)::int FROM public.fitpod_staff_schema_history WHERE rolled_back_at IS NULL
+          AND (migration_id,sha256) IN (('staff_portal_shared',$1),('staff_management_shared',$2),
+          ('staff_catalogue_shared',$3))) AS applied, expanded_authorization,staff_api
+        FROM pg_roles r CROSS JOIN public.fitpod_staff_activation WHERE r.rolname=session_user AND singleton`,
+      [manifest.portal.sha256, manifest.management.sha256, manifest.catalogue.sha256]);
+      if (runtimeGateFailure(state, target) || !state.staff_api) throw new Error('Qualification Staff gate rejected.');
+    };
+  }
   if (pool.on) attachPoolErrorHandler(pool, 'Staff');
   app.locals.closeSharedStaffPool = () => pool.end?.();
 
@@ -104,7 +116,7 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
           + " staff_api,expanded_authorization,management_reads,expanded_writers FROM public.fitpod_staff_activation WHERE singleton",
           [manifest.portal.sha256, manifest.management.sha256, manifest.catalogue.sha256,
             manifest.cafeOrders.sha256, manifest.cafeOrdersRollback.sha256]);
-        const failure = runtimeGateFailure(state) || checkFailure(state);
+        const failure = runtimeGateFailure(state, target) || checkFailure(state);
         if (failure) return reject(res, failure);
         const cafeOrdersReady = state.orders === 'active' && state.registered === 2 && state.usable === 2;
         if (!cafeOrdersReady) {
@@ -127,7 +139,7 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
     if (!state.expanded_writers) return 'expanded-writers-disabled';
   });
   const management = managementEnabled
-    ? createStaffManagementRoutes({ pool, origin: adminOrigin, shared: true, authorizeWrite })
+    ? createStaffManagementRoutes({ pool, adminPool, origin: adminOrigin, shared: true, authorizeWrite })
     : null;
   app.use('/api/staff', gate('staff-api', state => state.staff_api ? undefined : 'staff-api-disabled'), createOperationalStaffRouter({
     pool, origin: staffOrigin, shared: true, setup: management?.setup, cafeOrderOperations, saveInventory, readSamples, readInventory,
@@ -142,4 +154,4 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
   return true;
 }
 
-module.exports = { mountSharedStaffPortal };
+module.exports = { mountSharedStaffPortal, auditedRuntimeOptions, runtimeGateFailure };

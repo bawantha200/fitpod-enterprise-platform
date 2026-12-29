@@ -1,3 +1,4 @@
+const { requireAdminPermission } = require('../../staff/middleware/requireAdminAuth');
 const express = require("express");
 const cafeController = require("../controllers/cafeController");
 const cafeOrderController = require("../controllers/cafeOrderController");
@@ -20,25 +21,25 @@ router.get("/categories", cafeController.getCategories);
 // Public customer menu reads above are registered before Admin protection.
 router.use("/admin", requireAdminAuth);
 
-router.get("/admin/categories", cafeController.getAdminCategories);
-router.post("/admin/categories", validators.createCategoryValidator, validateRequest, cafeController.createCategory);
-router.patch("/admin/categories/:categoryId", validators.updateCategoryValidator, validateRequest, cafeController.updateCategory);
-router.patch("/admin/categories/:categoryId/active", validators.categoryActiveValidator, validateRequest, cafeController.updateCategory);
-router.delete("/admin/categories/:categoryId", validators.validateCategoryId, validateRequest, cafeController.deleteCategory);
+router.get("/admin/categories", requireAdminPermission('admin.cafe_categories.read'), cafeController.getAdminCategories);
+router.post("/admin/categories", requireAdminPermission('admin.cafe_categories.create'), validators.createCategoryValidator, validateRequest, cafeController.createCategory);
+router.patch("/admin/categories/:categoryId", requireAdminPermission('admin.cafe_categories.update'), validators.updateCategoryValidator, validateRequest, cafeController.updateCategory);
+router.patch("/admin/categories/:categoryId/active", requireAdminPermission('admin.cafe_categories.set_active'), validators.categoryActiveValidator, validateRequest, cafeController.updateCategory);
+router.delete("/admin/categories/:categoryId", requireAdminPermission('admin.cafe_categories.remove'), validators.validateCategoryId, validateRequest, cafeController.deleteCategory);
 
-router.get("/admin/items", cafeController.getAdminItems);
-router.get("/admin/items/:itemId", validators.validateItemId, validateRequest, cafeController.getAdminItem);
-router.post("/admin/items", validators.createItemValidator, validateRequest, cafeController.createItem);
-router.patch("/admin/items/:itemId", validators.updateItemValidator, validateRequest, cafeController.updateItem);
-router.patch("/admin/items/:itemId/availability", validators.availabilityValidator, validateRequest, cafeController.updateAvailability);
-router.delete("/admin/items/:itemId", validators.validateItemId, validateRequest, cafeController.deleteItem);
+router.get("/admin/items", requireAdminPermission('admin.cafe_menu.read'), cafeController.getAdminItems);
+router.get("/admin/items/:itemId", requireAdminPermission('admin.cafe_menu.read'), validators.validateItemId, validateRequest, cafeController.getAdminItem);
+router.post("/admin/items", requireAdminPermission('admin.cafe_menu.create'), validators.createItemValidator, validateRequest, cafeController.createItem);
+router.patch("/admin/items/:itemId", requireAdminPermission('admin.cafe_menu.update'), validators.updateItemValidator, validateRequest, cafeController.updateItem);
+router.patch("/admin/items/:itemId/availability", requireAdminPermission('admin.cafe_menu.set_availability'), validators.availabilityValidator, validateRequest, cafeController.updateAvailability);
+router.delete("/admin/items/:itemId", requireAdminPermission('admin.cafe_menu.remove'), validators.validateItemId, validateRequest, cafeController.deleteItem);
 
-router.get("/admin/promotions", cafePromotionController.list);
-router.get("/admin/promotions/:promotionId", promotionValidators.promotionIdValidator, validateRequest, cafePromotionController.get);
-router.post("/admin/promotions", promotionValidators.promotionBodyValidators, validateRequest, cafePromotionController.create);
-router.put("/admin/promotions/:promotionId", promotionValidators.promotionIdValidator,
+router.get("/admin/promotions", requireAdminPermission('admin.promotions.read'), cafePromotionController.list);
+router.get("/admin/promotions/:promotionId", requireAdminPermission('admin.promotions.read'), promotionValidators.promotionIdValidator, validateRequest, cafePromotionController.get);
+router.post("/admin/promotions", requireAdminPermission('admin.promotions.update'), promotionValidators.promotionBodyValidators, validateRequest, cafePromotionController.create);
+router.put("/admin/promotions/:promotionId", requireAdminPermission('admin.promotions.update'), promotionValidators.promotionIdValidator,
   promotionValidators.promotionBodyValidators, validateRequest, cafePromotionController.update);
-router.patch("/admin/promotions/:promotionId/active", promotionValidators.activeValidator,
+router.patch("/admin/promotions/:promotionId/active", requireAdminPermission('admin.promotions.update'), promotionValidators.activeValidator,
   validateRequest, cafePromotionController.setActive);
 
 // Customer order access is ownership-scoped by the Customer service.
@@ -47,8 +48,8 @@ router.get("/orders/my", requireCustomerAuth, cafeOrderController.listCustomerOr
 router.get("/orders/:orderId", requireCustomerAuth, orderValidators.orderIdValidator, validateRequest, cafeOrderController.getCustomerOrder);
 
 // Café Staff orders use the shared Staff authorization middleware.
-router.get("/admin/orders", orderValidators.adminListValidators, validateRequest, cafeOrderController.listAdminOrders);
-router.get("/admin/orders/:orderId", orderValidators.orderIdValidator, validateRequest, cafeOrderController.getAdminOrder);
-router.get("/admin/reports", reportValidators.reportValidators, validateRequest, cafeReportController.getAdminReport);
+router.get("/admin/orders", requireAdminPermission('admin.cafe_orders.read'), orderValidators.adminListValidators, validateRequest, cafeOrderController.listAdminOrders);
+router.get("/admin/orders/:orderId", requireAdminPermission('admin.cafe_orders.read'), orderValidators.orderIdValidator, validateRequest, cafeOrderController.getAdminOrder);
+router.get("/admin/reports", requireAdminPermission('admin.cafe_sales.read'), reportValidators.reportValidators, validateRequest, cafeReportController.getAdminReport);
 
 module.exports = router;

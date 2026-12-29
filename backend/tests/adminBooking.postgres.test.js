@@ -167,8 +167,10 @@ async function startReportingApp(t, client) {
   const previous = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
   const appPath = require.resolve('../src/app');
   const databasePath = require.resolve('../src/shared/db/db');
+  const bookingPoolsPath = require.resolve('../src/shared/db/bookingPools');
   const cachedApp = require.cache[appPath];
   const cachedDatabase = require.cache[databasePath];
+  const cachedBookingPools = require.cache[bookingPoolsPath];
   const reporting = { queries: 0, fail: false };
   const query = async (statement, values) => {
     const sql = typeof statement === 'string' ? statement : statement.text;
@@ -181,6 +183,7 @@ async function startReportingApp(t, client) {
   Object.assign(process.env, settings);
   require.cache[databasePath] = { exports: { query, connect: async () => ({ query, release() {} }) } };
   delete require.cache[appPath];
+  delete require.cache[bookingPoolsPath];
   let server;
   t.after(async () => {
     if (server) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -188,7 +191,7 @@ async function startReportingApp(t, client) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    for (const [filename, cached] of [[appPath, cachedApp], [databasePath, cachedDatabase]]) {
+    for (const [filename, cached] of [[appPath, cachedApp], [databasePath, cachedDatabase], [bookingPoolsPath, cachedBookingPools]]) {
       if (cached) require.cache[filename] = cached;
       else delete require.cache[filename];
     }
@@ -593,7 +596,7 @@ test('Admin reporting executes on PostgreSQL using an isolated temporary cluster
         const row = await details(number);
         assert.equal(row.accessPass.effectiveStatus, expected);
         assert.equal(row.accessPass.exists, expected !== 'NOT_ISSUED');
-        assert.deepEqual(Object.keys(row.accessPass), ['exists', 'persistedStatus', 'effectiveStatus', 'validFrom', 'validUntil']);
+        assert.deepEqual(Object.keys(row.accessPass), ['exists', 'persistedStatus', 'effectiveStatus', 'validFrom', 'issuedAt', 'validUntil']);
         assert.doesNotMatch(JSON.stringify(row), /fixture-private|gateway-\d/);
       }
     });

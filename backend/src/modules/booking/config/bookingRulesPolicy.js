@@ -27,8 +27,22 @@ function inspectOption(field, value) {
   return { supported, qualified, requiresAcknowledgment };
 }
 
-// The local acceptance launcher must also pass the separate database gate.
-const publicationEnabled = process.env.NODE_ENV === 'development' &&
-  process.env.FITPOD_BOOKING_PUBLICATION_BRANCH === 'br-green-sunset-ao1gag58' &&
-  Boolean(process.env.FITPOD_BOOKING_PUBLISHER_DATABASE_URL);
-module.exports = Object.freeze({ permitted, inspectOption, publicationEnabled, timezone: 'Asia/Colombo' });
+const { approvedSharedDatabaseTarget, TARGETS } = require('../../../config/sharedDatabaseTarget');
+let verifiedTarget;
+function setPublicationVerified(target) {
+  verifiedTarget = target;
+}
+
+function publicationEnabled() {
+  return process.env.NODE_ENV === 'development' && Boolean(verifiedTarget?.branch) &&
+    verifiedTarget !== TARGETS.qualification &&
+    verifiedTarget === approvedSharedDatabaseTarget() &&
+    process.env.FITPOD_BOOKING_PUBLICATION_BRANCH === verifiedTarget.branch &&
+    Boolean(process.env.FITPOD_BOOKING_PUBLISHER_DATABASE_URL);
+}
+
+module.exports = Object.freeze({
+  permitted, inspectOption, setPublicationVerified, timezone: 'Asia/Colombo',
+  get publicationEnabled() { return publicationEnabled(); },
+  get qualificationPublication() { return verifiedTarget === TARGETS.qualification; },
+});

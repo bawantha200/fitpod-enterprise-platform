@@ -554,7 +554,7 @@ test('adapter qualification: exact read-only projection, parameters and strict r
   allow(await invoke(token, { config: { revocationRepository: repo, identityRepository: repo } }).completion);
   assert.deepEqual(seen.map(x => x.binds), [[hash], [ADMIN_ID]]);
   assert.match(seen[0].sql, /public\.revoked_auth_sessions\s+WHERE token_hash = \$1 AND expires_at > CURRENT_TIMESTAMP/);
-  assert.match(seen[1].sql, /SELECT u\.id, u\.user_type, r\.name AS role\s+FROM public\.users AS u\s+JOIN public\.staff_profiles AS sp ON sp\.user_id = u\.id\s+JOIN public\.roles AS r ON r\.id = sp\.role_id\s+WHERE u\.id = \$1::uuid\s+AND u\.user_type = 'STAFF'\s+AND u\.account_status = 'ACTIVE'\s+AND u\.deleted_at IS NULL\s*$/);
+  assert.match(seen[1].sql, /SELECT u\.id, u\.user_type, r\.name AS role\s+FROM public\.users AS u\s+JOIN public\.staff_profiles AS sp ON sp\.user_id = u\.id\s+JOIN public\.roles AS r ON r\.id = sp\.role_id\s+WHERE u\.id = \$1::uuid\s+AND u\.user_type = 'STAFF'\s+AND u\.account_status = 'ACTIVE'\s+AND u\.deleted_at IS NULL AND \(r\.name <> 'ADMIN' OR NOT EXISTS \(\s+SELECT FROM public\.roles WHERE name = 'SUPER_ADMIN'\s+\)\)\s*$/);
   const results = [undefined, null, {}, { rows: {} }, { rows: [] }, { rows: [], rowCount: '0' },
     { rows: [], rowCount: 1 }, { rows: [identity(), identity()], rowCount: 2 }, { rows: [null], rowCount: 1 }];
   for (const result of results) {

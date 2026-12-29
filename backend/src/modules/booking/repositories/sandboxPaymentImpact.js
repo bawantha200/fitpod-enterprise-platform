@@ -1,11 +1,13 @@
 'use strict';
 
+const { TARGETS } = require('../../../config/sharedDatabaseTarget');
+
 // Read the optional, owner-controlled disposition only on the pinned shared
 // development database. The ordinary impact query remains the default.
 async function applySandboxPaymentDisposition(client, rows, podId = null) {
   const { rows: [scope] } = await client.query(`SELECT
     current_database()='fitpod_db'
-    AND current_setting('neon.branch_id',true)='br-green-sunset-ao1gag58'
+    AND current_setting('neon.branch_id',true)='${TARGETS.production.branch}'
     AND EXISTS (
       SELECT FROM pg_proc p JOIN pg_class t ON t.relowner=p.proowner
       WHERE t.oid='public.bookings'::regclass

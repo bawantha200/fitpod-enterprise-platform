@@ -1,4 +1,6 @@
-const scope = "portal = 'admin' AND role_at_issue = 'ADMIN'";
+const { adminRoles } = require('../services/adminPolicy');
+const scope = "portal = 'admin' AND role_at_issue IN ('ADMIN','SUPER_ADMIN','SYSTEM_ADMIN')";
+const legacyAllowed = "(r.name <> 'ADMIN' OR NOT EXISTS (SELECT FROM public.roles WHERE name = 'SUPER_ADMIN'))";
 
 function createStaffSessionRepository(pool) {
   async function transaction(work, signal, { readOnly = false } = {}) {
@@ -32,21 +34,21 @@ function createStaffSessionRepository(pool) {
     if (!user) return null;
     const { rows: [staff] } = await db.query(
       'SELECT r.name AS role FROM public.staff_profiles p JOIN public.roles r ON r.id = p.role_id ' +
-      'WHERE p.user_id = $1 FOR UPDATE OF p FOR SHARE OF r', [userId]
+      'WHERE p.user_id = $1 AND ' + legacyAllowed + ' FOR UPDATE OF p FOR SHARE OF r', [userId]
     );
-    return { user, eligible: user.user_type === 'STAFF' && user.account_status === 'ACTIVE'
-      && user.deleted_at === null && staff?.role === 'ADMIN' };
+    return { user, role: staff?.role, eligible: user.user_type === 'STAFF' && user.account_status === 'ACTIVE'
+      && user.deleted_at === null && adminRoles.includes(staff?.role) };
   }
 
   async function eligibleSession(db, sessionId, userId, { exp, tabSelector, digest } = {}) {
     if (!(sessionId && userId) && !digest) return null;
     const { rows: [result] } = await db.query(
       "WITH sample AS MATERIALIZED (SELECT clock_timestamp() AS at) " +
-      "SELECT s.id, s.user_id, s.tab_selector, s.last_activity_at, s.idle_expires_at, sample.at AS now " +
+      "SELECT s.id, s.user_id, s.role_at_issue, s.tab_selector, s.last_activity_at, s.idle_expires_at, sample.at AS now " +
       "FROM public.staff_sessions s JOIN public.users u ON u.id = s.user_id " +
       "JOIN public.staff_profiles p ON p.user_id = s.user_id JOIN public.roles r ON r.id = p.role_id CROSS JOIN sample " +
-      "WHERE s.portal = 'admin' AND s.role_at_issue = 'ADMIN' AND s.revoked_at IS NULL AND s.idle_expires_at > sample.at " +
-      "AND u.user_type = 'STAFF' AND u.account_status = 'ACTIVE' AND u.deleted_at IS NULL AND r.name = 'ADMIN' " +
+      "WHERE s.portal = 'admin' AND s.role_at_issue IN ('ADMIN','SUPER_ADMIN','SYSTEM_ADMIN') AND s.revoked_at IS NULL AND s.idle_expires_at > sample.at " +
+      "AND u.user_type = 'STAFF' AND u.account_status = 'ACTIVE' AND u.deleted_at IS NULL AND r.name = s.role_at_issue AND " + legacyAllowed + " " +
       "AND ($1::uuid IS NULL OR (s.id = $1 AND s.user_id = $2)) " +
       "AND ($3::double precision IS NULL OR to_timestamp($3) > sample.at) " +
       "AND ($4::uuid IS NULL OR s.tab_selector = $4) " +
@@ -61,7 +63,7 @@ function createStaffSessionRepository(pool) {
     const { rows: [row] } = await db.query(
       "SELECT s.id, s.user_id, t.consumed_at FROM public.staff_sessions s " +
       "JOIN public.staff_refresh_tokens t ON t.session_id = s.id " +
-      "WHERE ($1::uuid IS NULL OR s.tab_selector = $1) AND s.portal = 'admin' AND s.role_at_issue = 'ADMIN' AND t.token_digest = $2",
+      "WHERE ($1::uuid IS NULL OR s.tab_selector = $1) AND s.portal = 'admin' AND s.role_at_issue IN ('ADMIN','SUPER_ADMIN','SYSTEM_ADMIN') AND t.token_digest = $2",
       [tabSelector ?? null, digest]
     );
     return row ?? null;
@@ -91,12 +93,12 @@ function createStaffSessionRepository(pool) {
     return row ?? null;
   }
 
-  async function createSession(db, userId, tabSelector) {
+  async function createSession(db, userId, tabSelector, role) {
     const { rows: [row] } = await db.query(
       "WITH sample AS MATERIALIZED (SELECT clock_timestamp() AS at) " +
       "INSERT INTO public.staff_sessions (user_id, tab_selector, portal, role_at_issue, created_at, last_activity_at, idle_expires_at) " +
-      "SELECT $1, $2, 'admin', 'ADMIN', at, at, at + interval '15 minutes' FROM sample " +
-      "RETURNING id, user_id, tab_selector, last_activity_at, idle_expires_at, created_at AS now", [userId, tabSelector]
+      "SELECT $1, $2, 'admin', $3, at, at, at + interval '15 minutes' FROM sample " +
+      "RETURNING id, user_id, role_at_issue, tab_selector, last_activity_at, idle_expires_at, created_at AS now", [userId, tabSelector, role]
     );
     return row;
   }

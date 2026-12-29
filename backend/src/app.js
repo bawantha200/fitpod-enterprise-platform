@@ -15,6 +15,8 @@ const { createAuthRouter } = require("./modules/customer-identity/index");
 const { createStaffAuthRouter } = require("./modules/staff/index");
 const { createAdminBookingRouter } = require('./modules/booking-reporting/index');
 const { requireAdminAuth } = require('./modules/staff/index');
+const { requireAdminSession } = require('./modules/staff/middleware/requireAdminAuth');
+const { createAdminMonitoringRouter } = require('./modules/staff/routes/adminMonitoringRoutes');
 const { createDirectSocialComposition } = require("./modules/customer-identity/index");
 const { createWalletRouter } = require("./modules/payments/index");
 const { processVerifiedBookingNotification } = require("./modules/booking");
@@ -126,6 +128,7 @@ const generalLimiter = rateLimit({
 app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adminPersistentSessions));
 try {
   app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, {
+    adminPool: pool,
     cafeOrderOperations,
     saveInventory: (action, body, staff) => action === 'wastage'
       ? saveWastage(pool, body, staff)
@@ -199,9 +202,10 @@ app.get("/api/health", async (req, res, next) => {
 });
 
 // API Routes
+app.use('/api/admin/monitoring', createAdminMonitoringRouter(pool));
 app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth }));
 app.use('/api/admin/booking-pricing', createAdminBookingPricingRouter({ verifiedAdminMiddleware: requireAdminAuth }));
-app.use('/api/admin/pods', createAdminPodRouter({ verifiedAdminMiddleware: requireAdminAuth }));
+app.use('/api/admin/pods', createAdminPodRouter({ verifiedAdminMiddleware: requireAdminSession }));
 app.use('/api/admin/pod-booking-configurations', createPodBookingConfigurationRouter({ verifiedAdminMiddleware: requireAdminAuth }));
 app.use('/api/admin/website-contents', createAdminWebsiteContentRouter({ requireAdmin: requireAdminAuth }));
 app.use("/api/wallet", createWalletRouter({ processBookingNotification: processVerifiedBookingNotification }));

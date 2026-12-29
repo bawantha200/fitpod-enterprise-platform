@@ -43,9 +43,9 @@ async function startApp(t, options = {}) {
     assert.match(sql.trim(), /^SELECT\b/);
     if (options.failure) throw new Error(options.failure);
     if (sql.includes('lower(btrim(u.email))')) {
-      assert.match(sql, /JOIN public\.staff_profiles[\s\S]+JOIN public\.roles[\s\S]+r\.name = \$2[\s\S]+u\.user_type = 'STAFF'[\s\S]+u\.account_status = 'ACTIVE'[\s\S]+u\.deleted_at IS NULL/);
+      assert.match(sql, /JOIN public\.staff_profiles[\s\S]+JOIN public\.roles[\s\S]+r\.name = ANY\(\$2::text\[\]\)[\s\S]+u\.user_type = 'STAFF'[\s\S]+u\.account_status = 'ACTIVE'[\s\S]+u\.deleted_at IS NULL/);
       const account = accounts.find(({ email }) => email === values[0]);
-      return staff(account, values[1]) ? rows({ id: account.id, password_hash: account.password_hash }) : rows();
+      return values[1].includes(account?.role) && staff(account, account.role) ? rows({ id: account.id, role: account.role, password_hash: account.password_hash }) : rows();
     }
     if (sql.includes('public.revoked_auth_sessions')) return rows({ revoked: false });
     if (sql.includes('public.staff_profiles')) {
@@ -109,7 +109,7 @@ test('staff login issues minimal dedicated tokens accepted only by their actual 
     const response = await post(path, { email: ` ${account.email.toUpperCase()} `, password });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
-    assert.deepEqual(queries.find(({ values }) => values[0] === account.email).values, [account.email, account.role]);
+    assert.deepEqual(queries.find(({ values }) => values[0] === account.email).values, [account.email, account.role === 'ADMIN' ? ['ADMIN','SUPER_ADMIN','SYSTEM_ADMIN'] : [account.role]]);
     const { success, data } = await response.json();
     assert.equal(success, true);
     assert.deepEqual(Object.keys(data).sort(), ['accessToken', 'expiresIn', 'tokenType', 'user']);
@@ -226,7 +226,7 @@ test('login bounds concurrent work across the portals and releases capacity afte
   reject(new Error('fixture database failure'));
   assert.ok((await pending).every(result => result.status === 'rejected'));
   const fresh = { ...config, identityRepository: {
-    findStaffCredentials: async () => ({ id: admin.id, password_hash: hash }),
+    findStaffCredentials: async () => ({ id: admin.id, role: 'ADMIN', password_hash: hash }),
     findEligibleStaff: async () => ({ id: admin.id, user_type: 'STAFF', role: 'ADMIN' }),
   } };
   assert.equal((await login(input, portal, fresh)).user.id, admin.id);
@@ -237,7 +237,7 @@ test('a role change during credential verification prevents issuance', async () 
   const result = await login({ email: admin.email, password }, { role: 'ADMIN', audience: 'fitpod-admin' }, {
     signingKey: key,
     identityRepository: {
-      findStaffCredentials: async () => ({ id: admin.id, password_hash: hash }),
+      findStaffCredentials: async () => ({ id: admin.id, role: 'ADMIN', password_hash: hash }),
       findEligibleStaff: async () => ({ id: admin.id, user_type: 'STAFF', role: 'CAFE_STAFF' }),
     },
   });

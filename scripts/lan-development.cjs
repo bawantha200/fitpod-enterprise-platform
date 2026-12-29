@@ -70,15 +70,16 @@ function lanEndpoints(adapter, simple) {
 }
 
 function discoverLan(env = process.env, simple = false) {
-  if (process.platform !== 'win32' || !env.LOCALAPPDATA) {
-    throw new Error('The LAN development profile requires Windows and the registered DPAPI bundle.');
+  if (process.platform !== 'win32') {
+    throw new Error('The existing LAN adapter discovery requires Windows.');
   }
   if (env.NODE_ENV === 'production' || env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
     throw new Error('LAN requires development mode and verified TLS.');
   }
   const adapter = lanEndpoints(selectLan(networkInterfaces(), activeAdapters(), env.FITPOD_LAN_INTERFACE), simple);
   if (simple) return adapter;
-  const directory = join(env.LOCALAPPDATA, 'FitPod', 'lan-https');
+  const directory = env.FITPOD_LAN_TLS_DIR || (env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'FitPod', 'lan-https'));
+  if (!directory) throw new Error('Set FITPOD_LAN_TLS_DIR to the secure LAN certificate directory.');
   return {
     ...adapter, directory,
     ca: join(directory, 'ca.pem'), cert: join(directory, 'server.pem'), key: join(directory, 'server-key.pem'),

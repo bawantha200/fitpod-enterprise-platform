@@ -6,7 +6,7 @@ const path = require('node:path');
 const { readLocalDevelopmentProfile } = require('../../scripts/read-local-development-profile.cjs');
 const { selectLan, lanEndpoints, localSubnet } = require('../../scripts/lan-development.cjs');
 
-test('LAN is a process override and preserves the registered USB bundle', t => {
+test('LAN is a process override and preserves the explicit USB profile', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fitpod-profile-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const file = path.join(root, 'startup.json');
@@ -17,7 +17,7 @@ test('LAN is a process override and preserves the registered USB bundle', t => {
   assert.equal(lan.simpleLan, true);
   assert.equal(readLocalDevelopmentProfile({ file, env: {}, override: 'lan-secure' }).simpleLan, false);
   assert.equal(lan.usb, false);
-  assert.equal(lan.bundlePath, config.bundlePath);
+  assert.equal(readLocalDevelopmentProfile({ env: { LOCALAPPDATA: root } }).selectedProfile, null);
   assert.equal(readLocalDevelopmentProfile({ file, env: {} }).usb, true);
   assert.equal(readLocalDevelopmentProfile({ file, env: { FITPOD_LOCAL_PROFILE: 'lan' } }).lan, true);
   assert.throws(() => readLocalDevelopmentProfile({ file, env: { FITPOD_LOCAL_PROFILE: 'typo' } }));
@@ -91,7 +91,7 @@ test('local profile selection is explicit and never chooses a newest file', () =
     fs.writeFileSync(file, JSON.stringify({ version: 1, selectedProfile: 'usb', bundlePath: path.join(root, 'approved.clixml') }));
     const profile = readLocalDevelopmentProfile({ file, env: {} });
     assert.equal(profile.usb, true);
-    assert.equal(profile.bundlePath, path.join(root, 'approved.clixml'));
+    assert.equal(readLocalDevelopmentProfile({ env: { LOCALAPPDATA: root, XDG_CONFIG_HOME: root } }).usb, false);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -104,10 +104,29 @@ test('invalid local profile fails closed', () => {
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('development launchers cannot recurse through npm', () => {
-  const backendPackage = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json')));
-  const launcher = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'start-usb-development.ps1'), 'utf8');
-  assert.doesNotMatch(backendPackage.scripts.dev, /npm\s+(?:run|start)/i);
-  assert.doesNotMatch(launcher, /npm\.cmd\s+run\s+dev/i);
-  assert.match(launcher, /nodemon\.cmd/);
+test('standard launcher fails closed without approved restricted URLs and ignores Windows profiles', t => {
+  const { spawnSync } = require('node:child_process');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fitpod-env-start-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const legacy = path.join(root, 'FitPod', 'development');
+  fs.mkdirSync(legacy, { recursive: true });
+  fs.writeFileSync(path.join(legacy, 'startup.json'), '{invalid');
+  const run = env => spawnSync(process.execPath, [path.resolve(__dirname, '../scripts/start-development.cjs')], {
+    env: {
+      ...process.env, LOCALAPPDATA: root, NODE_ENV: 'development',
+      FITPOD_LOCAL_PROFILE_FILE: '', FITPOD_LOCAL_PROFILE: '', FITPOD_LOCAL_ADMIN: 'true',
+      FITPOD_LOCAL_SHARED_ACCEPTANCE: 'false', PAYHERE_SANDBOX: 'true',
+      FITPOD_SHARED_DATABASE_TARGET: 'qualification', DATABASE_URL: '',
+      FITPOD_SHARED_STAFF_DATABASE_URL: '', FITPOD_BOOKING_DATABASE_URL: '',
+      FITPOD_BOOKING_PUBLISHER_DATABASE_URL: '', ...env,
+    },
+    encoding: 'utf8', timeout: 15_000,
+  });
+  const missing = run({});
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /DATABASE_URL \(fitpod_shared_runtime\)/);
+  const owner = run({ DATABASE_URL: 'postgresql://neondb_owner:fixture-marker@ep-still-mode-ao8uo8z7.c-2.ap-southeast-1.aws.neon.tech/fitpod_db' });
+  assert.equal(owner.status, 1);
+  assert.match(owner.stderr, /DATABASE_URL \(fitpod_shared_runtime\)/);
+  assert.doesNotMatch(owner.stderr + owner.stdout, /fixture-marker/);
 });

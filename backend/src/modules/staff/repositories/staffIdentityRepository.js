@@ -1,4 +1,11 @@
 const { isUuid } = require('../services/sessionVerification');
+const { adminRoles } = require('../services/adminPolicy');
+
+// Legacy deployments only have roles.name. Once the new protected roles exist,
+// the legacy identity is retired, including for unselected accounts.
+const portalRole = `(r.name <> 'ADMIN' OR NOT EXISTS (
+  SELECT FROM public.roles WHERE name = 'SUPER_ADMIN'
+))`;
 
 const STAFF_JOINS = `
   FROM public.users AS u
@@ -8,15 +15,15 @@ const STAFF_JOINS = `
 const STAFF_ELIGIBILITY = `
     AND u.user_type = 'STAFF'
     AND u.account_status = 'ACTIVE'
-    AND u.deleted_at IS NULL`;
+    AND u.deleted_at IS NULL AND ${portalRole}`;
 
 const FIND_ELIGIBLE_STAFF = `
   SELECT u.id, u.user_type, r.name AS role${STAFF_JOINS}
   WHERE u.id = $1::uuid${STAFF_ELIGIBILITY}`;
 
 const FIND_STAFF_CREDENTIALS = `
-  SELECT u.id, u.password_hash${STAFF_JOINS}
-  WHERE lower(btrim(u.email)) = $1 AND r.name = $2${STAFF_ELIGIBILITY}
+  SELECT u.id, u.password_hash, r.name AS role${STAFF_JOINS}
+  WHERE lower(btrim(u.email)) = $1 AND r.name = ANY($2::text[])${STAFF_ELIGIBILITY}
   LIMIT 2`;
 
 const FIND_PORTAL_IDENTITY = `
@@ -32,7 +39,7 @@ const CHECK_REVOCATION = `
 function assertStaffIdentity(identity, userId) {
   if (!identity || typeof identity !== 'object' || Array.isArray(identity)
     || !isUuid(identity.id) || identity.id !== userId || identity.user_type !== 'STAFF'
-    || !['ADMIN', 'CAFE_STAFF'].includes(identity.role)) {
+    || ![...adminRoles, 'CAFE_STAFF'].includes(identity.role)) {
     throw new Error('Invalid staff identity result');
   }
 }
@@ -54,7 +61,7 @@ function assertTokenHash(tokenHash) {
 function createStaffIdentityRepository(query) {
   return {
     async findStaffCredentials(email, role) {
-      const rows = resultRows(await query(FIND_STAFF_CREDENTIALS, [email, role]));
+      const rows = resultRows(await query(FIND_STAFF_CREDENTIALS, [email, Array.isArray(role) ? role : [role]]));
       if (rows.length > 1) throw new Error('Ambiguous staff credentials');
       return rows[0] ?? null;
     },
@@ -68,8 +75,27 @@ function createStaffIdentityRepository(query) {
       return rows[0];
     },
 
+    async findAdminAccess(userId, role) {
+      if (!isUuid(userId) || !['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(role)) throw new Error('Invalid administrator');
+      const rows = resultRows(await query(`
+        SELECT sp.admin_auth_version AS "authVersion", array_agg(p.code ORDER BY p.code) AS permissions
+        ${STAFF_JOINS}
+        JOIN public.staff_roles sr ON sr.staff_profile_id = sp.id AND sr.role_id = r.id
+        JOIN public.role_permissions rp ON rp.role_id = r.id
+        JOIN public.permissions p ON p.id = rp.permission_id
+        WHERE u.id = $1 AND r.name = $2 AND r.code = $2 AND r.is_active AND r.is_system
+          AND p.is_active AND NOT p.is_operationally_assignable AND p.module = 'admin'
+          AND p.code LIKE 'admin.%'${STAFF_ELIGIBILITY}
+        GROUP BY sp.admin_auth_version`, [userId, role]));
+      if (!rows.length) return null;
+      const [access] = rows;
+      if (rows.length !== 1 || !isUuid(access.authVersion) || !Array.isArray(access.permissions)
+        || !access.permissions.every(code => typeof code === 'string')) throw new Error('Invalid admin access');
+      return access.permissions.includes('admin.portal.access') ? access : null;
+    },
+
     async findPortalIdentity(userId, role) {
-      if (!isUuid(userId) || !['ADMIN', 'CAFE_STAFF'].includes(role)) throw new Error('Invalid staff principal');
+      if (!isUuid(userId) || ![...adminRoles, 'CAFE_STAFF'].includes(role)) throw new Error('Invalid staff principal');
       const rows = resultRows(await query(FIND_PORTAL_IDENTITY, [userId, role]));
       if (rows.length === 0) return null;
       if (rows.length !== 1) throw new Error('Ambiguous staff identity');

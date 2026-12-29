@@ -15,7 +15,7 @@ function unwrap(response) {
 
 function isAdmin(user) {
   return typeof user?.id === 'string' && user.id.length === 36 && uuid.test(user.id)
-    && user.userType === 'STAFF' && user.role === 'ADMIN';
+    && user.userType === 'STAFF' && ['ADMIN', 'SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(user.role);
 }
 
 function tokenResult(result) {
@@ -50,7 +50,7 @@ function persistentResult(result, browserSession, expectedRef) {
     || !Number.isSafeInteger(claims?.iat) || !Number.isSafeInteger(claims.exp)
     || claims.exp - claims.iat !== base.expiresIn || claims.exp * 1000 > idleAt
     || typeof claims.sid !== 'string' || !uuid.test(claims.sid) || claims.sub !== base.userId
-    || claims.userId !== base.userId || claims.aud !== (browserSession ? 'fitpod-admin-browser' : 'fitpod-admin')
+    || claims.role !== result.user.role || claims.userId !== base.userId || claims.aud !== (browserSession ? 'fitpod-admin-browser' : 'fitpod-admin')
     || (browserSession && claims.sid !== selector)) throw new PortalApiError('response');
   // These claims are used to schedule requests. /me verifies the token on the server.
   const issuedAt = claims.iat * 1000;

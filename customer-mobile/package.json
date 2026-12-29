@@ -37,6 +37,7 @@
   },
   "scripts": {
     "start": "node scripts/start-development.cjs",
+    "start:usb": "node scripts/start-development.cjs --usb",
     "start:lan": "node scripts/start-development.cjs --lan",
     "start:lan:secure": "node scripts/start-development.cjs --lan-secure",
     "lint": "node ./scripts/checkSource.cjs",

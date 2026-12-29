@@ -1,6 +1,7 @@
 // Point the approved sandbox tunnel only at this loopback listener.
 const express = require('express');
 const { once } = require('node:events');
+const { validateRuntimeTargets, TARGETS } = require('../src/config/sharedDatabaseTarget');
 const { getConfig, requireSandboxCallback, SANDBOX_NOTIFY_PATH } = require('../src/modules/payments/services/payhereService');
 
 const CALLBACK_HOST = '127.0.0.1';
@@ -60,22 +61,30 @@ async function startIntake({ settle, probe } = {}) {
     throw Object.assign(new Error('Sandbox configuration required'), { code: 'PAYHERE_CONFIG' });
   }
   if (!probe) requireSandboxCallback(getConfig());
+  const target = validateRuntimeTargets(env, { local: env.NODE_ENV === 'development' });
+  if (!target.branch || (target === TARGETS.qualification && !settle)) {
+    throw new Error('Protected sandbox settlement requires a verified shared target.');
+  }
   if (settle) {
-    if (env.NODE_ENV !== 'development' || env.FITPOD_LOCAL_SHARED_ACCEPTANCE !== 'false' ||
+    if (env.NODE_ENV !== 'development' || env.FITPOD_LOCAL_SHARED_ACCEPTANCE === 'true' ||
         env.FITPOD_LOCAL_PAUSE_JOBS !== 'true') throw new Error('Protected development profile required');
     const { validateSimpleLanDatabase, verifyBookingPoolIsolation } = require('../src/shared/db/bookingPools');
     validateSimpleLanDatabase(env);
     await verifyBookingPoolIsolation();
   }
-  const dir = path.join(env.LOCALAPPDATA, 'FitPod', 'sandbox-receipts');
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  env.FITPOD_SANDBOX_RECEIPT_DB = path.join(dir, 'receipts.sqlite');
+  const receiptRoot = env.LOCALAPPDATA
+    ? path.join(env.LOCALAPPDATA, 'FitPod', 'sandbox-receipts')
+    : path.join(__dirname, '../.local-sandbox');
+  const receiptFile = env.FITPOD_SANDBOX_RECEIPT_DB || path.join(receiptRoot,
+    target === TARGETS.qualification ? 'qualification' : '', 'receipts.sqlite');
+  fs.mkdirSync(path.dirname(receiptFile), { recursive: true, mode: 0o700 });
+  env.FITPOD_SANDBOX_RECEIPT_DB = receiptFile;
   const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync(env.FITPOD_SANDBOX_RECEIPT_DB);
   db.close();
   const pool = require('../src/shared/db/db');
   const { rows } = await pool.query("SELECT current_setting('neon.branch_id') AS branch, current_database() AS name");
-  if (rows[0].branch !== 'br-green-sunset-ao1gag58' || rows[0].name !== 'fitpod_db') {
+  if (rows[0].branch !== target.branch || rows[0].name !== 'fitpod_db') {
     throw new Error('Unexpected payment lookup target');
   }
   const server = createIntake({ settle, probe }).listen(CALLBACK_PORT, CALLBACK_HOST);

@@ -84,7 +84,7 @@ function summarize({issues,earliestSafeDate}) {
 }
 
 async function execute(pool,action,input,principal) {
-  check(principal?.role === 'ADMIN' && principal.userType === 'STAFF' &&
+  check(['ADMIN', 'SUPER_ADMIN'].includes(principal?.role) && principal.userType === 'STAFF' &&
     principal.userId && principal.id === principal.userId,'ADMIN_REQUIRED');
   const mutation = ['publish','replace','cancel'].includes(action);
   if (mutation) check(policy.publicationEnabled,'PUBLICATION_DISABLED');

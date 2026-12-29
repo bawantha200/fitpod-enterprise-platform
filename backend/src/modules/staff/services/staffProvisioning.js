@@ -139,7 +139,7 @@ async function provisionStaff(pool, input, { roleCompatibility = false, assigned
     await client.query("SET LOCAL lock_timeout = '2s'");
     // Hold the role lock before inspecting the expansion marker so a schema
     // migration cannot cross this writer's legacy/compatibility decision.
-    const { rows: roles } = await client.query('SELECT id FROM public.roles WHERE name = $1 LIMIT 2 FOR SHARE', [account.role]);
+    const { rows: roles } = await client.query('SELECT id FROM public.roles WHERE name = $1 AND ($1 <> \'ADMIN\' OR NOT EXISTS (SELECT FROM public.roles WHERE name = \'SUPER_ADMIN\')) LIMIT 2 FOR SHARE', [account.role]);
     indexes = await inspectSchema(client, USER_COLUMNS, columns, account, passwordHash);
     if (roles.length !== 1) throw new StaffProvisioningError('The selected staff role must already exist exactly once.');
     if (indexes.expanded !== roleCompatibility) {

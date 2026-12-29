@@ -2,6 +2,8 @@ const { createHash } = require('node:crypto');
 const jwt = require('jsonwebtoken');
 const { isStrictJwtObject } = require('./strictJwtJson');
 
+const { matchesRole } = require('./adminPolicy');
+
 const MAX_TOKEN_LENGTH = 4096;
 const MAX_TOKEN_LIFETIME = 900;
 const MAX_TOKEN_ID_LENGTH = 128;
@@ -42,7 +44,7 @@ function staffBearerToken(req) {
 function validClaims(claims, audience, role, now) {
   if (!claims || typeof claims !== 'object' || Array.isArray(claims)) return false;
   const { userId, userType, iss, aud, purpose, jti, iat, exp, nbf } = claims;
-  return isUuid(userId) && userType === 'STAFF' && claims.role === role
+  return isUuid(userId) && userType === 'STAFF' && matchesRole(role, claims.role)
     && iss === ISSUER && aud === audience && purpose === PURPOSE
     && typeof jti === 'string' && jti.length > 0 && jti.length <= MAX_TOKEN_ID_LENGTH
     && !/[^A-Za-z0-9_-]/.test(jti)
@@ -81,6 +83,7 @@ async function verifyStaffSession(token, { audience, role, signingKey, revocatio
     throw error;
   }
   if (!validClaims(claims, audience, role, clockTimestamp)) return null;
+  if (claims.role !== 'ADMIN' && claims.role !== 'CAFE_STAFF' && !requireSessionId && !isUuid(claims.authVersion)) return null;
   if (requireSessionId && !isUuid(claims.sid)) return null;
   if (rejectSessionId && Object.hasOwn(claims, 'sid')) return null;
 
@@ -89,6 +92,7 @@ async function verifyStaffSession(token, { audience, role, signingKey, revocatio
   if (typeof revoked !== 'boolean') throw new Error('Invalid staff revocation result');
   if (revoked) return null;
   const session = { userId: claims.userId.toLowerCase(), role: claims.role, exp: claims.exp, tokenHash };
+  if (claims.authVersion) session.authVersion = claims.authVersion;
   if (requireSessionId) session.id = claims.sid.toLowerCase();
   return session;
 }

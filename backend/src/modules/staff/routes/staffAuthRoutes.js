@@ -2,7 +2,8 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { body, checkExact } = require('express-validator');
 const { createStaffLoginHandler, getStaffIdentity, logoutStaff } = require('../controllers/staffAuthController');
-const requireAdminAuth = require('../middleware/requireAdminAuth');
+const { adminRoles } = require('../services/adminPolicy');
+const { requireAdminSession } = require('../middleware/requireAdminAuth');
 const requireCafeStaffAuth = require('../middleware/requireCafeStaffAuth');
 const validateRequest = require('../../../shared/http/validateRequest');
 const { createStaffLoginService } = require('../services/staffLoginService');
@@ -50,10 +51,10 @@ function createStaffAuthRouter(logRequest, generalLimiter, persistent) {
   });
 
   for (const [path, portal, authorize] of [
-    ['/admin/auth', { audience: 'fitpod-admin', role: 'ADMIN' }, requireAdminAuth],
+    ['/admin/auth', { audience: 'fitpod-admin', role: adminRoles }, requireAdminSession],
     ['/cafe/auth', { audience: 'fitpod-cafe', role: 'CAFE_STAFF' }, requireCafeStaffAuth],
   ]) {
-    if (persistent && authorize === requireAdminAuth) {
+    if (persistent && authorize === requireAdminSession) {
       const browser = sessions.browserRequest();
       const optionalTab = sessions.browserRequest({ optionalTab: true });
       const logoutRequest = persistent.protocol === BROWSER_PROTOCOL
@@ -72,7 +73,7 @@ function createStaffAuthRouter(logRequest, generalLimiter, persistent) {
         sessions.authorizeLogout(authorize), sessions.logout);
       continue;
     }
-    const protocolGuard = authorize === requireAdminAuth ? [sessions.rejectSharedProtocol] : [];
+    const protocolGuard = authorize === requireAdminSession ? [sessions.rejectSharedProtocol] : [];
     router.post(`${path}/login`, logRequest, noStore, ...protocolGuard, limiter, requireJson, parseJson, handleLoginBodyError,
       loginFields, validateRequest, createStaffLoginHandler(login, portal));
     router.get(`${path}/me`, logRequest, noStore, generalLimiter, authorize, getStaffIdentity);

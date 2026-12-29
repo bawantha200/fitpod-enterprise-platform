@@ -507,7 +507,7 @@ test('persistent transport confines cookies and selector headers to the approved
   const requests = [];
   const origin = 'https://admin.example.test';
   const encoded = Buffer.from(JSON.stringify({ sid: randomUUID(), sub: user.id, userId: user.id,
-    aud: 'fitpod-admin', iat: 2000, exp: 2900 })).toString('base64url');
+    role: user.role, aud: 'fitpod-admin', iat: 2000, exp: 2900 })).toString('base64url');
   const accessToken = 'header.' + encoded + '.signature';
   const data = {
     '/auth/login': { accessToken, user, tokenType: 'Bearer', expiresIn: 900, tabSelector: selector, idleExpiresAt: new Date(2_900_000).toISOString() },

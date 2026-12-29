@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createRoutesFromElements, matchRoutes, MemoryRouter } from 'react-router-dom';
+import { createRoutesFromElements, matchRoutes, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { createServer } from 'vite';
 import { adminWorkspaces, commonAdminMenu, findAdminNavItem, resolveAdminWorkspace } from '../src/admin/layout/adminMenu.js';
 import { canonicalCafeAdminPath } from '../src/admin/adminCafePaths.js';
@@ -26,6 +26,21 @@ before(async () => {
 after(() => vite?.close());
 
 const routeElements = (url) => matchRoutes(routes, url).flatMap(({ route }) => route.element ? [route.element.type.name] : []);
+
+test('System Admin deep links stop at the session boundary before the business layout renders', () => {
+  for (const path of ['/admin/roles', '/admin/bookings', '/admin/reports/cafe', '/cafe-portal/admin/menu']) {
+    const boundary = matchRoutes(routes, path).find(({ route }) => route.element?.type.name === 'RequireAdminSession');
+    const snapshot = { status: 'signed-in', user: { role: 'SYSTEM_ADMIN' } };
+    const page = createElement(Route, { path, element: createElement('div', null, 'Business layout') });
+    const tree = createElement(MemoryRouter, { initialEntries: [path] },
+      createElement(AdminSessionContext.Provider, { value: { snapshot, session: { logout() {} } } },
+        createElement(Routes, null, createElement(Route, { element: boundary.route.element }, page))));
+    const html = renderToStaticMarkup(tree);
+    assert.match(html, /System Admin/);
+    assert.match(html, /Sign out/);
+    assert.doesNotMatch(html, /Business layout/);
+  }
+});
 
 test('Cafe management and Gym bookings share the Admin shell and sidebar destinations', () => {
   const shell = ['AdminSessionProvider', 'RequireAdminSession', 'AdminLayout'];

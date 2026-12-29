@@ -175,6 +175,39 @@ test('app composes staff auth with the existing pool, fails closed, and preserve
       await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
   }
+  const authVersion = randomUUID();
+  const auth = configured.locals.staffAuthorization;
+  const originalIdentity = auth.identityRepository.findEligibleStaff;
+  const systemToken = jwt.sign({ userId: adminId, userType: 'STAFF', role: 'SYSTEM_ADMIN', authVersion,
+    purpose: 'staff-access' }, key, { algorithm: 'HS256', issuer: 'fitpod', audience: 'fitpod-admin',
+    jwtid: randomUUID(), expiresIn: 900 });
+  auth.identityRepository.findEligibleStaff = async () => ({ id: adminId, user_type: 'STAFF', role: 'SYSTEM_ADMIN' });
+  // Even an erroneous database grant cannot expand the technical allowlist.
+  auth.identityRepository.findAdminAccess = async () => ({ authVersion, permissions: [
+    'admin.portal.access', 'admin.portal.full_access', 'admin.bookings.export', 'admin.cafe_sales.read',
+    'admin.cms.publish', 'admin.chatbot.publish', 'admin.pricing.update', 'admin.admin_membership.manage',
+    'admin.pods.read', 'admin.booking_config.update',
+  ] });
+  const protectedServer = configured.listen(0,'127.0.0.1');
+  await once(protectedServer,'listening');
+  try {
+    const base = 'http://127.0.0.1:' + protectedServer.address().port + '/api/';
+    for (const [method, path] of [
+      ['GET','admin/bookings/export.csv'], ['GET','admin/bookings'], ['GET','admin/booking-pricing'],
+      ['POST','admin/booking-rules/publish'], ['PATCH','admin/pod-booking-configurations/' + adminId],
+      ['GET','admin/pods'], ['PATCH','admin/pods/' + adminId], ['GET','cafe/admin/orders'],
+      ['GET','cafe/admin/reports'], ['POST','cafe/admin/promotions'], ['POST','admin/website-contents/home/publish'],
+      ['POST','admin/chatbot/knowledge/' + adminId + '/publish'],
+    ]) {
+      const response = await fetch(base + path, { method, headers: { Authorization: 'Bearer ' + systemToken,
+        'Content-Type': 'application/json', 'X-Role': 'SUPER_ADMIN' }, body: method === 'GET' ? undefined : '{}' });
+      assert.equal(response.status, 403, path);
+      await response.text();
+    }
+  } finally {
+    auth.identityRepository.findEligibleStaff = originalIdentity;
+    await new Promise(resolve => protectedServer.close(resolve));
+  }
   const { createCustomerApi } = require('../src/config/localCustomerApi');
   const mobile = createCustomerApi(configured, { lan: true, simpleLan: true, simpleSubnet: () => true });
   const server = mobile.listen(0, '127.0.0.1');

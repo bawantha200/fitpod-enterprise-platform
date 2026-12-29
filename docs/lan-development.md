@@ -7,7 +7,7 @@ Use **Simple LAN** for daily development on Windows. All six developers can use 
 ## One-time setup
 
 1. Use the reviewed team checkout, Node 22 and Windows PowerShell. Run `npm ci` in `backend` and `customer-mobile`. Run it in `web-app` if you use Vite. Repeat after pulling lockfile changes.
-2. Register your approved development database bundle using the [restricted database setup](../backend/docs/local-development-database.md#one-time-windows-setup). The existing registration script records a DPAPI bundle path for your Windows account. Simple LAN uses the same three restricted roles and branch checks. Confirm the branch contains isolated test data before using HTTP. Use only the approved development provider settings and sandbox merchant configuration.
+2. Obtain the approved backend environment from the project lead and follow the [restricted database setup](../backend/docs/local-development-database.md). Simple LAN requires an explicitly approved isolated test dataset and sandbox provider settings. The current Admin qualification branch requires Secure LAN or USB.
 3. Install the [shared EAS development APK](https://expo.dev/accounts/bawanthas-team/projects/fitpod/builds/119cd8ef-6d17-4958-b78b-dbc2636d6b90) once. Check the SHA-256 below and the signing identity with the build owner. If Android asks for permission to install from the distribution source, grant it for installation and revoke it afterward. Open the FitPod development client. The Simple LAN APK needs no certificate files or phone-wide trust changes.
 4. For sandbox payments, complete the [personal ngrok setup](#optional-payhere-sandbox-setup) once on each computer.
 
@@ -88,11 +88,11 @@ Keep 5106, 5173 and 8099 local. Avoid router port forwarding.
 | --- | --- | --- | --- |
 | Simple LAN | `npm run dev:lan` | `npm run start:lan` | `development` |
 | Secure LAN | `npm run dev:lan:secure` | `npm run start:lan:secure` | `development-secure` with enrolled CAs |
-| USB | `npm run dev` | `npm start` | Existing USB-trusted APK or `development-secure` |
+| USB | `npm run dev:usb` | `npm run start:usb` | Existing USB-trusted APK or `development-secure` |
 
 Stop both services before switching. The commands override the profile for the current process and leave the registered USB default intact. Set `FITPOD_LOCAL_PROFILE` to `lan`, `lan-secure` or `usb` when choosing a profile explicitly.
 
-**Web, Admin and Staff** use the existing [loopback HTTPS setup](local-development-setup.md#1-local-https-for-the-web-app). Simple LAN starts without web certificates. When the loopback certificate and key are present, the existing secure browser API runs on `127.0.0.1:5106` with its normal signing and Staff requirements. Run `npm run dev` in `web-app` and open `https://localhost:5173`. Keep the web proxy on verified HTTPS.
+**Web, Admin and Staff** use the existing [loopback HTTPS setup](local-development-setup.md#1-local-https-for-the-web-app). Simple LAN starts without web certificates. When the loopback certificate and key are present, the existing secure browser API runs on `127.0.0.1:5106` with its normal signing and Staff requirements. Set `FITPOD_LOCAL_API_TLS_PORT=5106` in `web-app/.env`, run `npm run dev` in `web-app` and open `https://localhost:5173`. Keep the web proxy on verified HTTPS.
 
 **Secure LAN** requires the loopback setup and a dedicated LAN CA. From the repository root, run once with OpenSSL on PATH.
 
@@ -102,7 +102,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File backend/scripts/setup-la
 
 Send only the public `%LOCALAPPDATA%\FitPod\lan-https\ca.pem` and its printed SHA-256 fingerprint to the build owner. The secure APK uses approved public PEM bundles through `FITPOD_ANDROID_LAN_CA_FILE` and `FITPOD_ANDROID_DEBUG_CA_FILE` for LAN and USB respectively. USB uses the public `local-https\ca.pem`. Keep private keys on their original machines. Secure LAN automatically renews the two-day IP certificate at startup when the address changes or fewer than 12 hours remain.
 
-**USB** uses ADB reverse for 5105 and 8098. Follow the [USB device guide](../backend/docs/local-development-database.md#usb-and-metro). The phone resolves localhost to itself, so the USB mappings are necessary. The certificate-free Simple LAN APK lacks the private loopback trust required by USB HTTPS. Both APK profiles use the same application ID. Switching APKs may require reinstalling if the signatures differ.
+**USB** uses ADB reverse for 5105 and 8098. Follow the [USB device guide](local-development-setup.md#4-optional-android-usb). The phone resolves localhost to itself, so the USB mappings are necessary. The certificate-free Simple LAN APK lacks the private loopback trust required by USB HTTPS. Both APK profiles use the same application ID. Switching APKs may require reinstalling if the signatures differ.
 
 ## Build owner
 
@@ -133,7 +133,7 @@ JavaScript, screens, UI, backend changes, test data, DHCP changes and reinstalli
 ## Files changed for Simple LAN
 
 - Shared — `scripts/lan-development.cjs`, `scripts/read-local-development-profile.cjs`.
-- Backend — `backend/package.json`, `backend/scripts/start-development.cjs`, `backend/scripts/start-usb-development.ps1`, `backend/src/server.js`, `backend/src/config/localCustomerApi.js`, `backend/src/modules/customer-identity/controllers/authController.js`, `backend/src/shared/db/bookingPools.js`.
+- Backend — `backend/package.json`, `backend/scripts/start-development.cjs`, `backend/src/server.js`, `backend/src/config/localCustomerApi.js`, `backend/src/modules/customer-identity/controllers/authController.js`, `backend/src/shared/db/bookingPools.js`.
 - Android and Metro — `customer-mobile/package.json`, `customer-mobile/eas.json`, `customer-mobile/plugins/withUsbDebugTrust.js`, `customer-mobile/plugins/LanTrustProvider.kt`, `customer-mobile/scripts/start-development.cjs`, `customer-mobile/scripts/lan-metro.cjs`.
 - Mobile API, session and payments — `customer-mobile/src/config/api.js`, `customer-mobile/src/config/apiUrl.cjs`, `customer-mobile/src/services/api/apiClient.js`, `customer-mobile/src/services/authSessionService.js`, `customer-mobile/src/services/nativeCustomerAuth.js`, `customer-mobile/src/features/payments/payHereSdk.js`.
 - Tests — `backend/tests/adminDevelopmentStartup.test.js`, `backend/tests/localCustomerApi.test.js`, `backend/tests/localDevelopmentStartup.test.js`, `backend/tests/staffAuthorizationConfig.test.js`, `backend/tests/walletPayhere.test.js`, `customer-mobile/test/trackB2.test.cjs`, `customer-mobile/tests/apiUrl.test.cjs`, `customer-mobile/tests/lanDevelopment.test.cjs`.

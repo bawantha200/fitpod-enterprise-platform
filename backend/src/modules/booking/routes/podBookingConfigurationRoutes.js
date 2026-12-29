@@ -1,5 +1,6 @@
 'use strict';
 
+const { requireAdminPermission } = require('../../staff/middleware/requireAdminAuth');
 const express = require('express');
 const { createPodBookingConfigurationController } = require('../controllers/podBookingConfigurationController');
 
@@ -12,8 +13,8 @@ const createPodBookingConfigurationRouter = ({ verifiedAdminMiddleware, handlers
   const router = express.Router();
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   router.use(typeof verifiedAdminMiddleware === 'function' ? verifiedAdminMiddleware : (_req, res) => res.status(503).json({ success: false, message: 'Pod booking configuration is unavailable until verified Admin authorization is injected.', code: 'ADMIN_AUTH_UNAVAILABLE' }));
-  router.get('/:podId', uuid, handlers.get);
-  router.patch('/:podId', uuid, express.json({ limit: '256kb', inflate: false }), handlers.update);
+  router.get('/:podId', requireAdminPermission('admin.booking_config.read'), uuid, handlers.get);
+  router.patch('/:podId', requireAdminPermission('admin.booking_config.update'), uuid, express.json({ limit: '256kb', inflate: false }), handlers.update);
   return router;
 };
 

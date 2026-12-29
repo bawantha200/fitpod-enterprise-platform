@@ -1,77 +1,36 @@
 'use strict';
 
-const { Pool, Client } = require('pg');
+const { Pool } = require('pg');
+const { BoundClient } = require('./boundClient');
 const { databasePoolOptions } = require('./databasePoolOptions');
 const sharedPool = require('./db');
-const { attachClientErrorHandler, attachPoolErrorHandler } = require('./databaseLifecycle');
-
-const targetBranch = 'br-green-sunset-ao1gag58';
-const targetHost = 'ep-misty-wind-aop7ebup.c-2.ap-southeast-1.aws.neon.tech';
+const { attachPoolErrorHandler } = require('./databaseLifecycle');
+const { approvedSharedDatabaseTarget, validateEndpoint, validateRuntimeTargets, TARGETS } = require('../../config/sharedDatabaseTarget');
 const pools = new Map();
+// Qualification inherited the production-only publication trigger.
+const qualificationGuardHash = 'f90a9cb091ed54e188f4b6d1a4aa4ce1f802dd9c286de517b6d706c0921f2d4e';
 
-class BoundClient extends Client {
-  constructor(...args) {
-    super(...args);
-    attachClientErrorHandler(this, 'Restricted');
-  }
-
-  connect(callback) {
-    let bound = false;
-    const reject = () => this.connection.stream.destroy(new Error('Channel binding required'));
-    this.connection.once('authenticationCleartextPassword', reject);
-    this.connection.once('authenticationMD5Password', reject);
-    this.connection.once('authenticationSASL', message => {
-      if (!message.mechanisms.includes('SCRAM-SHA-256-PLUS')) reject();
-    });
-    this.connection.once('authenticationSASLFinal', () => {
-      bound = this.saslSession?.mechanism === 'SCRAM-SHA-256-PLUS';
-    });
-    const connected = super.connect().then(() => {
-      if (!bound || !this.connection.stream.authorized) {
-        this.connection.stream.destroy();
-        throw new Error('Verified TLS with channel binding required');
-      }
-    });
-    if (callback) {
-      connected.then(() => callback(null, this), callback);
-      return;
-    }
-    return connected;
-  }
-}
-
-function validateRestrictedEndpoint(value, login) {
-  const url = URL.parse(value);
-  if (!url || !url.password) throw new Error('Invalid restricted development endpoint');
-  if (!['postgres:', 'postgresql:'].includes(url.protocol) || url.hostname !== targetHost ||
-      url.username !== login || url.pathname !== '/fitpod_db' || (url.port && url.port !== '5432') ||
-      url.searchParams.get('sslmode') !== 'verify-full' ||
-      url.searchParams.get('channel_binding') !== 'require' || [...url.searchParams].length !== 2) {
-    throw new Error('Invalid restricted booking endpoint');
-  }
-}
 
 function validateSimpleLanDatabase(env) {
-  validateRestrictedEndpoint(env.DATABASE_URL, 'fitpod_shared_runtime');
-  validateRestrictedEndpoint(env.FITPOD_BOOKING_DATABASE_URL, 'fitpod_booking_v4');
-  validateRestrictedEndpoint(env.FITPOD_BOOKING_PUBLISHER_DATABASE_URL, 'fitpod_booking_publisher');
-  if (env.DATABASE_NEON_BRANCH_ID !== targetBranch || env.FITPOD_BOOKING_PUBLICATION_BRANCH !== targetBranch) {
-    throw new Error('Simple LAN requires the approved isolated development branch.');
-  }
+  validateRuntimeTargets(env, { local: true, requireRestricted: true });
 }
 
 function restrictedPool(variable, login, max) {
   const value = process.env[variable];
   if (!value) return sharedPool;
-  if (pools.has(login)) return pools.get(login);
-  validateRestrictedEndpoint(value, login);
+  const target = approvedSharedDatabaseTarget();
+  validateEndpoint(value, login, target);
+  if (pools.has(login)) {
+    if (pools.get(login).target !== target) throw new Error('Restart before changing the database target.');
+    return pools.get(login).pool;
+  }
   const options = databasePoolOptions(value);
   const pool = new Pool({
     ...options, Client: BoundClient, enableChannelBinding: true, max,
     idleTimeoutMillis: 10_000, application_name: login,
   });
   attachPoolErrorHandler(pool, `Restricted ${login}`);
-  pools.set(login, pool);
+  pools.set(login, { pool, target });
   return pool;
 }
 
@@ -79,6 +38,10 @@ const getBookingPool = () => restrictedPool('FITPOD_BOOKING_DATABASE_URL', 'fitp
 const getPublisherPool = () => restrictedPool('FITPOD_BOOKING_PUBLISHER_DATABASE_URL', 'fitpod_booking_publisher', 1);
 
 async function verifyBookingPoolIsolation() {
+  const target = approvedSharedDatabaseTarget();
+  const targetBranch = target.branch;
+  require('../../modules/booking/config/bookingRulesPolicy').setPublicationVerified(null);
+  validateRuntimeTargets(process.env, { local: true });
   if (!process.env.FITPOD_BOOKING_DATABASE_URL && !process.env.FITPOD_BOOKING_PUBLISHER_DATABASE_URL) return;
   const booking = getBookingPool(), publisher = getPublisherPool();
   if (booking === sharedPool || publisher === sharedPool) throw new Error('Both restricted booking connections are required');
@@ -88,7 +51,9 @@ async function verifyBookingPoolIsolation() {
       AND NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
       AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid)
       AND NOT has_schema_privilege('public','CREATE') AS safe
-      FROM pg_roles r WHERE rolname=session_user`, [targetBranch,role]);
+      FROM pg_roles r WHERE rolname=session_user`, [targetBranch,role]).catch(error => {
+      throw Object.assign(error, { runtimeRole: role });
+    });
     if (session?.safe !== true) throw new Error('Restricted booking session identity or grants are unsafe');
   }
   const { rows: [writer] } = await booking.query(`SELECT
@@ -115,14 +80,25 @@ async function verifyBookingPoolIsolation() {
       AND EXISTS (SELECT FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
         WHERE t.tgrelid='public.booking_configuration_revisions'::regclass
           AND t.tgname='booking_publication_disabled' AND t.tgenabled='O'
-          AND p.proname='m026_acceptance_publication_guard')
+          AND p.pronamespace='public'::regnamespace AND p.proname='m026_acceptance_publication_guard'
+          AND t.tgtype=7 AND p.prosecdef AND p.proconfig @> ARRAY['search_path=pg_catalog']
+          AND p.proowner=(SELECT relowner FROM pg_class WHERE oid=t.tgrelid)
+          AND ($1::text IS NULL OR encode(sha256(convert_to(btrim(replace(p.prosrc, chr(13), ''), E' \n\t'),'UTF8')),'hex')=$1)
+          AND NOT EXISTS (SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) WHERE grantee=0))
+      AND has_column_privilege('public.booking_settings','configuration_version','UPDATE')
       AND has_column_privilege('public.booking_configuration_revisions','event_type','INSERT')
-      AS ready`);
-    if (gate?.ready !== true) throw new Error('Shared development publication gate is closed');
+      AS ready`, [target === TARGETS.qualification ? qualificationGuardHash : null]);
+    if (gate?.ready !== true) throw Object.assign(new Error('Booking publication guard verification failed'), {
+      code: 'BOOKING_PUBLICATION_GUARD_MISMATCH',
+      runtimeRole: 'fitpod_booking_publisher',
+    });
   }
   const { rows: [shared] } = await sharedPool.query(`SELECT current_database()='fitpod_db'
     AND current_setting('neon.branch_id',true)=$1
-    AND NOT (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolbypassrls)
+    AND session_user='fitpod_shared_runtime' AND current_user=session_user
+    AND NOT (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls)
+    AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid)
+    AND NOT has_schema_privilege('public','CREATE')
     AND NOT EXISTS (SELECT FROM pg_roles x WHERE x.rolname IN
       ('neondb_owner','fitpod_booking_v4','fitpod_booking_publisher') AND pg_has_role(x.oid,'MEMBER'))
     AND NOT EXISTS (SELECT FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
@@ -131,13 +107,37 @@ async function verifyBookingPoolIsolation() {
     AND NOT has_any_column_privilege('public.booking_configuration_revisions','INSERT,UPDATE')
     AND NOT has_table_privilege('public.bookings','TRUNCATE,DELETE,TRIGGER')
     AND NOT has_table_privilege('public.booking_configuration_revisions','TRUNCATE,DELETE,TRIGGER')
-    AS safe FROM pg_roles r WHERE r.rolname=session_user`,[targetBranch]);
+    AS safe FROM pg_roles r WHERE r.rolname=session_user`,[targetBranch]).catch(error => {
+    throw Object.assign(error, { runtimeRole: 'fitpod_shared_runtime' });
+  });
   if (shared?.safe !== true) throw new Error('Shared runtime cannot own or write protected booking objects');
+  if (target === TARGETS.qualification) {
+    const client = await booking.connect();
+    try {
+      await client.query('BEGIN');
+      const { readiness, retirementAvailable } = require('../../modules/booking/repositories/bookingReadiness');
+      const { rows: [retirement] } = await client.query(`SELECT ${retirementAvailable} AS available`);
+      if (retirement?.available !== true) throw new Error('Qualification historical retirement function is unavailable.');
+      const { rows: [historical] } = await client.query('SELECT count(DISTINCT id)::int AS count FROM public.m026_retired_ids() AS retired(id)');
+      if (historical?.count !== 18) throw new Error('Qualification historical retirement count is incorrect.');
+      await readiness(client);
+      const { rows: [issuer] } = await client.query(`SELECT p.prosecdef AND p.proconfig @> ARRAY['search_path=pg_catalog']
+        AND p.proowner=(SELECT relowner FROM pg_class WHERE oid='public.bookings'::regclass)
+        AND has_function_privilege(p.oid,'EXECUTE')
+        AND NOT EXISTS (SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) WHERE grantee=0) AS safe
+        FROM pg_proc p WHERE p.oid=to_regprocedure('public.issue_booking(uuid,uuid,text,timestamptz,timestamptz,numeric,bigint,integer,integer,integer)')`);
+      if (!issuer?.safe) throw new Error('Qualification issuer verification failed.');
+    } finally {
+      await client.query('ROLLBACK').finally(() => client.release());
+    }
+  }
+  require('../../modules/booking/config/bookingRulesPolicy').setPublicationVerified(target);
 }
 
 async function closeBookingPools() {
-  await Promise.all([...pools.values()].map(pool => pool.end()));
+  require('../../modules/booking/config/bookingRulesPolicy').setPublicationVerified(null);
+  await Promise.all([...pools.values()].map(({ pool }) => pool.end()));
   pools.clear();
 }
 
-module.exports = { getBookingPool, getPublisherPool, verifyBookingPoolIsolation, closeBookingPools, validateSimpleLanDatabase };
+module.exports = { getBookingPool, getPublisherPool, verifyBookingPoolIsolation, closeBookingPools, validateSimpleLanDatabase, qualificationGuardHash };
