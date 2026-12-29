@@ -24,6 +24,7 @@ const items = [
 export default function CustomerLayout({ guest }) {
   const { pathname, search, hash } = useLocation();
   const bookings = /^\/customer\/bookings(?:\/|$)/i.test(pathname);
+  const wallet = pathname === '/wallet' || pathname.startsWith('/wallet/');
   const cafe = pathname === '/cafe-order' || pathname.startsWith('/cafe-order/');
   const mobile = useSyncExternalStore(subscribe, isPhone, () => false);
   const [compact, setCompact] = useState(false);
@@ -66,7 +67,7 @@ export default function CustomerLayout({ guest }) {
           const content = <><Icon size={20} /><span>{label}</span></>;
           const props = { title: label, 'aria-label': label };
           return to ? <Link key={label} {...props} to={to}
-            aria-current={(bookings ? to === '/customer/bookings' : cafe ? to === '/cafe-order' : to === pathname + hash) ? 'page' : undefined}>{content}</Link>
+            aria-current={(bookings ? to === '/customer/bookings' : cafe ? to === '/cafe-order' : wallet ? to === '/wallet' : current ? current === item : to === pathname + hash) ? 'page' : undefined}>{content}</Link>
             : <button key={label} {...props} onClick={() => show(label)}>{content}</button>;
         })}
       </nav>)}
@@ -74,7 +75,7 @@ export default function CustomerLayout({ guest }) {
         {mobile ? <CustomerMobileLayout panel={panel} /> : <header className="cp-bar">
           <button className="cp-toggle" aria-label="Toggle sidebar" aria-expanded={!compact}
             onClick={() => setCompact(!compact)}><PanelLeft size={19} /></button>
-          <strong>{pathname.startsWith('/customer/invitations') ? 'Invitations' : bookings ? 'My Bookings' : pathname === '/customer/booking/new' ? 'New Booking' : pathname === '/wallet' ? 'Wallet' : cafe ? 'Café' : 'Home'}</strong>
+          <strong>{pathname.startsWith('/customer/invitations') ? 'Invitations' : bookings ? 'My Bookings' : pathname === '/customer/booking/new' ? 'New Booking' : wallet ? 'Wallet' : cafe ? 'Café' : 'Home'}</strong>
           <Link className="ml-auto" to="/wallet" aria-label="Wallet"><Wallet size={20} /></Link>
           <button aria-label="Notifications" onClick={() => show('Notifications')}><Bell size={20} /></button>
           <Link to="/profile" className="cp-avatar" aria-label="Open profile">{name[0].toUpperCase()}</Link>

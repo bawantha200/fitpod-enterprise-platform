@@ -1,13 +1,13 @@
 const { coordinateRecovery } = require('./bookingReadiness');
 const crypto = require('crypto');
 const pool = require('../../../shared/db/bookingPools').getBookingPool();
-const customerPool = require('../../../shared/db/db');
 const { hashPasscode, encryptPasscode } = require('../access/passcodeCrypto');
-const requireCanonicalPaymentEmail = require('../../payments/services/requireCanonicalPaymentEmail');
 const { requireSandboxPhone } = require('../../payments/services/payhereService');
+const { lockContact } = require('./bookingContact');
 
-const createCheckoutOrder = async ({ bookingId, userId, orderId, simpleLan }) => {
+const createCheckoutOrder = async ({ bookingId, userId, orderId, simpleLan, web = false, phone }) => {
   const client = await pool.connect();
+  let contact;
   try {
     await client.query('BEGIN');
     await coordinateRecovery(client);
@@ -16,16 +16,25 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId, simpleLan }) =>
               b.status AS booking_status, b.hold_expires_at,
               b.booking_type,
               (b.hold_expires_at IS NULL OR b.hold_expires_at <= clock_timestamp()) AS hold_expired,
-              u.name, cp.phone ${pool === customerPool ? ', u.email' : ''}
+              u.name, cp.phone
          FROM bookings b
          JOIN customer_profiles cp ON cp.id = b.customer_id
          JOIN users u ON u.id = cp.user_id
         WHERE b.id = $1 AND cp.user_id = $2 AND b.deleted_at IS NULL
-        FOR UPDATE OF b ${pool === customerPool ? 'FOR SHARE OF u' : ''}`,
+        FOR UPDATE OF b`,
       [bookingId, userId]
     );
     const booking = bookingResult.rows[0];
     if (!booking) throw Object.assign(new Error('Booking not found.'), { statusCode: 404 });
+    contact = await lockContact(client, pool, booking.customer_id, userId);
+    booking.email = contact.email;
+    if (web) {
+      const contact = String(phone || booking.phone || '').trim().replace(/[ ()-]/g, '');
+      if (!/^\+?\d{7,15}$/.test(contact) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(booking.email)) {
+        throw Object.assign(new Error('Check your profile email and checkout phone.'), { statusCode: 422 });
+      }
+      booking.phone = contact;
+    }
     if (booking.booking_type === 'SHARED') {
       throw Object.assign(new Error('Group bookings do not support PayHere checkout.'), { statusCode: 409 });
     }
@@ -37,14 +46,6 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId, simpleLan }) =>
       throw Object.assign(new Error('Booking hold has expired or is already paid.'), { statusCode: 409 });
     }
 
-    if (pool !== customerPool) {
-      const { rows } = await customerPool.query(
-        'SELECT u.email FROM customer_profiles cp JOIN users u ON u.id = cp.user_id WHERE cp.id = $1 AND u.id = $2',
-        [booking.customer_id, userId]
-      );
-      booking.email = rows[0]?.email;
-    }
-    requireCanonicalPaymentEmail(booking.email);
     if (simpleLan) booking.phone = requireSandboxPhone(booking.phone);
 
     const existingResult = await client.query(
@@ -62,6 +63,10 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId, simpleLan }) =>
       return { bookingId, orderId: checkoutOrderId, status: 'pending' };
     }
 
+    // Never sign a pending order with a second app's secret or open another web checkout.
+    if (checkoutOrderId && (web || checkoutOrderId.startsWith('BW-'))) {
+      throw Object.assign(new Error('Payment is being verified.'), { statusCode: 409 });
+    }
     if (!checkoutOrderId) {
       checkoutOrderId = orderId;
       await client.query(
@@ -89,6 +94,7 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId, simpleLan }) =>
     throw error;
   } finally {
     client.release();
+    await contact?.release();
   }
 };
 

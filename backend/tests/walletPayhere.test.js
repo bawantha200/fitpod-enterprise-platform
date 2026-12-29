@@ -28,7 +28,7 @@ test('web and mobile wallet top-ups select their own merchant secret and format 
   t.mock.method(pool, 'query', async () => ({
     rows: [{ id: 'customer-user', name: 'FitPod Customer', email: 'customer@example.test', phone: '0770000000' }],
   }));
-  t.mock.method(walletRepository, 'createTopup', async () => {});
+  t.mock.method(walletRepository, 'createTopup', async ({orderId}) => ({orderId}));
   t.mock.method(payhere, 'getConfig', () => ({
     merchantId: 'merchant-test',
     merchantSecret: 'mobile-test-secret',
@@ -54,7 +54,7 @@ test('web and mobile wallet top-ups select their own merchant secret and format 
     };
     await walletController.createTopup({
       user: { id: 'customer-user' },
-      body: { amount: 500, ...(platform && { platform }) },
+      body: { amount: 500, requestKey: require('node:crypto').randomUUID(), ...(platform && { platform }) },
     }, res, (error) => { throw error; });
 
     const checkout = payload.data;
@@ -115,8 +115,9 @@ test('PayHere checkout uses canonical email and rejects missing email before ins
   t.mock.method(pool, 'connect', async () => ({
     async query(sql) {
       queries.push(sql);
+      if (sql.includes('SELECT u.email FROM customer_profiles')) return { rows: [{ email }] };
       if (sql.includes('FROM bookings b')) return { rows: [{ id: 'booking', customer_id: 'customer',
-        total_amount: '500.00', booking_status: 'PENDING', payment_status: 'PENDING', name: 'Customer', email }] };
+        total_amount: '500.00', booking_status: 'PENDING', payment_status: 'PENDING', name: 'Customer' }] };
       return { rows: [] };
     },
     release() {},
@@ -127,6 +128,13 @@ test('PayHere checkout uses canonical email and rejects missing email before ins
   assert.ok(queries.some(sql => sql.includes('FROM bookings b')));
   assert.equal(queries.some(sql => sql.includes('INSERT INTO payments')), false);
   assert.equal(queries.at(-1), 'ROLLBACK');
+  assert.equal(queries.length, 5);
+  assert.match(queries[1], /WITH runtime AS/);
+  assert.match(queries[2], /FROM bookings b/);
+  assert.doesNotMatch(queries[2], /u\.email|FOR SHARE OF u/);
+  assert.match(queries[3], /SELECT u\.email FROM customer_profiles[\s\S]+FOR SHARE OF u/);
+  assert.equal(queries[4], 'ROLLBACK');
+  assert.ok(!queries.some(sql => sql.includes('INSERT INTO payments')));
   queries.length = 0;
   email = 'customer@example.invalid';
   assert.equal((await bookingPayhereRepository.createCheckoutOrder(order)).email, email);

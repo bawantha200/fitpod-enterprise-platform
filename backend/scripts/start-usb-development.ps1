@@ -16,6 +16,7 @@ $file = [IO.Path]::GetFullPath([string]$config.bundlePath)
 if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw 'The selected DPAPI bundle is missing.' }
 $bundle = Import-Clixml -LiteralPath $file
 $keys = 'DATABASE_URL', 'FITPOD_BOOKING_DATABASE_URL', 'FITPOD_BOOKING_PUBLISHER_DATABASE_URL'
+if ($bundle.Contains('FITPOD_CAFE_DATABASE_URL')) { $keys += 'FITPOD_CAFE_DATABASE_URL' }
 foreach ($key in $keys) {
     if ($bundle[$key] -isnot [System.Security.SecureString] -or $bundle[$key].Length -eq 0) {
         throw "Missing protected credential for $key"

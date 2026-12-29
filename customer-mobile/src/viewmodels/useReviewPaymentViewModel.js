@@ -11,8 +11,11 @@ const formatNumber = (value) =>
   });
 
 const useReviewPaymentViewModel = ({ navigation, route }) => {
+  const returnToBooking = route?.params?.returnToBooking === true;
+  const returnToCafe = route?.params?.returnToCafe === true;
   const amount = route?.params?.amount ?? 0;
-  const processing = useRef(false);
+  const submitting = useRef(false);
+
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingMessage, setProcessingMessage] = useState('');
   const [pendingOrder, setPendingOrder] = useState(null);
@@ -22,18 +25,43 @@ const useReviewPaymentViewModel = ({ navigation, route }) => {
   }, [isProcessing, navigation]);
 
   const handleConfirm = useCallback(async () => {
-    if (processing.current || amount <= 0) return;
-    processing.current = true;
+    if (submitting.current || isProcessing || !Number.isInteger(amount) || amount < 1 || amount > 1000000) return;
+    submitting.current = true;
+
     setIsProcessing(true);
     setProcessingMessage(pendingOrder ? 'Checking payment status…' : 'Preparing payment…');
 
     try {
       const result = pendingOrder ? await checkTopup(pendingOrder) : await startPayment({ amount, onStage: setProcessingMessage });
 
+      if (result.status === 'unsupported') {
+        Alert.alert('PayHere unavailable', 'Use a PayHere-enabled development build.');
+        return;
+      }
+      if (result.status === 'unavailable') {
+        Alert.alert('Top-up unavailable', 'Check your account and try again.');
+        return;
+      }
+      if (result.status === 'failed' || result.status === 'cancelled') {
+        setPendingOrder(null);
+        Alert.alert('Top-up ' + result.status, 'FitPod verified this payment status.');
+        return;
+      }
+      if (returnToBooking && ['success', 'pending'].includes(result.status)) {
+        navigation.goBack();
+        Alert.alert('Check Wallet balance', 'Review your reservation before paying. No booking payment was submitted.');
+        return;
+      }
+      if (returnToCafe && (result.status === 'success' || result.status === 'pending')) {
+        navigation.goBack();
+        Alert.alert(result.status === 'success' ? 'Wallet topped up' : 'Top-up awaiting verification',
+          'Check your Wallet balance before confirming your Café order. No order payment was submitted.');
+        return;
+      }
       if (result.status === 'success') {
         // replace => user cannot go "back" into the payment screen
         navigation.replace('PaymentSuccess', {
-          amount: result.amount ?? amount,
+          amount: result.amount, paidAt: result.paidAt, paymentReference: result.paymentReference,
           orderId: result.orderId,
           newBalance: result.newBalance,
         });
@@ -63,10 +91,10 @@ const useReviewPaymentViewModel = ({ navigation, route }) => {
           ? error.message : 'Check your connection and wallet status before trying again.'
       );
     } finally {
-      processing.current = false;
+      submitting.current = false;
       setIsProcessing(false);
     }
-  }, [amount, pendingOrder, navigation]);
+  }, [pendingOrder, amount, isProcessing, navigation, returnToCafe, returnToBooking]);
 
   return {
     amount,

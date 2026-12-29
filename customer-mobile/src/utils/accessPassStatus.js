@@ -11,6 +11,7 @@ export function getAccessPassStatus(booking, now = Date.parse(booking?.server_no
   );
   const passIsActive = paymentComplete
     && booking?.status === 'CONFIRMED'
+    && now >= Date.parse(booking.passcode_valid_from) && now < passcodeExpiry
     && !passExpired
     && passcodeStatus === 'ACTIVE'
     && Boolean(booking?.access_passcode);

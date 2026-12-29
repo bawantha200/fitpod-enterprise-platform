@@ -174,6 +174,7 @@ function createMobileHarness({ post, native, sessionFetch, simpleLan, ...sdkOpti
   }, sessionFetch);
   const providerReact = createReactHarness();
   const { AuthSessionProvider } = loadProvider({
+    "../store/cafeCartStore": { cafeCartStore: {restore: async () => {}, forget: async () => {}} },
     react: providerReact,
     "../services/authSessionService": session,
   });
@@ -219,6 +220,23 @@ function createMobileHarness({ post, native, sessionFetch, simpleLan, ...sdkOpti
     },
   };
 }
+
+test("session restore times out on an unreachable API and allows retry", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let signal;
+  const { session } = createMobileHarness({
+    sessionFetch: async (_, options) => {
+      if (signal) return { ok: true, json: async () => ({ success: true }) };
+      signal = options.signal;
+      return new Promise(() => {});
+    },
+  });
+  const pending = session.getCurrentUser("fixture");
+  t.mock.timers.tick(10000);
+  await assert.rejects(pending, /timed out/);
+  assert.equal(signal.aborted, true);
+  assert.equal((await session.getCurrentUser("fixture")).result.success, true);
+});
 
 function find(node, predicate) {
   if (!node || typeof node !== "object") return undefined;

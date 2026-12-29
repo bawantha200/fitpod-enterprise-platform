@@ -8,9 +8,9 @@ const POLL_MAX_TRIES = 20;
 
 export const startBookingPayHerePayment = async (bookingId, onCheckoutReady, onCheckingStatus) => {
   const simpleLan = process.env.EXPO_PUBLIC_FITPOD_PROFILE === 'lan';
-  if (simpleLan) requirePayHere();
+  requirePayHere();
   const order = await createBookingCheckout(bookingId);
-  if (!order?.orderId) throw new Error('The booking payment could not be started.');
+  if (!order?.orderId || order.bookingId !== bookingId || (order.status !== 'pending' && (order.currency !== 'LKR' || !(Number(order.amount) > 0)))) throw new Error('The booking payment could not be started.');
   onCheckoutReady?.(order);
 
   if (order.status === 'pending') return { status: 'pending', orderId: order.orderId };
@@ -24,10 +24,9 @@ export const startBookingPayHerePayment = async (bookingId, onCheckoutReady, onC
     return { status: 'pending', orderId: order.orderId, checkout: checkout.type,
       ...(checkout.diagnostic && { diagnostic: checkout.diagnostic }) };
   }
-  if (checkout.type === 'dismissed') return { status: 'cancelled', orderId: order.orderId };
-  if (checkout.type === 'error') return { status: 'failed', orderId: order.orderId };
 
   onCheckingStatus?.();
+  // SDK dismissal and errors are not settlement evidence.
   for (let attempt = 0; attempt < POLL_MAX_TRIES; attempt += 1) {
     let paymentStatus;
     try {

@@ -1,3 +1,4 @@
+import { walletAttempt } from '../features/payments/walletAttempt';
 import { useState, useCallback, useEffect } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -7,48 +8,11 @@ import apiClient from '../services/api/apiClient';
 const PRESET_AMOUNTS = [500, 1000, 2000, 5000, 10000];
 const DEFAULT_AMOUNT = 2000;
 
-/* Sample data from the original static mock; wallet data now comes from the API.
-const INITIAL_TRANSACTIONS = [
-  {
-    id: 'FP-261030-014',
-    type: 'debit',
-    title: 'Pod booking · Individual',
-    date: '27 Oct 2026 · 09:36 AM',
-    amount: 4000,
-    status: 'Successful',
-    balanceAfter: 6500,
-  },
-  {
-    id: 'WT-261027-006',
-    type: 'credit',
-    title: 'Wallet top-up',
-    date: '27 Oct 2026 · 09:30 AM',
-    amount: 10000,
-    status: 'Successful',
-    balanceAfter: 10500,
-  },
-  {
-    id: 'FP-261024-009',
-    type: 'debit',
-    title: 'Pod booking · Completed',
-    date: '24 Oct 2026 · 10:00 AM',
-    amount: 2000,
-    status: 'Successful',
-    balanceAfter: 500,
-  },
-  {
-    id: 'WT-261023-004',
-    type: 'credit',
-    title: 'Wallet top-up',
-    date: '23 Oct 2026 · 06:20 PM',
-    amount: 2500,
-    status: 'Successful',
-    balanceAfter: 2500,
-  },
-];
-*/
 
-const useWalletViewModel = (navigation) => {
+
+const useWalletViewModel = (navigation, returnToCafe = false, returnToBooking = false) => {
+  const [attemptStatus,setAttemptStatus] = useState(null);
+  const [details,setDetails] = useState(null);
   const [userName, setUserName] = useState('');
   const [balance, setBalance] = useState(null);
   const [updatedAt, setUpdatedAt] = useState('');
@@ -68,34 +32,42 @@ const useWalletViewModel = (navigation) => {
     setLoadError('');
     setIsLoading(true);
     try {
+      if (!returnToBooking && !returnToCafe) {
+        const last = await walletAttempt().catch(() => ({ status:'pending' }));
+        setAttemptStatus(last?.status);
+      }
       const [walletResult, transactionResult] = await Promise.allSettled([
         apiClient.get('/wallet'),
-        apiClient.get('/wallet/transactions?limit=20'),
+        apiClient.get('/wallet/transactions?limit=20&page=1'),
       ]);
       if (walletResult.status === 'rejected') throw walletResult.reason;
       const value = walletResult.value.data?.data?.balance;
-      if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Could not verify the wallet balance.');
+      if (walletResult.value.data?.success === false || (walletResult.value.data?.data?.currency && walletResult.value.data.data.currency !== 'LKR') ||
+          typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new Error('Could not verify the wallet balance.');
+      const { walletId, status, updatedAt: stamp } = walletResult.value.data.data;
+      setDetails({ walletId, status, stamp });
       setBalance(value);
       setUpdatedAt(new Date().toLocaleString('en-LK', {
         dateStyle: 'medium',
-        timeStyle: 'short',
+        timeStyle: 'short', timeZone: 'Asia/Colombo',
       }));
       const rows = transactionResult.status === 'fulfilled' ? transactionResult.value.data?.data?.transactions : null;
       if (!Array.isArray(rows)) setLoadError('Could not load wallet transactions. Try again.');
       setTransactions((Array.isArray(rows) ? rows : []).map((item) => ({
-        id: item.referenceId || item.id,
+        id: item.id, referenceId: item.referenceId,
         type: item.type,
         title: item.title,
         bookingId: item.bookingId || null,
         date: new Date(item.createdAt).toLocaleString('en-LK', {
           dateStyle: 'medium',
-          timeStyle: 'short',
+          timeStyle: 'short', timeZone: 'Asia/Colombo',
         }),
-        amount: Number(item.amount),
+        amount: item.amount,
         status: item.status,
-        balanceAfter: Number(item.balanceAfter || 0),
+        balanceAfter: item.balanceAfter,
       })));
     } catch (error) {
+      setDetails(null);
       setBalance(null);
       setUpdatedAt('');
       setTransactions([]);
@@ -103,7 +75,7 @@ const useWalletViewModel = (navigation) => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [returnToBooking,returnToCafe]);
 
   useFocusEffect(
     useCallback(() => {
@@ -120,7 +92,7 @@ const useWalletViewModel = (navigation) => {
   const canContinue = amount > 0 && amount <= 1000000 && Number(amount.toFixed(2)) === amount;
 
   const formatPrice = useCallback(
-    (value) =>
+    (value) => !Number.isFinite(value) ? 'Unavailable' :
       `Rs. ${value.toLocaleString('en-US', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
@@ -149,25 +121,21 @@ const useWalletViewModel = (navigation) => {
   }, []);
 
   const handleChangeAmount = useCallback((text) => {
-    const digits = text.replace(/\D/g, '').replace(/^0+/, '').slice(0, 7);
+    if (!/^\d{0,7}$/.test(text)) return;
+    const digits = text.replace(/^0+/, '');
     setAmountText(digits);
     setIsCustom(!PRESET_AMOUNTS.includes(Number(digits)));
   }, []);
 
   const handleContinueToPayment = useCallback(() => {
-    if (amount <= 0) return;
+    if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) return;
 
     setIsAddMoneyVisible(false);
-    navigation.navigate('ReviewPayment', { amount, balance });
-  }, [amount, balance, navigation]);
-
-  const handleViewHistory = useCallback(() => {
-    // TODO: navigate to full transaction history screen
-    console.log('All history coming soon');
-  }, []);
+    navigation.navigate('ReviewPayment', { amount, balance, returnToBooking, ...(returnToCafe ? { returnToCafe: true } : {}) });
+  }, [amount, balance, navigation, returnToCafe, returnToBooking]);
 
   return {
-    userName,
+    details, userName,
     balance,
     updatedAt,
     transactions,
@@ -175,7 +143,7 @@ const useWalletViewModel = (navigation) => {
     loadError,
     loadWallet,
     formatPrice,
-    handleViewHistory,
+    attemptStatus,
     // "Add Money" button on the wallet screen
     handleAddMoney: openAddMoney,
     // props for <AddMoneyModal />

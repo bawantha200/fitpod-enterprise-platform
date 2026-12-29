@@ -8,7 +8,7 @@ import usePaymentHistory from '../viewmodels/usePaymentHistory';
 import './history.css';
 
 const initial = { search: '', status: '', from: '', to: '' };
-const dates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+const dates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone:'Asia/Colombo' });
 const statusText = value => value ? value[0].toUpperCase() + value.slice(1) : 'Unavailable';
 
 function Entry({ item }) {
@@ -27,6 +27,7 @@ function Entry({ item }) {
       <div><dt>Payment reference</dt><dd>{reference || 'Not available'}</dd></div>
       <div><dt>{refund ? 'Destination' : 'Payment method'}</dt>
         <dd>{refund || kind === 'Wallet booking' ? 'FitPod Wallet' : 'PayHere'}</dd></div>
+      {kind === 'Wallet top-up' && status === 'success' && <div><dt>Top-up receipt</dt><dd>Credited to FitPod Wallet</dd></div>}
       {booking && <div><dt>Booking ID</dt><dd>{booking}</dd></div>}
     </dl>
     {booking && <div className="ph-links">
@@ -82,8 +83,7 @@ export default function PaymentHistory() {
       <Link to="/wallet/history" aria-current={!topups ? 'page' : undefined}>Booking payments</Link>
       <Link to="/wallet/history?view=topups" aria-current={topups ? 'page' : undefined}>Top-ups</Link>
     </div>
-    <p className="ph-note">Only identifiable records from the latest {HISTORY_LIMIT} Wallet transactions are shown.
-      Older payments and attempts without a transaction may be missing. Dates use your local time.</p>
+    <p className="ph-note">History loads in batches of {HISTORY_LIMIT}. Pending attempts are not posted Wallet credits. Times shown in Colombo.</p>
     <section className="ph-panel" aria-label={topups ? 'Top-up history' : 'Booking payment history'}>
       {phase === 'loading' ? <p role="status" className="ph-message">Loading payment history…</p>
         : phase === 'ready' ? <Results key={String(topups)} items={items} topups={topups}/>

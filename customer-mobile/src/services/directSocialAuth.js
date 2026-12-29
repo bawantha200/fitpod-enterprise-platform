@@ -1,3 +1,10 @@
+// Log only fixed event names and HTTP status, never provider payloads.
+function logSocialDiagnostic(event, { status } = {}) {
+  if (typeof __DEV__ !== 'undefined' && __DEV__) {
+    console.info('[SocialAuth]', { event, status });
+  }
+}
+
 const NONCE_FORMAT = /^[A-Za-z0-9_-]{43}$/;
 const COMPACT_JWT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 

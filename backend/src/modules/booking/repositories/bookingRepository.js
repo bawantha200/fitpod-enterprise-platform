@@ -1,13 +1,12 @@
 const { readiness, coordinateRecovery } = require('./bookingReadiness');
 const { schedule } = require('./bookingSchedule');
 const pool = require('../../../shared/db/bookingPools').getBookingPool();
-const customerPool = require('../../../shared/db/db');
 const walletRepository = require('../../payments/index');
 const groupWalletWorkflow = require('./groupWalletWorkflowRepository');
 const { toCents, toDecimal, splitGroupTotal } = require('../../../shared/money/groupBookingMoney');
 const crypto = require('crypto');
 const { hashPasscode, encryptPasscode, decryptPasscode } = require('../access/passcodeCrypto');
-const requireCanonicalPaymentEmail = require('../../payments/services/requireCanonicalPaymentEmail');
+const { lockContact } = require('./bookingContact');
 
 // Get the active gym pod
 const getActivePod = async () => {
@@ -159,17 +158,11 @@ const createBookingHold = async ({
 }, executorPool = pool) => {
   const client = await executorPool.connect();
 
+  let contact;
   try {
     await client.query('BEGIN');
 
-    // The restricted writer has no access to users.email. Reuse the transaction
-    // only in single-pool deployments, where a second checkout could deadlock.
-    const emailReader = executorPool === customerPool ? client : customerPool;
-    const { rows: [customer] } = await emailReader.query(
-      'SELECT u.email FROM customer_profiles cp JOIN users u ON u.id = cp.user_id WHERE cp.id = $1',
-      [customerId]
-    );
-    requireCanonicalPaymentEmail(customer?.email);
+    contact = await lockContact(client, executorPool, customerId);
     const mode = await readiness(client);
     // Lock the pod row to prevent simultaneous booking conflicts
     const pod = await client.query(
@@ -280,24 +273,28 @@ const createBookingHold = async ({
     throw error;
   } finally {
     client.release();
+    await contact?.release();
   }
 };
 
 const participantHistoryAccess = "(viewer.status IN ('ACCEPTED', 'PAID') OR to_jsonb(viewer)->>'accepted_at' IS NOT NULL)";
 
 // Booking history access and access-pass authorization are separate. Payment references are viewer-scoped.
-const findBookingById = async (bookingId, customerId) => {
+const findBookingById = async (bookingId, customerId, accessOnly = false) => {
   const result = await pool.query(
     `SELECT b.*, clock_timestamp() AS server_now,
-            p.name AS pod_name,
-            (b.customer_id = $2) AS is_organizer, viewer.split_amount AS viewer_share,
+            p.name AS pod_name, to_jsonb(p)->>'pod_number' AS pod_number,
+            viewer.status AS participant_status, (b.customer_id = $2) AS is_organizer, viewer.split_amount AS viewer_share,
             bp.passcode_ciphertext,
             bp.passcode_iv,
             bp.passcode_auth_tag,
             bp.status AS passcode_status,
             bp.valid_from AS passcode_valid_from,
             bp.valid_until AS passcode_valid_until,
-            (b.status = 'CONFIRMED' AND bp.status = 'ACTIVE' AND bp.valid_until > statement_timestamp()) AS can_decrypt_passcode,
+            (b.status = 'CONFIRMED' AND bp.status = 'ACTIVE' AND bp.valid_from <= statement_timestamp()
+             AND bp.valid_until > statement_timestamp() AND b.start_time <= statement_timestamp()
+             AND b.end_time > statement_timestamp() AND (b.booking_type = 'SOLO' OR
+             (viewer.status = 'PAID' AND payment.viewer_payment_status = 'SUCCESS'))) AS can_decrypt_passcode,
             payment.payment_method,
             payment.payment_date,
             payment.transaction_id, payment.viewer_payment_status
@@ -310,12 +307,12 @@ const findBookingById = async (bookingId, customerId) => {
                 COALESCE(pay.gateway_transaction_id::text, pay.merchant_order_id, pay.id::text) AS transaction_id
            FROM payments pay
           WHERE pay.booking_id = b.id AND pay.customer_id = $2 AND pay.payment_type = 'BOOKING'
-          ORDER BY CASE WHEN b.status = 'CANCELLED' AND b.payment_status = 'COMPLETED'
+          ORDER BY CASE WHEN b.payment_status = 'COMPLETED'
                           AND pay.status = 'SUCCESS' AND (pay.payment_gateway = 'WALLET' OR EXISTS (
                             SELECT 1 FROM booking_passcodes issued
                              WHERE issued.booking_id = b.id AND issued.created_at = pay.paid_at
                           )) THEN 0 ELSE 1 END,
-                   pay.paid_at DESC NULLS LAST
+                   pay.paid_at DESC NULLS LAST, pay.created_at DESC
           LIMIT 1
        ) payment ON TRUE
        LEFT JOIN booking_passcodes bp ON bp.booking_id = b.id
@@ -333,7 +330,7 @@ const findBookingById = async (bookingId, customerId) => {
   const { passcode_ciphertext, passcode_iv, passcode_auth_tag, can_decrypt_passcode, ...booking } = row;
   return {
     ...booking,
-    access_passcode: can_decrypt_passcode && passcode_ciphertext
+    access_passcode: accessOnly && can_decrypt_passcode && passcode_ciphertext
       ? decryptPasscode({
           ciphertext: passcode_ciphertext,
           iv: passcode_iv,
@@ -505,8 +502,6 @@ const payBookingWithWallet = async ({ bookingId, userId }) => {
       paymentMethod: 'WALLET',
       amount: Number(booking.total_amount),
       walletBalance,
-      passcode,
-      passcodeStatus: 'DEMO_ONLY',
     };
   } catch (error) {
     await client.query('ROLLBACK');
@@ -842,6 +837,12 @@ const getGroupBookingDetails = async (bookingId, customerId) => {
     `SELECT b.*, p.name AS pod_name, p.location AS pod_location, statement_timestamp() AS server_now,
             (b.status = 'EXPIRED' OR (b.status = 'PENDING' AND b.hold_expires_at <= statement_timestamp())) AS is_expired,
             organizer.id AS organizer_id, organizer.name AS organizer_name,
+            (SELECT COALESCE(sum(paid.amount), 0) FROM payments paid
+              WHERE paid.booking_id = b.id AND paid.payment_type = 'BOOKING'
+                AND paid.status = 'SUCCESS' AND paid.payment_gateway = 'WALLET'
+                AND EXISTS (SELECT FROM booking_participants member
+                  WHERE member.booking_id = b.id AND member.customer_id = paid.customer_id
+                    AND member.status = 'PAID')) AS group_paid,
             (SELECT pay.merchant_order_id FROM payments pay
               WHERE b.customer_id = $2 AND pay.booking_id = b.id AND pay.payment_type = 'BOOKING'
                 AND pay.payment_gateway = 'PAYHERE' AND pay.status = 'PENDING'

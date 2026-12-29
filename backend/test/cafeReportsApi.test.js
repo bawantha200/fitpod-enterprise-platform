@@ -15,7 +15,15 @@ let baseUrl;
 
 function pgResult(rows = []) { return { rows, rowCount: rows.length }; }
 
+const cafe = require('../src/modules/cafe/repositories/cafePool');
+const originalCafe = { query: cafe.query, connect: cafe.connect };
+after(() => Object.assign(cafe, originalCafe));
+
 before(async () => {
+  // Authentication uses the shared pool. Route the separate Cafe adapter to
+  // this suite's SQL fixtures only, without opening a database connection.
+  cafe.query = (...args) => pool.query(...args);
+  cafe.connect = (...args) => pool.connect(...args);
   pool.query = async (sql, values = []) => {
     const statement = String(sql);
     calls.push({ statement, values });

@@ -32,7 +32,7 @@ const unavailable = () => new SocialAuthError(503, "PROVIDER_UNAVAILABLE",
 const notConfigured = () => new SocialAuthError(503, "PROVIDER_NOT_CONFIGURED",
   "The authentication provider is not configured.");
 const logGoogleVerification = reason => {
-  if (process.env.NODE_ENV === "development") {
+  if (process.env.NODE_ENV !== "production" && (process.env.NODE_ENV === "development" || process.argv.includes("--local-development"))) {
     console.warn("[GoogleAuth] verification rejected", { reason });
   }
 };

@@ -16,7 +16,7 @@ export async function loadBooking(id, signal) {
   if (!validId(id)) throw new Error('Invalid booking ID');
   const booking = await read(path(id), signal);
   if (booking?.id !== id) throw new Error('Booking unavailable');
-  if (booking.booking_type === 'SHARED' && !(Date.parse(booking.server_now) >= Date.parse(booking.passcode_valid_from)
+  if (!(Date.parse(booking.server_now) >= Date.parse(booking.passcode_valid_from)
     && Date.parse(booking.server_now) < Date.parse(booking.passcode_valid_until))) return { ...booking, access_passcode: null };
   return booking;
 }

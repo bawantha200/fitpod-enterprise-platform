@@ -1,3 +1,4 @@
+import CafeCancellation from './CafeCancellation';
 /**
  * CafeOrderTrackingPage.jsx  (View)
  * ------------------------------------------------------------------
@@ -10,7 +11,7 @@
  * Covers Track Order Status, View Order Details and Cancel Order.
  * ------------------------------------------------------------------
  */
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { Clock } from 'lucide-react';
 import BackLink from '../components/BackLink';
 import ItemImage from '../components/ItemImage';
@@ -18,7 +19,7 @@ import OrderStatusTracker from '../components/OrderStatusTracker';
 import useCafeOrderTrackingViewModel from '../../viewmodels/useCafeOrderTrackingViewModel';
 import { CAFE_ORDER_PATHS } from '../../constants/cafeCustomerConfig';
 import { formatOrderCode, getPickupCard, getStatusCopy, getTotalLabel, getTrackerSteps } from '../../models/customerOrder';
-import { ORDER_STATUS } from '../../../../../shared/models/cafe/cafeOrder.js';
+import { PAYMENT_METHOD_LABELS, ORDER_STATUS } from '../../../../../shared/models/cafe/cafeOrder.js';
 import { formatCurrency } from '../../../../../shared/utils/cafeFormatters.js';
 
 export default function CafeOrderTrackingPage() {
@@ -39,15 +40,29 @@ export default function CafeOrderTrackingPage() {
       )}
 
       {order && (() => {
-        const copy = getStatusCopy(order);
+        const unpaid = order.status === 'pending' && order.paymentStatus !== 'PAID';
+        const copy = unpaid ? {headline:'Awaiting payment', subtitle:'Preparation starts only after payment is verified.'} : getStatusCopy(order);
         const steps = getTrackerSteps(order);
         const pickup = getPickupCard(order);
         const photoItems = order.items.slice(0, 2);
-        const showPickup = ![ORDER_STATUS.REJECTED, ORDER_STATUS.CANCELLED, ORDER_STATUS.COMPLETED].includes(order.status);
+        const showPickup = !unpaid && ![ORDER_STATUS.REJECTED, ORDER_STATUS.CANCELLED, ORDER_STATUS.COMPLETED].includes(order.status);
 
         return (
           <>
             <p className="text-[10px] font-extrabold tracking-wider text-[#b6ff00]">ORDER {formatOrderCode(order)}</p>
+            <CafeCancellation order={order} reload={vm.reload} />
+            {order.paymentStatus && <div className="my-4 break-words rounded-xl bg-[#171717] p-4 text-sm">
+              <strong>{order.paidAt && ['PAID','REFUNDED'].includes(order.paymentStatus) ? 'Payment receipt' : 'Payment'} · {order.paymentStatus}</strong>
+              <p>{PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Payment'} · {formatCurrency(order.total)}</p>
+              <p className="break-all">{order.paymentReference}</p>
+              {order.paidAt && <p>Paid {new Date(order.paidAt).toLocaleString('en-GB', { timeZone:'Asia/Colombo' })}</p>}
+              {order.refundedAt && <p>Refunded to Wallet {new Date(order.refundedAt).toLocaleString('en-GB', { timeZone:'Asia/Colombo' })}</p>}
+              <p className="mt-2 text-white">Subtotal {Number.isFinite(order.subtotal) ? formatCurrency(order.subtotal) : 'unavailable'}</p>
+              <p className="mt-2 text-white">Discount {Number.isFinite(order.discount) ? formatCurrency(order.discount) : 'unavailable'}</p>
+              <p className="mt-2 text-white">Pickup {order.pickupAt ? new Date(order.pickupAt).toLocaleString('en-GB',{timeZone:'Asia/Colombo'}) : 'unavailable'}</p>
+              <button type="button" className="mt-3 underline" onClick={vm.reload}>Check payment status</button>
+              <Link className="mt-3 block font-bold text-[#B6FF00]" to={"/wallet?activity=cafe&order=" + encodeURIComponent(order.id)}>Payment attempts and refund details</Link>
+            </div>}
             <h1 className="mt-2 text-3xl font-extrabold leading-tight sm:text-4xl">{copy.headline}</h1>
             <p className="mb-5 mt-2 text-sm text-[#a0a0a0]">{copy.subtitle}</p>
 
@@ -64,7 +79,7 @@ export default function CafeOrderTrackingPage() {
               <div className="flex items-center justify-between">
                 <h2 className="text-xl font-bold">{copy.title}</h2>
               </div>
-              {steps ? (
+              {unpaid ? <p>Check payment status before retrying.</p> : steps ? (
                 <OrderStatusTracker steps={steps} />
               ) : (
                 <p className="mt-3 text-sm text-[#a0a0a0]">

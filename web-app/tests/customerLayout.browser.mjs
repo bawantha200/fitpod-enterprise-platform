@@ -1,3 +1,4 @@
+import { profileResponse, sessionMarker } from './fixtures/customerSession.mjs';
 // Run from web-app with FITPOD_CHROME_BINARY set. Output is kept outside the application.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -34,6 +35,7 @@ let datedApi;
 const cleanupDated = [];
 function fixtures(server) {
   server.middlewares.use(async (req, res, next) => {
+    if (req.url.split('?')[0] === '/api/auth/profile') return profileResponse(req, res, 'fixture-owner');
     const path = req.url.split('?')[0];
     if (!path.startsWith('/api/')) return next();
     apiCalls.push(path);
@@ -52,7 +54,7 @@ function fixtures(server) {
       return bookingFixture(req, res, path);
     }
     const data = {
-      '/api/auth/login': { token: 'customer-wallet-fixture', user: { id:'fixture-owner', name: 'Fixture Customer', userType: 'CUSTOMER' } },
+      '/api/auth/login': { token: sessionMarker, user: { id:'fixture-owner', name: 'Fixture Customer', userType: 'CUSTOMER' } },
       '/api/banners/active': { title: 'Find your rhythm.', image_url: '/fixture-banner.svg' },
       '/api/pods': [{ id: 'test', name: 'FitPod Private Fitness Pod', location: 'Colombo' }],
       '/api/bookings/durations': [60,90,120,150,180].map(durationMinutes => ({ durationMinutes })),
@@ -71,9 +73,9 @@ function fixtures(server) {
 }
 
 // The observer runs before the application, including during hard refresh.
-function instrument() {
+function instrument(marker) {
   if (location.pathname !== '/login') {
-    localStorage.setItem('fitpod_token', 'customer-wallet-fixture');
+    localStorage.setItem('fitpod_token', marker);
     localStorage.setItem('fitpod_user', JSON.stringify({ id:'fixture-owner', name: 'Fixture Customer', userType: 'CUSTOMER' }));
   }
   const shifts = [], frames = [];
@@ -176,7 +178,7 @@ try {
   await send('Network.enable');
   await send('Network.setCacheDisabled',{cacheDisabled:true});
   await send('Fetch.enable',{patterns:[{urlPattern:'https://fonts.googleapis.com/*'},{urlPattern:'https://fonts.gstatic.com/*'}]});
-  await send('Page.addScriptToEvaluateOnNewDocument',{source:'(' + instrument.toString() + ')()'});
+  await send('Page.addScriptToEvaluateOnNewDocument',{source:'(' + instrument.toString() + ')(' + JSON.stringify(sessionMarker) + ')'});
   await send('Emulation.setTouchEmulationEnabled',{enabled:width<768});
   await size(width,height);
   await send('Emulation.setCPUThrottlingRate',{rate:slow ? 4 : 1});

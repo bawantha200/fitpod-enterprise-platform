@@ -63,12 +63,13 @@ const login = async (req, res, next) => {
 
   } catch (error) {
     res.status(error.statusCode || 500);
+    res.authFailureCode = error.code;
     console.error("Authentication request failed", { operation: "login", status: res.statusCode });
 
     return res.json(
       apiResponse(
         false,
-        error.message || "Login failed",
+        (res.statusCode < 500 && error.message) || "Login failed",
         null
       )
     );
@@ -98,12 +99,13 @@ const getMe = async (req, res, next) => {
 
   } catch (error) {
     res.status(error.statusCode || 500);
+    res.authFailureCode = error.code;
     console.error("Authentication request failed", { operation: "get_current_user", status: res.statusCode });
 
     return res.json(
       apiResponse(
         false,
-        error.message || "Failed to fetch user",
+        (res.statusCode < 500 && error.message) || "Failed to fetch user",
         null
       )
     );

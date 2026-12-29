@@ -182,7 +182,10 @@ async function getReport(input) {
     hourBreakdown,
     orders: result.orders.map((row) => ({
       orderNumber: String(row.order_number), placedAt: row.placed_at, customerName: row.customer_name,
-      sourceLabel: row.source_label, statusLabel: row.status_label, itemsText: row.items_text, amount: number(row.amount),
+      sourceLabel: row.source_label, paymentMethod: row.payment_method,
+      statusLabel: [row.status_label, row.payment_method === 'wallet' ? 'FitPod Wallet' : row.payment_method === 'online' ? 'PayHere' : null, row.payment_status].filter(Boolean).join(' · '),
+      paymentStatus: row.payment_status, paymentReference: row.payment_reference, refundedAt: row.refunded_at,
+      itemsText: row.items_text, amount: number(row.amount),
     })),
   };
 }

@@ -1,3 +1,4 @@
+import { profileResponse, sessionMarker } from './fixtures/customerSession.mjs';
 // Standalone Chrome fixture. Use the real production route once registration is approved.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -60,6 +61,7 @@ const app = await preview({
   preview: { host: '127.0.0.1', port: 0 },
   plugins: [{ name: 'receipt-api', configurePreviewServer(server) {
     server.middlewares.use('/api', async (req, res) => {
+      if (req.url.split('?')[0] === '/auth/profile') return profileResponse(req, res, 'customer');
       assert.equal(req.method, 'GET');
       const path = req.url.split('?')[0];
       const group = mode === 'group';
@@ -174,7 +176,7 @@ try {
         }
         requestAnimationFrame(sample);
       }
-      localStorage.setItem('fitpod_token','fixture');
+      localStorage.setItem('fitpod_token', ${JSON.stringify(sessionMarker)});
       localStorage.setItem('fitpod_user', JSON.stringify({id:'customer', name:'Fixture', userType:'CUSTOMER'}));
 
       window.print = () => { window.printRequested = true; };

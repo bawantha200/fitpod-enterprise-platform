@@ -20,8 +20,13 @@ export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance
       <header className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">Order #{order.orderNumber}</h2>
+          {order.paymentStatus && <div className="break-all text-xs">
+          <p>{order.paymentMethod === 'online' ? 'PayHere' : 'Wallet'} · {order.paymentStatus}</p>
+          <p>{order.paymentReference || 'No transaction reference'}</p>
+        </div>}
           <p className={cafeTheme.muted}>
             {ORDER_SOURCE_LABELS[order.source]}, {formatTimeAgo(order.createdAt)}
+            <time className="block">{new Date(order.createdAt).toLocaleString('en-GB', {timeZone:'Asia/Colombo'})}</time>
           </p>
           <p className="mt-1 text-sm">{order.customerName}</p>
         </div>

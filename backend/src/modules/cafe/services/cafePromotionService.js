@@ -130,12 +130,12 @@ function centsToAmount(cents) {
 }
 
 async function prepareOrderPromotion(client, {
-  promotionId, promoCode, customerProfileId, items, initialStatus,
+  promotionId, promoCode, customerProfileId, items, initialStatus, restricted = false,
 }) {
   if (!promotionId && !promoCode) return null;
   if (promotionId && promoCode) throw fail('Provide either promotionId or promoCode, not both.');
 
-  const promotion = await repository.lockPromotionForOrder(client, { promotionId, promoCode });
+  const promotion = await repository.lockPromotionForOrder(client, { promotionId, promoCode }, restricted);
   if (!promotion) throw fail('Promotion was not found or is unavailable.', 409);
   if (!promotion.is_active) throw fail('Promotion is inactive.', 409);
   const now = new Date(promotion.database_now || Date.now());

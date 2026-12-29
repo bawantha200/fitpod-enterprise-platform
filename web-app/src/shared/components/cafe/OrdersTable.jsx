@@ -1,3 +1,4 @@
+import { PAYMENT_METHOD_LABELS } from '../../models/cafe/cafeOrder.js';
 /**
  * OrdersTable.jsx  (View component, shared by Admin and Staff)
  * A table of orders with a "View details" button on every row.
@@ -40,7 +41,7 @@ export default function OrdersTable({ orders, caption, dateLabel, getDate, onVie
                 <td className={`${cellClass} max-w-[16rem] truncate text-[#a0a0a0]`} title={itemsText}>
                   {itemsText}
                 </td>
-                <td className={cellClass}>{formatCurrency(order.total)}</td>
+                <td className={cellClass}>{formatCurrency(order.total)}{order.legacy && <div className="text-xs">Legacy · unverified</div>}{order.paymentStatus && <div className="text-xs">{PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Payment'} · {order.paymentStatus}</div>}</td>
                 <td className={cellClass}><OrderStatusBadge status={order.status} /></td>
                 <td className={`${cellClass} whitespace-nowrap text-[#a0a0a0]`}>{formatDateTime(getDate(order))}</td>
                 <td className={`${cellClass} text-right`}>

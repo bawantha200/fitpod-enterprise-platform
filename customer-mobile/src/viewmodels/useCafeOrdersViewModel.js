@@ -27,7 +27,7 @@ export default function useCafeOrdersViewModel() {
         if (cancelled) return;
         setOrders(loaded);
         setLoadError('');
-        if (loaded.some((order) => ACTIVE_STATUSES.includes(order.status))) timer = setTimeout(load, TRACKING_POLL_MS);
+        if (loaded.some((order) => ACTIVE_STATUSES.includes(order.status) || ['REFUND_REQUESTED','REFUND_PENDING','REFUND_PROCESSING'].includes(order.cardRefundStatus))) timer = setTimeout(load, TRACKING_POLL_MS);
       } catch (error) {
         if (!cancelled) setLoadError(error.message || 'Could not load your orders.');
       } finally {

@@ -51,3 +51,9 @@
 .pay-phone dl div { padding-block: 10px }
 .pay-phone .pay-total dd { font-size: 18px }
 .pay-phone .pay-review { margin: auto auto 0; width: 100%; max-width: 580px; border-radius: 24px 24px 0 0; padding-bottom: calc(24px + env(safe-area-inset-bottom)) }
+
+.pay-methods { display:grid; gap:10px; margin:16px 0 }
+.pay-methods button, .pay-funds input { display:flex; align-items:center; gap:10px; flex-wrap:wrap; width:100%; padding:14px; background:#111; color:white; border:1px solid #444; border-radius:16px }
+.pay-methods button[aria-pressed=true] { border-color:#b6ff00; background:#161d0b; color:#b6ff00 }
+.pay-methods small { margin-left:auto }
+.pay-funds input { margin-top:8px; box-sizing:border-box }

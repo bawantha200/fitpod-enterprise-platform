@@ -9,24 +9,40 @@ import {
   BackHandler,
 } from 'react-native';
 
-import { Bell, UserRound, Check } from 'lucide-react-native';
+import { Check } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 
-import { isDemoMode } from '../../services/paymentService';
+import { paymentRequest } from '../../features/payments/paymentRequest';
 
 const BACKGROUND = '#000000';
-const WHITE = '#FFFFFF';
+
 
 const formatNumber = (value) =>
-  Number(value || 0).toLocaleString('en-US', {
+  Number(value).toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
 
 const PaymentSuccessScreen = ({ navigation, route }) => {
-  const amount = route?.params?.amount ?? 0;
-  const newBalance = route?.params?.newBalance ?? 0;
+  const orderId = route?.params?.orderId;
+  const [receipt, setReceipt] = React.useState(null);
+  useFocusEffect(React.useCallback(() => {
+    let active = true;
+    setReceipt(null);
+    if (!/^WT-\d{6}-[A-F0-9]{6}$/.test(orderId)) {
+      setReceipt(false);
+      return;
+    }
+    paymentRequest('/wallet/topups/' + orderId).then(row => {
+      if (!active) return;
+      setReceipt(row?.orderId === orderId && row.status === 'paid' && Number.isFinite(row.amount) && row.amount > 0
+        ? { orderId, amount: row.amount, paidAt: row.paidAt, paymentReference: row.paymentReference,
+          newBalance: Number.isFinite(row.newBalance) ? row.newBalance : null } : false);
+    }).catch(() => { if (active) setReceipt(false); });
+    return () => { active = false; };
+  }, [orderId]));
+  const { amount, newBalance } = receipt || {};
 
   const goToWallet = React.useCallback(() => {
     navigation.reset({
@@ -69,10 +85,7 @@ const PaymentSuccessScreen = ({ navigation, route }) => {
           
         </View>
 
-        <View className="flex-row items-center gap-5">
-          <Bell size={21} color={WHITE} strokeWidth={1.8} />
-          <UserRound size={21} color={WHITE} strokeWidth={1.8} />
-        </View>
+
       </View>
 
       <ScrollView
@@ -86,6 +99,7 @@ const PaymentSuccessScreen = ({ navigation, route }) => {
         }}
         showsVerticalScrollIndicator={false}
       >
+        {!receipt ? <Text className="text-white">{receipt === null ? 'Checking receipt...' : 'Receipt unavailable. Check Wallet history.'}</Text> : <>
         {/* Success Badge */}
         <View className="mb-7 h-[92px] w-[92px] items-center justify-center rounded-full bg-[#B6FF00]/15">
           <View className="h-[68px] w-[68px] items-center justify-center rounded-full bg-[#B6FF00]">
@@ -105,7 +119,7 @@ const PaymentSuccessScreen = ({ navigation, route }) => {
         {/* Receipt */}
         <View className="mt-9 w-full rounded-[24px] border border-[#292929] bg-[#111111] p-6">
           <Text className="text-center text-xs font-bold tracking-[2px] text-gray-400">
-            AMOUNT ADDED
+            TOP-UP RECEIPT
           </Text>
 
           <View className="mt-4 flex-row items-baseline justify-center">
@@ -118,6 +132,9 @@ const PaymentSuccessScreen = ({ navigation, route }) => {
             </Text>
           </View>
 
+          <Text selectable className="mt-3 text-center text-gray-300">{receipt.orderId}</Text>
+          {receipt.paymentReference && <Text selectable className="mt-2 text-center text-gray-300">{receipt.paymentReference}</Text>}
+          {receipt.paidAt && <Text className="mt-2 text-center text-gray-300">{new Date(receipt.paidAt).toLocaleString('en-GB',{timeZone:'Asia/Colombo'})} (Colombo)</Text>}
           <View className="my-6 h-px bg-[#292929]" />
 
           <View className="mb-5 flex-row items-center justify-between">
@@ -146,10 +163,11 @@ const PaymentSuccessScreen = ({ navigation, route }) => {
             </Text>
 
             <Text className="text-sm font-extrabold text-[#B6FF00]">
-              Rs. {formatNumber(newBalance)}
+              {newBalance == null ? 'Balance unavailable' : 'Rs. ' + formatNumber(newBalance)}
             </Text>
           </View>
         </View>
+        </>}
       </ScrollView>
 
       {/* Footer */}
@@ -164,11 +182,7 @@ const PaymentSuccessScreen = ({ navigation, route }) => {
           </Text>
         </TouchableOpacity>
 
-        {isDemoMode && (
-          <Text className="mt-3 text-center text-[11px] text-gray-500">
-            Demo receipt · For interaction preview only
-          </Text>
-        )}
+
       </View>
     </SafeAreaView>
   );

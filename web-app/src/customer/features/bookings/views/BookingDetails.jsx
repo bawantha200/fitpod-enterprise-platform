@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import DigitalPass from './DigitalPass';
 import { Link } from 'react-router-dom';
-import { CalendarDays, Clock3, Eye, EyeOff, QrCode, Users, Wallet, X } from 'lucide-react';
-import { accessStatus, countdown, label, money, paymentLabel, typeLabel, validReceipt } from '../models/booking';
+import { CalendarDays, Clock3, Users, Wallet, X } from 'lucide-react';
+import { countdown, label, money, paymentLabel, typeLabel, validReceipt } from '../models/booking';
 import { formatCompactDuration, formatHistoryDate, formatHistoryTime, formatSessionRange } from '../models/bookingHistory';
 import { useBookingDetails } from '../viewmodels/useBookings';
 import BookingDialog from './BookingDialog';
@@ -11,34 +11,6 @@ const stamp = value => [formatHistoryDate(value), formatHistoryTime(value)].filt
 function Fields({ rows }) {
   return <dl>{rows.map(([key, value]) => value != null && value !== '' &&
     <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>;
-}
-
-function DigitalPass({ booking, now }) {
-  const [visible, setVisible] = useState(false);
-  const status = accessStatus(booking, now);
-  const demo = booking.passcode_mode === 'DEMO_ONLY';
-  const Icon = visible ? EyeOff : Eye;
-  return <section id="access-pass" className="bk-pass" aria-label="Smart Pod Access">
-    <div>FITPOD / DIGITAL PASS <span data-status={status}>{status}</span></div>
-    <h3>{booking.pod_name || 'FitPod Private Fitness Pod'}</h3>
-    <p>FitPod member · {booking.id.slice(0,8).toUpperCase()}</p>
-    {status === 'ACTIVE' ? <>
-      <div className="bk-reveal">{demo ? 'DEVELOPMENT DEMO CODE' : 'SMART LOCK PASSCODE'}
-        <button onClick={() => setVisible(!visible)} aria-pressed={visible}><Icon size={15} />{visible ? 'Hide' : 'View'}</button>
-      </div>
-      <div className="bk-digits">{Array.from(visible ? String(booking.access_passcode) : '••••••', (digit,i) =>
-        <b key={i}>{digit}</b>)}</div>
-      {demo && <>
-        <p className="bk-demo">Demo only. This code will not unlock the pod.</p>
-        <div className="bk-qr"><QrCode size={80} strokeWidth={1.8} />DEMO · NOT SCANNABLE</div>
-      </>}
-    </> : <p className="bk-unavailable">{status === 'EXPIRED' ? 'This access pass has expired.' : 'Access pass is not available for this booking.'}</p>}
-    <Fields rows={[
-      ['Valid on', formatHistoryDate(booking.start_time)], ['Access time', formatSessionRange(booking.start_time, booking.end_time)],
-      ['Duration', formatCompactDuration(booking.start_time, booking.end_time)],
-      ['Valid from', stamp(booking.passcode_valid_from)], ['Valid until', stamp(booking.passcode_valid_until)],
-    ]} />
-  </section>;
 }
 
 function Cancellation({ vm }) {
@@ -80,7 +52,7 @@ function Information({ vm, row }) {
   const ended = b.status === 'CONFIRMED' && b.payment_status === 'COMPLETED' && Date.parse(b.end_time) <= now;
   const status = ended ? 'COMPLETED' : b.status === 'COMPLETED' && b.payment_status !== 'COMPLETED' ? 'PENDING' : b.status;
   return <>
-    <DigitalPass booking={b} now={now} />
+    <DigitalPass key={b.id} id={b.id} />
     <section>
       <h3><CalendarDays />Booking Information</h3>
       <Fields rows={[
@@ -100,6 +72,10 @@ function Information({ vm, row }) {
         ['Your payment', group && b.viewer_payment_status ? paymentLabel(b.viewer_payment_status) : null],
         ['Payment date', stamp(b.payment_date)], ['Reference ID', b.transaction_id],
       ]} />
+      {b.payment_status === 'COMPLETED' && b.viewer_payment_status === 'SUCCESS' &&
+        <Link className="bk-keep lime" to={'/customer/bookings/' + b.id + '/receipt'}>View payment receipt</Link>}
+      {!group && b.is_organizer && b.status === 'PENDING' && b.payment_status === 'PENDING' &&
+        <Link className="bk-keep lime" to={'/customer/bookings/' + b.id + '/payment'}>Review payment</Link>}
       {row?.payhere_order_id && b.status === 'PENDING' && <p>A PayHere payment is being verified.</p>}
     </section>
     {b.status === 'CANCELLED' && validReceipt(refund) && <section>

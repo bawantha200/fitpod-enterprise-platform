@@ -1,3 +1,4 @@
+import { sessionMarker } from './customerSession.mjs';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -41,7 +42,7 @@ export async function groupFixture(req,res,path) {
     res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
     res.end(JSON.stringify({success:status===200,data}));
   };
-  if(req.headers.authorization!=='Bearer customer-wallet-fixture')return reply(null,401);
+  if(req.headers.authorization!=='Bearer ' + sessionMarker)return reply(null,401);
   if(path==='/api/pods')return reply([{id:pod,name:'FitPod 01',capacity:4,isAvailable:true,location:'Colombo'}]);
   if(['/api/bookings/durations','/api/bookings/availability'].includes(path))return newBookingFixture(req,res,path);
   const g=group();

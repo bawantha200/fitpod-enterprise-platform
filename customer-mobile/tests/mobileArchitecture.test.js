@@ -101,20 +101,49 @@ test('wallet and payment requests require a session and preserve server error me
   await assert.rejects(wallet.getWalletBalance(), /Already pending/);
 });
 
-test('wallet top-up sends amount once and trusts only the verified balance', async () => {
-  const calls = [];
-  const service = load('services/paymentService.js', {
-    '../features/payments/paymentRequest': { async paymentRequest(url, options) {
-      calls.push([url, options]);
-      return options ? { orderId: 'fixture' } : { status: 'paid', newBalance: 420 };
+test('Wallet retries and SDK dismissal use one durable request and server evidence', async () => {
+  const stored = new Map([['user',JSON.stringify({ id: 'user-a' })]]);
+  const requestKey = require('node:crypto').randomUUID();
+  const orderId = 'WT-261228-ABCDEF';
+  let posts = 0, opens = 0, state = 'paid';
+  const harness = () => load('features/payments/walletAttempt.js', {
+    'react-native': { NativeModules:{ PayhereOfficial:{} } },
+    '../../config/api': { USER_KEY:'user' },
+    '@react-native-async-storage/async-storage': {
+      getItem:key=>stored.get(key) ?? null, setItem:(key,val)=>stored.set(key,val), removeItem:key=>stored.delete(key),
+    },
+    './paymentRequest': { async paymentRequest(url, options) {
+      if (url === '/wallet') return {requestKey};
+      if (options) {
+        posts++;
+        assert.equal(url,'/wallet/topups');
+        assert.deepEqual(options.data,{amount:100,requestKey});
+        return {orderId,amount:'100.00',currency:'LKR'};
+      }
+      assert.equal(url,'/wallet/topups/'+orderId);
+      if (state === 'offline') throw new Error();
+      return {orderId, amount:100,status:state,newBalance:state === 'paid' ? 420 : null};
     } },
-    '../features/payments/payHereSdk': { openPayHere: async () => ({ type: 'completed' }) },
+    './payHereSdk': { openPayHere: async () => {opens++; return { type:'dismissed' };} },
   });
-  assert.deepEqual(await service.startPayment({ amount: 100 }), { status: 'success', orderId: 'fixture', newBalance: 420 });
-  assert.deepEqual(calls, [['/wallet/topups', { method: 'POST', data: { amount: 100 } }], ['/wallet/topups/fixture', undefined]]);
+  const service = load('services/paymentService.js', { '../features/payments/walletAttempt':harness(),
+    '../features/payments/paymentRequest':{}, '../features/payments/payHereSdk':{} });
+  const [first,second] = await Promise.all([1,2].map(()=>service.startPayment({amount:100})));
+  assert.equal(first.status,'success');
+  assert.equal(second.newBalance,420);
+  assert.equal(posts,1);
+  state='offline';
+  assert.equal((await service.startPayment({amount:100})).status,'pending');
+  state='pending';
+  assert.equal((await harness().walletAttempt()).status,'pending');
+  state='cancelled';
+  assert.equal((await harness().walletAttempt()).status,'cancelled');
+  assert.equal(await harness().walletAttempt(),null);
+  assert.equal(posts,2);
+  assert.equal(opens,2);
 });
 
-test('PayHere SDK maps fields and booking distinguishes dismissal, failure and server confirmation', async () => {
+test('Booking reconciles SDK dismissal and errors against the server before deciding settlement', async () => {
   let outcome;
   let reads = 0;
   const sdk = load('features/payments/payHereSdk.js', {
@@ -128,49 +157,60 @@ test('PayHere SDK maps fields and booking distinguishes dismissal, failure and s
     } },
   });
   const { startBookingPayHerePayment } = load('services/bookingPayhereService.js', {
+    'react-native': { NativeModules: { PayhereOfficial: {} } },
     '../features/payments/payHereSdk': sdk,
     '../features/booking/bookingPaymentApi': bookingApi({
       post: async url => {
         assert.equal(url, '/bookings/a%2Fb/payhere');
-        return { data: { data: { orderId: 'fixture', merchantId: 'test' } } };
+        return { data: { data: { orderId: 'fixture', merchantId: 'test', bookingId: 'a/b', amount:'100.00', currency:'LKR' } } };
       },
       async get(url, options) {
         reads++;
         if (options) {
           assert.equal(url, '/bookings/a%2Fb/payhere-status');
           assert.equal(options.params.orderId, 'fixture');
-          return { data: { data: { status: 'SUCCESS' } } };
+          return { data: { data: { bookingId:'a/b', orderId:'fixture', status: outcome === 1 ? 'FAILED' : 'SUCCESS' } } };
         }
-        return { data: { data: { payment_status: 'COMPLETED' } } };
+        return { data: { data: { id:'a/b', payment_status: 'COMPLETED' } } };
       },
     }),
   });
   outcome = 0;
-  assert.equal((await startBookingPayHerePayment('a/b')).status, 'cancelled');
+  assert.equal((await startBookingPayHerePayment('a/b')).status, 'success');
   outcome = 1;
   assert.equal((await startBookingPayHerePayment('a/b')).status, 'failed');
-  assert.equal(reads, 0);
+  assert.equal(reads, 3);
   outcome = 2;
   assert.equal((await startBookingPayHerePayment('a/b')).booking.payment_status, 'COMPLETED');
-  assert.equal(reads, 2);
+  assert.equal(reads, 5);
 });
+
+const holdRead = async () => ({data:{data:{
+  id:'hold', is_organizer:true, booking_type:'SOLO', total_amount:100, status:'PENDING',
+  payment_status:'PENDING', hold_expires_at:'2099-01-01', server_now:'2026-01-01',
+}}});
 
 function paymentHarness(api, pay, { method = 'PAYHERE', orderId, effects = [], appState } = {}) {
   const calls = [];
   const holds = holdStore();
   const bookingHold = holds.setActiveBookingHold({ id: 'hold', hold_expires_at: '2099-01-01', payHereOrderId: orderId });
+  let states = 0;
   const hook = load('features/booking/useBookingPayment.js', {
     react: {
-      useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+      useState: initial => {
+        const value = typeof initial === 'function' ? initial() : initial;
+        states++;
+        return [states === 8 ? 100 : states === 9 ? false : value, () => {}];
+      },
       useCallback: fn => fn, useRef: current => ({ current }), useEffect: fn => effects.push(fn),
     },
     'react-native': { AppState: appState }, '@react-navigation/native': { useFocusEffect() {} },
     '../../viewmodels/usePaymentViewModel': () => ({
-      booking: { selectedDate: '2026-01-01', selectedTime: '10:00' }, paymentMethod: method, totalPrice: 0,
+      booking: { selectedDate: '2026-01-01', selectedTime: '10:00' }, paymentMethod: method, totalPrice: 100,
     }),
     '../../services/bookingPayhereService': { startBookingPayHerePayment: pay },
     '../../services/bookingHoldService': holds,
-    './bookingPaymentApi': bookingApi(api),
+    './bookingPaymentApi': bookingApi({ get: holdRead, ...api }),
     '../../services/walletService': { getWalletBalance: async () => 100 },
   }).default;
   const navigation = { goBack: () => calls.push('back'), navigate: (...args) => calls.push(args) };
@@ -197,7 +237,7 @@ test('pending payment cannot navigate to confirmation and duplicate taps submit 
   assert.equal(count, 1);
   assert.deepEqual(app.calls, []);
   assert.equal(app.holds.getActiveBookingHold().id, 'hold');
-  const booking = { payment_status: 'COMPLETED', id: 'hold' };
+  const booking = { status:'CONFIRMED', payment_status: 'COMPLETED', id: 'hold' };
   const confirmed = paymentHarness({}, async () => ({ status: 'success', booking }));
   await confirmed.vm.handleConfirmPayment();
   assert.equal(confirmed.calls[0][0], 'MainTabs');
@@ -209,7 +249,7 @@ test('pending payment cannot navigate to confirmation and duplicate taps submit 
 test('wallet defers to pending PayHere and requires a completed server payment', async () => {
   const posts = [];
   const api = {
-    get: async () => ({ data: { data: { status: 'PENDING' } } }),
+    get: holdRead,
     post: async path => {
       posts.push(path);
       return { data: { data: { status: 'PENDING' } } };
@@ -244,6 +284,7 @@ test('payment unmount removes the countdown, foreground subscription and ignores
   const cleanup = effects.map(effect => effect());
   assert.equal(timer.mock.calls[0].arguments[1], 1000);
   const paying = app.vm.handleConfirmPayment();
+  await new Promise(resolve => setImmediate(resolve));
   cleanup.forEach(dispose => dispose?.());
   app.holds.resetBookingHolds();
   finish();

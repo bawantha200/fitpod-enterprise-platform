@@ -8,6 +8,9 @@ import { AuthSessionProvider, useAuthSession } from './src/viewmodels/AuthSessio
 import CustomerChatbotHost from './src/features/chatbot/views/CustomerChatbotHost';
 
 const AppContent = () => {
+  const navigation = React.useRef(null);
+  const [checkout, setCheckout] = React.useState(false);
+  const updateRoute = () => setCheckout(['CafeOrders', 'CafeOrderTracking', 'CafeOrderSuccess', 'CafeCart', 'CafeReviewPayment', 'Wallet', 'WalletHistory', 'PaymentSuccess', 'ReviewPayment', 'Payment', 'BookingReceipt', 'BookingDetails', 'AccessPass'].includes(navigation.current?.getCurrentRoute()?.name));
   const { status, startupError, retryInitialization } = useAuthSession();
 
   if (status === 'checking') {
@@ -36,10 +39,10 @@ const AppContent = () => {
 
   return (
     <View style={{ flex: 1 }}>
-      <NavigationContainer>
+      <NavigationContainer ref={navigation} onReady={updateRoute} onStateChange={updateRoute}>
         <AppNavigator />
       </NavigationContainer>
-      <CustomerChatbotHost />
+      {!checkout && <CustomerChatbotHost />}
     </View>
   );
 };

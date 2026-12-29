@@ -25,7 +25,7 @@ export default function StaffOrderHistoryPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className={cafeTheme.title}>Order History</h1>
-          <p className={`${cafeTheme.muted} mt-1`}>Finished orders, most recently updated first.</p>
+          <p className={`${cafeTheme.muted} mt-1`}>{vm.statusFilterKey === 'legacy' ? 'Legacy pre-orders · payment unverified. Read only. Refer to an administrator for reconciliation.' : 'Finished orders, most recently updated first.'}</p>
         </div>
         <button type="button" className={cafeTheme.buttonGhost} onClick={vm.reload} disabled={!vm.available || vm.isLoading}>
           <RefreshCw size={16} aria-hidden="true" />

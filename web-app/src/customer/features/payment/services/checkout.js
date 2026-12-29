@@ -5,7 +5,7 @@ import { bookingEvidence, listEvidence, cents, combine } from '../models/checkou
 function read(path, signal, project) {
   return api.get(path, {
     signal,
-    params: { _fresh: Date.now() },
+    timeout: 10000, headers: { 'Cache-Control': 'no-cache' },
     transformResponse: [raw => {
       try {
         const body = typeof raw === 'string' ? JSON.parse(raw) : raw;

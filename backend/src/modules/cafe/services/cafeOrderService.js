@@ -30,6 +30,15 @@ function orderDto(row) {
     staffId: row.account_staff_user_id || row.staff_id,
     pickupAt: row.pickup_at,
     paymentMethod: row.payment_method,
+    legacy: row.legacy === true,
+    subtotal: Number(row.order_subtotal_amount ?? row.total_amount),
+    discount: Number(row.discount_amount ?? 0),
+    cardRefundStatus: row.cardRefundStatus ?? null,
+    cardCancellationAvailable: row.cardCancellationAvailable === true,
+    paymentStatus: row.payment_status ?? null,
+    paymentReference: row.payment_reference ?? null,
+    paidAt: row.paid_at ?? null,
+    refundedAt: row.refunded_at ?? null,
     items: (row.items || []).map((item) => ({
       menuItemId: item.item_id,
       name: item.name,
@@ -83,6 +92,7 @@ function normalizeItems(items) {
 async function createCustomerOrder(customerId, input) {
   const result = await repository.createOrder({
     customerId,
+    checkoutKey: input.checkoutKey,
     orderType: 'mobile',
     initialStatus: 'pending',
     promoCode: input.promoCode || null,
@@ -117,21 +127,24 @@ async function createWalkInOrder(staffId, input) {
 }
 
 async function listCustomerOrders(customerId) {
-  return (await repository.listOrders({ customerId })).map(orderDto);
+  const rows = await repository.listOrders({ customerId });
+  await require('./cafeCardRefund').decorate(rows);
+  return rows.map(orderDto);
 }
 
 async function getCustomerOrder(customerId, orderId) {
   const order = await repository.findOrder(orderId, { customerId });
   if (!order) throw fail('Order not found.', 404);
+  await require('./cafeCardRefund').decorate([order]);
   return orderDto(order);
 }
 
 async function listStaffOrders({ bucket = 'incoming', status, limit, offset }) {
-  const statuses = bucket === 'incoming' ? ACTIVE_STATUSES : bucket === 'history' ? HISTORY_STATUSES : null;
-  if (!statuses) throw fail('bucket must be incoming or history.');
+  const statuses = bucket === 'incoming' ? ACTIVE_STATUSES : bucket === 'history' ? HISTORY_STATUSES : bucket === 'legacy' ? ORDER_STATUSES : null;
+  if (!statuses) throw fail('Invalid order bucket.');
   if (status && !statuses.includes(status)) throw fail(`Status ${status} does not belong to the ${bucket} order list.`);
   return (await repository.listOrders({
-    statuses: status ? undefined : statuses, status, limit, offset,
+    legacy: bucket === 'legacy', incoming: bucket === 'incoming', statuses: status ? undefined : statuses, status, limit, offset,
     oldestFirst: bucket === 'incoming', updatedFirst: bucket === 'history',
   })).map(orderDto);
 }

@@ -1,7 +1,7 @@
-import { getAccessPassStatus } from '../../utils/accessPassStatus';
-import React, { useCallback, useState } from 'react';
+import { CafeRefundDetail } from './CafeCancellation';
+import React, { useCallback, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  ActivityIndicator, TextInput,
   Alert,
   ScrollView,
   StatusBar,
@@ -18,34 +18,45 @@ const GREEN = '#B6FF00';
 const BACKGROUND = '#000000';
 const WHITE = '#FFFFFF';
 
-const WalletHistoryScreen = ({ navigation }) => {
-  const [transactions, setTransactions] = useState([]);
+const WalletHistoryScreen = ({ navigation, route }) => {
+  const initial = { kind: route.params?.kind || 'all', search: route.params?.reference || '', method:'all', status:'all', from:'', to:'' };
+  const [draft, setDraft] = useState(initial);
+  const [filters, apply] = useState(initial);
+  const [expanded, expand] = useState(route.params?.reference);
+  const [visible, setTransactions] = useState([]);
+  const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  const loadTransactions = useCallback(async () => {
+  const revision = useRef(0);
+  const loadTransactions = useCallback(async (next = null) => {
+    const version = ++revision.current;
     setLoading(true);
     setError('');
+    if (!next) { setTransactions([]); setCursor(null); }
     try {
-      const response = await apiClient.get('/wallet/transactions?limit=100');
-      setTransactions(response.data?.data?.transactions || []);
-    } catch (requestError) {
-      setError(
-        requestError.response?.data?.message || 'Could not load transaction history.'
-      );
+      const response = await apiClient.get('/wallet/transactions', {
+        params: { ...filters, page:1, limit:25, cursor:next || undefined }, timeout:12000,
+      });
+      if (revision.current !== version) return;
+      const data = response.data?.data;
+      if (!response.data?.success || !Array.isArray(data?.transactions)) throw new Error();
+      const rows = data.transactions.map(({id,type,kind,method,referenceId,paymentReference,bookingId,cafeOrderId,title,createdAt,amount,status,posted}) =>
+        ({id,type,kind,method,referenceId,paymentReference,bookingId,cafeOrderId,title,createdAt,amount,status,posted}));
+      setTransactions(previous => next ? [...previous,...rows] : rows);
+      setCursor(data.nextCursor);
+    } catch {
+      if (revision.current === version) setError('Activity unavailable. Check dates and retry.');
     } finally {
-      setLoading(false);
+      if (revision.current === version) setLoading(false);
     }
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      loadTransactions();
-    }, [loadTransactions])
-  );
+  }, [filters]);
+  useFocusEffect(useCallback(() => {
+    loadTransactions();
+    return () => { revision.current++; };
+  }, [loadTransactions]));
 
   const formatPrice = (value) =>
-    `Rs. ${Number(value || 0).toLocaleString('en-US', {
+    value == null || !Number.isFinite(Number(value)) ? "Unavailable" : `Rs. ${Number(value).toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
@@ -56,16 +67,7 @@ const WalletHistoryScreen = ({ navigation }) => {
       const booking = response.data?.data;
       if (!booking) throw new Error('Could not load this booking.');
 
-      navigation.navigate('AccessPass', {
-        bookingId: booking.id,
-        guestName: 'FitPod member',
-        otp: booking.access_passcode || '',
-        passcodeStatus: booking.passcode_mode || 'DEMO_ONLY',
-        validOn: new Date(booking.start_time).toLocaleDateString('en-LK'),
-        accessTime: `${new Date(booking.start_time).toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit' })} – ${new Date(booking.end_time).toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit' })}`,
-        duration: booking.booking_type,
-        status: getAccessPassStatus(booking),
-      });
+      navigation.navigate('AccessPass', { bookingId: booking.id });
     } catch (requestError) {
       Alert.alert(
         'Access pass unavailable',
@@ -77,7 +79,7 @@ const WalletHistoryScreen = ({ navigation }) => {
   return (
     <SafeAreaView
       style={{ flex: 1, backgroundColor: BACKGROUND }}
-      edges={['top', 'left', 'right']}
+      edges={['top', 'bottom', 'left', 'right']}
     >
       <StatusBar barStyle="light-content" backgroundColor={BACKGROUND} />
       <View className="flex-1 bg-black">
@@ -103,10 +105,29 @@ const WalletHistoryScreen = ({ navigation }) => {
               Transaction history.
             </Text>
             <Text className="mt-2 text-sm text-gray-400">
-              Your latest wallet activity.
+              Latest first. Times in Colombo. Card attempts are not Wallet entries.
             </Text>
           </View>
 
+          <View className="mx-6 mb-4 gap-3">
+            {Object.entries({kind:['all','topup','booking','cafe','refund','credit','debit','card'],
+              method:['all','WALLET','PAYHERE'], status:['all','success','pending','failed','cancelled','refunded']}).map(([field, choices]) =>
+              <View key={field} className="flex-row flex-wrap gap-2">
+                {choices.map(choice => <TouchableOpacity key={choice} accessibilityRole="button"
+                  accessibilityState={{selected:draft[field] === choice}}
+                  onPress={() => setDraft({...draft,[field]:choice})}
+                  className="rounded-full bg-[#202020] px-3 py-2">
+                  <Text style={{color:draft[field] === choice ? GREEN : WHITE}}>{choice === 'all' ? (field === 'kind' ? 'All activity' : field === 'method' ? 'All methods' : 'All statuses') : choice}</Text>
+                </TouchableOpacity>)}
+              </View>)}
+            {['search','from','to'].map(field => <TextInput key={field} accessibilityLabel={field}
+              className="rounded-xl bg-[#171717] p-3 text-white" placeholderTextColor="#aaa"
+              placeholder={field === 'search' ? 'Search reference' : field + ' YYYY-MM-DD'}
+              value={draft[field]} onChangeText={v => setDraft({...draft,[field]:v})} />)}
+            <TouchableOpacity className="rounded-xl bg-[#B6FF00] p-3" onPress={() => apply({...draft})}>
+              <Text className="text-center font-bold text-black">Apply filters</Text>
+            </TouchableOpacity>
+          </View>
           {loading ? (
             <View className="items-center py-10">
               <ActivityIndicator color={GREEN} />
@@ -116,26 +137,28 @@ const WalletHistoryScreen = ({ navigation }) => {
           {error ? (
             <View className="mx-6 mb-4 flex-row items-center justify-between rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3">
               <Text className="mr-3 flex-1 text-xs text-red-200">{error}</Text>
-              <TouchableOpacity onPress={loadTransactions}>
+              <TouchableOpacity onPress={() => loadTransactions(cursor)}>
                 <Text className="text-xs font-bold text-white">Retry</Text>
               </TouchableOpacity>
             </View>
           ) : null}
 
-          {!loading && !error && transactions.length === 0 ? (
+          {!loading && !error && visible.length === 0 ? (
             <View className="mx-6 rounded-[20px] border border-[#262626] bg-[#111111] px-6 py-10">
               <Text className="text-center text-sm text-gray-400">
-                No wallet transactions yet.
+                No matching activity in the latest records.
               </Text>
             </View>
           ) : null}
 
-          {transactions.map((item, index) => {
+          {visible.map((item, index) => {
             const isCredit = item.type === 'credit';
+            const receiptId = item.bookingId || (isCredit && item.title === 'Booking cancellation refund' &&
+              /^[a-f0-9-]{36}$/i.test(item.referenceId) ? item.referenceId : null);
             const Icon = isCredit ? ArrowDownLeft : ArrowUpRight;
             const date = item.createdAt
               ? new Date(item.createdAt).toLocaleString('en-LK', {
-                  dateStyle: 'medium',
+                  timeZone:'Asia/Colombo', dateStyle: 'medium',
                   timeStyle: 'short',
                 })
               : 'Date unavailable';
@@ -164,22 +187,30 @@ const WalletHistoryScreen = ({ navigation }) => {
                       isCredit ? 'text-[#B6FF00]' : 'text-white'
                     }`}
                   >
-                    {isCredit ? '+' : '−'} {formatPrice(item.amount)}
+                    {item.posted ? (isCredit ? '+' : '-') : ''} {formatPrice(item.amount)}
                   </Text>
                 </View>
 
                 <Text className="ml-14 mt-2 text-[11px] text-gray-500">
                   {item.referenceId || item.id} · {item.status}
                 </Text>
-                <View className="ml-14 mt-3 flex-row items-center justify-between">
-                  <Text className="text-[11px] text-gray-500">
-                    Balance after transaction
-                  </Text>
-                  <Text className="text-xs font-semibold text-gray-300">
-                    {formatPrice(item.balanceAfter)}
-                  </Text>
-                </View>
+                <TouchableOpacity className="ml-14 py-3" onPress={() => expand(expanded === item.id ? null : item.id)}>
+                  <Text className="font-bold text-[#B6FF00]">{expanded === item.id ? 'Hide details' :
+                    item.kind === 'topup' && item.posted ? 'Top-up receipt' : 'Transaction details'}</Text>
+                </TouchableOpacity>
+                {expanded === item.id && <View className="rounded-xl bg-black p-3">
+                  <Text className="text-white">{item.posted ? 'Wallet entry' : 'Payment activity'} / {item.kind} / {item.method}</Text>
+                  {[['Transaction',item.id],['Reference',item.referenceId],['Payment',item.paymentReference],
+                    ['Pod booking',item.bookingId],['Cafe order',item.cafeOrderId]].map(([label,value]) =>
+                    value ? <Text key={label} selectable className="mt-2 text-gray-300">{label}: {value}</Text> : null)}
+                  {item.cafeOrderId && item.method === 'PAYHERE' && <CafeRefundDetail key={item.id} transaction={item} />}
+                  {item.kind === 'refund' && item.posted && <Text className="mt-2 text-[#B6FF00]">Refund credited to Wallet</Text>}
+                </View>}
 
+                {receiptId && item.status === 'success' &&
+                  <TouchableOpacity className="ml-14 mt-3 py-2" onPress={() => navigation.navigate('BookingReceipt', { bookingId: receiptId })}>
+                    <Text className="font-bold text-[#B6FF00]">Payment details & receipt</Text>
+                  </TouchableOpacity>}
                 {item.bookingId && item.status === 'success' ? (
                   <TouchableOpacity
                     className="ml-14 mt-3 self-start rounded-lg border border-[#B6FF00]/40 px-3 py-2"
@@ -194,6 +225,9 @@ const WalletHistoryScreen = ({ navigation }) => {
               </View>
             );
           })}
+          {cursor && !loading && !error && <TouchableOpacity className="py-4" onPress={() => loadTransactions(cursor)}>
+            <Text className="text-center font-bold text-[#B6FF00]">Load more</Text>
+          </TouchableOpacity>}
         </ScrollView>
       </View>
     </SafeAreaView>

@@ -48,11 +48,15 @@ test('real customer routes isolate financial reads, writes and both PayHere call
     return { id: 'fixture-user', userType: 'CUSTOMER' };
   });
   const authorization = `Bearer ${jwt.sign({ userId: 'fixture-user', userType: 'CUSTOMER' }, process.env.JWT_SECRET)}`;
+  isolation.setBookingRead(async sql => {
+    assert.match(sql, /SELECT EXISTS.*FROM users u JOIN customer_profiles cp.*AS active/s);
+    return { rows: [{ active: true }] };
+  });
+  t.after(() => isolation.setBookingRead(null));
   let paymentReads = 0;
   isolation.setFakePool({
     async query(sql, args) {
       if (sql.includes('FROM revoked_auth_sessions')) return { rowCount: 0, rows: [] };
-      if (sql.includes('AS active')) return { rows: [{ active: true }] };
       if (sql.includes('JOIN customer_profiles cp ON cp.user_id = u.id')) {
         return { rowCount: 1, rows: [{ id: 'fixture-user' }] };
       }

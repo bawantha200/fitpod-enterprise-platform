@@ -1,3 +1,4 @@
+import { CafeRefundDetail } from '../../../cafe-storefront/views/pages/CafeCancellation';
 import AddMoney from './AddMoney';
 import { validOrder } from '../../models/topup';
 import { filterActivity, HISTORY_LIMIT } from '../../models/activity';
@@ -20,23 +21,27 @@ const noticeStyles = {
 };
 
 const WalletPage = () => {
+  const [params] = useSearchParams();
+  const cafe = params.get('activity') === 'cafe';
+  const [showHistory, setShowHistory] = useState(cafe);
+  const [method, setMethod] = useState('all');
   const {
-    balance, transactions, historyFailed, financialUnavailable, amountText, custom, isLoading, isSubmitting,
-    pending, checkAgain, dismiss, notice, receipt, isReviewing, setIsReviewing, formatPrice, loadWallet,
+    balance, details, transactions, historyFailed, financialUnavailable, amountText, custom, isLoading, isSubmitting,
+    pending, checkAgain, retryAttempt, notice, receipt, isReviewing, setIsReviewing, formatPrice, loadWallet,
     selectPreset, handleAmountChange, startPayHereCheckout, openPaymentReview,
-  } = useWalletViewModel();
-  const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState('all');
+  } = useWalletViewModel(showHistory);
+  const [search, setSearch] = useState(cafe && validId(params.get('order')) ? params.get('order') : '');
+  const [typeFilter, setTypeFilter] = useState(cafe ? 'cafe' : 'all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [requestedPage, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState(null);
 
-  const [showHistory, setShowHistory] = useState(false);
+
   const filteredTransactions = useMemo(() => filterActivity(transactions, {
-    search, type: typeFilter, status: statusFilter, from: fromDate, to: toDate,
-  }), [transactions, search, typeFilter, statusFilter, fromDate, toDate]);
+    search, method, type: typeFilter, status: statusFilter, from: fromDate, to: toDate,
+  }), [transactions, search, method, typeFilter, statusFilter, fromDate, toDate]);
   const pageCount = Math.max(1, Math.ceil(filteredTransactions.length / PAGE_SIZE));
   const page = Math.min(requestedPage, pageCount);
   const pageItems = showHistory
@@ -45,21 +50,28 @@ const WalletPage = () => {
   const rangeInvalid = fromDate && toDate && fromDate > toDate;
   const reset = () => {
     setSearch('');
-    setTypeFilter('all');
+    setMethod('all'); setTypeFilter('all');
     setStatusFilter('all');
     setFromDate('');
     setToDate('');
     setPage(1);
   };
 
-  const formatDate = (value) => value ? new Date(value).toLocaleString('en-LK', { dateStyle: 'medium', timeStyle: 'short' }) : 'Date unavailable';
+  const formatDate = (value) => value ? new Date(value).toLocaleString('en-LK', { dateStyle: 'medium', timeStyle: 'short', timeZone:'Asia/Colombo' }) : 'Date unavailable';
 
   const { mobile, name } = useOutletContext();
-  const [params] = useSearchParams();
+
   const bookingId = params.get('bookingId');
   const blocked = Boolean(financialUnavailable || pending || isSubmitting);
   const messages = <>
     {financialUnavailable && <p role="status" className="mb-4 text-sm text-amber-200">Wallet and payment operations are temporarily unavailable. Keep any pending order reference and check again later.</p>}
+          {params.get("checkout") === "cafe" && <Link className="my-3 block font-bold text-[#B6FF00]" to="/cafe-order/pay">Return to Cafe checkout</Link>}
+          {details?.id && <details className="mb-4 rounded-2xl border border-white/10 p-4 text-sm break-all">
+            <summary className="cursor-pointer text-[#B6FF00]">Wallet details</summary>
+            <p>Wallet ID: {details.id}</p><p>Currency: LKR</p>
+            {details.status && <p>Status: {details.status}</p>}
+            {details.updatedAt && <p>Updated: {formatDate(details.updatedAt)} (Colombo)</p>}
+          </details>}
           {validId(bookingId) && <div className="my-4 rounded-2xl border border-white/10 bg-[#151515] p-4 text-sm">
             <p className="text-white/70">Your hold may expire during checkout. Return to check the reservation and confirm payment separately.</p>
             <Link className="mt-3 inline-block font-bold text-[#B6FF00]" to={'/customer/bookings/' + bookingId + '/payment'}>
@@ -72,9 +84,9 @@ const WalletPage = () => {
               <p>{notice.text}</p>
               {!financialUnavailable && validOrder(pending) && <p className="mt-2 break-all text-xs">Order {pending}</p>}
               {pending && notice.type === 'info' && <div className="mt-3 flex flex-wrap gap-4 font-bold">
-                {validOrder(pending) && <button className="underline" onClick={checkAgain}>Check status again</button>}
+                <button className="underline" onClick={checkAgain}>Check status again</button>
                 <button className="underline" onClick={loadWallet}>Refresh Wallet</button>
-                <button className="underline" onClick={dismiss}>Clear reminder</button>
+                {notice.retry && <button className="underline" onClick={retryAttempt}>Retry same top-up (Rs. {notice.retry.amount})</button>}
               </div>}
             </div>
           </div>}
@@ -105,11 +117,14 @@ const WalletPage = () => {
                 </Link>
               </div>
               {showHistory && <>
-              <p className="text-xs leading-5 text-white/65">History and filters cover only the latest {HISTORY_LIMIT} transactions.</p>
+              <p className="text-xs leading-5 text-white/65">Activity is paged in batches of {HISTORY_LIMIT}. Times shown in Colombo. Card attempts are not Wallet entries.</p>
               <div className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-5">
                 <label className="relative min-w-0 sm:col-span-2 lg:col-span-1"><Search size={15} className="absolute left-3 top-3 text-white/35" /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search activity" aria-label="Search transactions" className="h-10 w-full rounded-lg border border-white/10 bg-black/30 pl-9 pr-3 text-xs outline-none focus:border-[#B6FF00]/60" /></label>
-                <select value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }} aria-label="Filter by transaction type" className="h-10 min-w-0 rounded-lg border border-white/10 bg-[#151515] px-3 text-xs text-white/75"><option value="all">All activity</option><option value="credit">Credits</option><option value="debit">Wallet debits</option><option value="card">Card payments</option><option value="refund">Refunds</option></select>
-                <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }} aria-label="Filter by status" className="h-10 min-w-0 rounded-lg border border-white/10 bg-[#151515] px-3 text-xs text-white/75"><option value="all">All statuses</option><option value="success">Successful</option><option value="pending">Pending</option><option value="failed">Failed</option><option value="cancelled">Cancelled</option></select>
+                <select value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }} aria-label="Filter by transaction type" className="h-10 min-w-0 rounded-lg border border-white/10 bg-[#151515] px-3 text-xs text-white/75"><option value="all">All activity</option><option value="topup">Top-ups</option><option value="booking">Booking payments</option><option value="cafe">Café payments</option><option value="credit">Credits</option><option value="debit">Wallet debits</option><option value="card">Card payments</option><option value="refund">Refunds</option></select>
+                <select aria-label="Payment method" className="h-10 min-w-0 rounded-lg bg-[#151515] px-3 text-xs" value={method} onChange={event => { setMethod(event.target.value); setPage(1); }}>
+                  <option value="all">All methods</option><option value="WALLET">Wallet</option><option value="PAYHERE">PayHere</option>
+                </select>
+                <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }} aria-label="Filter by status" className="h-10 min-w-0 rounded-lg border border-white/10 bg-[#151515] px-3 text-xs text-white/75"><option value="all">All statuses</option><option value="success">Successful</option><option value="pending">Pending</option><option value="failed">Failed</option><option value="cancelled">Cancelled</option><option value="refunded">Refund credited</option></select>
                 <input aria-label="From date" type="date" value={fromDate} onChange={(event) => { setFromDate(event.target.value); setPage(1); }} className="h-10 min-w-0 rounded-lg border border-white/10 bg-[#151515] px-3 text-xs text-white/75" />
                 <input aria-label="To date" type="date" value={toDate} onChange={(event) => { setToDate(event.target.value); setPage(1); }} className="h-10 min-w-0 rounded-lg border border-white/10 bg-[#151515] px-3 text-xs text-white/75" />
               </div>
@@ -125,11 +140,11 @@ const WalletPage = () => {
               : pageItems.length === 0 ? <div className="px-5 py-12 text-center sm:px-7"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white/[0.04] text-white/40"><Wallet size={21} /></div><h3 className="mt-4 text-sm font-bold text-white/80">{transactions.length ? 'No matching transactions' : 'No transactions yet'}</h3><p className="mt-1 text-xs text-white/40">{transactions.length ? 'Change the filters or search terms.' : 'Your top-ups and wallet activity will appear here.'}</p></div>
               : <div className="divide-y divide-white/[0.06]">{pageItems.map((transaction) => {
                 const credit = transaction.type === 'credit';
-                const card = transaction.type === 'card';
+                const card = ['card','attempt'].includes(transaction.type);
                 const Icon = card ? CreditCard : credit ? ArrowDownLeft : ArrowUpRight;
                 const expanded = expandedId === transaction.id;
-                const kind = card ? 'Card payment' : transaction.refund ? 'Refund credit' : credit ? 'Wallet credit' : 'Wallet debit';
-                const sign = card || transaction.amount === null ? '' : credit ? '+ ' : '? ';
+                const kind = transaction.type === 'attempt' ? 'Wallet attempt' : card ? (transaction.kind === 'topup' ? 'Top-up attempt' : 'Card payment') : transaction.refund ? 'Refund credit' : credit ? 'Wallet credit' : 'Wallet debit';
+                const sign = card || transaction.amount === null ? '' : credit ? '+ ' : '- ';
                 return <article key={transaction.id} className={mobile ? "px-3 py-4 [overflow-wrap:anywhere]" : "px-7 py-4 [overflow-wrap:anywhere]"}>
                   <button type="button" aria-expanded={expanded} onClick={() => setExpandedId(expanded ? null : transaction.id)}
                     className="grid w-full grid-cols-[auto_minmax(0,1fr)_minmax(0,38%)] items-center gap-2 text-left sm:gap-4">
@@ -150,12 +165,15 @@ const WalletPage = () => {
                     {[
                       ['Type', kind], ['Status', transaction.status],
                       ['Reference', transaction.refund ? transaction.id : transaction.referenceId || transaction.id],
-                      ['Booking', transaction.bookingId || (transaction.refund && transaction.referenceId)],
-                      ['Balance after transaction', formatPrice(transaction.balanceAfter)],
+                      ['Transaction', transaction.id], ['Payment reference', transaction.paymentReference || transaction.referenceId],
+                      ['Method', transaction.method], ['Booking', transaction.bookingId || (transaction.refund && !transaction.cafeOrderId && transaction.referenceId)],
+                      ['Café order', transaction.cafeOrderId],
+                      ['Balance after transaction', transaction.balanceAfter != null && formatPrice(transaction.balanceAfter)],
                     ].map(([label, value]) => value && <div key={label}>
                       <dt className="text-white/60">{label}</dt><dd className="mt-1 font-semibold">{value}</dd>
                     </div>)}
                   </dl>}
+                  {expanded && transaction.cafeOrderId && transaction.method === 'PAYHERE' && <CafeRefundDetail transaction={transaction} />}
                 </article>;
               })}</div>}
             {showHistory && !isLoading && filteredTransactions.length > PAGE_SIZE && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] px-5 py-4 text-xs sm:px-7"><span className="text-white/40">Page {page} of {pageCount}</span><div className="flex gap-2"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded-lg border border-white/10 px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={page >= pageCount} onClick={() => setPage(page + 1)} className="rounded-lg border border-white/10 px-3 py-2 disabled:opacity-40">Next</button></div></div>}

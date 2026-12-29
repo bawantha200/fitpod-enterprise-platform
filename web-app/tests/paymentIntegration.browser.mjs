@@ -1,3 +1,4 @@
+import { profileResponse, sessionMarker } from './fixtures/customerSession.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -16,6 +17,7 @@ const app = await preview({
   configFile: false, envDir: false, preview: { host: '127.0.0.1', port: 0 },
   plugins: [{ name: 'financial-integration-fixtures', configurePreviewServer(server) {
     server.middlewares.use('/api', async (req, res) => {
+      if (req.url.split('?')[0] === '/auth/profile') return profileResponse(req, res, 'customer');
       const path = req.url.split('?')[0];
       const data = group ? groupRecords(state === 'settled') : records(state);
       const reply = body => {
@@ -100,7 +102,7 @@ try {
   await send('Page.enable');
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     if (location.protocol === 'http:') {
-      localStorage.setItem('fitpod_token','fixture');
+      localStorage.setItem('fitpod_token', ${JSON.stringify(sessionMarker)});
       localStorage.setItem('fitpod_user', JSON.stringify({id:'customer', name:'Fixture', userType:'CUSTOMER'}));
     }` });
   const has = (selector, value) => until(() => evaluate(

@@ -1,3 +1,4 @@
+import CafeCancellation from './CafeCancellation';
 /**
  * CafeOrdersScreen.js  (View)
  * ------------------------------------------------------------------
@@ -16,7 +17,7 @@ import Text from '../components/AppText';
 import ScreenHeader from '../components/CafeScreenHeader';
 import useCafeOrdersViewModel from '../../viewmodels/useCafeOrdersViewModel';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
-import { ORDER_STATUS_PILLS } from '../../models/cafeOrder';
+import { PAYMENT_METHOD_LABELS, ORDER_STATUS_PILLS } from '../../models/cafeOrder';
 import { formatPickup } from '../../models/cafeTime';
 
 /** One order in the list. */
@@ -42,6 +43,7 @@ const OrderListCard = ({ order, onOpen }) => {
       </View>
       <Text className="text-[#A0A0A0] text-xs mt-3" numberOfLines={2}>
         {itemsText}
+        {order.paymentStatus ? ' · ' + (PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Payment') + ' · ' + order.paymentStatus : ''}
       </Text>
       <View className="flex-row items-center justify-between mt-3">
         <Text className="text-[#777777] text-[11px]">Pickup · {formatPickup(order.pickupAt)}</Text>
@@ -61,6 +63,7 @@ const CafeOrdersScreen = ({ navigation }) => {
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.BACKGROUND }} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar barStyle="light-content" backgroundColor={COLORS.BACKGROUND} />
       <ScreenHeader title="My orders" onBack={navigation.goBack} />
+      <TouchableOpacity onPress={() => navigation.navigate("WalletHistory",{kind:"cafe"})}><Text className="px-5 py-3 font-bold text-[#B6FF00]">Cafe payment history</Text></TouchableOpacity>
 
       {vm.isLoading ? (
         <View className="items-center mt-10">
@@ -91,7 +94,10 @@ const CafeOrdersScreen = ({ navigation }) => {
             <View className="mb-4">
               <Text className="text-white text-base font-bold mb-3">In progress</Text>
               {vm.active.map((order) => (
-                <OrderListCard key={order.id} order={order} onOpen={openOrder} />
+                <View key={order.id}>
+                  <OrderListCard order={order} onOpen={openOrder} />
+                  <CafeCancellation order={order} reload={vm.reload} />
+                </View>
               ))}
             </View>
           )}
@@ -99,7 +105,10 @@ const CafeOrdersScreen = ({ navigation }) => {
             <View>
               <Text className="text-white text-base font-bold mb-3">Past orders</Text>
               {vm.past.map((order) => (
-                <OrderListCard key={order.id} order={order} onOpen={openOrder} />
+                <View key={order.id}>
+                  <OrderListCard order={order} onOpen={openOrder} />
+                  <CafeCancellation order={order} reload={vm.reload} />
+                </View>
               ))}
             </View>
           )}

@@ -10,7 +10,7 @@ function bookingReference(value, id) {
   if (typeof value !== 'string' || value === id) return null;
   const group = 'GB-' + id + '-';
   if (value === 'BK-' + id || (value.startsWith(group) && uuid(value.slice(group.length)))) return value;
-  return /^BK-\d{6}-[A-F0-9]{6}$/.test(value) ? value : null;
+  return /^B[KW]-\d{6}-[A-F0-9]{6}$/.test(value) ? value : null;
 }
 
 function project(row) {
@@ -18,7 +18,14 @@ function project(row) {
   const amount = cents(row.amount);
   const card = id.startsWith('card-');
   let booking = null, kind, reference = null;
-  if (type === 'debit' && uuid(bookingId)) {
+  if (row.kind === 'topup' && type === 'card' && order(referenceId)) {
+    kind = 'Wallet top-up';
+    reference = referenceId;
+  } else if (row.kind === 'refund' && type === 'credit' && uuid(bookingId) && status === 'success') {
+    kind = 'Booking refund';
+    booking = bookingId;
+    reference = id;
+  } else if ((type === 'debit' || type === 'card') && uuid(bookingId)) {
     booking = bookingId;
     kind = card ? 'Card booking' : 'Wallet booking';
     reference = bookingReference(referenceId, booking);
@@ -47,7 +54,7 @@ export function paymentHistory(rows) {
   const seen = new Set(), result = [];
   for (const row of rows.slice(0, HISTORY_LIMIT)) {
     if (typeof row?.id !== 'string' || !row.id.trim() || seen.has(row.id)
-      || !['credit', 'debit'].includes(row.type)) return null;
+      || !['credit', 'debit', 'card', 'attempt'].includes(row.type)) return null;
     seen.add(row.id);
     const item = project(row);
     if (item) result.push(item);
@@ -57,8 +64,8 @@ export function paymentHistory(rows) {
 
 export function filterHistory(items, { search, status, from, to }) {
   const query = search.trim().toLowerCase();
-  const start = from && new Date(from + 'T00:00:00').getTime();
-  const end = to && new Date(to + 'T23:59:59.999').getTime();
+  const start = from && new Date(from + 'T00:00:00+05:30').getTime();
+  const end = to && new Date(to + 'T23:59:59.999+05:30').getTime();
   return items.filter(item => (!status || (item.status ?? 'unavailable') === status)
     && (!query || [item.booking, item.reference].some(v => v?.toLowerCase().includes(query)))
     && (!from || (item.time !== null && item.time >= start))

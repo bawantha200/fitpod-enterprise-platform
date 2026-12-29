@@ -69,9 +69,9 @@ export function buildReportCsv(report) {
     ...report.hourBreakdown.map((entry) => row(entry.label, entry.orders)),
     '',
     row('Orders'),
-    row('Order', 'Placed', 'Customer', 'Type', 'Status', 'Items', 'Amount'),
+    row('Order', 'Placed', 'Customer', 'Type', 'Status', 'Payment reference', 'Items', 'Amount'),
     ...report.orders.map((order) =>
-      row(order.orderNumber, formatSortableDateTime(order.placedAt), order.customerName, order.sourceLabel, order.statusLabel, order.itemsText, order.amount)
+      row(order.orderNumber, formatSortableDateTime(order.placedAt), order.customerName, order.sourceLabel, order.statusLabel, order.paymentReference || '', order.itemsText, order.amount)
     ),
   ];
   return `\uFEFF${lines.join('\r\n')}\r\n`;

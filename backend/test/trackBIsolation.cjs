@@ -18,6 +18,13 @@ process.env.NODE_ENV = "test";
 const fail = () => { throw new Error("Track B isolation blocked a database, config, job, or network operation."); };
 process.loadEnvFile = fail;
 const dbPath = require.resolve("../src/shared/db/db");
+const bookingPath = require.resolve("../src/shared/db/bookingPools");
+const blockedPool = Object.freeze({ query: fail, connect: fail });
+let bookingRead = fail;
+const bookingMock = Object.freeze({ query: (...args) => bookingRead(...args), connect: fail });
+const restrictedPools = Object.freeze({
+  getPublisherPool: () => blockedPool, getBookingPool: () => bookingMock, connectCafe: fail,
+});
 const serverPath = require.resolve("../src/server");
 const sharedStaffPortalPath = require.resolve("../src/config/sharedStaffPortal");
 const bookingPoolsPath = require.resolve("../src/shared/db/bookingPools");
@@ -37,8 +44,9 @@ Module._load = function (request, parent, isMain) {
   // Let the real Staff mount inspect its closed gates without loading a database driver.
   if (request === "pg" && [sharedStaffPortalPath, bookingPoolsPath].includes(parent?.filename)) return blockedPg;
   if (/^(?:pg|dotenv|node-cron)(?:$|[/-])/.test(request)) return fail();
-  if (parent && /(?:^|[\\/])(?:db|server)(?:\.js)?$/.test(request)) {
+  if (parent && /(?:^|[\\/])(?:db|server|bookingPools)(?:\.js)?$/.test(request)) {
     const resolved = Module._resolveFilename(request, parent, isMain);
+    if (resolved === bookingPath) return restrictedPools;
     if (resolved === dbPath) return dbMock;
     if (resolved === serverPath) return fail();
   }
@@ -63,6 +71,7 @@ globalThis.fetch = async (input, options) => {
 };
 
 module.exports = {
+  setBookingRead: read => { bookingRead = read || fail; },
   setFakePool: pool => { fakePool = pool; },
   allowPort: port => { allowedPorts.add(port); },
   revokePort: port => { allowedPorts.delete(port); },

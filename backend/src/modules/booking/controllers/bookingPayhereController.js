@@ -9,6 +9,7 @@ const createCheckout = async (req, res, next) => {
       userId: req.user?.id,
       simpleLan: res.locals?.simpleLan,
       getPayhereNotifyUrl: res.locals?.getPayhereNotifyUrl,
+      channel: req.body?.channel, phone: req.body?.phone,
     });
     return res.status(201).json({ success: true, data });
   } catch (error) {

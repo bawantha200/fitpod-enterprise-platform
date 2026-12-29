@@ -1,4 +1,4 @@
-const pool = require('../../../shared/db/db');
+const pool = require('./cafePool');
 
 // All report queries share this filtered, item-level relation. Numeric SQL
 // values stay numeric until the response boundary; cost columns are not read.
@@ -8,26 +8,31 @@ const REPORT_CTES = `
            date_trunc($5::text, o.created_at AT TIME ZONE $6::text) AS local_bucket,
            EXTRACT(HOUR FROM o.created_at AT TIME ZONE $6::text)::integer AS local_hour,
            CASE o.order_type WHEN 'PRE_ORDER' THEN 'mobile' WHEN 'WALK_IN' THEN 'walk_in' END AS order_type,
-           lower(o.status) AS status,
+           CASE WHEN o.order_type='PRE_ORDER' AND f.payment_status IS DISTINCT FROM 'PAID'
+                 AND o.status NOT IN ('REJECTED','CANCELLED') THEN 'unsettled'
+                ELSE lower(o.status) END AS status,
            COALESCE(o.guest_name, u.name, 'Customer') AS customer_name,
            COALESCE(oi.item_name, i.name, 'Unavailable item') AS item_name,
            COALESCE(oi.category_id, i.category_id) AS category_id,
            COALESCE(c.name, 'Other') AS category_name,
            oi.quantity::integer AS quantity,
-           oi.unit_price::numeric AS unit_price
+           CASE WHEN f.discount_amount>0 THEN
+             oi.unit_price*o.total_amount/f.order_subtotal_amount ELSE oi.unit_price END AS unit_price
       FROM public.cafe_orders o
+      JOIN public.cafe_order_finance f ON f.order_id=o.id
       JOIN public.order_items oi ON oi.order_id = o.id
       LEFT JOIN public.cafe_items i ON i.id = oi.item_id
       LEFT JOIN public.cafe_categories c ON c.id = COALESCE(oi.category_id, i.category_id)
       LEFT JOIN public.customer_profiles cp ON cp.id = o.customer_id
       LEFT JOIN public.users u ON u.id = cp.user_id
-     WHERE o.created_at >= $1::timestamptz
+     WHERE (o.order_type='WALK_IN' OR NOT f.legacy)
+       AND o.created_at >= $1::timestamptz
        AND o.created_at < $2::timestamptz
        AND ($3::uuid IS NULL OR COALESCE(oi.category_id, i.category_id) = $3::uuid)
        AND ($4::text IS NULL OR o.order_type = $4::text)
   ), report_orders AS (
     SELECT id, order_number, created_at, local_bucket, local_hour, order_type, status, customer_name,
-           SUM(quantity * unit_price)::numeric AS amount,
+           round(SUM(quantity * unit_price),2) AS amount,
            SUM(quantity)::integer AS quantity,
            STRING_AGG(quantity::text || ' x ' || item_name, ', ' ORDER BY item_name) AS items_text
       FROM report_lines
@@ -97,9 +102,11 @@ const ORDER_ROWS_SQL = `${REPORT_CTES}
          CASE status WHEN 'pending' THEN 'New' WHEN 'accepted' THEN 'Accepted'
            WHEN 'preparing' THEN 'Preparing' WHEN 'ready' THEN 'Ready'
            WHEN 'completed' THEN 'Completed' WHEN 'rejected' THEN 'Rejected'
-           WHEN 'cancelled' THEN 'Cancelled' ELSE status END AS status_label,
+           WHEN 'cancelled' THEN 'Cancelled' WHEN 'unsettled' THEN 'Unsettled' ELSE status END AS status_label,
+         f.payment_status, f.payment_reference, f.refunded_at,
+         (SELECT payment_method FROM public.cafe_orders WHERE id=report_orders.id) AS payment_method,
          items_text, amount
-    FROM report_orders
+    FROM report_orders JOIN public.cafe_order_finance f ON f.order_id=report_orders.id
    ORDER BY created_at DESC, order_number DESC`;
 
 async function getReport({ from, to, categoryId = null, orderType = null, granularity, timeZone }) {

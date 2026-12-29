@@ -80,6 +80,7 @@ async function updatePromotion(id, input) {
       'SELECT id FROM public.cafe_promotions WHERE id = $1 FOR UPDATE', [id],
     );
     if (!current.rowCount) return null;
+    await serializePromotion(client, id);
 
     await client.query(
       `UPDATE public.cafe_promotions
@@ -110,6 +111,7 @@ async function setPromotionActive(id, isActive) {
       'SELECT * FROM public.cafe_promotions WHERE id = $1 FOR UPDATE', [id],
     );
     if (!locked.rowCount) return null;
+    await serializePromotion(client, id);
     if (isActive) {
       const [products, categories, customers, timezone] = await Promise.all([
         client.query('SELECT count(*)::integer AS count FROM public.cafe_promotion_products WHERE promotion_id = $1', [id]),
@@ -141,7 +143,27 @@ async function setPromotionActive(id, isActive) {
   });
 }
 
-async function lockPromotionForOrder(client, { promotionId, promoCode }) {
+// Restricted checkouts cannot take row locks on the promotion catalog. Coordinate
+// reservations with the existing edit and activation transactions by canonical ID.
+async function serializePromotion(client, id) {
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text,0))', [id]);
+}
+
+async function lockPromotionForOrder(client, { promotionId, promoCode }, restricted = false) {
+  if (restricted) {
+    const id = promotionId || (await client.query(
+      'SELECT id FROM public.cafe_promotions WHERE lower(btrim(promo_code)) = lower(btrim($1))', [promoCode],
+    )).rows[0]?.id;
+    if (!id) return null;
+    await serializePromotion(client, id);
+    // A new statement after waiting sees the latest committed edits and usage.
+    const { rows } = await client.query(
+      `SELECT p.*, clock_timestamp() AS database_now FROM public.cafe_promotions p
+        WHERE p.id = $1 AND ($2::text IS NULL OR lower(btrim(p.promo_code)) = lower(btrim($2)))`,
+      [id, promoCode || null],
+    );
+    return rows[0] || null;
+  }
   const result = promotionId
     ? await client.query(
       'SELECT p.*, now() AS database_now FROM public.cafe_promotions p WHERE p.id = $1 FOR UPDATE', [promotionId],

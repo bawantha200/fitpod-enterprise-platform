@@ -1,115 +1,82 @@
-import React from 'react';
-import { View, ScrollView, TouchableOpacity, StatusBar } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, AppState, ScrollView, TouchableOpacity, View } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, Lock } from 'lucide-react-native';
-
+import { ArrowLeft, Lock, LockOpen } from 'lucide-react-native';
 import Text from '../components/AppText';
 import AccessPassCard from '../components/AccessPassCard';
+import { useDemoPass, message, stamp } from '../../features/booking/useDemoPass';
 
-const GREEN = '#B6FF00';
-const WHITE = '#FFFFFF';
-const BACKGROUND = '#000000';
+function Action({ children, onPress, disabled }) {
+  return <TouchableOpacity accessibilityRole="button" disabled={disabled} onPress={onPress}
+    style={{ opacity: disabled ? 0.45 : 1 }} className="mt-4 rounded-2xl bg-[#B6FF00] p-4">
+    <Text className="text-center font-bold text-black">{children}</Text>
+  </TouchableOpacity>;
+}
 
-const AccessPassScreen = ({ navigation, route }) => {
-  // Values come from route.params (PaymentScreen / booking backend).
-  // No fake demo data here: missing values show a neutral placeholder.
-  const {
-    guestName = 'Guest',
-    bookingId = '--',
-    otp = '',
-    passcodeStatus = 'DEMO_ONLY',
-    validOn = '--',
-    accessTime = '--',
-    duration = '--',
-    status = 'PAID',
-  } = route?.params || {};
+function Session({ id }) {
+  const { pass, state, countdown, active, phase, history, request, retry, enabled, outcome } = useDemoPass(id);
+  const [visible, reveal] = useState(false);
+  const [detail, expand] = useState(null);
+  const motion = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const animation = Animated.timing(motion, {
+      toValue: ['UNLOCKING', 'UNLOCKED'].includes(phase) ? 1 : 0,
+      duration: 550, useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [motion, phase]);
+  if (!pass) return <Text className="mt-5 text-white">Checking access…</Text>;
+  const Icon = phase === 'UNLOCKED' ? LockOpen : Lock;
+  return <>
+    <Text className="mt-4 font-bold text-white">{message(state)} {countdown}</Text>
+    {pass.podName && <AccessPassCard demoOnly bookingId={id} guestName="FitPod member"
+      podName={pass.podName + ' · ' + (pass.podNumber ?? pass.podId)}
+      statusLabel={active ? 'ACTIVE' : 'INACTIVE'} passStatus={state}
+      passcode={active ? pass.passcode : ''} canRevealPasscode={active}
+      passcodeVisible={visible} onTogglePasscode={() => reveal(!visible)}
+      validOn="Asia/Colombo" accessTime={stamp(pass.bookingStart) + ' – ' + stamp(pass.bookingEnd)}
+      duration={countdown || message(state)} unavailableMessage={message(state)} showQrPlaceholder={false} />}
+    <View className="mt-5 flex-row items-center">
+      <Animated.View style={{ transform: [{ rotate: motion.interpolate({ inputRange: [0,1], outputRange: ['0deg','-18deg'] }) }] }}>
+        <Icon color="#B6FF00" size={30} />
+      </Animated.View>
+      <Text className="ml-3 font-bold text-white">Demo - {phase}</Text>
+    </View>
+    <Text accessibilityLiveRegion="polite" className="mt-2 text-white">{outcome}</Text>
+    <Action disabled={!enabled} onPress={request}>Request Pod Access</Action>
+    <Action disabled={phase === 'VERIFYING'} onPress={retry}>Refresh access & history</Action>
+    <Text className="mt-6 text-lg font-bold text-white">My access history</Text>
+    <Text className="mt-2 text-gray-300">This booking · current demo session</Text>
+    {!history?.length ? <Text className="mt-3 text-white">{history === null ? 'Loading history…'
+      : history === false ? 'History unavailable. Refresh to retry.' : 'No access requests yet.'}</Text>
+      : history.map(row => <TouchableOpacity key={row.id} accessibilityRole="button"
+        className="mt-3 rounded-2xl bg-[#171717] p-4" onPress={() => expand(detail === row.id ? null : row.id)}>
+        <Text className="text-white">{stamp(row.at)} · {message(row.result)} · Details</Text>
+        {detail === row.id && <Text className="mt-2 text-gray-300">Demo · {row.podName} · {row.bookingId} · {message(row.reason)} · Colombo time</Text>}
+      </TouchableOpacity>)}
+  </>;
+}
 
-  const steps = [
-    '1. Open your confirmed booking’s access pass.',
-    '2. Use the door reader or enter your OTP.',
-    '3. Need help? Open AI Customer Support.',
-  ];
-
-  return (
-    <SafeAreaView
-      style={{ flex: 1, backgroundColor: BACKGROUND }}
-      edges={['top', 'left', 'right', 'bottom']}
-    >
-      <StatusBar barStyle="light-content" backgroundColor={BACKGROUND} />
-
-      {/* Header */}
-      <View className="h-[60px] flex-row items-center justify-between px-5">
-        <View className="flex-row items-center">
-          <TouchableOpacity
-            onPress={() => navigation?.goBack()}
-            activeOpacity={0.7}
-          >
-            <ArrowLeft size={22} color={WHITE} strokeWidth={1.8} />
-          </TouchableOpacity>
-
-          <Text className="ml-3 text-base font-semibold text-white">
-            Your access pass
-          </Text>
-        </View>
-
-        <Text className="text-xs font-extrabold text-[#B6FF00]">.FitPod</Text>
-      </View>
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerClassName="px-5 pt-2.5 pb-7"
-      >
-        {/* Title */}
-        <Text className="text-[26px] font-bold text-white">
-          Your key to private.
-        </Text>
-        <Text className="mt-1 text-[13px] text-[#A0A0A0]">
-          Keep your pass private. Use it at the pod door.
-        </Text>
-
-        <AccessPassCard
-          guestName={guestName}
-          bookingId={bookingId}
-          statusLabel={status}
-          passStatus={passcodeStatus}
-          passcode={otp}
-          canRevealPasscode={Boolean(otp)}
-          validOn={validOn}
-          accessTime={accessTime}
-          duration={duration}
-          demoOnly={passcodeStatus !== 'ACTIVE'}
-          showQrPlaceholder
-          unavailableMessage="OTP will be available once your booking is confirmed."
-        />
-
-        {/* Access scheduled notice */}
-        <View className="mt-4 flex-row items-start rounded-xl border border-[#303030] p-[13px]">
-          <Lock size={19} color={GREEN} strokeWidth={1.8} />
-
-          <View className="ml-2.5 flex-1">
-            <Text className="text-xs font-semibold text-[#B6FF00]">
-              Access scheduled · Door locked
-            </Text>
-            <Text className="mt-[3px] text-[11px] leading-[15px] text-[#A0A0A0]">
-              This future booking does not unlock the pod now. Access is valid
-              only during your reserved interval.
-            </Text>
-          </View>
-        </View>
-
-        {/* At the pod */}
-        <View className="mt-4 rounded-[18px] bg-[#171717] p-4">
-          <Text className="text-sm font-semibold text-white">At the pod</Text>
-
-          {steps.map((step) => (
-            <Text key={step} className="mt-[9px] text-xs text-[#A0A0A0]">
-              {step}
-            </Text>
-          ))}
-        </View>
-      </ScrollView>
-    </SafeAreaView>
-  );
-};
-
-export default AccessPassScreen;
+export default function AccessPassScreen({ navigation, route }) {
+  const focused = useIsFocused();
+  const [foreground, setForeground] = useState(AppState.currentState);
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', setForeground);
+    return () => listener.remove();
+  }, []);
+  const id = route.params?.bookingId;
+  return <SafeAreaView className="flex-1 bg-black">
+    <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
+      <TouchableOpacity accessibilityLabel="Back" onPress={() => navigation.goBack()} className="py-3">
+        <ArrowLeft color="white" />
+      </TouchableOpacity>
+      <Text className="text-2xl font-bold text-white">My access pass</Text>
+      <Text className="mt-3 font-bold text-[#B6FF00]">DEMO MODE · Simulated door only</Text>
+      <Text className="mt-2 text-gray-300">Booking {id}</Text>
+      {!id ? <Text className="text-white">Access denied</Text> :
+        focused && foreground === 'active' && <Session key={id} id={id} />}
+    </ScrollView>
+  </SafeAreaView>;
+}

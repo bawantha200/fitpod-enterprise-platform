@@ -1,3 +1,4 @@
+import { profileResponse, sessionMarker } from './fixtures/customerSession.mjs';
 // Run after npm run build. No requests to a real backend or payment gateway.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -14,6 +15,7 @@ const app = await preview({
   configFile: false, envDir: false, preview: { host: '127.0.0.1', port: 0 },
   plugins: [{ name: 'wallet-fixtures', configurePreviewServer(server) {
     server.middlewares.use('/api', async (req, res) => {
+      if (req.url.split('?')[0] === '/auth/profile') return profileResponse(req, res, 'customer');
       const path = req.url.split('?')[0];
       let data;
       if (path === '/wallet') data = { balance: mode === 'paid' ? 2500 : 500 };
@@ -22,7 +24,9 @@ const app = await preview({
         creates++;
         let body = '';
         for await (const chunk of req) body += chunk;
-        assert.deepEqual(JSON.parse(body), { amount: 2000, platform: 'web' });
+        const { requestKey, ...checkout } = JSON.parse(body);
+        assert.match(requestKey, /^[a-f0-9-]{36}$/i);
+        assert.deepEqual(checkout, { amount: 2000, platform: 'web' });
         await wait(180);
         if (lost) return res.destroy();
         data = { orderId, amount: '2000.00', sandbox: true, currency: 'LKR', hash: 'fixture',
@@ -91,7 +95,7 @@ try {
   await send('Page.enable');
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     if (location.pathname === '/wallet') {
-      localStorage.setItem('fitpod_token','fixture');
+      localStorage.setItem('fitpod_token', ${JSON.stringify(sessionMarker)});
       localStorage.setItem('fitpod_user', JSON.stringify({id:'customer', name:'Fixture', userType:'CUSTOMER'}));
       const open = XMLHttpRequest.prototype.open;
       XMLHttpRequest.prototype.open = function(method, path, ...args) {
@@ -100,7 +104,7 @@ try {
         }
         return open.call(this, method, path, ...args);
       };
-      HTMLFormElement.prototype.submit = function () { window.submits = (window.submits || 0) + 1; };
+      HTMLFormElement.prototype.submit = function () { window.cafeReturn = ['return_url','cancel_url'].every(field => new URL(this.elements[field].value).searchParams.get('checkout') === 'cafe'); window.submits = (window.submits || 0) + 1; };
     }` });
   async function navigate(query = '') {
     await send('Page.navigate', { url: 'about:blank' });
@@ -114,7 +118,7 @@ try {
   })()`);
   for (const width of [320, 360, 390, 430, 768, 1024, 1440]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 768 });
-    await navigate();
+    await navigate('?checkout=cafe');
     if (width < 768) await click('Add Money');
     await text('Choose an amount');
     await shot('amount-' + width);
@@ -132,6 +136,7 @@ try {
   await submitTwice();
   await until(() => evaluate('window.submits === 1'), 'Gateway launch');
   assert.equal(creates, 1);
+  assert.equal(await evaluate('window.cafeReturn'),true);
   await send('Page.reload');
   await until(() => reads > 0, 'Resume known order');
   await text('Checking your top-up');
@@ -139,6 +144,7 @@ try {
   mode = 'paid';
   await text('Wallet topped up');
   await text('2,500');
+  await text('Return to Cafe checkout');
   await shot('verified');
   mode = 'pending';
   await navigate('?payment=cancel&order_id=' + orderId);
