@@ -17,7 +17,8 @@ export default function CustomerChatbotHost({ pathname }) {
     // Invalid local session data is treated as guest preview state.
   }
   const identityKey = customerChatIdentity(token, user);
-  const customerPath = isCustomerChatRoute(pathname);
+  const customerPath = isCustomerChatRoute(pathname) && !pathname.startsWith('/cafe-order/') && !/^\/wallet(?:\/|$)/.test(pathname)
+    && !/^\/customer\/bookings\/[^/]+(?:\/(?:payment|receipt))?\/?$/.test(pathname);
 
   useEffect(() => {
     if (!customerPath) return undefined;

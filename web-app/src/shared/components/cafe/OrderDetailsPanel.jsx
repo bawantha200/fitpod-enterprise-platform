@@ -78,6 +78,11 @@ export default function OrderDetailsPanel({ order, onClose, isLoading = false, e
           </li>
         </ul>
 
+        {order.legacy && <p>Legacy order · payment unverified</p>}
+        {order.paymentStatus && <div className="break-all text-xs">
+          <p>{order.paymentMethod === 'online' ? 'PayHere' : 'Wallet'} · {order.paymentStatus}</p>
+          <p>{order.paymentReference || 'No transaction reference'}</p>
+        </div>}
         {order.notes && (
           <>
             <h3 className="mt-6 text-sm font-semibold">Customer note</h3>

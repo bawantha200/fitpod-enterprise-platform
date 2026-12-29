@@ -14,12 +14,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, ChevronRight } from 'lucide-react';
 import BackLink from '../components/BackLink';
 import ItemImage from '../components/ItemImage';
-import PaymentMethodDialog from '../components/PaymentMethodDialog';
+import CafePaymentCards from '../components/CafePaymentCards';
+import useCafeFunds from '../../viewmodels/useCafeFunds';
 import PickupPickerDialog from '../components/PickupPickerDialog';
 import QuantityStepper from '../components/QuantityStepper';
 import useCafeCheckoutViewModel from '../../viewmodels/useCafeCheckoutViewModel';
 import { CAFE_ORDER_PATHS } from '../../constants/cafeCustomerConfig';
-import { MAX_NOTE_LENGTH, MAX_QUANTITY_PER_ITEM, PAYMENT_METHOD_LABELS } from '../../../../../shared/models/cafe/cafeOrder.js';
+import { MAX_NOTE_LENGTH, MAX_QUANTITY_PER_ITEM } from '../../../../../shared/models/cafe/cafeOrder.js';
 import { formatPickup } from '../../../../../shared/utils/cafeTime.js';
 import { formatCurrency } from '../../../../../shared/utils/cafeFormatters.js';
 
@@ -28,7 +29,7 @@ export default function CafeCartPage() {
   const vm = useCafeCheckoutViewModel();
   const { cart } = vm;
   const [pickupOpen, setPickupOpen] = useState(false);
-  const [paymentOpen, setPaymentOpen] = useState(false);
+  const funds = useCafeFunds();
 
   // Checks the choices, then opens the order review page.
   const handleReview = () => {
@@ -112,18 +113,8 @@ export default function CafeCartPage() {
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setPaymentOpen(true)}
-            aria-label={`Payment, ${PAYMENT_METHOD_LABELS[vm.paymentMethod]}. Change`}
-            className="flex w-full items-center justify-between py-2 text-sm"
-          >
-            <span className="text-[#a0a0a0]">Payment</span>
-            <span className="flex items-center font-semibold">
-              {PAYMENT_METHOD_LABELS[vm.paymentMethod]}
-              <ChevronRight size={16} aria-hidden="true" className="ml-1 text-[#a0a0a0]" />
-            </span>
-          </button>
+          <CafePaymentCards funds={funds} total={cart.total}
+            selected={vm.paymentMethod} onSelect={vm.setPaymentMethod} />
 
           <div className="mt-2 flex items-center justify-between border-t border-[#303030] pt-4">
             <span className="text-sm font-bold">Total</span>
@@ -171,16 +162,6 @@ export default function CafeCartPage() {
             setPickupOpen(false);
           }}
           onClose={() => setPickupOpen(false)}
-        />
-      )}
-      {paymentOpen && (
-        <PaymentMethodDialog
-          selected={vm.paymentMethod}
-          onSelect={(method) => {
-            vm.setPaymentMethod(method);
-            setPaymentOpen(false);
-          }}
-          onClose={() => setPaymentOpen(false)}
         />
       )}
     </section>

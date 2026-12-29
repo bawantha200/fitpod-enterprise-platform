@@ -11,6 +11,8 @@ const orderValidators = require("../validators/cafeOrderValidators");
 const reportValidators = require("../validators/cafeReportValidators");
 const promotionValidators = require("../validators/cafePromotionValidators");
 
+const { requireFinancialAvailability, financialMaintenanceEnabled } = require('../../../shared/http/financialMaintenance');
+const { holdPayhereNotification } = require('../../payments/services/holdPayhereNotification');
 const router = express.Router();
 
 // Guest-readable menu endpoints remain public.
@@ -42,7 +44,12 @@ router.patch("/admin/promotions/:promotionId/active", promotionValidators.active
   validateRequest, cafePromotionController.setActive);
 
 // Customer order access is ownership-scoped by the Customer service.
-router.post("/orders", requireCustomerAuth, orderValidators.customerOrderValidators, validateRequest, cafeOrderController.createCustomerOrder);
+router.post("/payhere/notify", (req, res, next) => financialMaintenanceEnabled()
+  ? holdPayhereNotification(req.body || {}, res, ['CAFE_ORDER']).catch(next)
+  : next(), cafeOrderController.notify);
+router.post("/orders/:orderId/payment", requireCustomerAuth, requireFinancialAvailability, orderValidators.orderIdValidator, validateRequest, cafeOrderController.pay);
+router.post("/orders/:orderId/cancel", requireCustomerAuth, requireFinancialAvailability, orderValidators.orderIdValidator, validateRequest, cafeOrderController.cancel);
+router.post("/orders", requireCustomerAuth, requireFinancialAvailability, orderValidators.customerOrderValidators, validateRequest, cafeOrderController.createCustomerOrder);
 router.get("/orders/my", requireCustomerAuth, cafeOrderController.listCustomerOrders);
 router.get("/orders/:orderId", requireCustomerAuth, orderValidators.orderIdValidator, validateRequest, cafeOrderController.getCustomerOrder);
 

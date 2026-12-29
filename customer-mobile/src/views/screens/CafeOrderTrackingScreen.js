@@ -1,3 +1,4 @@
+import CafeCancellation from './CafeCancellation';
 /**
  * CafeOrderTrackingScreen.js  (View)
  * ------------------------------------------------------------------
@@ -19,7 +20,7 @@ import OrderStatusTracker from '../components/CafeOrderStatusTracker';
 import ScreenHeader from '../components/CafeScreenHeader';
 import useCafeOrderTrackingViewModel from '../../viewmodels/useCafeOrderTrackingViewModel';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
-import { ORDER_STATUS, getPaymentBadge, getPickupCard, getStatusCopy, getTotalLabel, getTrackerSteps } from '../../models/cafeOrder';
+import { PAYMENT_METHOD_LABELS, ORDER_STATUS, getPaymentBadge, getPickupCard, getStatusCopy, getTotalLabel, getTrackerSteps } from '../../models/cafeOrder';
 
 const CafeOrderTrackingScreen = ({ navigation, route }) => {
   const orderId = route?.params?.orderId;
@@ -48,12 +49,13 @@ const CafeOrderTrackingScreen = ({ navigation, route }) => {
       )}
 
       {order && (() => {
-        const copy = getStatusCopy(order);
+        const unpaid = order.status === 'pending' && order.paymentStatus !== 'PAID';
+        const copy = unpaid ? {headline:'Awaiting payment', subtitle:'Preparation starts only after payment is verified.'} : getStatusCopy(order);
         const steps = getTrackerSteps(order);
         const badge = getPaymentBadge(order, formatPrice);
         const pickup = getPickupCard(order);
         const photoItems = order.items.slice(0, 2);
-        const showPickup = order.status !== ORDER_STATUS.REJECTED && order.status !== ORDER_STATUS.CANCELLED && order.status !== ORDER_STATUS.COMPLETED;
+        const showPickup = !unpaid && order.status !== ORDER_STATUS.REJECTED && order.status !== ORDER_STATUS.CANCELLED && order.status !== ORDER_STATUS.COMPLETED;
 
         return (
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
@@ -65,7 +67,19 @@ const CafeOrderTrackingScreen = ({ navigation, route }) => {
             </Text>
             <Text className="text-[#A0A0A0] text-sm mt-2 mb-5">{copy.subtitle}</Text>
 
-            {/* Pictures */}
+            <CafeCancellation order={order} reload={vm.reload} />
+            {order.paymentStatus && <View className="mb-4 p-4 rounded-xl bg-[#171717]">
+              <Text className="text-white font-bold">{order.paidAt && ['PAID','REFUNDED'].includes(order.paymentStatus) ? 'Payment receipt' : 'Payment'} · {order.paymentStatus}</Text>
+              <Text className="text-white">{PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Payment'} · {formatPrice(order.total)}</Text>
+              <Text className="text-white">{order.paymentReference}</Text>
+              {order.paidAt && <Text className="text-white">Paid {new Date(order.paidAt).toLocaleString('en-GB', {timeZone:'Asia/Colombo'})}</Text>}
+              {order.refundedAt && <Text className="text-white">Refunded to Wallet {new Date(order.refundedAt).toLocaleString('en-GB', {timeZone:'Asia/Colombo'})}</Text>}
+              <Text className="mt-2 text-white">Subtotal {Number.isFinite(order.subtotal) ? formatPrice(order.subtotal) : 'unavailable'}</Text>
+              <Text className="mt-2 text-white">Discount {Number.isFinite(order.discount) ? formatPrice(order.discount) : 'unavailable'}</Text>
+              <Text className="mt-2 text-white">Pickup {order.pickupAt ? new Date(order.pickupAt).toLocaleString('en-GB',{timeZone:'Asia/Colombo'}) : 'unavailable'}</Text>
+              <TouchableOpacity onPress={vm.reload}><Text className="mt-3 text-white underline">Check payment status</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => navigation.navigate("WalletHistory", {kind:"cafe",reference:order.id})}><Text className="mt-3 font-bold text-[#B6FF00]">Payment attempts and refund details</Text></TouchableOpacity>
+            </View>}
             <View className="flex-row mb-5" style={{ gap: 12 }}>
               {photoItems.map((item) => (
                 <View key={item.menuItemId} className="flex-1 rounded-2xl overflow-hidden">
@@ -86,7 +100,7 @@ const CafeOrderTrackingScreen = ({ navigation, route }) => {
                   </View>
                 )}
               </View>
-              {steps ? (
+              {unpaid ? <Text className="text-white">Check payment status before retrying.</Text> : steps ? (
                 <OrderStatusTracker steps={steps} />
               ) : (
                 <Text className="text-[#A0A0A0] text-sm mt-3">

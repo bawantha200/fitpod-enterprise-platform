@@ -6,10 +6,22 @@ function errorFromResponse(error) {
   return apiError;
 }
 
+function paymentEvidence(order) {
+  const status = order.paymentStatus;
+  if (!['PENDING','FAILED','PAID','REFUNDED','CANCELLED'].includes(status)) return {};
+  const reference = /^C[FWM]-[0-9a-f]{32}$/.test(order.paymentReference) ? order.paymentReference : null;
+  if (['PAID','REFUNDED'].includes(status) && (!reference || !Number.isFinite(Date.parse(order.paidAt)))) return {};
+  if (status === 'REFUNDED' && !Number.isFinite(Date.parse(order.refundedAt))) return {};
+  return {
+    paymentStatus: status, paymentReference: reference,
+    paidAt: order.paidAt ?? null, refundedAt: order.refundedAt ?? null,
+  };
+}
+
 function mapCafeOrder(order) {
   if (!order || typeof order.id !== 'string' || order.orderNumber == null
     || !['mobile', 'walk_in'].includes(order.source) || typeof order.status !== 'string'
-    || !Array.isArray(order.items) || !Number.isFinite(Number(order.total))) {
+    || !Array.isArray(order.items) || order.total == null || order.total === '' || !Number.isFinite(Number(order.total))) {
     throw new Error('The Café service returned an invalid order.');
   }
   return {
@@ -19,7 +31,16 @@ function mapCafeOrder(order) {
     customerName: order.customerName || 'Customer',
     customerId: order.customerId ?? null,
     pickupAt: order.pickupAt ?? null,
+    cardCancellationAvailable: order.cardCancellationAvailable === true,
+    cardRefundStatus: order.status === 'cancelled' && order.paymentMethod === 'online' &&
+      paymentEvidence(order).paymentStatus === 'PAID' && ['REFUND_REQUESTED','REFUND_PENDING',
+        'REFUND_PROCESSING','REFUND_PROCESSED','REFUND_FAILED'].includes(order.cardRefundStatus)
+      ? order.cardRefundStatus : null,
+    legacy: order.legacy === true,
+    subtotal: Number(order.subtotal ?? order.total),
+    discount: Number(order.discount ?? 0),
     paymentMethod: order.paymentMethod ?? null,
+    ...paymentEvidence(order),
     items: order.items.map((item) => ({
       menuItemId: item.menuItemId,
       name: item.name,
@@ -64,8 +85,15 @@ function createCafeOrderApi(request) {
     return result.map(mapCafeOrder);
   }
   return {
-    createCustomerOrder: async ({ items, pickupAt, note, paymentMethod }) => mapCafeOrder(await call('/orders', 'POST', {
-      data: { items, pickupAt, note, paymentMethod },
+    cancelCustomerOrder: async ({ id, paymentMethod, paymentReference, paymentStatus, total }, reason) =>
+      mapCafeOrder(await call('/orders/' + encodeURIComponent(id) + '/cancel', 'POST', {
+        data: { paymentMethod, paymentReference, paymentStatus, total, reason },
+      })),
+    payment: (id, previous, action, contactPhone) => call('/orders/' + encodeURIComponent(id) + '/payment', 'POST', {
+      data: { previous, action, channel: 'mobile', ...(action === 'pay' && contactPhone ? { contactPhone } : {}) },
+    }),
+    createCustomerOrder: async ({ items, pickupAt, note, paymentMethod, checkoutKey, promoCode }) => mapCafeOrder(await call('/orders', 'POST', {
+      data: { items, pickupAt, note, paymentMethod, ...(promoCode ? {promoCode} : {}), ...(checkoutKey ? { checkoutKey } : {}) },
     })),
     getCustomerOrders: () => list('/orders/my'),
     getCustomerOrder: async (id) => mapCafeOrder(await call(`/orders/${encodeURIComponent(id)}`)),

@@ -16,21 +16,22 @@ import { ArrowRight, ChevronRight } from 'lucide-react-native';
 
 import Text from '../components/AppText';
 import ItemImage from '../components/CafeItemImage';
-import PaymentMethodModal from '../components/CafePaymentMethodModal';
+import CafePaymentCards from '../components/CafePaymentCards';
+import useWalletViewModel from '../../viewmodels/useWalletViewModel';
 import PickupPickerModal from '../components/CafePickupPickerModal';
 import QuantityStepper from '../components/CafeQuantityStepper';
 import ScreenHeader from '../components/CafeScreenHeader';
 import useCafeCheckoutViewModel from '../../viewmodels/useCafeCheckoutViewModel';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
 import { MAX_QUANTITY_PER_ITEM } from '../../models/cafeCart';
-import { MAX_NOTE_LENGTH, PAYMENT_METHOD_LABELS } from '../../models/cafeOrder';
+import { MAX_NOTE_LENGTH } from '../../models/cafeOrder';
 import { formatPickup } from '../../models/cafeTime';
 
 const CafeCartScreen = ({ navigation }) => {
   const vm = useCafeCheckoutViewModel();
   const { cart } = vm;
   const [pickupOpen, setPickupOpen] = useState(false);
-  const [paymentOpen, setPaymentOpen] = useState(false);
+  const funds = useWalletViewModel(navigation, true);
 
   // Checks the choices, then opens the order review screen.
   const handleReview = () => {
@@ -115,20 +116,8 @@ const CafeCartScreen = ({ navigation }) => {
               </View>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              className="flex-row items-center justify-between py-2"
-              onPress={() => setPaymentOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel={`Payment, ${PAYMENT_METHOD_LABELS[vm.paymentMethod]}. Change`}
-            >
-              <Text className="text-[#A0A0A0] text-sm">Payment</Text>
-              <View className="flex-row items-center">
-                <Text className="text-white text-sm font-semibold">{PAYMENT_METHOD_LABELS[vm.paymentMethod]}</Text>
-                <View className="ml-1">
-                  <ChevronRight size={16} color={COLORS.MUTED} />
-                </View>
-              </View>
-            </TouchableOpacity>
+            <CafePaymentCards funds={funds} total={cart.total}
+              selected={vm.paymentMethod} onSelect={vm.setPaymentMethod} />
 
             <View className="border-t border-[#303030] mt-2 pt-4 flex-row items-center justify-between">
               <Text className="text-white text-sm font-bold">Total</Text>
@@ -185,15 +174,6 @@ const CafeCartScreen = ({ navigation }) => {
           setPickupOpen(false);
         }}
         onClose={() => setPickupOpen(false)}
-      />
-      <PaymentMethodModal
-        visible={paymentOpen}
-        selected={vm.paymentMethod}
-        onSelect={(method) => {
-          vm.setPaymentMethod(method);
-          setPaymentOpen(false);
-        }}
-        onClose={() => setPaymentOpen(false)}
       />
     </SafeAreaView>
   );

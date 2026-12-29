@@ -1,3 +1,4 @@
+import CafeCancellation from './CafeCancellation';
 /**
  * CafeMyOrdersPage.jsx  (View)
  * ------------------------------------------------------------------
@@ -21,6 +22,7 @@ export default function CafeMyOrdersPage() {
   return (
     <section className="mx-auto max-w-3xl">
       <h1 className="text-3xl font-extrabold tracking-tight">My orders</h1>
+      <Link className="my-3 block font-bold text-[#B6FF00]" to="/wallet?activity=cafe">Cafe payment history</Link>
       <p className="mb-6 mt-2 text-sm text-[#a0a0a0]">Your FitPod Cafe orders, newest first.</p>
 
       {vm.isLoading ? (
@@ -51,7 +53,10 @@ export default function CafeMyOrdersPage() {
             <div className="mb-6">
               <h2 className="mb-3 text-base font-bold">In progress</h2>
               {vm.active.map((order) => (
-                <OrderListCard key={order.id} order={order} onOpen={openOrder} />
+                <div key={order.id}>
+                  <OrderListCard order={order} onOpen={openOrder} />
+                  <CafeCancellation order={order} reload={vm.reload} />
+                </div>
               ))}
             </div>
           )}
@@ -59,7 +64,10 @@ export default function CafeMyOrdersPage() {
             <div>
               <h2 className="mb-3 text-base font-bold">Past orders</h2>
               {vm.past.map((order) => (
-                <OrderListCard key={order.id} order={order} onOpen={openOrder} />
+                <div key={order.id}>
+                  <OrderListCard order={order} onOpen={openOrder} />
+                  <CafeCancellation order={order} reload={vm.reload} />
+                </div>
               ))}
             </div>
           )}

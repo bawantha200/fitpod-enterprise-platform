@@ -15,9 +15,9 @@ const PaymentMethodModal = ({ visible, selected, onSelect, onClose }) => {
     {
       method: PAYMENT_METHODS.WALLET,
       disabled: false,
-      detail: 'Saved as context only. Payment is handled separately.',
+      detail: 'Confirm the final price before payment.',
     },
-    { method: PAYMENT_METHODS.ONLINE, disabled: false, detail: 'Saved as context only. Payment is handled separately.' },
+    { method: PAYMENT_METHODS.ONLINE, disabled: false, detail: 'PayHere requires a supported native build.' },
   ];
 
   return (

@@ -72,7 +72,15 @@ function orderRow(orderId, values) {
 const originalPoolQuery = pool.query;
 const originalPoolConnect = pool.connect;
 
+const cafe = require('../src/modules/cafe/repositories/cafePool');
+const originalCafe = { query: cafe.query, connect: cafe.connect };
+after(() => Object.assign(cafe, originalCafe));
+
 before(async () => {
+  // Authentication uses the shared pool. Route the separate Cafe adapter to
+  // this suite's SQL fixtures only, without opening a database connection.
+  cafe.query = (...args) => pool.query(...args);
+  cafe.connect = (...args) => pool.connect(...args);
   process.env.JWT_SECRET = TEST_JWT_SECRET;
   pool.query = async (sql, values = []) => {
     const text = String(sql);
@@ -158,6 +166,12 @@ before(async () => {
         }
         if (text === 'ROLLBACK') { transactionLog.push('ROLLBACK'); return pgResult([]); }
         if (text.startsWith('SET LOCAL ')) return pgResult([]);
+        if (text.includes('FROM public.cafe_promotions p CROSS JOIN cart')) return pgResult([]);
+        if (text.includes('pg_advisory_xact_lock')) return pgResult([]);
+        if (text.includes('o.checkout_key=$2')) {
+          return pgResult([...txOrders.values()].filter(row =>
+            row.customer_id === values[0] && row.checkout_key === values[1]));
+        }
         if (text.includes('FROM public.customer_profiles WHERE user_id = $1')) {
           return pgResult(values[0] === CUSTOMER_ID ? [{ id: CUSTOMER_PROFILE_ID }] : []);
         }
@@ -182,7 +196,7 @@ before(async () => {
         if (text.includes('INSERT INTO public.cafe_orders')) {
           capturedOrderInsert = { sql: text, values };
           const id = values[0];
-          const row = orderRow(id, values);
+          const row = { ...orderRow(id, values), checkout_key: values[11], checkout_digest: values[12] };
           txOrders.set(id, row);
           txItems.set(id, []);
           txHistory.set(id, []);
@@ -233,9 +247,12 @@ before(async () => {
             return redemption ? [redemption] : [];
           }));
         }
-        if (text.includes('SELECT id, status FROM public.cafe_orders')) {
+        if (text.includes('FROM public.cafe_orders WHERE id = $1 FOR UPDATE')) {
           const row = txOrders.get(values[0]);
-          return pgResult(row ? [{ id: row.id, status: row.status }] : []);
+          return pgResult(row ? [{ ...row }] : []);
+        }
+        if (text.includes('FROM public.cafe_order_finance WHERE order_id')) {
+          return pgResult([{ payment_status: txOrders.get(values[0]).payment_status }]);
         }
         if (text.includes('UPDATE public.cafe_orders SET status')) {
           const row = txOrders.get(values[0]);
@@ -246,6 +263,7 @@ before(async () => {
         if (text.includes('account_customer_id') && text.includes('FROM public.cafe_orders o')) {
           const row = txOrders.get(values[0]);
           return pgResult(row ? [{
+            ...row,
             account_customer_id: row.customer_id ? CUSTOMER_ID : null,
             account_staff_user_id: row.staff_id ? CAFE_ID : null,
           }] : []);
@@ -289,11 +307,16 @@ after(async () => {
   if (server) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 });
 
+function checkout() {
+  return { checkoutKey: require('node:crypto').randomUUID(), paymentMethod: 'wallet',
+    pickupAt: new Date(Date.now() + 3600000).toISOString() };
+}
+
 test('customer order creation prices multiple lines from current available menu data', async () => {
   const response = await fetch(`${baseUrl}/api/cafe/orders`, {
     method: 'POST',
     headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ items: [{ menuItemId: ITEM_A, quantity: 2 }, { menuItemId: ITEM_B, quantity: 1 }], paymentMethod: 'wallet', pickupAt: '2026-12-15T11:00:00.000Z' }),
+    body: JSON.stringify({ ...checkout(), items: [{ menuItemId: ITEM_A, quantity: 2 }, { menuItemId: ITEM_B, quantity: 1 }] }),
   });
   const body = await response.json();
   assert.equal(response.status, 201, JSON.stringify(body));
@@ -301,6 +324,7 @@ test('customer order creation prices multiple lines from current available menu 
   assert.equal(body.data.items.length, 2);
   assert.equal(body.data.items[0].unitPrice, 125.5);
   assert.equal(body.data.status, 'pending');
+  assert.equal(body.data.paymentStatus, 'PENDING');
   assert.equal(body.data.orderNumber, '500');
   assert.doesNotMatch(capturedOrderInsert.sql.match(/INSERT INTO public\.cafe_orders\s*\(([\s\S]*?)\)\s*VALUES/i)[1], /order_number/);
   assert.equal(capturedOrderInsert.values[1], CUSTOMER_PROFILE_ID);
@@ -332,13 +356,13 @@ test('customer order validation rejects empty orders, malformed IDs, and invalid
   for (const items of [[], [{ menuItemId: 'bad', quantity: 1 }], [{ menuItemId: ITEM_A, quantity: 21 }]]) {
     const response = await fetch(`${baseUrl}/api/cafe/orders`, {
       method: 'POST', headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ items }),
+      body: JSON.stringify({ ...checkout(), items }),
     });
     assert.equal(response.status, 400);
   }
   const timezoneLessPickup = await fetch(`${baseUrl}/api/cafe/orders`, {
     method: 'POST', headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ items: [{ menuItemId: ITEM_A, quantity: 1 }], pickupAt: '2026-12-15T11:00:00' }),
+    body: JSON.stringify({ ...checkout(), items: [{ menuItemId: ITEM_A, quantity: 1 }], pickupAt: '2026-12-15T11:00:00' }),
   });
   assert.equal(timezoneLessPickup.status, 400);
 });
@@ -347,7 +371,7 @@ test('unavailable menu items prevent order creation', async () => {
   menu.get(ITEM_B).is_available = false;
   const response = await fetch(`${baseUrl}/api/cafe/orders`, {
     method: 'POST', headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ items: [{ menuItemId: ITEM_B, quantity: 1 }] }),
+    body: JSON.stringify({ ...checkout(), items: [{ menuItemId: ITEM_B, quantity: 1 }] }),
   });
   menu.get(ITEM_B).is_available = true;
   assert.equal(response.status, 409);
@@ -355,13 +379,13 @@ test('unavailable menu items prevent order creation', async () => {
   menu.get(ITEM_B).deleted_at = new Date();
   const deleted = await fetch(`${baseUrl}/api/cafe/orders`, {
     method: 'POST', headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ items: [{ menuItemId: ITEM_B, quantity: 1 }] }),
+    body: JSON.stringify({ ...checkout(), items: [{ menuItemId: ITEM_B, quantity: 1 }] }),
   });
   menu.get(ITEM_B).deleted_at = null;
   assert.equal(deleted.status, 409);
   const missing = await fetch(`${baseUrl}/api/cafe/orders`, {
     method: 'POST', headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ items: [{ menuItemId: 'ca11a000-0000-4000-8000-000000000003', quantity: 1 }] }),
+    body: JSON.stringify({ ...checkout(), items: [{ menuItemId: 'ca11a000-0000-4000-8000-000000000003', quantity: 1 }] }),
   });
   assert.equal(missing.status, 409);
 });
@@ -538,9 +562,10 @@ test('promotion redemption insertion failure rolls back the order and its items'
     const response = await fetch(`${baseUrl}/api/cafe/orders`, {
       method: 'POST',
       headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ items: [{ menuItemId: ITEM_A, quantity: 1 }], promoCode: 'TEST10' }),
+      body: JSON.stringify({ ...checkout(), items: [{ menuItemId: ITEM_A, quantity: 1 }], promoCode: 'TEST10' }),
     });
-    assert.equal(response.status, 500);
+    assert.equal(response.status, 503);
+    assert.doesNotMatch(await response.text(), /fixture redemption insert failure/);
     assert.equal(orders.size, beforeCount);
     assert.equal(transactionLog.at(-1), 'ROLLBACK');
   } finally {
@@ -565,7 +590,7 @@ test('customer promotion order stores the backend-calculated total and redemptio
     const response = await fetch(`${baseUrl}/api/cafe/orders`, {
       method: 'POST',
       headers: { authorization: `Bearer ${customerToken()}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ items: [{ menuItemId: ITEM_A, quantity: 1 }], promoCode: 'TEST10' }),
+      body: JSON.stringify({ ...checkout(), items: [{ menuItemId: ITEM_A, quantity: 1 }], promoCode: 'TEST10' }),
     });
     const body = await response.json();
     assert.equal(response.status, 201, JSON.stringify(body));
@@ -580,6 +605,7 @@ test('customer promotion order stores the backend-calculated total and redemptio
     assert.equal(redemptionsByOrder.get(orderId).final_total, '112.95');
     assert.equal(transactionLog.at(-1), 'COMMIT');
 
+    orders.get(orderId).payment_status = 'PAID'; // Simulate verified settlement before Staff acceptance.
     const accepted = await fetch(`${baseUrl}/api/staff/cafe/orders/${orderId}/status`, {
       method: 'PATCH', headers: operationalStaffHeaders(true),
       body: JSON.stringify({ status: 'accepted' }),
@@ -623,5 +649,26 @@ test('walk-in promotion is recorded as immediately redeemed with the accepted or
     assert.equal(transactionLog.at(-1), 'COMMIT');
   } finally {
     cafePromotionService.prepareOrderPromotion = originalPrepare;
+  }
+});
+
+test('financial maintenance prevents Cafe checkout and cancellation before transaction entry', async () => {
+  const prior = process.env.FITPOD_FINANCIAL_MAINTENANCE_MODE;
+  const before = transactionLog.length;
+  process.env.FITPOD_FINANCIAL_MAINTENANCE_MODE = 'true';
+  try {
+    for (const path of ['orders', 'orders/' + ITEM_A + '/payment', 'orders/' + ITEM_A + '/cancel']) {
+      const result = await fetch(baseUrl + '/api/cafe/' + path, {
+        method: 'POST', headers: { authorization: 'Bearer ' + customerToken() },
+      });
+      assert.equal(result.status, 503);
+      assert.equal((await result.json()).code, 'FINANCIAL_MAINTENANCE');
+    }
+    const invalid = await fetch(baseUrl + '/api/cafe/payhere/notify', { method: 'POST' });
+    assert.equal(invalid.status, 400);
+    assert.equal(transactionLog.length, before);
+  } finally {
+    if (prior === undefined) delete process.env.FITPOD_FINANCIAL_MAINTENANCE_MODE;
+    else process.env.FITPOD_FINANCIAL_MAINTENANCE_MODE = prior;
   }
 });

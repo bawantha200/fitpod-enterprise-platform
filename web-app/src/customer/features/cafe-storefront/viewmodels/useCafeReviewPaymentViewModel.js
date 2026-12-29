@@ -1,74 +1,212 @@
-/**
- * useCafeReviewPaymentViewModel.js  (ViewModel layer)
- * ------------------------------------------------------------------
- * Snapshots the cart and checkout choices, creates a Module 04 order,
- * and reports API errors. Payment method is context only.
- * ------------------------------------------------------------------
- */
-import { useMemo, useState } from 'react';
-import { PAYMENT_METHODS } from '../../../../shared/models/cafe/cafeOrder.js';
-import cafeOrderApi from '../services/cafeCustomerOrderApi.js';
+import { useRef, useState } from 'react';
+import api from '../services/cafeCustomerOrderApi.js';
 import { calculateCartTotal, countCartItems } from '../models/cafeCart';
 import { cafeCartStore } from '../store/cafeCartStore';
 import { cafeCheckoutStore } from '../store/cafeCheckoutStore';
+import { openCheckout } from '../services/cafePayhere';
 
-export default function useCafeReviewPaymentViewModel() {
-  const [draft] = useState(() => cafeCheckoutStore.get()); // the choices from the cart page
-  const { pickupAt = null, paymentMethod = null, note = '' } = draft ?? {};
-
-  const [lines] = useState(() => cafeCartStore.getSnapshot()); // what is being paid for
-  const total = useMemo(() => calculateCartTotal(lines), [lines]);
-  const itemCount = useMemo(() => countCartItems(lines), [lines]);
-
-  const [isSubmitting, setIsSubmitting] = useState(false);
+function checkoutProblem(code) {
+  switch (code) {
+    case 'PHONE_REQUIRED': return 'Enter a valid contact number (7–15 digits) for PayHere, then confirm again.';
+    case 'CONTACT_REQUIRED': return 'A name and email are required. Check your customer profile.';
+    case 'STOCK_UNAVAILABLE': return 'An item or ingredient is unavailable. Review the menu before retrying.';
+    case 'PICKUP_EXPIRED': return 'Your pickup time has passed. Choose a future pickup time.';
+    case 'PROMOTION_UNAVAILABLE': return 'The promotion is no longer available. Review your cart.';
+    case 'PAYMENT_CONFIG': return 'Online payment setup is unavailable. Please try again later.';
+    case 'PAYMENT_CHANGED': return 'Payment status changed. Check My orders before retrying.';
+    case 'CHECKOUT_INVALID': return 'Review the order total and payment method before retrying.';
+    default: return 'Payment could not be verified. Check My orders before retrying.';
+  }
+}
+export default function useCafeReviewPaymentViewModel(funds) {
+  const saved = cafeCartStore.draft();
+  const [draft] = useState(() => cafeCheckoutStore.get());
+  const { pickupAt, note = '' } = draft || {};
+  const [paymentMethod, setPaymentMethod] = useState(draft?.paymentMethod);
+  const [changingTo, setChangingTo] = useState(null);
+  const [lines] = useState(() => cafeCartStore.getSnapshot());
+  const [promoCode, setPromo] = useState(saved.promoCode || '');
+  const setPromoCode = value => {
+    if (lines !== cafeCartStore.getSnapshot() || saved.orderId || busy.current) return;
+    cafeCartStore.remember({promoCode:value,checkoutKey:undefined});
+    setPromo(value);
+  };
+  const [needsPhone, setNeedsPhone] = useState(false);
+  const [contactPhone, setContactPhone] = useState('');
+  const [quote, setQuote] = useState(null);
   const [error, setError] = useState('');
-  const [promoCode, setPromoCode] = useState('');
+  const [isSubmitting, setSubmitting] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const busy = useRef(false);
+  const waiting = quote?.paymentStatus === 'PENDING' && !!quote.paymentReference;
+  const closed = quote?.status === 'cancelled' || quote?.paymentStatus === 'REFUNDED';
+  const recovering = !quote && !!saved.orderId;
+  const locked = recovering || isSubmitting || uncertain || waiting || closed || quote?.paymentStatus === 'PAID';
+  const selectMethod = method => {
+    if (busy.current || locked || !['wallet','online'].includes(method)) return;
+    setError('');
+    if (quote) {
+      setChangingTo(method === paymentMethod ? null : method);
+      return;
+    }
+    if (lines !== cafeCartStore.getSnapshot()) return;
+    cafeCartStore.remember({paymentMethod:method,checkoutKey:undefined});
+    setPaymentMethod(method);
+    setNeedsPhone(false);
+    setContactPhone('');
+  };
+  const walletBlocked = paymentMethod === 'wallet' && quote && !uncertain && !waiting &&
+    quote.paymentStatus !== 'PAID' && (funds.isLoading || !Number.isFinite(funds.balance) ||
+      Math.round(funds.balance * 100) < Math.round(quote.total * 100));
+  const canConfirm = !changingTo && !walletBlocked && !!(lines.length && pickupAt && ['wallet','online'].includes(paymentMethod) && !isSubmitting && !closed);
 
-  const isValidMethod = Object.values(PAYMENT_METHODS).includes(paymentMethod);
-  const canConfirm = lines.length > 0 && !!pickupAt && isValidMethod && !isSubmitting;
-
-  /**
-   * Creates a pending order and passes the selected payment method as context.
-   */
-  const confirmOrder = async () => {
-    if (!canConfirm) return null;
-    setIsSubmitting(true);
+  const confirmOrder = async (action = 'pay') => {
+    if (busy.current || (action === 'cancel' ? !quote || uncertain || closed || quote.paymentStatus === 'PAID' : !canConfirm)) return null;
+    busy.current = true;
+    setSubmitting(true);
     setError('');
     try {
-      const order = await cafeOrderApi.createCustomerOrder({
-        items: lines.map((line) => ({ menuItemId: line.menuItemId, quantity: line.quantity })),
-        pickupAt,
-        paymentMethod,
-        note,
-        promoCode: promoCode.trim(),
-      });
-      cafeCartStore.clear();
-      cafeCheckoutStore.clear();
-      return order;
-    } catch (orderError) {
-      setError(orderError.message || 'Could not place your order. Please try again.');
-      return null;
+      if (lines !== cafeCartStore.getSnapshot()) throw new Error();
+      if (!quote) {
+        if (!recovering && !(Date.parse(pickupAt) > Date.now())) {
+          setError('Choose a future pickup time in your cart.');
+          return null;
+        }
+        const checkoutKey = cafeCartStore.draft().checkoutKey || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2).padEnd(12, '0');
+        await cafeCartStore.save({pickupAt,paymentMethod,promoCode,checkoutKey});
+        if (lines !== cafeCartStore.getSnapshot()) throw new Error();
+        const order = recovering ? await api.getCustomerOrder(saved.orderId) : await api.createCustomerOrder({
+          promoCode: promoCode.trim(), checkoutKey,
+          items: lines.map(({ menuItemId, quantity }) => ({ menuItemId, quantity })),
+          pickupAt, paymentMethod, note,
+        });
+        if (lines !== cafeCartStore.getSnapshot() || !order.id || (recovering && saved.orderId !== order.id) ||
+            !order.paymentStatus || !Number.isFinite(order.total) || order.total <= 0 || order.paymentMethod !== paymentMethod) throw new Error();
+        await cafeCartStore.save({orderId:order.id,paymentReference:order.paymentReference});
+        setQuote(order);
+        if (order.status === 'cancelled' && order.paymentStatus === 'PAID') {
+          cafeCartStore.remember({orderId:undefined,checkoutKey:undefined,paymentReference:undefined});
+          setError('Order cancelled. Check My orders for the refund status.');
+          return null;
+        }
+        if (order.paymentStatus === 'PAID' && order.paymentReference && order.paidAt && lines === cafeCartStore.getSnapshot()) {
+          cafeCartStore.clear();
+          void funds.loadWallet();
+          return order;
+        }
+        if (order.status === 'cancelled' && order.paymentStatus === 'PENDING' && order.paymentReference) {
+          setError('Payment is still unverified. Check My orders.');
+        } else if (order.status === 'cancelled' || order.paymentStatus === 'REFUNDED') {
+          cafeCartStore.remember({orderId:undefined,checkoutKey:undefined,paymentReference:undefined});
+          setError('Checkout closed. See My orders for payment details.');
+        } else if (order.paymentReference) setError('Payment status: ' + order.paymentStatus);
+        return null;
+      }
+      let message = '';
+      let gatewayStarted = false;
+      if (!uncertain && (!waiting || action === 'cancel') && quote.paymentStatus !== 'PAID') {
+        const popup = action === 'pay' && paymentMethod === 'online' ? window.open('about:blank', '_blank') : null;
+        if (action === 'pay' && paymentMethod === 'online' && !popup) {
+          setError('Allow a new tab for PayHere and try again.');
+          return null;
+        }
+        try {
+          setUncertain(true);
+          const result = await api.payment(quote.id, quote.paymentReference, action,
+            needsPhone && action === 'pay' ? contactPhone.trim() : undefined);
+          if (result.checkout) {
+            setContactPhone('');
+            setNeedsPhone(false);
+            gatewayStarted = true;
+            openCheckout(result.checkout, quote.id, popup);
+          } else popup?.close();
+        } catch (failure) {
+          popup?.close();
+          if (failure?.code === 'PHONE_REQUIRED') setNeedsPhone(true);
+          message = gatewayStarted ? 'PayHere could not open. Check My orders before retrying.'
+            : checkoutProblem(failure?.code);
+        }
+      }
+
+      // SDK events and browser redirects never establish settlement.
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const order = await api.getCustomerOrder(quote.id);
+        if (order.id !== quote.id || order.total !== quote.total || order.paymentMethod !== quote.paymentMethod || !order.paymentStatus) throw new Error();
+        if (lines !== cafeCartStore.getSnapshot()) throw new Error();
+        cafeCartStore.remember({paymentReference:order.paymentReference});
+        setUncertain(false);
+        setQuote(order);
+        if (order.status === 'cancelled' && changingTo && !order.paidAt &&
+            !(order.paymentStatus === 'PENDING' && order.paymentReference)) {
+          cafeCartStore.remember({paymentMethod:changingTo,checkoutKey:undefined,orderId:undefined,paymentReference:undefined});
+          setPaymentMethod(changingTo);
+          setChangingTo(null);
+          setQuote(null);
+          setContactPhone('');
+          setNeedsPhone(false);
+          setError('');
+          return null;
+        }
+        setChangingTo(null);
+        if (order.status === 'cancelled' && order.paymentStatus === 'PENDING' && order.paymentReference) {
+          setError('Order cancelled. Payment is still unverified. Check My orders for the final result.');
+          return null;
+        }
+        if (order.status === 'cancelled' && order.paymentStatus === 'PAID') {
+          cafeCartStore.remember({orderId:undefined,checkoutKey:undefined,paymentReference:undefined});
+          setError('Order cancelled. Check My orders for the refund status.');
+          return null;
+        }
+        if (order.paymentStatus === 'PAID' && order.paymentReference && order.paidAt) {
+          if (paymentMethod === 'wallet') void funds.refreshActivity();
+          if (cafeCartStore.getSnapshot() === lines) {
+
+            for (const item of order.items) cafeCartStore.changeQuantity(item.menuItemId, -item.quantity);
+            cafeCheckoutStore.clear();
+          }
+          return order;
+        }
+        if (order.paymentStatus === 'PAID') {
+          setError('Already paid. Check My orders for the receipt. Do not pay again.');
+          return null;
+        }
+        if (order.status === 'cancelled' || order.paymentStatus === 'REFUNDED') {
+          cafeCartStore.remember({checkoutKey:undefined,orderId:undefined,paymentReference:undefined});
+        }
+        if (order.paymentStatus !== 'PENDING' || !order.paymentReference) {
+          if (paymentMethod === 'wallet' && order.paymentStatus === 'FAILED') void funds.loadWallet();
+          setError(message || (order.paymentStatus === 'FAILED' && paymentMethod === 'wallet'
+            ? 'Wallet payment failed. Check your balance and add money before retrying.'
+            : 'Payment status: ' + order.paymentStatus + '. Your cart is preserved.'));
+          return null;
+        }
+        await new Promise(resolve => setTimeout(resolve, 1500));
+      }
+      setError(message || 'Payment is already pending. Check My orders before paying again.');
+    } catch (failure) {
+      setChangingTo(null);
+      if (!quote && [400,409].includes(failure.status)) {
+        setError('Review your promotion code, pickup time and available items.');
+        return null;
+      }
+      setError('Unable to verify this checkout. Check My orders before retrying. Your cart is preserved.');
     } finally {
-      setIsSubmitting(false);
+      busy.current = false;
+      setSubmitting(false);
     }
+    return null;
   };
 
   return {
-    hasDraft: draft !== null,
-    lines,
-    total,
-    itemCount,
-    pickupAt,
-    paymentMethod,
-    promoCode,
-    setPromoCode: (value) => {
-      setPromoCode(value);
-      setError('');
-    },
-    note,
-    isSubmitting,
-    error,
-    canConfirm,
-    confirmOrder,
+    lines: quote?.items || lines, itemCount: countCartItems(lines), total: quote?.total ?? calculateCartTotal(lines),
+    hasDraft: !!draft, pickupAt, paymentMethod, note, isSubmitting, error, canConfirm, confirmOrder,
+    selectMethod, locked, changingTo, keepMethod: () => setChangingTo(null),
+    canCancel: quote?.status !== 'cancelled' && !changingTo && !!quote && !uncertain && !closed && quote.paymentStatus !== 'PAID' && !isSubmitting,
+    label: recovering ? 'Check payment status' : closed ? 'Checkout closed' : uncertain || waiting || quote?.paymentStatus === 'PAID' ? 'Check payment'
+      : quote ? (paymentMethod === 'wallet' ? 'Pay with Wallet' : quote.paymentReference ? 'Retry payment' : 'Confirm and pay') : 'Review final price',
+    needsPhone: needsPhone && !waiting && !closed && quote?.paymentStatus !== 'PAID',
+    contactPhone, setContactPhone,
+    promoCode, setPromoCode: value => { setPromoCode(value); setError(""); }, subtotal: quote?.subtotal ?? calculateCartTotal(lines), discount: quote?.discount ?? 0,
+    quoted: !!quote,
   };
 }

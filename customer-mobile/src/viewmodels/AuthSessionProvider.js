@@ -1,3 +1,4 @@
+import { cafeCartStore } from '../store/cafeCartStore';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   cacheRestoredSessionUser,
@@ -63,6 +64,8 @@ export const AuthSessionProvider = ({ children }) => {
 
       const currentUser = normalizeUser(result.data);
       if (!await cacheRestoredSessionUser(token, currentUser, revision, isActive) || !isCurrent()) return;
+      await cafeCartStore.restore(currentUser.id);
+      if (!isCurrent()) return;
       setUser(currentUser);
       setStatus('authenticated');
       console.info('[AuthSession] Session restored successfully.');
@@ -108,6 +111,8 @@ export const AuthSessionProvider = ({ children }) => {
       throw new Error(message);
     }
     if (!isAuthSessionRevisionCurrent(revision)) return;
+    await cafeCartStore.restore(normalizedUser.id);
+    if (!isAuthSessionRevisionCurrent(revision)) return;
     setUser(normalizedUser);
     setStartupError('');
     setStatus('authenticated');
@@ -125,6 +130,7 @@ export const AuthSessionProvider = ({ children }) => {
     await revokeAuthSession(token);
     if (!isAuthSessionRevisionCurrent(revision)) return;
     try {
+      await cafeCartStore.forget().catch(() => {});
       await clearAuthSession('the customer explicitly logged out', revision);
     } finally {
       if (isAuthSessionRevisionCurrent(revision)) {

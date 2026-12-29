@@ -9,6 +9,7 @@
  * ------------------------------------------------------------------
  */
 import React, { useCallback } from 'react';
+import useCafeOrderTrackingViewModel from '../../viewmodels/useCafeOrderTrackingViewModel';
 import { BackHandler, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -34,7 +35,7 @@ const STATUS_LABELS = {
 };
 
 const CafeOrderSuccessScreen = ({ navigation, route }) => {
-  const order = route?.params?.order;
+  const { order, isLoading, reload } = useCafeOrderTrackingViewModel(route?.params?.orderId);
 
   const goToMenu = useCallback(() => {
     navigation.reset({ index: 0, routes: [{ name: 'MainTabs', params: { screen: 'Cafe' } }] });
@@ -59,10 +60,11 @@ const CafeOrderSuccessScreen = ({ navigation, route }) => {
     }, [goToMenu])
   );
 
-  if (!order) {
+  if (!order || order.status === 'cancelled' || order.paymentStatus !== 'PAID' || !order.paymentReference || !order.paidAt) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.BACKGROUND }}>
-        <Text className="text-[#A0A0A0] text-sm px-6 mt-6">This order could not be found.</Text>
+        <Text className="text-[#A0A0A0] text-sm px-6 mt-6">{isLoading ? 'Verifying payment…' : order?.status === 'cancelled' ? 'Order Cancelled. Check payment and refund status.' : 'Payment could not be confirmed. Check My orders.'}</Text>
+        {!isLoading && <TouchableOpacity onPress={order ? goToTracking : reload}><Text className="text-white p-5">{order ? 'View payment status' : 'Check again'}</Text></TouchableOpacity>}
         <TouchableOpacity className="mx-6 mt-4 h-12 rounded-xl bg-[#B6FF00] items-center justify-center" onPress={goToMenu} accessibilityRole="button">
           <Text className="text-black font-bold text-sm">Back to menu</Text>
         </TouchableOpacity>
@@ -90,12 +92,12 @@ const CafeOrderSuccessScreen = ({ navigation, route }) => {
           Order received
         </Text>
         <Text className="mt-3 text-center text-sm text-[#A0A0A0]">
-          Your order has been received. Payment is handled separately.
+          Payment verified. Your order is with the café.
         </Text>
 
         {/* Receipt */}
         <View className="mt-9 w-full rounded-[24px] border border-[#292929] bg-[#111111] p-6">
-          <Text className="text-center text-xs font-extrabold tracking-[2px] text-[#A0A0A0]">ORDER TOTAL</Text>
+          <Text className="text-center text-xs font-extrabold tracking-[2px] text-[#A0A0A0]">PAYMENT RECEIPT</Text>
           <Text className="mt-4 text-center text-[36px] font-extrabold" style={{ color: COLORS.GREEN }}>
             {formatPrice(order.total)}
           </Text>
@@ -103,7 +105,13 @@ const CafeOrderSuccessScreen = ({ navigation, route }) => {
           <View className="my-6 h-px bg-[#292929]" />
 
           <ReceiptRow label="Order" value={order.orderNumber} />
-          <ReceiptRow label="Selected payment method" value={PAYMENT_METHOD_LABELS[order.paymentMethod] || order.paymentMethod || 'Not selected'} />
+          {order.items.map(item => <ReceiptRow key={item.menuItemId} label={item.quantity + ' x ' + item.name} value={formatPrice(item.unitPrice) + ' each'} />)}
+          <ReceiptRow label="Subtotal" value={Number.isFinite(order.subtotal) ? formatPrice(order.subtotal) : 'Unavailable'} />
+          <ReceiptRow label="Payment status" value={order.paymentStatus} />
+          {Number.isFinite(order.discount) && <ReceiptRow label="Discount" value={formatPrice(order.discount)} />}
+          <ReceiptRow label="Payment method" value={PAYMENT_METHOD_LABELS[order.paymentMethod] || order.paymentMethod || 'Not selected'} />
+          <ReceiptRow label="Payment reference" value={order.paymentReference} />
+          <ReceiptRow label="Paid" value={new Date(order.paidAt).toLocaleString('en-GB', { timeZone: 'Asia/Colombo' })} />
           <ReceiptRow label="Order status" value={STATUS_LABELS[order.status] || order.status} valueColor={COLORS.GREEN} />
           {order.pickupAt && <ReceiptRow label="Pickup" value={formatPickup(order.pickupAt)} />}
         </View>

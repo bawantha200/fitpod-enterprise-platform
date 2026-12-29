@@ -1,5 +1,6 @@
-const pool = require('../../../shared/db/db');
-const { randomUUID } = require('node:crypto');
+const pool = require('./cafePool');
+const promotions = require('./cafePromotion');
+const { randomUUID, createHash } = require('node:crypto');
 const cafePromotionService = require('../services/cafePromotionService');
 const cafePromotionRepository = require('./cafePromotionRepository');
 
@@ -26,11 +27,12 @@ function toApiStatus(value) {
 }
 
 const ORDER_SELECT = `
-  SELECT o.id, o.order_number, o.customer_id, o.staff_id, o.guest_name, o.guest_phone,
-         o.total_amount, o.order_type, o.status, o.payment_method, o.pickup_at, o.notes,
+  SELECT o.id, o.checkout_digest, o.order_number, o.customer_id, o.staff_id, o.guest_name, o.guest_phone,
+         o.total_amount, o.order_type, o.status, o.payment_method, f.payment_status, f.payment_reference, f.paid_at, f.refunded_at, f.legacy, f.discount_amount, f.order_subtotal_amount, o.pickup_at, o.notes,
          o.created_at, o.updated_at, u.id AS account_customer_id, u.name AS account_customer_name,
          sp.user_id AS account_staff_user_id
     FROM public.cafe_orders o
+    JOIN public.cafe_order_finance f ON f.order_id=o.id
     LEFT JOIN public.customer_profiles cp ON cp.id = o.customer_id
     LEFT JOIN public.users u ON u.id = cp.user_id
     LEFT JOIN public.staff_profiles sp ON sp.id = o.staff_id`;
@@ -73,8 +75,8 @@ async function attachLines(rows, queryable = pool) {
               discount_type_snapshot, discount_value_snapshot,
               order_subtotal_amount, eligible_subtotal_amount,
               discount_amount, final_total, redemption_state,
-              created_at, redeemed_at, released_at
-         FROM public.cafe_promotion_redemptions
+              (to_jsonb(r)->>'created_at')::timestamptz AS created_at, redeemed_at, released_at
+         FROM public.cafe_promotion_redemptions r
         WHERE order_id = ANY($1::uuid[])`, [ids]),
   ]);
   const byOrderItems = new Map(ids.map((id) => [id, []]));
@@ -91,9 +93,8 @@ async function attachLines(rows, queryable = pool) {
   }));
 }
 
-async function createOrder({ customerId = null, staffId = null, guestName = null, guestPhone = null,
-  orderType, initialStatus, paymentMethod = null, pickupAt = null, notes = null,
-  promoCode = null, promotionId = null, items }) {
+async function createOrder({ promoCode = null, promotionId = null, checkoutKey = null, customerId = null, staffId = null, guestName = null, guestPhone = null,
+  orderType, initialStatus, paymentMethod = null, pickupAt = null, notes = null, items }) {
   return transaction(async (client) => {
     if (promoCode || promotionId) {
       await client.query("SET LOCAL lock_timeout = '3s'");
@@ -101,12 +102,29 @@ async function createOrder({ customerId = null, staffId = null, guestName = null
     }
     // Authentication supplies users.id while the deployed Café order columns
     // reference customer_profiles.id and staff_profiles.id.
+    const digest = customerId ? createHash('sha256').update(JSON.stringify({promoCode, ...(promotionId && {promotionId}), items, pickupAt, paymentMethod, notes})).digest('hex') : null;
     let customerProfileId = null;
     if (customerId) {
       const profile = await client.query(
         'SELECT id FROM public.customer_profiles WHERE user_id = $1', [customerId]);
       if (profile.rowCount !== 1) return { identityMissing: true };
       customerProfileId = profile.rows[0].id;
+      if (!checkoutKey || !['wallet','online'].includes(paymentMethod)) {
+        throw Object.assign(new Error('Checkout details are required.'), { statusCode: 400 });
+      }
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', [customerProfileId, checkoutKey]);
+      const existing = await client.query(
+        `${ORDER_SELECT}
+         WHERE o.customer_id=$1 AND o.checkout_key=$2`, [customerProfileId, checkoutKey]);
+      if (existing.rowCount) {
+        if (existing.rows[0].checkout_digest !== digest) {
+          throw Object.assign(new Error('Cart changed. Start a new checkout.'), { statusCode: 409 });
+        }
+        return { order: (await attachLines(existing.rows, client))[0] };
+      }
+    }
+    if (customerId && pickupAt && Date.parse(pickupAt) <= Date.now()) {
+      throw Object.assign(new Error('Choose a future pickup time.'), { statusCode: 409 });
     }
     let staffProfileId = null;
     if (staffId) {
@@ -156,24 +174,31 @@ async function createOrder({ customerId = null, staffId = null, guestName = null
     }
     const fraction = scale ? String(totalUnits % scaleFactor).padStart(scale, '0').replace(/0+$/, '') : '';
     const totalAmount = fraction ? `${whole}.${fraction}` : String(whole);
-    const preparedPromotion = await cafePromotionService.prepareOrderPromotion(client, {
-      promoCode,
-      promotionId,
-      customerProfileId,
-      items: prices,
-      initialStatus,
+    if (customerId && (totalUnits <= 0n || fraction.length > 2)) return { unavailable: true };
+    const promotion = customerId && !promoCode && !promotionId && await promotions.quote(client,customerProfileId,parsedPrices.map(line => ({
+      item_id:line.itemId, category_id:line.menuItem.category_id,
+      amount: String(BigInt(line.decimal.whole + line.decimal.fraction.padEnd(scale,'0')) * BigInt(line.quantity))
+        + 'e-' + scale,
+    })),totalAmount);
+    const preparedPromotion = promotion ? {
+      promotion, finalTotal: promotion.final, orderSubtotal: totalAmount,
+      discountAmount: promotion.discount, eligibleSubtotal: promotion.eligible, initialState: 'reserved',
+    } : await cafePromotionService.prepareOrderPromotion(client, {
+      promoCode, promotionId, customerProfileId, items: prices, initialStatus, restricted: true,
     });
-    const finalTotal = preparedPromotion?.finalTotal ?? totalAmount;
+    if (customerId && preparedPromotion && !(Number(preparedPromotion.finalTotal) > 0)) {
+      throw Object.assign(new Error('Promotion unavailable for this cart.'), { statusCode: 409 });
+    }
     const orderId = randomUUID();
     const orderResult = await client.query(
       `INSERT INTO public.cafe_orders
          (id, customer_id, staff_id, guest_name, guest_phone, total_amount,
-          order_type, status, payment_method, pickup_at, notes, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, $8, $9, $10, $11, NOW(), NOW())
+          order_type, status, payment_method, pickup_at, notes, created_at, updated_at, checkout_key, checkout_digest)
+       VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, $8, $9, $10, $11, NOW(), NOW(), $12, $13)
        RETURNING id, order_number, customer_id, staff_id, guest_name, guest_phone,
                  total_amount, order_type, status, payment_method, pickup_at, notes, created_at, updated_at`,
-      [orderId, customerProfileId, staffProfileId, guestName, guestPhone, finalTotal,
-        toDatabaseOrderType(orderType), toDatabaseStatus(initialStatus), paymentMethod, pickupAt, notes]);
+      [orderId, customerProfileId, staffProfileId, guestName, guestPhone, preparedPromotion?.finalTotal ?? totalAmount,
+        toDatabaseOrderType(orderType), toDatabaseStatus(initialStatus), paymentMethod, pickupAt, notes, checkoutKey, digest]);
 
     for (const line of prices) {
       await client.query(
@@ -190,6 +215,8 @@ async function createOrder({ customerId = null, staffId = null, guestName = null
        VALUES ($1, $2, $3, $4)`, [orderId, toDatabaseStatus(initialStatus), customerId || staffId, null]);
     const order = {
       ...orderResult.rows[0],
+      payment_status: customerId ? 'PENDING' : null,
+      order_subtotal_amount: totalAmount, discount_amount: preparedPromotion?.discountAmount,
       account_customer_id: customerId,
       account_staff_user_id: staffId,
       items: prices.map((line) => ({
@@ -218,11 +245,13 @@ async function createOrder({ customerId = null, staffId = null, guestName = null
   });
 }
 
-async function listOrders({ customerId, status, orderType, from, to, statuses, limit = 100, offset = 0,
+async function listOrders({ legacy, incoming, customerId, status, orderType, from, to, statuses, limit = 100, offset = 0,
   oldestFirst = false, updatedFirst = false } = {}) {
   const values = [];
   const where = [];
   const bind = (value) => { values.push(value); return `$${values.length}`; };
+  if (legacy) where.push("f.legacy");
+  if (incoming) where.push("(o.order_type='WALK_IN' OR f.payment_status='PAID')");
   if (customerId) where.push(`o.customer_id = (SELECT id FROM public.customer_profiles WHERE user_id = ${bind(customerId)})`);
   if (status) where.push(`o.status = ${bind(toDatabaseStatus(status))}`);
   if (orderType) where.push(`o.order_type = ${bind(toDatabaseOrderType(orderType))}`);
@@ -255,29 +284,29 @@ async function findOrder(id, { customerId } = {}) {
 async function changeStatus({ orderId, status, actorId, note, transitions }) {
   return transaction(async (client) => {
     const current = await client.query(
-      `SELECT id, status FROM public.cafe_orders WHERE id = $1 FOR UPDATE`, [orderId]);
+      `SELECT id, status, customer_id, order_number, order_type, total_amount FROM public.cafe_orders WHERE id = $1 FOR UPDATE`, [orderId]);
     if (!current.rowCount) return { notFound: true };
     const currentStatus = toApiStatus(current.rows[0].status);
     if (!transitions[currentStatus]?.includes(status)) {
       return { invalidTransition: true, currentStatus };
     }
-    const updated = await client.query(
-      `UPDATE public.cafe_orders SET status = $2, updated_at = NOW()
-        WHERE id = $1
-        RETURNING id, order_number, customer_id, staff_id, guest_name, guest_phone,
-                  total_amount, order_type, status, payment_method, pickup_at, notes, created_at, updated_at`,
+    const order = current.rows[0];
+    if (order.order_type === 'PRE_ORDER') {
+      const {rows:[finance]} = await client.query('SELECT * FROM public.cafe_order_finance WHERE order_id=$1',[orderId]);
+      Object.assign(order,finance);
+      if (order.payment_status !== 'PAID') return { invalidTransition: true, currentStatus };
+    }
+    await client.query(
+      'UPDATE public.cafe_orders SET status=$2, updated_at=now() WHERE id=$1',
       [orderId, toDatabaseStatus(status)]);
+    if (order.order_type === 'PRE_ORDER' && status === 'rejected') {
+      await require('./cafePaymentRepository').rejectPaid(client, order);
+    }
     await client.query(
       `INSERT INTO public.cafe_order_status_history (order_id, status, changed_by, note)
        VALUES ($1, $2, $3, $4)`, [orderId, toDatabaseStatus(status), actorId, note || null]);
     await cafePromotionRepository.applyRedemptionStatus(client, orderId, status);
-    const identity = await client.query(
-      `SELECT cu.user_id AS account_customer_id, su.user_id AS account_staff_user_id
-         FROM public.cafe_orders o
-         LEFT JOIN public.customer_profiles cu ON cu.id = o.customer_id
-         LEFT JOIN public.staff_profiles su ON su.id = o.staff_id
-        WHERE o.id = $1`, [orderId]);
-    const row = { ...updated.rows[0], ...(identity.rows[0] || {}) };
+    const {rows:[row]} = await client.query(`${ORDER_SELECT} WHERE o.id=$1`,[orderId]);
     return { order: (await attachLines([row], client))[0], previousStatus: currentStatus };
   });
 }

@@ -73,3 +73,17 @@ test('transaction rolls back and releases its client when work fails', async () 
     pool.connect = originalConnect;
   }
 });
+
+test('restricted orders serialize by promotion ID and recheck the code without catalog write access', async () => {
+  const calls = [];
+  const client = { query: async (sql, args) => {
+    calls.push({ sql, args });
+    return result(calls.length === 1 ? [{ id: 'offer' }] : []);
+  } };
+  assert.equal(await repository.lockPromotionForOrder(client, { promoCode: 'SAVE' }, true), null);
+  assert.equal(calls.length, 3);
+  assert.match(calls[1].sql, /pg_advisory_xact_lock/);
+  assert.deepEqual(calls[1].args, ['offer']);
+  assert.deepEqual(calls[2].args, ['offer', 'SAVE']);
+  for (const { sql } of calls) assert.doesNotMatch(sql, /FOR UPDATE|FOR SHARE/i);
+});

@@ -74,6 +74,7 @@ const authService = {
   },
 
   logout: async () => {
+    window.dispatchEvent(new Event('fitpod-cafe-logout'));
     const token = localStorage.getItem('fitpod_token');
     if (token) {
       await apiClient.post('/auth/logout', {}, {

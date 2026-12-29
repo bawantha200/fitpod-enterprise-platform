@@ -13,8 +13,8 @@
  *   status,                        // one of ORDER_STATUS
  *   rejectionReason,
  *   pickupAt,                      // ISO date: when the customer will collect it
- *   paymentMethod,                 // selected method context; payment is separate
- *   paymentStatus,                 // mock-only; the Café order API does not return this
+ *   paymentMethod,                 // selected method
+ *   paymentStatus,                 // verified by the order API
  *   statusHistory: [{ status, at, note }]
  * }
  * ------------------------------------------------------------------
@@ -42,7 +42,7 @@ export const PAYMENT_METHOD_LABELS = {
   [PAYMENT_METHODS.ONLINE]: 'PayHere Card Payment',
 };
 
-export const PAYMENT_STATUS = { PAID: 'paid', REFUNDED: 'refunded' };
+export const PAYMENT_STATUS = { PAID: 'PAID', REFUNDED: 'REFUNDED' };
 
 export const MAX_NOTE_LENGTH = 200;
 

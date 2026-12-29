@@ -7,8 +7,8 @@ import CustomerDialog from './CustomerDialog';
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../../../../shared/models/cafe/cafeOrder.js';
 export default function PaymentMethodDialog({ selected, onSelect, onClose }) {
   const options = [
-    { method: PAYMENT_METHODS.WALLET, detail: 'Payment is handled separately.' },
-    { method: PAYMENT_METHODS.ONLINE, detail: 'Payment is handled separately.' },
+    { method: PAYMENT_METHODS.WALLET, detail: 'Confirm the final price before payment.' },
+    { method: PAYMENT_METHODS.ONLINE, detail: 'Confirm the final price before payment.' },
   ];
 
   return (

@@ -13,8 +13,8 @@ export { MAX_QUANTITY_PER_ITEM } from '../cafeOrderLimits.js';
  *   source,                     // ORDER_SOURCE.MOBILE or ORDER_SOURCE.WALK_IN
  *   customerName,
  *   customerId, pickupAt,              // only for orders a customer placed online
- *   paymentMethod,                     // selected method context; payment is separate
- *   paymentStatus,                     // mock-only; the Café order API does not return this
+ *   paymentMethod,                     // selected method
+ *   paymentStatus,                     // verified by the order API
  *   items: [{ menuItemId, name, quantity, unitPrice, categoryId }],  // a SNAPSHOT of the item when ordered
  *   notes,                      // customer / staff note ('' if none)
  *   total,                      // sum of quantity * unitPrice
@@ -61,7 +61,7 @@ export const PAYMENT_METHODS = { WALLET: 'wallet', ONLINE: 'online' };
 
 export const PAYMENT_METHOD_LABELS = {
   [PAYMENT_METHODS.WALLET]: 'FitPod Wallet',
-  [PAYMENT_METHODS.ONLINE]: 'Card payment',
+  [PAYMENT_METHODS.ONLINE]: 'PayHere Card Payment',
 };
 
 /** paid = already paid, refunded = money given back. */

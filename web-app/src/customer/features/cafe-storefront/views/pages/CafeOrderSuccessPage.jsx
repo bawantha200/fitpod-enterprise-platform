@@ -1,7 +1,8 @@
+import { PAYMENT_METHOD_LABELS } from '../../../../../shared/models/cafe/cafeOrder.js';
 /**
  * CafeOrderSuccessPage.jsx  (View)
  * ------------------------------------------------------------------
- * Shown after the backend creates a pending order: a tick, a
+ * Shown after verified payment: a tick, a
  * receipt, and two buttons - track the order, or go back to the menu.
  * Styled like the mobile app's success screen.
  * ------------------------------------------------------------------
@@ -31,6 +32,9 @@ export default function CafeOrderSuccessPage() {
 
   if (isLoading) return <p className="text-sm text-[#a0a0a0]">Loading your order...</p>;
 
+  if (order && (order.status === 'cancelled' || order.paymentStatus !== 'PAID' || !order.paymentReference || !order.paidAt)) {
+    return <Link to={CAFE_ORDER_PATHS.order(order.id)}>View current payment status</Link>;
+  }
   if (!order) {
     return (
       <section className="mx-auto max-w-md">
@@ -59,12 +63,18 @@ export default function CafeOrderSuccessPage() {
       </p>
 
       <div className="mt-9 w-full rounded-[24px] border border-[#292929] bg-[#111111] p-6">
-        <p className="text-xs font-extrabold tracking-[2px] text-[#a0a0a0]">ORDER TOTAL</p>
+        <p className="text-xs font-extrabold tracking-[2px] text-[#a0a0a0]">PAYMENT RECEIPT</p>
         <p className="mt-4 text-[36px] font-extrabold text-[#b6ff00]">{formatCurrency(order.total)}</p>
         <div className="my-6 h-px bg-[#292929]" />
         <dl>
           <ReceiptRow label="Order" value={formatOrderCode(order)} />
-          <ReceiptRow label="Selected payment method" value={order.paymentMethod || 'Not selected'} />
+          {order.items.map(item => <ReceiptRow key={item.menuItemId} label={item.quantity + ' x ' + item.name} value={formatCurrency(item.unitPrice) + ' each'} />)}
+          <ReceiptRow label="Subtotal" value={Number.isFinite(order.subtotal) ? formatCurrency(order.subtotal) : 'Unavailable'} />
+          <ReceiptRow label="Payment status" value={order.paymentStatus} />
+          {Number.isFinite(order.discount) && <ReceiptRow label="Discount" value={formatCurrency(order.discount)} />}
+          <ReceiptRow label="Payment method" value={PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Not selected'} />
+          <ReceiptRow label="Reference" value={order.paymentReference} valueClass="break-all" />
+          <ReceiptRow label="Paid" value={new Date(order.paidAt).toLocaleString('en-GB', {timeZone:'Asia/Colombo'})} />
           <ReceiptRow label="Order status" value={ORDER_STATUS_PILLS[order.status]?.label || order.status} valueClass="text-[#b6ff00]" />
           {order.pickupAt && <ReceiptRow label="Pickup" value={formatPickup(order.pickupAt)} />}
         </dl>

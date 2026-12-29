@@ -1,3 +1,4 @@
+import { cafeCartStore } from '../store/cafeCartStore';
 /**
  * useCafeCheckoutViewModel.js  (ViewModel layer)
  * ------------------------------------------------------------------
@@ -17,10 +18,11 @@ import useCafeCart from './useCafeCart';
 
 export default function useCafeCheckoutViewModel() {
   const cart = useCafeCart();
+  const saved = cafeCartStore.draft();
 
   const [now, setNow] = useState(() => new Date());
-  const [selectedPickup, setSelectedPickup] = useState(null); // ISO date the customer chose (null = the first slot)
-  const [paymentMethod, setPaymentMethod] = useState(PAYMENT_METHODS.ONLINE);
+  const [selectedPickup, setSelectedPickup] = useState(saved.pickupAt || null); // ISO date the customer chose (null = the first slot)
+  const [paymentMethod, setPaymentMethod] = useState(saved.paymentMethod || PAYMENT_METHODS.WALLET);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
 
@@ -39,6 +41,8 @@ export default function useCafeCheckoutViewModel() {
    */
   const prepareReview = () => {
     if (!canContinue) return false;
+    if (saved.orderId) return true;
+    cafeCartStore.remember({pickupAt,paymentMethod});
     setError('');
     cafeCheckoutStore.set({ pickupAt, paymentMethod, note });
     return true;
@@ -54,11 +58,15 @@ export default function useCafeCheckoutViewModel() {
     canContinue,
     now,
     setPaymentMethod: (method) => {
+      if (saved.orderId) { setError("Resume or cancel the existing checkout first."); return; }
+      cafeCartStore.remember({paymentMethod:method,checkoutKey:undefined});
       setPaymentMethod(method);
       setError('');
     },
     setNote,
     choosePickup: (iso) => {
+      if (saved.orderId) { setError("Resume or cancel the existing checkout first."); return; }
+      cafeCartStore.remember({pickupAt:iso,checkoutKey:undefined});
       setSelectedPickup(iso);
       setError('');
     },

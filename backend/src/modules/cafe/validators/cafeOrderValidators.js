@@ -27,7 +27,9 @@ const customerOrderValidators = [
   ...optionalOrderFields,
   ...optionalPromotionFields,
   body('note').optional({ nullable: true }).isString().isLength({ max: 200 }).withMessage('note must be 200 characters or fewer'),
-  body('paymentMethod').optional({ nullable: true }).isIn(['wallet', 'online']).withMessage('paymentMethod must be wallet or online'),
+  body('pickupAt').exists({checkFalsy:true}).withMessage('Choose a pickup time'),
+  body('checkoutKey').isString().matches(/^[a-zA-Z0-9_-]{16,80}$/).withMessage('Invalid checkout identifier'),
+  body('paymentMethod').isIn(['wallet', 'online']).withMessage('paymentMethod must be wallet or online'),
 ];
 
 const walkInOrderValidators = [
@@ -46,7 +48,7 @@ const updateStatusValidators = [
 ];
 
 const staffListValidators = [
-  query('bucket').optional().isIn(['incoming', 'history']).withMessage('bucket must be incoming or history'),
+  query('bucket').optional().isIn(['incoming', 'history', 'legacy']).withMessage('Invalid order bucket'),
   query('status').optional().isIn(ORDER_STATUSES).withMessage('status is not supported'),
   query('limit').optional().isInt({ min: 1, max: 200 }).withMessage('limit must be between 1 and 200'),
   query('offset').optional().isInt({ min: 0 }).withMessage('offset must be zero or greater'),
