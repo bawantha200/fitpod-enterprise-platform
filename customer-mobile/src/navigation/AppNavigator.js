@@ -25,6 +25,7 @@ import MyBookingsScreen from '../views/screens/MyBookingsScreen';
 import GroupInvitationScreen from '../views/screens/GroupInvitationScreen';
 import GroupInvitationsListScreen from '../views/screens/GroupInvitationsListScreen';
 import GroupInvitationDetailsScreen from '../views/screens/GroupInvitationDetailsScreen';
+import BookingReceiptScreen from '../views/screens/BookingReceiptScreen';
 import PaymentScreen from '../views/screens/PaymentScreen';
 import BookingConfirmationScreen from '../views/screens/BookingConfirmationScreen';
 import ReviewPaymentScreen from '../views/screens/ReviewPaymentScreen';
@@ -214,6 +215,7 @@ const AppNavigator = () => {
           />
 
           {/* Payment Screens */}
+          <Stack.Screen name="BookingReceipt" component={BookingReceiptScreen} />
           <Stack.Screen
             name="Payment"
             component={PaymentScreen}

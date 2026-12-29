@@ -70,6 +70,7 @@ function Status({ vm }) {
     <div className="bc-actions">
       {['error','pending','unpaid','unconfirmed'].includes(vm.state) &&
         <button className="bc-main" onClick={vm.refresh}>Check status again</button>}
+      {vm.state === 'unpaid' && destinations.payment && <Link className="bc-main" to={vm.path + '/payment'}>Continue to payment</Link>}
       {vm.booking && <Link to={vm.path}>View Booking</Link>}
       <Link to="/customer/bookings">My Bookings</Link>
       <Link className="bc-home" to="/customer/home">Return Home</Link>

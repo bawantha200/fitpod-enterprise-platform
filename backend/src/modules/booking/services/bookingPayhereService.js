@@ -2,13 +2,16 @@ const payhere = require('../../payments/index');
 const bookingPayhereRepository = require('../repositories/bookingPayhereRepository');
 
 const createCheckout = async (
-  { bookingId, userId, simpleLan, getPayhereNotifyUrl },
+  { bookingId, userId, channel = 'native', phone, simpleLan, getPayhereNotifyUrl },
   { repository = bookingPayhereRepository, payhereService = payhere } = {}
 ) => {
   if (!bookingId || !userId) {
     throw Object.assign(new Error('Booking and customer are required.'), { statusCode: 400 });
   }
 
+  if (!['native', 'web'].includes(channel)) throw Object.assign(new Error('Invalid checkout channel.'), { statusCode: 400 });
+  const web = channel === 'web';
+  if (simpleLan && web) throw Object.assign(new Error("Use mobile checkout on Simple LAN."), { statusCode: 400 });
   const config = payhereService.getConfig();
   const publicBaseUrl = String(process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const notifyUrl = simpleLan ? payhere.requireSandboxCallback({
@@ -16,14 +19,16 @@ const createCheckout = async (
     notifyUrl: await getPayhereNotifyUrl?.(),
   })
     : `${publicBaseUrl}/api/bookings/payhere/notify`;
-  if (!config.merchantId || !config.merchantSecret || (!simpleLan && !publicBaseUrl)) {
+  const merchantSecret = web ? config.webMerchantSecret : config.merchantSecret;
+  if (!config.merchantId || !merchantSecret || (!simpleLan && !publicBaseUrl) || (web && !/^https:\/\//i.test(publicBaseUrl))) {
     throw Object.assign(new Error('PayHere booking payments are not configured on the backend.'), { statusCode: 503 });
   }
   const order = await repository.createCheckoutOrder({
     bookingId,
     userId,
     simpleLan,
-    orderId: payhereService.generateOrderId('BK'),
+    orderId: payhereService.generateOrderId(web ? 'BW' : 'BK'),
+    ...(web ? { web, phone } : {}),
   });
   if (order.status === 'pending') return order;
   const currency = 'LKR';
@@ -47,7 +52,7 @@ const createCheckout = async (
     country: 'Sri Lanka',
     hash: payhereService.generateCheckoutHash({
       merchantId: config.merchantId,
-      merchantSecret: config.merchantSecret,
+      merchantSecret,
       orderId: order.orderId,
       amount: order.amount,
       currency,

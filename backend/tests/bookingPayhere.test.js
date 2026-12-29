@@ -6,6 +6,15 @@ const bookingPayhereService = require('../src/modules/booking/services/bookingPa
 const payhereService = require('../src/modules/payments/services/payhereService');
 const crypto = require('crypto');
 
+function ephemeral(t, name) {
+  const prior = process.env[name];
+  process.env[name] = crypto.randomBytes(32).toString('hex');
+  t.after(() => {
+    if (prior === undefined) delete process.env[name];
+    else process.env[name] = prior;
+  });
+}
+
 const bookingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 test('direct PayHere checkout uses the booking amount, ID, merchant and callback URL', async () => {
@@ -80,12 +89,13 @@ test('PayHere retries reuse the order without extending the five-minute booking 
     query: async (sql) => {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       statements.push(normalized);
+      if (normalized.startsWith('SELECT u.email FROM customer_profiles')) return { rows: [{ email: 'customer@example.com' }] };
       if (normalized.startsWith('SELECT b.id, b.customer_id')) {
         return { rows: [{
           id: bookingId, customer_id: 'customer-profile', total_amount: '4321.50',
           payment_status: 'PENDING', booking_status: 'PENDING', booking_type: 'SOLO', group_ready: true,
           hold_expires_at: new Date(Date.now() + 60000), hold_expired: false,
-          name: 'Test Customer', email: 'customer@example.com', phone: '0770000000',
+          name: 'Test Customer', phone: '0770000000',
         }] };
       }
       if (normalized.startsWith('SELECT merchant_order_id')) return { rows: [{ merchant_order_id: 'BK-EXISTING' }] };
@@ -122,7 +132,8 @@ test('manual group PayHere checkout cannot create an order', async (t) => {
   assert.equal(statements.at(-1), 'ROLLBACK');
 });
 
-test('successful direct PayHere notification completes only its booking and creates an access passcode', async () => {
+test('successful direct PayHere notification completes only its booking and creates an access passcode', async (t) => {
+  ephemeral(t, 'ACCESS_PASSCODE_ENCRYPTION_KEY');
   const originalConnect = pool.connect;
   const statements = [];
   pool.connect = async () => ({
@@ -254,14 +265,9 @@ test('invalid PayHere notification signatures are rejected before repository upd
 });
 
 test('valid BK notification signatures use the mobile merchant secret and reach booking processing', async (t) => {
-  const configKeys = ['PAYHERE_MERCHANT_ID', 'PAYHERE_MERCHANT_SECRET'];
-  const previous = configKeys.map(key => process.env[key]);
-  t.after(() => configKeys.forEach((key, index) => {
-    if (previous[index] === undefined) delete process.env[key];
-    else process.env[key] = previous[index];
-  }));
-  process.env.PAYHERE_MERCHANT_ID = 'booking-fixture-merchant';
-  process.env.PAYHERE_MERCHANT_SECRET = 'booking-fixture-secret';
+  ephemeral(t, 'PAYHERE_MERCHANT_ID');
+  ephemeral(t, 'PAYHERE_MERCHANT_SECRET');
+  ephemeral(t, 'PAYHERE_WEB_MERCHANT_SECRET');
   const config = payhereService.getConfig();
   const body = {
     merchant_id: config.merchantId,

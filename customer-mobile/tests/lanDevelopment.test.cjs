@@ -37,13 +37,13 @@ test('Simple LAN checks the bridge before creating a top-up and reconciles an un
       startPayment(fields, _success, failure) {
         launches++;
         assert.equal(fields.sandbox, true);
-        assert.equal(fields.order_id, 'WT-TEST');
+        assert.equal(fields.order_id, 'WT-261229-ABC123');
         assert.equal(Object.hasOwn(fields, 'hash'), false);
         failure('private provider details');
       },
     } },
   });
-  const order = { sandbox: true, merchantId: 'test', orderId: 'WT-TEST', items: 'Top-up',
+  const order = { sandbox: true, merchantId: 'test', orderId: 'WT-261229-ABC123', items: 'Top-up',
     firstName: 'Test', lastName: 'User', email: 'private@example.invalid', phone: '0770000000',
     address: 'Colombo', city: 'Colombo', country: 'Sri Lanka', amount: '100.00', currency: 'LKR',
     notifyUrl: 'https://fixture.invalid/api/wallet/payhere/notify' };
@@ -51,9 +51,9 @@ test('Simple LAN checks the bridge before creating a top-up and reconciles an un
   let status = { status: 'pending' };
   let posts = 0;
   let available = true;
-  const service = load('services/paymentService.js', {
-    '../features/payments/payHereSdk': sdk,
-    '../features/payments/paymentRequest': { async paymentRequest(url, options) {
+  const local = new Map();
+  const request = { async paymentRequest(url, options) {
+      if (url === '/wallet') return { requestKey: require('node:crypto').randomUUID() };
       if (url.endsWith('/pending')) return pending;
       if (options) {
         posts++;
@@ -61,8 +61,21 @@ test('Simple LAN checks the bridge before creating a top-up and reconciles an un
         pending = { orderId: order.orderId };
         return order;
       }
+      if (!pending && url.startsWith('/wallet/topups/')) throw Object.assign(new Error('Missing'), { status: 404 });
       return status;
-    } },
+    } };
+  const attempts = load('features/payments/walletAttempt.js', {
+    './payHereSdk': sdk, './paymentRequest': request, '../../config/api': { USER_KEY: 'user' },
+    'react-native': { NativeModules: native },
+    '@react-native-async-storage/async-storage': {
+      getItem: k => k === 'user' ? JSON.stringify({ id: 'test' }) : local.get(k) || null,
+      setItem: (k,v) => local.set(k,v), removeItem: k => local.delete(k),
+    },
+  });
+  const service = load('services/paymentService.js', {
+    '../features/payments/payHereSdk': sdk, '../features/payments/walletAttempt': attempts,
+    '../features/payments/paymentRequest': request,
+
   });
   await assert.rejects(service.startPayment({ amount: 100 }), /unavailable/);
   assert.equal(posts, 0);

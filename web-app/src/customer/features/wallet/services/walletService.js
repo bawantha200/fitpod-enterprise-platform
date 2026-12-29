@@ -5,6 +5,6 @@ export const getWallet = () => apiClient.get('/wallet');
 export const listWalletTransactions = () => apiClient.get('/wallet/transactions?limit=' + HISTORY_LIMIT);
 export const getWalletTopup = (orderId, signal, timeout) =>
   apiClient.get('/wallet/topups/' + encodeURIComponent(orderId), { signal, timeout });
-export const createWalletTopup = (payload) => apiClient.post('/wallet/topups', payload);
+export const createWalletTopup = (payload) => apiClient.post('/wallet/topups', payload, { timeout: 15000 });
 
 export { walletBalance } from '../models/activity';

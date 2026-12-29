@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
-import { Clock3, Wallet, ArrowLeft, Plus, Dumbbell } from 'lucide-react';
+import { Clock3, Wallet, ArrowLeft, Plus, Dumbbell, CreditCard } from 'lucide-react';
 import { countdown, validId } from '../../bookings/models/booking';
 import { formatCompactDuration, formatHistoryDate, formatSessionRange } from '../../bookings/models/bookingHistory';
 import { price } from '../models/checkout';
@@ -20,6 +20,7 @@ const messages = {
   short: 'Insufficient Wallet balance.',
 };
 const progress = {
+  gateway: 'Opening PayHere...',
   checking: 'Rechecking your total and Wallet…',
   paying: 'Processing Wallet payment…',
   reconciling: 'Verifying payment with FitPod…',
@@ -32,8 +33,8 @@ function Review({ vm }) {
   }, []);
   return <dialog ref={dialog} className="pay-review" aria-labelledby="pay-review-title"
     onCancel={() => vm.setReview(false)}>
-    <h2 id="pay-review-title">Confirm Wallet payment</h2>
-    <p>Pay {price(vm.data.amount)} from your FitPod Wallet for {vm.data.pod}?</p>
+    <h2 id="pay-review-title">{vm.card ? 'Confirm PayHere payment' : 'Confirm Wallet payment'}</h2>
+    <p>Pay {price(vm.data.amount)} {vm.card ? 'by PayHere card' : 'from your FitPod Wallet'} for {vm.data.pod}?</p>
     <p>Time remaining · {countdown(vm.left)}</p>
     <button className="pay-action" onClick={vm.confirm}>Confirm payment</button>
     <button className="pay-action secondary" onClick={() => vm.setReview(false)}>Go back</button>
@@ -68,19 +69,34 @@ function Checkout({ id }) {
       </section>}
       <section className="pay-funds">
         {(held || loading) && <>
-          <div className="pay-title"><Wallet/><h2>FitPod Wallet</h2></div>
+          <h2>Payment method</h2>
+          <div className="pay-methods">
+            <button type="button" disabled={busy} aria-pressed={!vm.card} onClick={() => vm.setCard(false)}>
+              <Wallet/> FitPod Wallet <small>{price(data.balance)}</small>
+            </button>
+            <button type="button" disabled={busy} aria-pressed={vm.card} onClick={() => vm.setCard(true)}>
+              <CreditCard/> PayHere <small>Card payment</small>
+            </button>
+          </div>
+          {vm.card ? <label>Checkout phone (defaults to profile)
+            <input type="tel" autoComplete="tel" maxLength={24} value={vm.phone} disabled={busy}
+              onChange={event => vm.setPhone(event.target.value)} aria-invalid={!vm.phoneValid}/>
+            {!vm.phoneValid && <small>Enter 7 to 15 digits.</small>}
+            <p>PayHere uses your verified account email. Returning here does not confirm payment.</p>
+          </label> : <>
           <dl>
             <div><dt>Available balance</dt><dd>{loading ? '—' : price(data.balance)}</dd></div>
             {state === 'short' && <div><dt>Additional amount required</dt><dd>{price(data.amount - data.balance)}</dd></div>}
-          </dl>
+            {state === 'ready' && <div><dt>Remaining balance</dt><dd>{price(data.balance - data.amount)}</dd></div>}
+          </dl></>}
         </>}
         <div role="status">{notice && <p>{notice}</p>}{status && <p>{status}</p>}</div>
         {state === 'short' && !busy && <>
           <p>Adding money does not pay or extend your reservation. Return here to confirm payment.</p>
           <Link className="pay-action" to={'/wallet?bookingId=' + id}><Plus size={18}/> Add Money</Link>
         </>}
-        {state === 'ready' && <button className="pay-action" disabled={busy}
-          onClick={() => vm.setReview(true)}>Pay {price(data.amount)}</button>}
+        {state === 'ready' && <button className="pay-action" disabled={busy || (vm.card && !vm.phoneValid)}
+          onClick={() => vm.setReview(true)}>{vm.card ? "Confirm and Pay" : "Pay"} {price(data.amount)}</button>}
         {state === 'paid' && <Link className="pay-action" to={path + '/success'} replace>View confirmation</Link>}
         {!busy && !['paid', 'closed', 'unsupported', 'denied'].includes(state) &&
           <button className="pay-action secondary" onClick={vm.refresh}>Check status again</button>}

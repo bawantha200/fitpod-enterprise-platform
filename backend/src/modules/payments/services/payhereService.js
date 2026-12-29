@@ -76,7 +76,7 @@ const verifyNotification = (body = {}) => {
     md5sig,
   } = body;
 
-  const secret = String(order_id || '').startsWith('WB-')
+  const secret = /^(WB|CW|BW)-/.test(String(order_id || ''))
     ? webMerchantSecret
     : merchantSecret;
 

@@ -64,7 +64,7 @@ export default function PaymentReceipt() {
         {!loading && <>
           <p>{denied ? 'This booking is unavailable for your account.'
             : error ? 'We could not load your payment records. Check your connection and try again.'
-              : 'We could not match a completed payment to your latest 100 transactions.'}</p>
+              : 'We could not match a completed payment to your transaction history.'}</p>
           {!denied && <button onClick={refresh}>Check again</button>}
         </>}
       </section>}

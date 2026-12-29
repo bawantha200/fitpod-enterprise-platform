@@ -1,4 +1,3 @@
-import { getAccessPassStatus } from '../../utils/accessPassStatus';
 import React from 'react';
 import Text from '../components/AppText';
 import {
@@ -10,7 +9,7 @@ import {
 } from 'react-native';
 
 import {
-  Bell,
+  RefreshCw,
   UserRound,
   Wallet,
   Plus,
@@ -39,7 +38,7 @@ const WalletScreen = ({ navigation }) => {
     loadWallet,
     formatPrice,
     handleAddMoney,
-    handleViewHistory,
+    details, attemptStatus,
     addMoney,
   } = useWalletViewModel(navigation);
 
@@ -49,32 +48,13 @@ const WalletScreen = ({ navigation }) => {
       const booking = response.data?.data;
       if (!booking) throw new Error('Could not load this booking.');
 
-      navigation.navigate('AccessPass', {
-        bookingId: booking.id,
-        guestName: userName || 'FitPod member',
-        otp: booking.access_passcode || '',
-        passcodeStatus: booking.passcode_mode || 'DEMO_ONLY',
-        validOn: new Date(booking.start_time).toLocaleDateString('en-LK'),
-        accessTime: `${new Date(booking.start_time).toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit' })} – ${new Date(booking.end_time).toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit' })}`,
-        duration: booking.booking_type,
-        status: getAccessPassStatus(booking),
-      });
+      navigation.navigate('AccessPass', { bookingId: booking.id });
     } catch (error) {
       Alert.alert('Access pass unavailable', error.response?.data?.message || error.message);
     }
   };
 
-  const goTo = (screenName) => {
-    if (screenName === 'Wallet') return;
-
-    const routeNames = navigation?.getState?.()?.routeNames || [];
-
-    if (routeNames.includes(screenName)) {
-      navigation.navigate(screenName);
-    } else {
-      console.log(`${screenName} screen is not connected yet`);
-    }
-  };
+  const goTo = screenName => navigation.navigate(screenName);
 
   return (
     <SafeAreaView
@@ -105,9 +85,9 @@ const WalletScreen = ({ navigation }) => {
             <View className="flex-row items-center gap-4">
               <TouchableOpacity
                 className="h-10 w-10 items-center justify-center rounded-full bg-[#1A1A1A]"
-                onPress={() => console.log('Notifications coming soon')}
+                accessibilityLabel="Refresh Wallet" onPress={loadWallet}
               >
-                <Bell size={21} color={WHITE} strokeWidth={1.8} />
+                <RefreshCw size={21} color={WHITE} strokeWidth={1.8} />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -158,6 +138,20 @@ const WalletScreen = ({ navigation }) => {
             </View>
           ) : null}
 
+          {attemptStatus && <TouchableOpacity onPress={loadWallet} className="mx-6 mt-4 rounded-xl bg-[#191F0C] p-4">
+            <Text className="text-[#B6FF00]">Top-up: {attemptStatus}. Tap to refresh Wallet.</Text>
+          </TouchableOpacity>}
+          {details?.walletId && <View className="mx-6 mt-4 rounded-2xl bg-[#171717] p-4">
+            <Text className="font-bold text-white">Wallet details</Text>
+            <Text selectable className="mt-2 text-gray-300">{details.walletId}</Text>
+            {details.status && <Text className="mt-2 text-gray-300">{details.status}</Text>}
+          </View>}
+          <View className="mx-6 mt-4 flex-row flex-wrap gap-4">
+            {['topup','booking','cafe','refund'].map(kind => <TouchableOpacity key={kind}
+              onPress={() => navigation.navigate('WalletHistory', {kind})}>
+              <Text className="font-bold text-[#B6FF00]">{{topup:'Top-ups',booking:'Bookings',cafe:'Cafe',refund:'Refunds'}[kind]}</Text>
+            </TouchableOpacity>)}
+          </View>
           {/* Add Money */}
           <TouchableOpacity
             className="mx-6 mt-5 flex-row items-center justify-center rounded-2xl bg-white py-4"
@@ -185,7 +179,7 @@ const WalletScreen = ({ navigation }) => {
               Recent transactions
             </Text>
 
-            <TouchableOpacity onPress={() => navigation.navigate('WalletHistory')}>
+            <TouchableOpacity onPress={() => navigation.navigate('WalletHistory', {kind:'all', reference:''})}>
               <Text className="text-sm font-semibold text-[#B6FF00]">
                 All history
               </Text>
@@ -226,7 +220,7 @@ const WalletScreen = ({ navigation }) => {
 
                       <View className="flex-1">
                         <Text className="text-sm font-bold text-white">
-                          {item.title}
+                          {item.title}{item.type === 'attempt' ? ' (no debit)' : ''}
                         </Text>
 
                         <Text className="mt-1 text-xs text-gray-500">
@@ -239,7 +233,7 @@ const WalletScreen = ({ navigation }) => {
                           isCredit ? 'text-[#B6FF00]' : 'text-white'
                         }`}
                       >
-                        {isCredit ? '+' : '−'} {formatPrice(item.amount)}
+                        {['attempt','card'].includes(item.type) ? '' : isCredit ? '+' : '-'} {formatPrice(item.amount)}
                       </Text>
                     </View>
 
@@ -247,15 +241,9 @@ const WalletScreen = ({ navigation }) => {
                       {item.id} · {item.status}
                     </Text>
 
-                    <View className="ml-14 mt-3 flex-row items-center justify-between">
-                      <Text className="text-[11px] text-gray-500">
-                        Balance after transaction
-                      </Text>
-
-                      <Text className="text-xs font-semibold text-gray-300">
-                        {formatPrice(item.balanceAfter)}
-                      </Text>
-                    </View>
+                    <TouchableOpacity className="ml-14 py-2" onPress={() => navigation.navigate('WalletHistory', { reference: item.id })}>
+                      <Text className="text-[#B6FF00]">Transaction details</Text>
+                    </TouchableOpacity>
 
                     {item.bookingId && item.status === 'success' ? (
                       <TouchableOpacity

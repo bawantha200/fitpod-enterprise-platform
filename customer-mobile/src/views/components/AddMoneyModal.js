@@ -188,7 +188,7 @@ const AddMoneyModal = ({
                 ref={inputRef}
                 className="flex-1 p-0 text-lg font-bold text-white"
                 value={
-                  amountText ? Number(amountText).toLocaleString('en-US') : ''
+                  amountText
                 }
                 onChangeText={onChangeAmount}
                 keyboardType="number-pad"

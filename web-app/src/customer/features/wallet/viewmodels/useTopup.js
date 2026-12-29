@@ -61,6 +61,31 @@ export default function useTopup(loadWallet) {
     setIsReviewing(false);
     setReceipt(null);
     if (!validOrder(id)) {
+      let attempt;
+      try { attempt = key && localStorage.getItem(key); } catch { /* Storage unavailable. */ }
+      if (attempt?.startsWith('creating:')) {
+        try {
+          const res = await getWalletTopup(attempt.split(':')[1], controller.signal, 8000);
+          const recovered = res.data?.data?.orderId;
+          if (controller.signal.aborted) return;
+          if (validOrder(recovered) && localStorage.getItem(key) === attempt) {
+            localStorage.setItem(key, recovered);
+            id = recovered;
+            setPending(id);
+          }
+         } catch (error) {
+          if (controller.signal.aborted) return;
+          const [, request, amount] = attempt.split(':');
+          if (error.response?.status === 404 && error.response.data?.message === 'Top-up not found.'
+            && /^[a-f0-9-]{36}$/i.test(request) && validAmount(amount)) {
+            active.current = null;
+            setNotice({ ...unresolved, retry: { request, amount, attempt } });
+            return;
+          }
+        }
+      }
+    }
+    if (!validOrder(id)) {
       active.current = null;
       setNotice(unresolved);
       return;
@@ -129,22 +154,26 @@ export default function useTopup(loadWallet) {
     };
   }, [check, key, loadWallet]);
 
-  async function startPayHereCheckout() {
-    if (busy.current || pending || !isReviewing || !validAmount(amountText)) return;
+  async function startPayHereCheckout(retry = null) {
+    const value = retry?.amount ?? amountText;
+    if (busy.current || (retry ? notice?.retry !== retry : pending || !isReviewing) || !validAmount(value)) return;
     busy.current = true;
     setSubmitting(true);
     setIsReviewing(false);
     setReceipt(null);
     setNotice({ type: 'pending', text: 'Connecting to PayHere…' });
     let reserved = false;
+    let requestKey;
     let id;
     try {
       if (!key || auth.getCurrentUser()?.id !== owner) throw new Error();
+      requestKey = retry?.request ?? crypto.randomUUID();
       const reserve = () => {
         if (!alive.current || auth.getCurrentUser()?.id !== owner) throw new Error();
         const saved = localStorage.getItem(key);
-        if (saved) return saved;
-        localStorage.setItem(key, 'creating');
+        if (retry && !saved) throw new Error();
+        if (saved && saved !== retry?.attempt) return saved;
+        localStorage.setItem(key, 'creating:' + requestKey + ':' + value);
         reserved = true;
         return null;
       };
@@ -153,20 +182,23 @@ export default function useTopup(loadWallet) {
         check(validOrder(existing) ? existing : 'unknown');
         return;
       }
-      const response = await createWalletTopup({ amount: Number(amountText), platform: 'web' });
+      const response = await createWalletTopup({ amount: Number(value), platform: 'web', requestKey });
       const order = response.data?.success === true && response.data.data;
       if (!validOrder(order?.orderId)) throw new Error();
       id = order.orderId;
       localStorage.setItem(key, id);
       if (!alive.current || auth.getCurrentUser()?.id !== owner) return;
       setPending(id);
-      const form = checkoutForm(order, amountText, window.location.origin);
+      if (order.replayed) { check(id); return; }
+      const form = checkoutForm(order, value, window.location.origin);
       if (!form) throw new Error();
       const bookingId = new URLSearchParams(window.location.search).get('bookingId');
-      if (validId(bookingId)) {
+      const cafe = new URLSearchParams(window.location.search).get('checkout') === 'cafe';
+      if (validId(bookingId) || cafe) {
         for (const field of ['return_url', 'cancel_url']) {
           const url = new URL(form.fields[field]);
-          url.searchParams.set('bookingId', bookingId);
+          if (validId(bookingId)) url.searchParams.set('bookingId', bookingId);
+          else url.searchParams.set('checkout', 'cafe');
           form.fields[field] = url.href;
         }
       }
@@ -178,7 +210,7 @@ export default function useTopup(loadWallet) {
         setNotice({ type: 'error', text: 'Sign in again and allow browser storage to start a top-up.' });
       } else if (!id && [400, 401, 403, 503].includes(error.response?.status)
         && error.response?.data?.success === false) {
-        if (localStorage.getItem(key) === 'creating') localStorage.removeItem(key);
+        if (localStorage.getItem(key) === 'creating:' + requestKey + ':' + value) localStorage.removeItem(key);
         setNotice({ type: 'error', text: 'Checkout is unavailable. Refresh your Wallet before trying again.' });
       } else {
         setPending(id || 'unknown');
@@ -190,21 +222,9 @@ export default function useTopup(loadWallet) {
     }
   }
 
-  function dismiss() {
-    if (!window.confirm('Only continue after checking with your payment provider. This clears the local reminder and does not cancel any payment.')) return;
-    try {
-      const saved = key && localStorage.getItem(key);
-      if (saved === pending || (pending === 'unknown' && saved === 'creating')) localStorage.removeItem(key);
-    } catch { return; }
-    clearRedirect();
-    setPending(null);
-    setNotice(null);
-    loadWallet();
-  }
-
   return {
     amountText, custom, isReviewing, setIsReviewing, isSubmitting, pending, notice, receipt,
-    checkAgain: () => check(pending), dismiss, startPayHereCheckout,
+    checkAgain: () => check(pending), retryAttempt: () => startPayHereCheckout(notice.retry), startPayHereCheckout: () => startPayHereCheckout(),
     selectPreset(value) { setCustom(value === null); setAmount(value === null ? '' : String(value)); },
     handleAmountChange(event) { setCustom(true); setAmount(event.target.value); },
     openPaymentReview() {

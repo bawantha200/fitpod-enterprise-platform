@@ -1,3 +1,5 @@
+import AddMoneyModal from '../components/AddMoneyModal';
+import useWalletViewModel from '../../viewmodels/useWalletViewModel';
 import React from 'react';
 import Text from '../components/AppText';
 import {
@@ -31,6 +33,7 @@ const WHITE = '#FFFFFF';
 const GREY = '#999999';
 
 const PaymentScreen = ({ navigation, route }) => {
+  const funds = useWalletViewModel(navigation, false, true);
   const insets = useSafeAreaInsets();
   const {
     booking, paymentMethod, totalPrice, duration, hourlyRate, endTime, formattedDate,
@@ -213,13 +216,13 @@ const PaymentScreen = ({ navigation, route }) => {
               <View className="flex-row items-center justify-between mb-4">
 
                 <Text className="text-[#999999] text-sm">
-                  {booking.hourlyRateKnown === false
+                  {!Number.isFinite(hourlyRate) || booking.hourlyRateKnown === false
                     ? 'Rental amount'
                     : `${duration} ${duration === 1 ? 'hour' : 'hours'} × Rs. ${hourlyRate.toLocaleString('en-LK')}`}
                 </Text>
 
                 <Text className="text-white text-sm font-semibold">
-                  Rs. {totalPrice.toLocaleString('en-LK')}
+                  {totalPrice > 0 ? 'Rs. ' + totalPrice.toLocaleString('en-LK') : 'Amount unavailable'}
                 </Text>
 
               </View>
@@ -231,7 +234,7 @@ const PaymentScreen = ({ navigation, route }) => {
                 </Text>
 
                 <Text className="text-[#B6FF00] text-xl font-extrabold">
-                  Rs. {totalPrice.toLocaleString('en-LK')}
+                  {totalPrice > 0 ? 'Rs. ' + totalPrice.toLocaleString('en-LK') : 'Amount unavailable'}
                 </Text>
               </View>
 
@@ -252,6 +255,7 @@ const PaymentScreen = ({ navigation, route }) => {
                   ? 'border-[#B6FF00] bg-[#191F0C]'
                   : 'border-[#303030] bg-[#151515]'
               }`}
+              disabled={loading || cancelling || holdState !== 'active'}
               onPress={() => {
                 selectPaymentMethod('PAYHERE');
               }}
@@ -291,6 +295,7 @@ const PaymentScreen = ({ navigation, route }) => {
                   ? 'border-[#B6FF00] bg-[#191F0C]'
                   : 'border-[#303030] bg-[#151515]'
               }`}
+              disabled={loading || cancelling || holdState !== 'active'}
               onPress={() => {
                 selectPaymentMethod('WALLET');
               }}
@@ -309,10 +314,10 @@ const PaymentScreen = ({ navigation, route }) => {
                 <Text className="text-[#999999] text-xs mt-1">
                   {balanceLoading
                     ? 'Loading balance...'
-                    : `Balance: Rs. ${walletBalance.toLocaleString('en-LK')}`}
+                    : walletBalance == null ? 'Balance unavailable' : `Balance: Rs. ${walletBalance.toLocaleString('en-LK')}`}
                 </Text>
 
-                {!balanceLoading && !hasSufficientBalance && (
+                {!balanceLoading && walletBalance != null && !hasSufficientBalance && (
                   <Text className="text-red-400 text-xs mt-2">
                     Insufficient balance
                   </Text>
@@ -331,6 +336,11 @@ const PaymentScreen = ({ navigation, route }) => {
 
             </TouchableOpacity>
 
+            {paymentMethod === 'WALLET' && walletBalance != null && !hasSufficientBalance &&
+              <TouchableOpacity disabled={loading || cancelling || holdState !== 'active'} onPress={funds.handleAddMoney} className="py-4">
+                <Text className="text-center font-bold text-[#B6FF00]">Top Up Wallet</Text>
+              </TouchableOpacity>}
+            {funds.addMoney.visible && <AddMoneyModal {...funds.addMoney}/>}
             {/* Remaining Balance */}
             {paymentMethod === 'WALLET' && !balanceLoading && hasSufficientBalance && (
               <View className="bg-[#151515] border border-[#303030] rounded-xl p-4 mt-3">
@@ -374,7 +384,7 @@ const PaymentScreen = ({ navigation, route }) => {
             }`}
             onPress={verifyingPayment ? checkPaymentStatus : handleConfirmPayment}
             activeOpacity={0.85}
-            disabled={(!canConfirmPayment && !verifyingPayment) || loading}
+            disabled={(!canConfirmPayment && !verifyingPayment) || loading || cancelling}
           >
             {loading ? (
               <>
@@ -396,7 +406,7 @@ const PaymentScreen = ({ navigation, route }) => {
             <TouchableOpacity
               className="h-11 rounded-xl flex-row items-center justify-center border border-[#8F3A3A] mt-3"
               onPress={confirmCancelBooking}
-              disabled={cancelling}
+              disabled={cancelling || loading || holdState === 'payment_pending'}
               activeOpacity={0.8}
             >
               {cancelling ? (

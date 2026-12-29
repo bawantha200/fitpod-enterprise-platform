@@ -92,17 +92,14 @@ const debitGroupBookingWallets = async (client, { bookingId, charges }) => {
   return payments;
 };
 
-// Controller eken enne 'paid' / 'failed' / 'cancelled' wage lowercase ewa.
-// DB CHECK constraint ekata allow wenne PENDING / SUCCESS / FAILED witharai.
-const STATUS_MAP = {
-  pending: 'PENDING',
-  paid: 'SUCCESS',
-  success: 'SUCCESS',
-  failed: 'FAILED',
-  cancelled: 'FAILED',
-  canceled: 'FAILED',
-  charged_back: 'FAILED',
-};
+// The cutover renames the existing indexed UUID in place. Never interpolate
+// caller input or cache a schema choice across a deployment.
+async function requestColumn(db) {
+  const { rows: [schema] } = await db.query(
+    "SELECT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.payments'::regclass AND attname='request_key' AND NOT attisdropped) AS current_key"
+  );
+  return schema.current_key ? 'request_key' : 'topup_request_key';
+}
 
 // DB status -> app/controller expect karana status
 const STATUS_OUT = {
@@ -118,8 +115,9 @@ const toTopup = (row) =>
     userId: row.user_id, // customer_profiles join eken enne
     amount: Number(row.amount), // NUMERIC string widiyata enawa
     currency: 'LKR', // payments table eke currency column ekak naha
-    status: STATUS_OUT[row.status] || String(row.status).toLowerCase(),
+    status: (row.cancelled_at ?? row.topup_cancelled_at) && row.status === 'FAILED' ? 'cancelled' : STATUS_OUT[row.status] || String(row.status).toLowerCase(),
     paymentId: row.gateway_transaction_id,
+    paidAt: row.paid_at,
     createdAt: row.created_at,
   };
 
@@ -141,31 +139,37 @@ const findPendingTopup = async (customerId, executor = pool) => {
   return toTopup(pending);
 };
 
-const createTopup = async ({ orderId, userId, amount, simpleLan }) => {
-  const pool = require('../../../shared/db/bookingPools').getBookingPool();
-  const customerId = await getCustomerId(pool, userId);
-  if (!customerId) throw new Error('Customer profile not found');
-
+const createTopup = async ({ orderId, userId, amount, simpleLan, requestKey }) => {
+  const db = require('../../../shared/db/bookingPools').getBookingPool();
+  const customerId = await getCustomerId(db, userId);
+  if (!customerId) throw Object.assign(new Error('Customer unavailable'), { statusCode: 403 });
+  const key = await requestColumn(db);
   const insert = async executor => {
-    const result = await executor.query(
-      `INSERT INTO payments
-         (customer_id, payment_type, amount, payment_gateway, merchant_order_id, status)
-       VALUES ($1, 'TOPUP', $2, 'PAYHERE', $3, 'PENDING')
-       RETURNING *`,
-      [customerId, amount, orderId]
-    );
-    return toTopup({ ...result.rows[0], user_id: userId });
+    const inserted = await executor.query(
+      `INSERT INTO payments (customer_id, payment_type, amount, payment_gateway, merchant_order_id, status, ${key})
+       VALUES ($1, 'TOPUP', $2, 'PAYHERE', $3, 'PENDING', $4)
+       ON CONFLICT (customer_id, ${key}) WHERE ${key} IS NOT NULL DO NOTHING
+       RETURNING *`, [customerId, amount, orderId, requestKey]);
+    // A separate statement sees the committed winner after a concurrent insert.
+    const row = inserted.rows[0] || (await executor.query(
+      `SELECT * FROM payments WHERE customer_id=$1 AND ${key}=$2 AND payment_type='TOPUP'`,
+      [customerId, requestKey])).rows[0];
+    if (!row || Number(row.amount) !== amount || row.merchant_order_id.slice(0,3) !== orderId.slice(0,3)) {
+      throw Object.assign(new Error('Conflicting top-up request.'), { statusCode:409 });
+    }
+    return { ...toTopup(row), replayed: !inserted.rows.length };
   };
-  if (!simpleLan) return insert(pool);
+
+  if (!simpleLan) return insert(db);
 
   // A lost 201 or two devices submitting together must not launch two checkouts.
   // Customer profiles are read-only for this role, including for row locks.
-  const client = await pool.connect();
+  const client = await db.connect();
   try {
     await client.query('BEGIN');
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended('wallet-topup:' || $1::text, 0))", [customerId]);
     const pending = await findPendingTopup(customerId, client);
-    const topup = pending || await insert(client);
+    const topup = pending ? { ...pending, replayed: true } : await insert(client);
     await client.query('COMMIT');
     return topup;
   } catch (error) {
@@ -174,6 +178,13 @@ const createTopup = async ({ orderId, userId, amount, simpleLan }) => {
   } finally {
     client.release();
   }
+};
+
+const findTopupByRequest = async (requestKey, userId) => {
+  const result = await pool.query(
+    `SELECT p.*, cp.user_id FROM payments p JOIN customer_profiles cp ON cp.id=p.customer_id
+     WHERE p.payment_type='TOPUP' AND p.${await requestColumn(pool)}=$1 AND cp.user_id=$2`,[requestKey,userId]);
+  return toTopup(result.rows[0]) || null;
 };
 
 const findTopupByOrderId = async (orderId) => {
@@ -197,7 +208,8 @@ const getBalance = async (userId) => {
     [userId]
   );
 
-  return result.rows[0] ? Number(result.rows[0].balance) : 0;
+  const value = result.rows[0]?.balance;
+  return value != null && Number.isFinite(Number(value)) ? Number(value) : null;
 };
 
 const getTransactions = async (userId, limit = 20) => {
@@ -223,7 +235,7 @@ const getTransactions = async (userId, limit = 20) => {
         WHERE p.customer_id = $1 AND p.payment_type = 'BOOKING'
           AND p.payment_gateway = 'PAYHERE'
      ), balances AS (
-       SELECT e.*, COALESCE(w.balance, 0) - COALESCE(
+       SELECT e.*, w.balance - COALESCE(
          SUM(e.wallet_delta) OVER (ORDER BY e.created_at DESC, e.id DESC
            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0
        ) AS balance_after
@@ -246,7 +258,7 @@ const getTransactions = async (userId, limit = 20) => {
       referenceId: row.merchant_order_id || row.reference_id,
       bookingId: row.booking_id,
       createdAt: row.created_at,
-      balanceAfter: Number(row.balance_after || 0),
+      balanceAfter: row.balance_after == null ? null : Number(row.balance_after),
     };
   });
 };
@@ -309,14 +321,23 @@ const markTopupPaid = async ({ orderId, paymentId }) => {
 
 const markTopupStatus = async ({ orderId, status }) => {
   const pool = require('../../../shared/db/bookingPools').getBookingPool();
-  const dbStatus = STATUS_MAP[String(status).toLowerCase()] || 'FAILED';
-
+  if (!['failed', 'cancelled'].includes(status)) throw new Error('Unsupported top-up outcome');
+  const { rows: [schema] } = await pool.query(
+    "SELECT to_regprocedure('public.finish_unsuccessful_topup(text,boolean)') IS NOT NULL AS expanded"
+  );
+  if (schema.expanded) {
+    await pool.query('SELECT public.finish_unsuccessful_topup($1,$2)', [orderId, status === 'cancelled']);
+    return;
+  }
+  // Pre-expansion deployments only. Never fall back after a denied operation.
+  if (status === 'failed') {
+    await pool.query("UPDATE public.payments SET status='FAILED' WHERE merchant_order_id=$1 AND payment_type='TOPUP' AND payment_gateway='PAYHERE' AND status='PENDING'", [orderId]);
+    return;
+  }
   await pool.query(
-    `UPDATE payments SET status = $2
-      WHERE merchant_order_id = $1
-        AND payment_type = 'TOPUP'
-        AND status = 'PENDING'`,
-    [orderId, dbStatus]
+    "UPDATE public.payments SET status='FAILED', topup_cancelled_at=clock_timestamp() " +
+    "WHERE merchant_order_id=$1 AND payment_type='TOPUP' AND payment_gateway='PAYHERE' AND status='PENDING'",
+    [orderId]
   );
 };
 
@@ -327,6 +348,7 @@ module.exports = {
   getExactBookingWalletEligibility,
   createTopup,
   findPendingTopup,
+  findTopupByRequest,
   findTopupByOrderId,
   getBalance,
   getTransactions,

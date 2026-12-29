@@ -108,10 +108,12 @@ test('Payment renders with the real view model and hook and delegates cancellati
     ...common, react, '../components/AppText': 'AppText',
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0 }) },
     '../../features/booking/useBookingPayment': hook,
+    '../components/AddMoneyModal': 'AddMoneyModal',
+    '../../viewmodels/useWalletViewModel': () => ({ addMoney: { visible: false } }),
   });
   const tree = Payment({ navigation: {}, route: { params: {
     selectedPod: { name: 'Test Pod', hourlyRate: 100 }, selectedTime: '09:15 AM',
-    selectedDate: '19/12/2026', duration: 1, bookingHold: { id: 'demo', hold_expires_at: '2099-01-01' },
+    selectedDate: '19/12/2026', duration: 1, bookingHold: { id: 'demo', total_amount: 100, hold_expires_at: '2099-01-01' },
   } } });
   assert.match(words(tree), /Test Pod/);
   assert.match(words(tree), /10:15 AM/);

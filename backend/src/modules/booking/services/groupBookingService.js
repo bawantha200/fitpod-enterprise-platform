@@ -2,7 +2,7 @@ const bookingRepository = require('../repositories/bookingRepository');
 const bookingService = require('./bookingService');
 const walletRepository = require('../../payments/index');
 const { financialMaintenanceEnabled } = require('../../../shared/http/financialMaintenance');
-const { toCents, splitGroupTotal } = require('../../../shared/money/groupBookingMoney');
+const { toCents, toDecimal, splitGroupTotal } = require('../../../shared/money/groupBookingMoney');
 const { createHash, randomUUID } = require('node:crypto');
 const twoRound = require('../repositories/twoRoundGroupRepository');
 
@@ -217,6 +217,11 @@ const getDetailsForCustomer = async (bookingId, customerId, repository) => {
     : undefined;
   return {
     ...booking,
+    ...(booking.group_paid != null && booking.status === 'PENDING' && !booking.is_expired &&
+        toCents(booking.group_paid) <= toCents(booking.total_amount)
+      ? { group_remaining: toDecimal(toCents(booking.total_amount) - toCents(booking.group_paid)) }
+      : booking.payment_status === 'COMPLETED' && booking.group_paid != null &&
+          toCents(booking.group_paid) === toCents(booking.total_amount) ? { group_remaining: '0.00' } : {}),
     ...(workflow && { workflow }),
     groupState: twoRounds && booking.status === 'PENDING' && workflow.ready_at
       ? 'PROCESSING' : getGroupState(booking, booking.participants),

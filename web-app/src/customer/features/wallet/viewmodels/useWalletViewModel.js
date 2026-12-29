@@ -1,23 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { activity, money, walletBalance } from '../models/activity';
-import { getWallet, listWalletTransactions } from '../services/walletService';
+import { getWallet } from '../services/walletService';
 
+import { walletPages } from '../services/pages';
 import useTopup from './useTopup';
 
 const getData = response => response.data?.data;
 
-const useWalletViewModel = () => {
+const useWalletViewModel = (all = false) => {
+  const [details, setDetails] = useState(null);
   const [balance, setBalance] = useState(null);
   const [transactions, setTransactions] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  // Hide the previous list immediately while switching between recent and full history.
+  const [loadedMode, setLoadedMode] = useState(null);
+  const isLoading = loadedMode !== all;
   const [historyFailed, setHistoryFailed] = useState(false);
   const [financialUnavailable, setFinancialUnavailable] = useState(false);
   const revision = useRef(0);
 
   const loadWallet = useCallback(async () => {
     const request = ++revision.current;
-    setIsLoading(true);
-    const [funds, ledger] = await Promise.allSettled([getWallet(), listWalletTransactions()]);
+    setLoadedMode(null);
+    const [funds, ledger] = await Promise.allSettled([getWallet(), walletPages(activity, undefined, '', all)]);
     if (revision.current !== request) return;
     const unavailable = [funds, ledger].some(result => result.status === 'rejected'
       && result.reason?.response?.status === 503
@@ -25,12 +29,14 @@ const useWalletViewModel = () => {
     setFinancialUnavailable(unavailable);
     const read = result => !unavailable && result.status === 'fulfilled' && result.value.data?.success !== false
       ? getData(result.value) : null;
-    const rows = activity(read(ledger)?.transactions);
+    const rows = ledger.status === 'fulfilled' ? ledger.value : null;
+    const wallet = read(funds);
+    setDetails(wallet ? { id: wallet.walletId, status:wallet.status, updatedAt:wallet.updatedAt } : null);
     setBalance(walletBalance(read(funds)));
     setTransactions(rows ?? []);
     setHistoryFailed(rows === null);
-    setIsLoading(false);
-  }, []);
+    setLoadedMode(all);
+  }, [all]);
 
   useEffect(() => {
     const invalidate = () => { revision.current++; };
@@ -57,7 +63,7 @@ const useWalletViewModel = () => {
   );
 
   const topup = useTopup(loadWallet);
-  return { balance, transactions, historyFailed, isLoading, formatPrice, loadWallet, ...topup, financialUnavailable };
+  return { balance, details, transactions, historyFailed, isLoading, formatPrice, loadWallet, ...topup, financialUnavailable };
 };
 
 export default useWalletViewModel;

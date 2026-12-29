@@ -270,7 +270,7 @@ test('authenticated tabs open Profile and keep the correct active tab on invitat
   };
   for (const name of ['Login', 'Registration', 'Home', 'Booking', 'PodDetails', 'GroupInvitation', 'GroupInvitationsList',
     'GroupInvitationDetails', 'Payment', 'BookingConfirmation', 'Wallet', 'ReviewPayment', 'PaymentSuccess',
-    'AccessPass', 'MyBookings', 'BookingDetails', 'UnavailableTab', 'Profile', 'LinkProvider', 'Friends',
+    'BookingReceipt', 'AccessPass', 'MyBookings', 'BookingDetails', 'UnavailableTab', 'Profile', 'LinkProvider', 'Friends',
     'WalletHistory', 'Cafe', 'CafeCart', 'CafeOrderTracking', 'CafeReviewPayment',
     'CafeOrderSuccess', 'CafeItemDetails', 'CafeOrders']) modules[`../views/screens/${name}Screen`] = name;
   const { default: AppNavigator } = loadComponent('navigation/AppNavigator.js', modules);
@@ -471,6 +471,7 @@ test('Wallet screen displays verified zero and funded balances and labels failed
       return { data: { data: url === '/wallet' ? { balance: fixture.balance, currency: 'LKR' } : { transactions: [] } } };
     } };
     const viewModel = loadComponent('viewmodels/useWalletViewModel.js', {
+      '../features/payments/walletAttempt': { walletAttempt: async () => null },
       react, '@react-navigation/native': { useFocusEffect: (fn) => { focus = fn; } },
       '@react-native-async-storage/async-storage': {}, '../config/api': {}, '../services/api/apiClient': client,
     });

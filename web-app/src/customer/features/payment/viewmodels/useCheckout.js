@@ -3,7 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { eligibility, unchanged } from '../models/checkout';
 import { pay, snapshot } from '../services/checkout';
 
+import { startCard, checkCard } from '../services/bookingCard';
+import { contactValid } from '../models/bookingCard';
+
 export default function useCheckout(id) {
+  const [card, setCard] = useState(false);
+  const [phone, setPhone] = useState('');
+  const polls = useRef(0);
   const navigate = useNavigate();
   const [data, setData] = useState({ state: 'loading' });
   const [phase, setPhase] = useState('loading');
@@ -19,14 +25,26 @@ export default function useCheckout(id) {
     operation.current = controller;
     setReview(false);
     setPhase('loading');
-    const next = await snapshot(id, controller.signal);
+    let next = await snapshot(id, controller.signal);
+    const result = await checkCard(id, next, controller.signal);
     if (controller.signal.aborted) return;
+    if (result === 'paid') {
+      navigate(path + '/success', { replace: true });
+      return;
+    }
+    if (result === 'pending') next = { state: 'pending' };
     setTick(performance.now());
     setData(next);
-    setNotice('');
+    setNotice(result === 'failed' ? 'PayHere reported a failed or cancelled payment. Review your booking before retrying.' : '');
     setPhase('idle');
     operation.current = null;
-  }, [id]);
+  }, [id, navigate, path]);
+
+  useEffect(() => {
+    if (data.state !== 'pending' || phase !== 'idle' || polls.current >= 10) return;
+    const timer = setTimeout(() => { polls.current++; refresh(); }, 4000);
+    return () => clearTimeout(timer);
+  }, [data, phase, refresh]);
 
   useEffect(() => {
     const start = window.setTimeout(refresh, 0);
@@ -54,7 +72,7 @@ export default function useCheckout(id) {
   }, [data.deadline]);
 
   async function confirm() {
-    if (!review || operation.current || eligibility(data, performance.now()) !== 'ready') return;
+    if (!review || operation.current || !(card ? data.state === 'hold' && performance.now() < data.deadline && contactValid(phone) : eligibility(data, performance.now()) === 'ready')) return;
     const controller = new AbortController();
     operation.current = controller;
     const { signal } = controller;
@@ -63,7 +81,24 @@ export default function useCheckout(id) {
     setPhase('checking');
     let next = await snapshot(id, signal);
     if (signal.aborted) return;
-    if (unchanged(data, next, performance.now())) {
+    if (card && next.state === 'hold' && next.deadline > performance.now() &&
+        next.amount === data.amount && data.start === next.start && data.end === next.end && data.pod === next.pod) {
+      setPhase('gateway');
+      try {
+        await startCard(id, next.amount, phone);
+        next = { state: 'pending' };
+      } catch (error) {
+        if (signal.aborted) return;
+        const status = error.response?.status;
+        setNotice([422,403].includes(status) ? 'Check your verified email and enter a valid checkout phone.'
+          : status === 503 ? 'PayHere is currently unavailable.'
+          : 'Checkout could not be verified. Check payment status before retrying.');
+        next = await snapshot(id, signal);
+        if (signal.aborted) return;
+        if (await checkCard(id, next, signal) === 'pending') next = { state: 'pending' };
+        if (signal.aborted) return;
+      }
+    } else if (!card && unchanged(data, next, performance.now())) {
       setPhase('paying');
       let interrupted = false;
       try { await pay(id); } catch { interrupted = true; }
@@ -94,7 +129,7 @@ export default function useCheckout(id) {
     operation.current = null;
   }
 
-  const state = eligibility(data, tick);
-  return { data, state, phase, path, notice, refresh, confirm, review, setReview,
+  const state = card && data.state === 'hold' && data.deadline > tick ? 'ready' : eligibility(data, tick);
+  return { card, setCard, phone, setPhone, phoneValid: contactValid(phone), data, state, phase, path, notice, refresh, confirm, review, setReview,
     left: Math.max(0, (data.deadline || 0) - tick) };
 }

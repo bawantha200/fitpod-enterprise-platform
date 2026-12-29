@@ -4,5 +4,8 @@ export const getWalletBalance = async () => {
   const wallet = await paymentRequest('/wallet', {
     sessionRequiredMessage: 'Please log in to view your wallet.',
   });
-  return Number(wallet.balance) || 0;
+  if (!/^\d+(?:\.\d{1,2})?$/.test(String(wallet?.balance)) || !Number.isFinite(Number(wallet.balance))) {
+    throw new Error('Wallet balance unavailable.');
+  }
+  return Number(wallet.balance);
 };

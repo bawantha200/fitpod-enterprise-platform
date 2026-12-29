@@ -73,7 +73,10 @@ function GroupStatus({ bookingId, navigation }) {
         <DetailRow label="Organizer" value={booking.organizer_name} />
         <DetailRow label="Current booking status" value={booking.is_expired ? 'EXPIRED' : booking.status} />
         <DetailRow label="Current payment status" value={booking.payment_status} />
-        <DetailRow label="Estimated share" value={formatShare(booking.viewer.splitAmount)} />
+        <DetailRow label="Payment progress" value={booking.participants.filter(p => p.status === 'PAID').length + ' of ' + booking.participants.filter(p => ['PAID','ACCEPTED','PENDING'].includes(p.status)).length + ' paid'} />
+        {booking.group_paid != null && <DetailRow label="Total paid" value={formatShare(booking.group_paid)} />}
+        {booking.group_remaining != null && <DetailRow label="Remaining" value={formatShare(booking.group_remaining)} />}
+        <DetailRow label={booking.payment_status === 'COMPLETED' ? 'Your share' : 'Estimated share'} value={formatShare(booking.viewer.splitAmount)} />
         {booking.status === 'PENDING' && !booking.is_expired && booking.workflow?.phase !== 'REVIEW' && (
           <GroupHoldCountdown expiresAt={booking.viewer.deadline || booking.hold_expires_at} offset={offset} />
         )}
@@ -244,8 +247,12 @@ const BookingDetailsScreen = ({ navigation, route }) => {
                 showQrPlaceholder={passIsActive}
                 unavailableMessage={passExpired
                   ? 'This access pass has expired.'
-                  : 'Access pass is not available for this booking.'}
+                  : 'Access pass is not available here. Open demo access to check eligibility.'}
               />
+              <TouchableOpacity accessibilityRole="button" className="mt-3 rounded-2xl bg-[#B6FF00] p-4"
+                onPress={() => navigation.navigate('AccessPass', { bookingId: booking.id })}>
+                <Text className="text-center font-bold text-black">Open demo access & history</Text>
+              </TouchableOpacity>
             </View>
 
             <Section title="Booking Information" icon={CalendarDays}>
@@ -266,7 +273,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
             <Section title="Payment Information" icon={Clock3}>
               {booking.payment_method ? <DetailRow label="Payment method" value={booking.payment_method} /> : null}
               <DetailRow label="Payment status" value={booking.payment_status === 'COMPLETED' ? 'Paid' : booking.payment_status} />
-              <DetailRow label="Total amount" value={`LKR ${Number(booking.total_amount || 0).toLocaleString('en-LK')}`} valueColor={GREEN} />
+              <DetailRow label="Total amount" value={booking.total_amount == null ? "Unavailable" : `LKR ${Number(booking.total_amount).toLocaleString('en-LK')}`} valueColor={GREEN} />
               {booking.booking_type === 'SHARED' && booking.viewer_share != null && (
                 <DetailRow label="Your share" value={formatShare(booking.viewer_share)} />
               )}
@@ -275,6 +282,10 @@ const BookingDetailsScreen = ({ navigation, route }) => {
               )}
               {booking.payment_date ? <DetailRow label="Payment date" value={formatDateTime(booking.payment_date)} /> : null}
               {booking.transaction_id ? <DetailRow label="Reference ID" value={booking.transaction_id} selectable /> : null}
+            {booking.viewer_payment_status === 'SUCCESS' && booking.payment_status === 'COMPLETED' &&
+              <TouchableOpacity className="py-4" onPress={() => navigation.navigate('BookingReceipt', { bookingId: booking.id })}>
+                <Text className="text-center font-bold text-[#B6FF00]">View payment receipt</Text>
+              </TouchableOpacity>}
             </Section>
             {booking.paid_refund && (
               <Section title="Refund completed" icon={Wallet}>

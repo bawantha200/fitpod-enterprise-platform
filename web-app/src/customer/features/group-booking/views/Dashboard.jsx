@@ -12,6 +12,9 @@ function Participants({vm,access}) {
   return <section className="gb-card">
     <h2>Participants · {active.length}</h2>
     <p>{accepted} accepted · {active.length-accepted} awaiting response</p>
+    <p>Payment progress: {active.filter(p=>p.status==='PAID').length} of {active.length} paid</p>
+    {g.group_paid != null && <p>Total paid: {money(g.group_paid)}</p>}
+    {g.group_remaining != null && <p>Remaining: {money(g.group_remaining)}</p>}
     <progress max={active.length || 1} value={accepted} aria-label="Invitation progress"/>
     {g.participants.map(p=>{
       const organizer=p.customer_id===g.customer_id;

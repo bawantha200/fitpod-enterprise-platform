@@ -53,7 +53,7 @@ test('unpaid hold cancellation excludes shared holds, PayHere verification and e
 });
 
 test('access ends at expiry or revocation and unavailable amounts never default to zero', () => {
-  const b = { ...paid, access_passcode: '123456', access_passcode_status: 'ACTIVE', passcode_valid_until: deadline };
+  const b = { ...paid, access_passcode: '123456', access_passcode_status: 'ACTIVE', passcode_valid_from: server_now, passcode_valid_until: deadline };
   assert.equal(accessStatus(b, Date.parse(server_now)), 'ACTIVE');
   assert.equal(accessStatus(b, Date.parse(deadline)), 'EXPIRED');
   assert.equal(accessStatus({ ...b, status: 'CANCELLED' }, Date.parse(server_now)), 'UNAVAILABLE');

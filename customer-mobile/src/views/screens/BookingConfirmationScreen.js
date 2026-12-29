@@ -1,4 +1,3 @@
-import { getAccessPassStatus } from '../../utils/accessPassStatus';
 import React from 'react';
 import { ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -69,18 +68,7 @@ const BookingConfirmationScreen = ({ navigation, route }) => {
     : `Rs. ${rentalAmount.toLocaleString('en-LK')}`;
 
   const continueToAccessPass = () => {
-    navigation.navigate('AccessPass', {
-      bookingId: booking.id,
-      guestName: route?.params?.guestName || 'Guest',
-      validOn: formatDate(startTime),
-      accessTime: `${formatTime(startTime)}–${formatTime(endTime)}`,
-      duration: `${formatDuration(startTime, endTime)} · ${bookingType}`,
-      status: getAccessPassStatus(booking),
-      paymentMethod: confirmedPaymentMethod,
-      amount: booking.total_amount,
-      otp: booking.access_passcode || '',
-      passcodeStatus: booking.passcode_mode || booking.access_passcode_status || 'PENDING',
-    });
+    navigation.navigate('AccessPass', { bookingId: booking.id });
   };
 
   return (
@@ -162,6 +150,9 @@ const BookingConfirmationScreen = ({ navigation, route }) => {
         >
           <Text className="text-black text-sm font-extrabold mr-2">View Access Pass</Text>
           <ArrowRight size={20} color="#000000" strokeWidth={2.4} />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => navigation.navigate('BookingReceipt', { bookingId: booking.id })} className="py-5">
+          <Text className="text-center font-bold text-[#B6FF00]">View payment receipt</Text>
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>

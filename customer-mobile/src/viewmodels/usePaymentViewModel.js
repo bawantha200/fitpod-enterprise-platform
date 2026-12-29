@@ -52,8 +52,8 @@ const usePaymentViewModel = (booking = {}) => {
   const [paymentMethod, setPaymentMethod] = useState('WALLET');
 
   const duration = Number(booking.duration || 2);
-  const hourlyRate = Number(booking.selectedPod?.hourlyRate || 2000);
-  const totalPrice = Number(booking.totalPrice || duration * hourlyRate);
+  const hourlyRate = Number(booking.selectedPod?.hourlyRate);
+  const totalPrice = Number(booking.bookingHold?.total_amount);
 
   const endTime = useMemo(
     () => calculateEndTime(booking.selectedTime, duration),

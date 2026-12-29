@@ -30,7 +30,9 @@ function customerOptions(snapshot, requested) {
 function customerBooking(data) {
   if (!data || typeof data !== 'object') return data;
   if (Array.isArray(data)) return data.map(customerBooking);
-  const { configuration_revision, configuration_decided_at, paid_cancellation_window_minutes_snapshot, ...result } = data;
+  const { configuration_revision, configuration_decided_at, paid_cancellation_window_minutes_snapshot,
+    passcode, access_passcode, passcode_hash, passcode_ciphertext, passcode_iv, passcode_auth_tag,
+    participant_status, ...result } = data;
   if (result.booking) result.booking = customerBooking(result.booking);
   if (result.bookings) result.bookings = customerBooking(result.bookings);
   return result;

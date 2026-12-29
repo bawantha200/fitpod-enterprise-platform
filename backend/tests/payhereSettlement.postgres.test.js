@@ -27,6 +27,8 @@ async function startPaymentFixture(t) {
         'fixtures/bookingBaseline.v1.seed.sql',
         '../migrations/20261210_paid_booking_refunds.sql',
         '../migrations/20261211_allow_wallet_refund_credits.sql',
+        '../migrations/20261228_wallet_topup_requests.sql',
+        '../migrations/20261228_wallet_topup_requests.sql',
       ]) {
         await pool.query(readFileSync(path.join(__dirname, file), 'utf8'));
       }
@@ -81,7 +83,7 @@ async function startCallbackServer(t, merchant) {
     };
     if (body.md5sig === undefined) {
       const md5 = value => createHash('md5').update(value).digest('hex').toUpperCase();
-      const secret = orderId.startsWith('WB-') ? merchant.web : merchant.mobile;
+      const secret = /^(WB|BW)-/.test(orderId) ? merchant.web : merchant.mobile;
       body.md5sig = md5(body.merchant_id + body.order_id + body.payhere_amount + body.payhere_currency
         + body.status_code + md5(secret));
     }
@@ -100,12 +102,13 @@ test('synthetic PayHere callbacks preserve booking settlement and wallet account
   const notify = await startCallbackServer(t, { id: randomUUID(), mobile: randomUUID(), web: randomUUID() });
   const { cancelPaidBooking } = require('../src/modules/booking/services/paidBookingCancellationService');
 
-  async function bookingOrder({ expired = false, type = 'SOLO' } = {}) {
+  async function bookingOrder({ expired = false, type = 'SOLO', holdOnly = false } = {}) {
     const { rows: [{ id }] } = await db.query(`INSERT INTO bookings
       (customer_id, pod_id, booking_type, start_time, end_time, hold_expires_at, total_amount)
       VALUES ($1, $2, $3, now() + interval '1 day', now() + interval '25 hours',
         now() + ($4::integer * interval '1 minute'), $5) RETURNING id`,
     [owner.id, podId, type, expired ? -1 : 5, price]);
+    if (holdOnly) return { id };
     const orderId = `BK-${randomUUID()}`;
     await db.query(`INSERT INTO payments
       (customer_id, booking_id, payment_type, amount, payment_gateway, merchant_order_id, status)
@@ -144,6 +147,49 @@ test('synthetic PayHere callbacks preserve booking settlement and wallet account
     });
     return saved;
   }
+
+  if (!guardedNeon) await t.test('web booking settlement, duplicate callback and restricted future access', async () => {
+    const { id } = await bookingOrder({ holdOnly:true });
+    const { createCheckoutOrder } = require('../src/modules/booking/repositories/bookingPayhereRepository');
+    const webId = require('../src/modules/payments/services/payhereService').generateOrderId('BW');
+    const attempt = { bookingId:id, userId:owner.userId, orderId:webId, web:true, phone:'0000000000' };
+    await assert.rejects(createCheckoutOrder({ ...attempt, phone:'bad' }), { statusCode:422 });
+    const order = await createCheckoutOrder(attempt);
+    assert.equal(order.amount, Number(price));
+    await assert.rejects(createCheckoutOrder(attempt), { statusCode:409 });
+    await assert.rejects(createCheckoutOrder({ ...attempt, web:false }), { statusCode:409 });
+    assert.deepEqual(await notify(bookingRoute, webId), [200, 'OK']);
+    assert.deepEqual(await notify(bookingRoute, webId), [200, 'OK']);
+    await assertConfirmed(webId);
+    const repository = require('../src/modules/booking/repositories/bookingRepository');
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('CREATE ROLE fitpod_booking_v4 NOLOGIN');
+      await client.query('GRANT SELECT ON bookings, pods, booking_participants, payments, booking_passcodes TO fitpod_booking_v4');
+      await client.query('SET LOCAL ROLE fitpod_booking_v4');
+      const scoped = t.mock.method(require('../src/shared/db/db'), 'query', client.query.bind(client));
+      try {
+        const booking = await repository.findBookingById(id, owner.id, true);
+        assert.equal(booking.access_passcode, null);
+        assert.equal(booking.viewer_payment_status, 'SUCCESS');
+        await client.query('RESET ROLE');
+        for (const table of ['bookings', 'booking_passcodes']) {
+          const pass = table === 'booking_passcodes';
+          await client.query(`UPDATE ${table} SET ${pass ? 'valid_from' : 'start_time'} = now()-interval '1 minute'
+            WHERE ${pass ? 'booking_id' : 'id'} = $1`, [id]);
+        }
+        await client.query('SET LOCAL ROLE fitpod_booking_v4');
+        const active = await repository.findBookingById(id,owner.id,true);
+        assert.ok(/^\d{6}$/.test(active.access_passcode));
+        assert.equal((await repository.findBookingById(id,owner.id)).access_passcode,null);
+        assert.equal(await repository.findBookingById(id,randomUUID(),true),null);
+      } finally { scoped.mock.restore(); }
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
 
   await t.test('a successful booking notification on the Wallet callback confirms the booking and is idempotent', async () => {
     const { orderId } = await bookingOrder();
@@ -259,6 +305,81 @@ test('synthetic PayHere callbacks preserve booking settlement and wallet account
     assert.equal(cancelled.ledger_count, 1);
   });
 
+  if (!guardedNeon) await t.test('group debit, exact balance, replay, participant refund and isolation', async () => {
+    const { debitGroupBookingWallets } = require('../src/modules/payments/repositories/walletRepository');
+    const { splitGroupTotal } = require('../src/shared/money/groupBookingMoney');
+    const repository = require('../src/modules/booking/repositories/bookingRepository');
+    const { rows: [member] } = await db.query("SELECT id FROM customer_profiles WHERE id <> $1 LIMIT 1", [owner.id]);
+    await db.query("INSERT INTO wallets (customer_id,balance) VALUES ($1,50.00)", [member.id]);
+    const { rows: [{ id }] } = await db.query(`INSERT INTO bookings
+      (customer_id,pod_id,booking_type,start_time,end_time,total_amount)
+      VALUES ($1,$2,'SHARED',now()+interval '2 days',now()+interval '49 hours',100.01) RETURNING id`, [owner.id,podId]);
+    const charges = splitGroupTotal(10001,owner.id,[member.id]).map(c => ({ ...c, authorizedCents:c.amountCents }));
+    const before = await walletState();
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      await debitGroupBookingWallets(client,{bookingId:id, charges});
+      await debitGroupBookingWallets(client,{bookingId:id, charges});
+      await client.query("INSERT INTO booking_participants(booking_id,customer_id,status,split_amount) VALUES ($1,$2,'PAID',50.01),($1,$3,'PAID',50)",[id,owner.id,member.id]);
+      await client.query("UPDATE bookings SET status='CONFIRMED',payment_status='COMPLETED' WHERE id=$1",[id]);
+      await client.query("INSERT INTO booking_passcodes(booking_id,passcode_hash,status,valid_from,valid_until) SELECT id,$2,'ACTIVE',start_time,end_time FROM bookings WHERE id=$1",[id,randomUUID()]);
+      await client.query('COMMIT');
+    } catch (e) { await client.query('ROLLBACK'); throw e; }
+    finally { client.release(); }
+    const balance = async () => Number((await db.query('SELECT balance FROM wallets WHERE customer_id=$1',[member.id])).rows[0].balance);
+    assert.equal(await balance(),0);
+    const group = await repository.getGroupBookingDetails(id,member.id);
+    assert.equal(Number(group.group_paid),100.01);
+    const runtime = { mode:'ISOLATED_DEVELOPMENT',executor:db };
+    await cancelPaidBooking(id,owner.userId,runtime);
+    assert.equal((await cancelPaidBooking(id,owner.userId,runtime)).already_cancelled,true);
+    assert.equal(await balance(),50);
+    assert.equal((await walletState()).balance,before.balance);
+  });
+
+  if (!guardedNeon) await t.test('top-up concurrent initiation, cancellation, delayed settlement and stable history', async () => {
+    const repo = require('../src/modules/payments/repositories/walletRepository');
+    const { historyPage } = require('../src/modules/payments/repositories/walletHistory');
+    const request = { userId:owner.userId, amount:500, requestKey:randomUUID() };
+    const create = (extra={}) => repo.createTopup({ ...request, orderId:'WB-'+randomUUID(), ...extra });
+    const orders = await Promise.all(Array.from({length:8},()=>create()));
+    assert.equal(new Set(orders.map(x=>x.orderId)).size,1);
+    assert.equal(orders.filter(x=>!x.replayed).length,1);
+    await assert.rejects(create({amount:501}), {statusCode:409});
+    await assert.rejects(create({orderId:'WT-'+randomUUID()}), {statusCode:409});
+    const id = orders[0].orderId;
+    const before = await walletState();
+    const pending = await historyPage(owner.userId,{kind:'topup',status:'pending',search:id});
+    assert.equal(pending.transactions.length,1);
+    assert.equal(pending.transactions[0].posted,false);
+    await notify(walletRoute,id,{payhere_amount:'500.00',status_code:'0'});
+    assert.deepEqual(await walletState(),before);
+    await Promise.all([1,2].map(()=>notify(walletRoute,id,{payhere_amount:'500.00'})));
+    const after = await walletState();
+    assert.equal(Number(after.balance),Number(before.balance)+500);
+    assert.equal(after.ledger_count,before.ledger_count+1);
+    assert.equal((await create()).status,'paid');
+    const cancelled = await create({requestKey:randomUUID()});
+    await notify(walletRoute,cancelled.orderId,{payhere_amount:'500.00',status_code:'-1'});
+    assert.equal((await repo.findTopupByOrderId(cancelled.orderId)).status,'cancelled');
+    assert.deepEqual(await walletState(),after);
+    await db.query(`INSERT INTO payments(customer_id,payment_type,amount,payment_gateway,merchant_order_id,status,created_at)
+      SELECT $1,'TOPUP',5,'PAYHERE','history-fixture-'||n,'FAILED',now() FROM generate_series(1,205) n`,[owner.id]);
+    const filter = {limit:'37',kind:'topup',status:'failed',search:'history-fixture-'};
+    let cursor, ids=[];
+    do {
+      const page = await historyPage(owner.userId,{...filter,cursor});
+      ids.push(...page.transactions.map(x=>x.id));
+      cursor=page.nextCursor;
+    } while(cursor);
+    assert.equal(ids.length,205);
+    assert.equal(new Set(ids).size,205);
+    assert.equal((await historyPage(randomUUID(),filter)).transactions.length,0);
+    assert.equal((await historyPage(owner.userId,{kind:'credit',search:id})).transactions.length,1);
+    assert.equal((await historyPage(owner.userId,{kind:'refund'})).transactions.length>0,true);
+  });
+
   await t.test('Wallet mobile and Web top-ups credit exact amounts once and reject invalid or failed notifications', async () => {
     async function topup(prefix) {
       const orderId = `${prefix}-${randomUUID()}`;
@@ -327,7 +448,9 @@ test('synthetic PayHere callbacks preserve booking settlement and wallet account
     const routes = new Map([[notifyUrlA, intake], [notifyUrlB, secondIntake]]);
     const token = jwt.sign({ userId: owner.userId, userType: 'CUSTOMER' }, process.env.JWT_SECRET);
     const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-    const submit = () => fetch(base + '/topups', { method: 'POST', headers, body: JSON.stringify({ amount: price }) });
+    const walletAmount = 1234;
+    const submit = (body = { amount: walletAmount, requestKey: randomUUID() }) =>
+      fetch(base + '/topups', { method: 'POST', headers, body: JSON.stringify(body) });
     assert.equal((await submit()).status, 400);
     await db.query("UPDATE customer_profiles SET phone='0770000000' WHERE id=$1", [owner.id]);
     const { rows: [second] } = await db.query(`UPDATE customer_profiles SET phone='0770000001'
@@ -340,6 +463,9 @@ test('synthetic PayHere callbacks preserve booking settlement and wallet account
       VALUES ($1, $2, 'SOLO', now() + interval '2 days', now() + interval '49 hours', now() + interval '5 minutes', $3)
       RETURNING id`, [second.id, podId, price]);
     const bookingUrl = secondBase.replace('/wallet', `/bookings/${hold.id}`);
+    // Reject invalid Wallet requests independently of the phone check above.
+    assert.equal((await submit({ amount: price, requestKey: randomUUID() })).status, 400);
+    assert.equal((await submit({ amount: walletAmount })).status, 400);
     const [responses, bookingResponse] = await Promise.all([
       Promise.all([submit(), submit()]),
       fetch(bookingUrl + '/payhere', { method: 'POST', headers: secondHeaders, body: '{}' }),
@@ -348,11 +474,13 @@ test('synthetic PayHere callbacks preserve booking settlement and wallet account
     assert.equal(bookingResponse.status, 201);
     const { data: booking } = await bookingResponse.json();
     assert.equal(booking.notifyUrl, notifyUrlB);
+    assert.equal(booking.amount, price);
     const [order, pending] = await Promise.all(responses.sort((a,b) => b.status - a.status).map(async r => (await r.json()).data));
     assert.equal(pending.orderId, order.orderId);
     assert.equal(pending.status, 'pending');
     assert.equal(order.sandbox, true);
     assert.equal(order.notifyUrl, notifyUrlA);
+    assert.equal(order.amount, walletAmount.toFixed(2));
     const status = async id => (await (await fetch(base + '/topups/' + id, { headers })).json()).data;
     assert.equal((await status('pending')).orderId, order.orderId);
     assert.equal((await status(order.orderId)).newBalance, null);
@@ -369,7 +497,7 @@ test('synthetic PayHere callbacks preserve booking settlement and wallet account
     assert.deepEqual(await walletState(), before);
     const md5 = value => createHash('md5').update(value).digest('hex').toUpperCase();
     fields.md5sig = md5(order.merchantId + order.orderId + order.amount + 'LKR2' + md5(process.env.PAYHERE_MERCHANT_SECRET));
-    const bookingFields = { ...fields, order_id: booking.orderId, payment_id: `receipt-${booking.orderId}`,
+    const bookingFields = { ...fields, payhere_amount: booking.amount, order_id: booking.orderId, payment_id: `receipt-${booking.orderId}`,
       md5sig: md5(booking.merchantId + booking.orderId + booking.amount + 'LKR2' + md5(process.env.PAYHERE_MERCHANT_SECRET)) };
     assert.deepEqual((await Promise.all([
       send(routes.get(order.notifyUrl)), send(routes.get(order.notifyUrl)),
@@ -378,7 +506,7 @@ test('synthetic PayHere callbacks preserve booking settlement and wallet account
     await assertConfirmed(booking.orderId);
     const paid = await status(order.orderId);
     assert.equal(paid.status, 'paid');
-    assert.equal(Math.round(paid.newBalance * 100), Math.round(Number(before.balance) * 100) + 123456);
+    assert.equal(Math.round(paid.newBalance * 100), Math.round(Number(before.balance) * 100) + walletAmount * 100);
     assert.equal((await walletState()).ledger_count, before.ledger_count + 1);
     assert.equal(await status('pending'), null);
   });

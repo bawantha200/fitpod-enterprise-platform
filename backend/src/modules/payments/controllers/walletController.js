@@ -57,7 +57,10 @@ const getWallet = async (req, res, next) => {
   try {
     const user = await getUser(req);
     const balance = await walletRepository.getBalance(user.id);
-    return res.json({ success: true, data: { balance, currency: 'LKR' } });
+    const details = await pool.query(`SELECT w.id, w.updated_at, to_jsonb(w)->>'status' AS status
+      FROM wallets w JOIN customer_profiles cp ON cp.id=w.customer_id WHERE cp.user_id=$1`,[user.id]);
+    const wallet = details.rows[0];
+    return res.json({ success: true, data: { balance, walletId: wallet?.id, updatedAt: wallet?.updated_at, status: wallet?.status, requestKey: require('node:crypto').randomUUID(), currency: 'LKR' } });
   } catch (error) {
     return next(error);
   }
@@ -69,6 +72,10 @@ const getWallet = async (req, res, next) => {
 const getTransactions = async (req, res, next) => {
   try {
     const user = await getUser(req);
+    if (req.query.page === '1' || req.query.cursor) {
+      const data = await require('../repositories/walletHistory').historyPage(user.id, req.query);
+      return res.json({ success:true, data });
+    }
     const requestedLimit = Number.parseInt(req.query.limit, 10) || 20;
     const limit = Math.min(Math.max(requestedLimit, 1), 100);
     const transactions = await walletRepository.getTransactions(user.id, limit);
@@ -86,8 +93,7 @@ const createTopup = async (req, res, next) => {
   try {
     const amount = Number(req.body?.amount);
 
-    if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_TOPUP ||
-        Number(amount.toFixed(2)) !== amount) {
+    if (!['number','string'].includes(typeof req.body?.amount) || !/^[1-9]\d{0,6}$/.test(String(req.body.amount)) || amount < 1 || amount > MAX_TOPUP) {
       return res
         .status(400)
         .json({ success: false, message: 'Invalid top-up amount.' });
@@ -120,21 +126,23 @@ const createTopup = async (req, res, next) => {
       });
     }
 
-    const orderId = payhere.generateOrderId(isWeb ? 'WB' : 'WT');
+    const requestKey = req.body.requestKey;
+    if (typeof requestKey !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requestKey)) {
+      return res.status(400).json({ success:false, message:'A top-up request key is required.' });
+    }
 
-    const topup = await walletRepository.createTopup({
-      orderId,
+    const attempt = await walletRepository.createTopup({
+      orderId: payhere.generateOrderId(isWeb ? 'WB' : 'WT'), requestKey,
       userId: user.id,
       amount,
       currency: 'LKR',
       simpleLan,
     });
-    if (topup?.orderId && topup.orderId !== orderId) {
-      return res.status(200).json({ success: true, data: {
-        status: 'pending', orderId: topup.orderId, amount: topup.amount,
-      } });
+    const { orderId } = attempt;
+    if (attempt.replayed) {
+      // Never issue another gateway handoff for an ambiguous or terminal attempt.
+      return res.status(200).json({ success:true, data:{ orderId, status:attempt.status, replayed:true, amount:attempt.amount } });
     }
-
     const data = {
       orderId,
       merchantId: config.merchantId,
@@ -190,7 +198,10 @@ const getTopupStatus = async (req, res, next) => {
         ? { status: 'pending', orderId: pending.orderId, amount: pending.amount }
         : null });
     }
-    const topup = await walletRepository.findTopupByOrderId(req.params.orderId);
+    const lookup = req.params.orderId;
+    const topup = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(lookup)
+      ? await walletRepository.findTopupByRequest(lookup, user.id)
+      : await walletRepository.findTopupByOrderId(lookup);
 
     if (!topup || String(topup.userId) !== String(user.id)) {
       return res
@@ -206,6 +217,7 @@ const getTopupStatus = async (req, res, next) => {
         orderId: topup.orderId,
         status: topup.status,
         amount: topup.amount,
+        paidAt: topup.paidAt, paymentReference: topup.paymentId,
         newBalance: topup.status === 'paid' ? balance : null,
       },
     });

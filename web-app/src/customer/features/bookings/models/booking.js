@@ -10,7 +10,7 @@ export const money = amount => amount != null && String(amount).trim() && Number
 export function accessStatus(b, now) {
   if (b.payment_status !== 'COMPLETED' || ['CANCELLED','EXPIRED'].includes(b.status)) return 'UNAVAILABLE';
   const expiry = Date.parse(b.passcode_valid_until);
-  if (b.booking_type === 'SHARED' && b.passcode_valid_from && !(now >= Date.parse(b.passcode_valid_from))) return 'UNAVAILABLE';
+  if (!(now >= Date.parse(b.passcode_valid_from))) return 'UNAVAILABLE';
   if (expiry <= now || b.access_passcode_status === 'EXPIRED') return 'EXPIRED';
   return b.status === 'CONFIRMED' && b.access_passcode_status === 'ACTIVE'
     && b.access_passcode && expiry > now ? 'ACTIVE' : 'UNAVAILABLE';

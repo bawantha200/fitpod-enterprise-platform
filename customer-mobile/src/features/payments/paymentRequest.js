@@ -1,12 +1,12 @@
 import apiClient from '../../services/api/apiClient';
 
 // Wallet and legacy payment endpoints use the same success envelope.
-export async function paymentRequest(url, { method = 'GET', data, sessionRequiredMessage } = {}) {
+export async function paymentRequest(url, { method = 'GET', data, timeout, sessionRequiredMessage } = {}) {
   let response;
   try {
     response = await apiClient.request({
       url, method, data,
-      ...(method === 'POST' ? { timeout: 15000 } : {}),
+      ...(method === 'POST' ? { timeout: timeout ?? 15000 } : {}),
       sessionRequiredMessage: sessionRequiredMessage || 'Please log in before making a payment.',
       headers: { 'ngrok-skip-browser-warning': 'true' },
     });
