@@ -67,7 +67,7 @@ async function verifyRoutes(t, profile) {
       'group-bookings/invitations/1', 'group-bookings/1', 'friends', 'friends/search', 'friends/received', 'friends/sent'],
     POST: ['auth/register', 'auth/login', 'auth/logout', 'auth/google', 'auth/google/link', 'auth/google/nonce',
       'chatbot/messages',
-      'cafe/orders', 'wallet/topups', 'bookings', 'bookings/1/pay-wallet', 'bookings/1/cancel',
+      'cafe/orders', 'cafe/orders/1/payment', 'cafe/orders/1/cancel', 'wallet/topups', 'bookings', 'bookings/1/pay-wallet', 'bookings/1/cancel',
       'bookings/1/cancel-paid', 'bookings/1/payhere', 'group-bookings', 'group-bookings/friends/eligibility',
       'group-bookings/1/invitations/respond', 'group-bookings/1/invitations/2/cancel',
       'group-bookings/1/cancel', 'friends/request/1'],
@@ -98,7 +98,7 @@ async function verifyRoutes(t, profile) {
     'admin/bookings', 'admin/booking-pricing', 'admin/booking-rules', 'admin/website-contents',
     'staff/auth/me', 'staff/inventory/samples/stock', 'staff/cafe/orders', 'cafe/auth/login',
     'cafe/admin/categories', 'cafe/admin/items', 'cafe/admin/orders', 'cafe/admin/reports',
-    'wallet/payhere/notify', 'bookings/payhere/notify', 'auth/google/web', 'health', 'unknown']) {
+    'cafe/payhere/notify', 'wallet/payhere/notify', 'bookings/payhere/notify', 'auth/google/web', 'health', 'unknown']) {
     for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']) {
       if (lan && path === 'health' && ['GET', 'HEAD'].includes(method)) continue;
       assert.equal((await fetch(base + '/api/' + path, { method })).status, 404, method + ' ' + path);

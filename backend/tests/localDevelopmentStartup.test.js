@@ -111,3 +111,17 @@ test('development launchers cannot recurse through npm', () => {
   assert.doesNotMatch(launcher, /npm\.cmd\s+run\s+dev/i);
   assert.match(launcher, /nodemon\.cmd/);
 });
+
+test('LAN development runs the local nodemon CLI with Node and no shell', t => {
+  const child = new (require('node:events').EventEmitter)();
+  const spawn = t.mock.method(require('node:child_process'), 'spawn', () => child);
+  require('../scripts/start-nodemon.cjs');
+  assert.equal(spawn.mock.callCount(), 1);
+  const [executable, args, options] = spawn.mock.calls[0].arguments;
+  assert.equal(executable, process.execPath);
+  assert.deepEqual(args, [require.resolve('nodemon/bin/nodemon.js'), 'src/server.js', '--local-development']);
+  assert.equal(options.cwd, path.resolve(__dirname, '..'));
+  assert.ok(options.env === process.env);
+  assert.equal(options.stdio, 'inherit');
+  assert.ok(!options.shell);
+});

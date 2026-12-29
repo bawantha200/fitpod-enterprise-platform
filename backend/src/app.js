@@ -92,11 +92,17 @@ app.use(directSocialPath, (req, res, next) => {
   return parseSocialJson(req, res, next);
 }, handleDirectSocialBodyError);
 
+const { requestLine } = require("./shared/http/developmentRequestLog");
+
 function logRequest(req, res, next) {
   const startedAt = performance.now();
   const method = METHODS.includes(req.method) ? req.method : "UNKNOWN";
 
   res.once("finish", () => {
+    if (process.argv.includes("--local-development")) {
+      console.info(requestLine(req, res, performance.now() - startedAt));
+      return;
+    }
     // Express stores the registered route template here, without request values.
     const route = typeof req.route?.path === "string" ? req.route.path : null;
     console.info("HTTP request", {
