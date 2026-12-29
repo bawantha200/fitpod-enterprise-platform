@@ -1,3 +1,4 @@
+import { profileResponse, sessionMarker } from './fixtures/customerSession.mjs';
 // Run after npm run build against the published application routes. No requests to a real backend or payment gateway.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -26,12 +27,14 @@ function cls(shifts) {
   return max;
 }
 
-let delay = 0;
+let delay = 0, cards = 0, cardStatus = 'PENDING';
+const cardOrder = 'BW-261227-ABCDEF';
 let balance = 3000, mode = 'ready', amount = 2000, posts = 0, details = 0, unexpected = 0;
 const app = await preview({
   configFile: false, envDir: false, preview: { host: '127.0.0.1', port: 0 },
   plugins: [{ name: 'checkout-fixtures', configurePreviewServer(server) {
     server.middlewares.use('/api', async (req, res) => {
+      if (req.url.split('?')[0] === '/auth/profile') return profileResponse(req, res, 'customer');
       const path = req.url.split('?')[0];
       const booking = {
         id, booking_type: 'SOLO', is_organizer: mode !== 'denied', pod_name: 'Colombo Central',
@@ -43,7 +46,20 @@ const app = await preview({
         hold_expires_at: mode === 'expired' ? '2026-12-21T09:59:00Z' : '2026-12-21T10:05:00Z',
       };
       let data;
-      if (path === '/bookings/' + id && req.method === 'GET') {
+      if (path === '/chatbot/settings' && req.method === 'GET') data = { enabled: false };
+      else if (path === '/bookings/' + id + '/payhere' && req.method === 'POST') {
+        cards++;
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        assert.equal(JSON.parse(body).channel, 'web');
+        data = { bookingId:id, orderId:cardOrder, merchantId:'fixture', amount:'2000.00', sandbox:true,
+          items:'Session', currency:'LKR', hash:'fixture', notifyUrl:'https://example.invalid/notify',
+          email:'fixture@example.invalid', phone:'0000000000', firstName:'Test', lastName:'Customer',
+          address:'Test', city:'Colombo', country:'Sri Lanka' };
+      } else if (path === '/bookings/' + id + '/payhere-status') {
+        data = { bookingId:id, orderId:cardOrder, status:cardStatus,
+          bookingPaymentStatus:booking.payment_status, bookingStatus:booking.status };
+      } else if (path === '/bookings/' + id && req.method === 'GET') {
         details++;
         if (delay) await wait(delay);
         if (mode === 'offline') return res.writeHead(503).end();
@@ -71,6 +87,7 @@ const app = await preview({
         if (lost) return res.writeHead(504).end();
         data = { status: 'COMPLETED', passcode: 'EXCLUDED_TEST_VALUE' };
       } else {
+        console.log('Unexpected mock route',req.method,path);
         unexpected++;
         return res.writeHead(404).end();
       }
@@ -157,7 +174,7 @@ try {
         }
         requestAnimationFrame(sample);
       }
-      localStorage.setItem('fitpod_token','fixture');
+      localStorage.setItem('fitpod_token', ${JSON.stringify(sessionMarker)});
       localStorage.setItem('fitpod_user', JSON.stringify({id:'customer', name:'Fixture', userType:'CUSTOMER'}));
       HTMLFormElement.prototype.submit = function () {
         window.urls = [this.elements.return_url.value, this.elements.cancel_url.value];
@@ -193,6 +210,10 @@ try {
     }
     delay = 0;
     await shot('ready-' + width);
+    await evaluate("document.querySelectorAll('.pay-methods button')[1].click()");
+    await text('Confirm and Pay');
+    await shot('card-' + width);
+    await evaluate("document.querySelectorAll('.pay-methods button')[0].click()");
     await review();
     await shot('review-' + width);
     await click('Go back');
@@ -282,7 +303,7 @@ try {
   await send('Page.navigate', { url: origin + route + '/success' });
   await text('Reservation unpaid');
   const direct = await evaluate(`Boolean(document.querySelector('a[href$="/payment"]'))`);
-  console.log('Direct unpaid confirmation link:', direct);
+  assert.equal(direct, true);
   await evaluate(`document.querySelector('nav a[href="/customer/booking/new"]').click()`);
   await click('Continue to payment');
   await text('Pay Rs. 2,000.00');
@@ -292,6 +313,28 @@ try {
   await text('The pod is yours.');
   assert.equal(await evaluate('location.pathname'), route + '/success');
   assert.equal(posts, 4);
+  mode = 'ready';
+  balance = 500;
+  for (const outcome of ['FAILED', 'SUCCESS']) {
+    cardStatus = 'PENDING';
+    await navigate();
+    await text('Insufficient Wallet balance');
+    await evaluate("document.querySelectorAll('.pay-methods button')[1].click()");
+    await click('Confirm and Pay Rs. 2,000.00');
+    await text('Confirm PayHere payment');
+    await submit();
+    const back = await until(() => evaluate('window.urls'), 'Card form');
+    assert.deepEqual(back, [url, url]);
+    await send('Page.navigate', { url: back[0] + '?status=success' });
+    await text('Payment status is unresolved');
+    assert.equal(await evaluate('location.pathname'), route + '/payment');
+    cardStatus = outcome;
+    if (outcome === 'SUCCESS') mode = 'paid';
+    await click('Check status again');
+    if (outcome === 'FAILED') await text('failed or cancelled');
+    else await until(() => evaluate("location.pathname.endsWith('/success')"), 'Verified settlement');
+  }
+  assert.equal(cards, 2);
   assert.equal(unexpected, 0);
   console.log('Individual Wallet checkout lifecycle completed. Screenshots', out);
 } finally {

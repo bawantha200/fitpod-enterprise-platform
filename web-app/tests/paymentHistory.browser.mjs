@@ -1,3 +1,4 @@
+import { profileResponse, sessionMarker } from './fixtures/customerSession.mjs';
 // Exercise registered production routes with a synthetic customer and mocked API.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -42,6 +43,7 @@ const app = await preview({
   preview: { host: '127.0.0.1', port: 0 },
   plugins: [{ name: 'history-api', configurePreviewServer(server) {
     server.middlewares.use('/api', async (req, res) => {
+      if (req.url.split('?')[0] === '/auth/profile') return profileResponse(req, res, 'test-customer');
       assert.equal(req.method, 'GET');
       const path = new URL(req.url, 'http://localhost');
       let data;
@@ -121,7 +123,7 @@ try {
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
 
     if (location.protocol === 'http:') {
-      localStorage.setItem('fitpod_token', crypto.randomUUID());
+      localStorage.setItem('fitpod_token', ${JSON.stringify(sessionMarker)});
       localStorage.setItem('fitpod_user', JSON.stringify({ id: 'test-customer', name: 'Test', userType: 'CUSTOMER' }));
       if (location.pathname.endsWith('/history')) {
         const report = window.layoutReport = { frames: 0, overflow: 0, wrong: 0, shifts: [] };

@@ -1,3 +1,4 @@
+import { sessionMarker } from './customerSession.mjs';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ export function confirmationFixture(req,res,path) {
     res.end(JSON.stringify({data,success:status===200}));
   };
   assert.equal(req.method,'GET');
-  if(req.headers.authorization!=='Bearer customer-wallet-fixture') return reply(null,401);
+  if(req.headers.authorization!=='Bearer ' + sessionMarker) return reply(null,401);
   if(path==='/api/group-bookings/invitations') return reply([]);
   if(path!=='/api/bookings/my' && path!=='/api/bookings/'+id) return reply(null,404);
   if(mode==='denied') return reply(null,403);

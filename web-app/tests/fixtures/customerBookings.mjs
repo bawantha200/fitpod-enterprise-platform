@@ -1,3 +1,4 @@
+import { sessionMarker } from './customerSession.mjs';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -21,7 +22,7 @@ export async function bookingFixture(req, res, path) {
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ success: status === 200, data }));
   };
-  if (req.headers.authorization !== 'Bearer customer-wallet-fixture') return send(401);
+  if (req.headers.authorization !== 'Bearer ' + sessionMarker) return send(401);
   if (path === '/api/group-bookings/invitations') return send(200, []);
   if (path === '/api/group-bookings/' + rows[2].id) {
     return send(200, { ...rows[2], organizer_name: 'Test organizer', viewer: { splitAmount: '1000.00' } });

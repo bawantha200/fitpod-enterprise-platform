@@ -1,3 +1,4 @@
+import { sessionMarker } from './customerSession.mjs';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -33,7 +34,7 @@ export async function newBookingFixture(req,res,path) {
     return reply({selectionKey:"fixture",date,podId,durationId,durationMinutes,timezone:'Asia/Colombo',slots,
       availabilityIntervalMinutes:15,changeoverDurationMinutes:15,operatingHours:[{openTime:'06:00',closeTime:'22:00'}]});
   }
-  if(req.headers.authorization!=='Bearer customer-wallet-fixture') return reply(null,401);
+  if(req.headers.authorization!=='Bearer ' + sessionMarker) return reply(null,401);
   if(path==='/api/bookings/my') return reply({bookings:state.hold ? [{...state.hold,server_now:new Date().toISOString()}] : []});
   if(path==='/api/bookings' && req.method==='POST') {
     state.posts++;
