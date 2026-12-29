@@ -3,11 +3,11 @@ const test = require('node:test');
 const { assertAccessPassRendered } = require('./helpers/groupBookingApiRender');
 
 const bookingId = 'group-with-one-shared-pass';
-const passcode = '123456';
+const passcode = String(require('node:crypto').randomInt(100000, 1000000));
 
 function detailsFor(overrides = {}) {
   const now = Date.now();
-  const starts = new Date(now + 60000).toISOString();
+  const starts = new Date(now - 60000).toISOString();
   const ends = new Date(now + 3660000).toISOString();
   return {
     id: bookingId, booking_type: 'SHARED', status: 'CONFIRMED', payment_status: 'COMPLETED',
@@ -61,4 +61,8 @@ test('an unpaid or ineligible participant cannot reveal the inline pass', async 
 test('Individual Booking retains exactly one Access Pass card above the booking information', async () => {
   const details = detailsFor({ booking_type: 'SOLO', is_organizer: true });
   await assertAccessPassRendered(clientFor(details), bookingId, passcode);
+});
+
+test('future pass cannot be revealed', async () => {
+  await assertAccessPassRendered(clientFor(detailsFor({ passcode_valid_from: new Date(Date.now()+60000).toISOString() })), bookingId, null);
 });

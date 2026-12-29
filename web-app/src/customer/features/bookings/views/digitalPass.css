@@ -1,0 +1,9 @@
+.demo-pass { overflow-wrap:anywhere; min-width:0; color:white; background:#101010; border-radius:20px; padding:18px }
+.demo-pass strong { color:#b6ff00 }
+.demo-pass button { display:block; width:100%; padding:13px; margin:12px 0; background:#b6ff00; color:black; border:0; border-radius:14px; font:inherit; font-weight:700; cursor:pointer; white-space:normal }
+.demo-pass button:disabled { opacity:.45; cursor:default }
+.demo-pass summary { padding:14px 0; cursor:pointer }
+.demo-lock { display:flex; align-items:center; gap:10px; margin:18px 0; font-weight:700 }
+.demo-lock svg { transition:transform .55s ease, color .55s ease }
+.demo-lock:is([data-phase=UNLOCKING],[data-phase=UNLOCKED]) svg { color:#b6ff00; transform:translateY(-4px) rotate(-15deg) }
+@media (prefers-reduced-motion:reduce) { .demo-lock svg { transition:none } }
