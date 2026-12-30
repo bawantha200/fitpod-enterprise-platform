@@ -34,8 +34,7 @@ const { friendRouter: friendRoutes } = require("./modules/customer-identity/inde
 const { groupBookingRouter: groupBookingRoutes } = require("./modules/booking/index");
 const { podRouter: podRoutes } = require("./modules/booking/index");
 const { handleDirectSocialBodyError } = require("./modules/customer-identity/index");
-const { saveWastage } = require('./modules/inventory/repositories/saveWastage');
-const { savePurchase } = require('./modules/inventory/repositories/savePurchase');
+const { saveLiveInventory } = require('./modules/inventory/repositories/saveLiveInventory');
 const { liveInventory } = require('./modules/inventory/repositories/liveInventory');
 const {
   createAdminWebsiteContentRouter,
@@ -133,9 +132,7 @@ app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adm
 try {
   app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, {
     cafeOrderOperations,
-    saveInventory: (action, body, staff) => action === 'wastage'
-      ? saveWastage(pool, body, staff)
-      : savePurchase(pool, action, body, staff),
+    saveInventory: (action, body, staff) => saveLiveInventory(pool, action, body, staff),
     readInventory: (page, permissions) => liveInventory(pool, page, permissions),
   }) === true;
 } catch {

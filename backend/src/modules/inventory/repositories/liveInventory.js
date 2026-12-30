@@ -31,6 +31,13 @@ async function liveInventory(db, page, permissions) {
     ORDER BY lower(m.name), m.id`);
 
   const data = { materials, menuItems: [], recipes: {}, standaloneRecipes: [] };
+  if (page === 'materials' || (page === 'recipes' && grants.materials && permissions.includes('inventory.materials.create'))) {
+    const {rows} = await db.query(`SELECT legacy_name AS name, 'categories' AS list FROM public.inventory_material_categories
+      UNION ALL SELECT legacy_name, 'units' FROM public.inventory_measurement_units ORDER BY name`);
+    data.categories = [];
+    data.units = [];
+    for (const {list,name} of rows) data[list].push(name);
+  }
   // Live report export requires the separate export permission. A read grant
   // alone must never enable a financial-data download.
   if (page === 'reports' && permissions.includes('operations.inventory_reports.export')) data.allowExport = true;
@@ -66,7 +73,7 @@ async function liveInventory(db, page, permissions) {
       a.recorded_unit_cost::float AS "unitCost", a.occurred_at AS "occurredAt"
       FROM public.inventory_movements a
       JOIN public.raw_materials m ON m.id = a.material_id
-      WHERE a.kind = ANY($1::text[]) ORDER BY a.occurred_at DESC, a.id`, [kinds]);
+      WHERE a.kind = ANY($1::text[]) ORDER BY replace(a.occurred_at, 'T', ' ') DESC, a.id`, [kinds]);
     const receipts = new Map();
     data.movements = [];
     data.wastage = [];
@@ -76,7 +83,12 @@ async function liveInventory(db, page, permissions) {
       const time = timestamp.slice(11, 16);
       const { ref, materialId, qty, note, by } = move;
       const cost = unitCost == null ? null : Math.abs(qty * unitCost);
-      if (includeMoves) data.movements.push({ ...move, unitCost, occurredAt, date, time, by });
+      if (includeMoves) {
+        const financial = page === 'reports' || (move.type === 'purchase' ? grants.purchases
+          : move.type === 'wastage' ? grants.wastage : grants.materials);
+        data.movements.push({ ...move, unitCost: financial ? unitCost : null, occurredAt, date, time, by,
+          ...(move.type === 'purchase' && move.detail && !financial ? {detail:null, note:null} : {}) });
+      }
       if (includePurchases && move.type === 'purchase') {
         if (!receipts.has(ref)) receipts.set(ref, { id: ref, date, by, supplier: move.detail || note || 'Unknown', invoice: move.detail ? note : null, lines: [], total: 0 });
         const receipt = receipts.get(ref);
