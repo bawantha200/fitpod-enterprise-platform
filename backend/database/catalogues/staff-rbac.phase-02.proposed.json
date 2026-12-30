@@ -368,12 +368,12 @@
         "/staff/inventory/stock"
       ],
       "ui_action": "Record an authorized, attributable stock adjustment",
-      "backend_operation": "POST /api/staff/inventory/stock/adjustments",
+      "backend_operation": "POST /api/staff/inventory/entries/adjustStock",
       "depends_on": [
         "inventory.stock.read",
         "inventory.movements.read"
       ],
-      "implementation": "planned_api",
+      "implementation": "implemented",
       "grant_policy": "controlled",
       "default_roles": []
     },
