@@ -123,7 +123,7 @@ async function verifyLocalStaffStartup(t, { pool, email, password, customerPassw
     });
     try {
       return await loadConfigFromFile({ command: 'serve', mode: 'development', isPreview: false },
-        path.join(web, 'vite.config.js'), web, 'error', undefined, 'runner');
+        path.join(web, 'vite.config.js'), web, 'error', undefined, 'bundle');
     } finally {
       names.forEach((name, index) => {
         if (previous[index] === undefined) delete process.env[name];

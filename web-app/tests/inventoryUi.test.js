@@ -37,14 +37,14 @@ test('Inventory screens render with isolated fixtures and with the offline Staff
       assert.match(preview, /Servings by order date/);
       assert.match(preview, /<polyline/);
       const {SampleRecords} = await load(base + 'viewmodels/StaffInventoryProvider.jsx');
-      for (const allowExport of [true, false]) {
+      for (const [allowExport, granted] of [[true,true],[true,false],[false,true],[false,false]]) {
         for (const stock of [[], [{id:'m', name:'Milk', active:true, stock:5, minStock:1, unit:'ml', unitCost:2}]]) {
           const sample = {materials:stock, allowExport};
-          const session = {permissions:['operations.inventory_reports.read']};
+          const session = {permissions:['operations.inventory_reports.read', ...(granted ? ['operations.inventory_reports.export'] : [])]};
           const html = renderToStaticMarkup(h(MemoryRouter, null, h(SampleRecords, {sample,session}, h(Page))));
           const buttons = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g).filter(b => /Print|PDF|Excel|CSV|All reports/.test(b));
           assert.equal(buttons.length, 5);
-          for (const b of buttons) assert.equal(/ disabled=/.test(b), !allowExport || (!b.includes('All reports') && !stock.length));
+          for (const b of buttons) assert.equal(/ disabled=/.test(b), !allowExport || !granted || (!b.includes('All reports') && !stock.length));
         }
       }
     }
