@@ -9,3 +9,8 @@ backend/database/rollbacks/20261219_staff_portal_shared.sql text eol=lf
 backend/database/rollbacks/20261220_staff_management_shared.sql text eol=lf
 backend/database/rollbacks/20261221_staff_catalogue_shared.sql text eol=lf
 backend/database/rollbacks/20261222_staff_cafe_order_rbac.sql text eol=lf
+
+# Pin M05 owner-review SQL bytes across Windows and Unix.
+backend/database/migrations/20261230_m05_*.sql text eol=lf
+backend/database/rollbacks/20261230_m05_*.sql text eol=lf
+backend/database/checks/20261230_m05_*.sql text eol=lf
