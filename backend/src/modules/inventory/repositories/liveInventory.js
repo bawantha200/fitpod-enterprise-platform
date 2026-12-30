@@ -14,8 +14,32 @@ const grantsFor = permissions => {
   };
 };
 
-async function liveInventory(db, page, permissions) {
+// Shared readers retain SELECT on these three tables after Cafe payment cutover.
+// Inventory never needs a checkout connection, customer records or financial fields.
+async function completedOrders(db, offset) {
+  const {rows} = await db.query(`WITH batch AS (
+    SELECT id,order_number,order_type,updated_at FROM public.cafe_orders
+    WHERE status='COMPLETED' AND order_type IN ('WALK_IN','PRE_ORDER')
+    ORDER BY updated_at DESC,order_number DESC LIMIT 200 OFFSET $1
+  )
+  SELECT o.id,o.order_number::text AS "orderNumber",'completed' AS status,
+    CASE WHEN o.order_type='WALK_IN' THEN 'walk_in' ELSE 'mobile' END AS source,
+    (SELECT max(h.created_at) FROM public.cafe_order_status_history h
+      WHERE h.order_id=o.id AND h.status='COMPLETED') AS "completedAt",
+    COALESCE((SELECT json_agg(json_build_object('name',coalesce(l.item_name,i.name,'Unavailable item'),
+      'quantity',l.quantity) ORDER BY l.id)
+      FROM public.order_items l LEFT JOIN public.cafe_items i ON i.id=l.item_id
+      WHERE l.order_id=o.id),'[]'::json) AS items
+  FROM batch o ORDER BY o.updated_at DESC,o.order_number DESC`,[offset]);
+  return {status:200,data:rows};
+}
+
+async function liveInventory(db, page, permissions, offset = 0) {
   const grants = grantsFor(permissions);
+  if (page === 'cafe-orders') {
+    if (!grants.stock || !permissions.includes('cafe.orders.read')) return {status:403};
+    return completedOrders(db,offset);
+  }
   if (!Object.hasOwn(grants, page)) return { status: 404 };
   if (!grants[page]) return { status: 403 };
 

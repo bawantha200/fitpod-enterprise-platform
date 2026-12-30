@@ -20,6 +20,42 @@ async function movement(db, material, qty, kind, ref, detail, actor) {
   ensure(result.rowCount);
 }
 
+const adjustmentReasons = ['Stock count correction','Damaged in storage','Found extra stock','Returned to supplier','Other'];
+const amount = value => ['string','number'].includes(typeof value) && /^\d{1,9}(?:\.\d{1,3})?$/.test(String(value));
+
+function validAdjustment(b) {
+  return uuid(b?.materialId) && uuid(b.requestId) && ['increase','decrease','set'].includes(b.mode)
+    && amount(b.qty) && amount(b.expectedStock)
+    && (b.mode === 'set' ? Number(b.qty) !== Number(b.expectedStock) : Number(b.qty) > 0)
+    && adjustmentReasons.includes(b.reason)
+    && (b.note === undefined || (typeof b.note === 'string' && b.note.length <= 500 && !b.note.includes('\0')));
+}
+
+async function adjust(db, b, actor) {
+  const ref = 'ADJ-' + b.requestId;
+  // PostgreSQL rechecks the expected balance after waiting on a concurrent update.
+  // The unique movement legacy_id rolls back replays even after stock returns to its prior value.
+  const result = await db.query(`WITH delta AS (
+      SELECT CASE $2::text WHEN 'set' THEN $3::numeric-$4::numeric
+        WHEN 'decrease' THEN -$3::numeric ELSE $3::numeric END AS qty
+    ), changed AS (
+      UPDATE public.raw_materials m SET current_quantity=m.current_quantity+d.qty
+      FROM delta d, public.inventory_material_map map
+      WHERE m.id=$1 AND map.material_id=m.id AND m.is_active
+        AND m.current_quantity=$4::numeric AND m.current_quantity+d.qty >= 0
+      RETURNING m.id,d.qty,map.source_unit_cost
+    )
+    INSERT INTO public.inventory_movements
+      (legacy_id,material_id,kind,reference,occurred_at,quantity,detail,note,recorded_by,
+       recorded_unit_cost,source_occurred_at,source_schema,source_table,source_timezone)
+    SELECT $5,id,'adjustment',$5,stamp,qty,$6,$7,$8,source_unit_cost,
+      stamp,'public','inventory_movements','Asia/Colombo'
+    FROM changed CROSS JOIN (SELECT to_char(LOCALTIMESTAMP,'YYYY-MM-DD HH24:MI:SS.US') AS stamp) t`,
+    [b.materialId,b.mode,b.qty,b.expectedStock,ref,b.reason,b.note?.trim() || null,actor]);
+  ensure(result.rowCount);
+  return ref;
+}
+
 async function consume(db, b, actor) {
   const ref = 'USE-' + b.requestId;
   await db.query('SELECT pg_advisory_xact_lock(46192,hashtext($1))',[ref]);
@@ -44,6 +80,7 @@ async function consume(db, b, actor) {
 }
 
 async function apply(db, action, b, actor) {
+  if (action === 'adjustStock') return adjust(db,b,actor);
   if (action === 'usage') return consume(db,b,actor);
   if (action === 'recipes' || action === 'updateRecipe') {
     const {rows:[recipe]} = await db.query('SELECT public.inventory_save_recipe($1,$2,$3,$4) AS id',
@@ -86,10 +123,12 @@ async function apply(db, action, b, actor) {
 async function saveLiveInventory(pool, action, body, staff) {
   if (action === 'purchases') return savePurchase(pool,action,body,staff);
   if (action === 'wastage') return saveWastage(pool,body,staff);
-  if (!Object.hasOwn(required,action)) return {status:404};
-  if (!required[action].every(p=>staff.permissions.includes('inventory.'+p))) return {status:403};
+  const adjustment = action === 'adjustStock';
+  if (!adjustment && !Object.hasOwn(required,action)) return {status:404};
+  const grants = adjustment ? ['stock.adjust','stock.read','movements.read'] : required[action];
+  if (!grants.every(p=>staff.permissions.includes('inventory.'+p))) return {status:403};
   const recipe = ['usage','recipes','updateRecipe'].includes(action);
-  if (!valid(action,body)
+  if (!(adjustment ? validAdjustment(body) : valid(action,body))
     || (['restock','setActive','updateMaterial','updateRecipe','usage'].includes(action) && !uuid(body.id))
     || (recipe && (body.ingredients.some(i=>!uuid(i.materialId))
       || new Set(body.ingredients.map(i=>i.materialId)).size !== body.ingredients.length))
@@ -103,7 +142,7 @@ async function saveLiveInventory(pool, action, body, staff) {
   try {
     await db.query("BEGIN; SET LOCAL TIME ZONE 'Asia/Colombo'; SET LOCAL lock_timeout='4s'");
     const id = await apply(db,action,body,staff.name || staff.id);
-    const {data:inventory} = await liveInventory(db,recipe ? 'recipes' : 'materials',staff.permissions);
+    const {data:inventory} = await liveInventory(db,adjustment ? 'stock' : recipe ? 'recipes' : 'materials',staff.permissions);
     await db.query('COMMIT');
     return {status:200,data:{id,inventory}};
   } catch (err) {

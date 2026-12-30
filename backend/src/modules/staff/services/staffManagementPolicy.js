@@ -24,7 +24,7 @@ const catalogue = proposal.permissions.map(item => {
     'cafe.orders.prepare', 'cafe.orders.mark_ready', 'cafe.orders.complete'].includes(item.code);
   const assignable = item.classification === 'operational' && item.is_operationally_assignable === true
     && item.grant_policy === 'standard' && !item.code.startsWith('admin.');
-  const classification = item.classification === 'protected_admin' ? 'protected'
+  const classification = item.code === 'inventory.stock.adjust' ? 'implemented' : item.classification === 'protected_admin' ? 'protected'
     : item.classification === 'retired' ? 'retired'
       : assignable ? (implemented ? 'implemented' : 'reserved') : 'policy_pending';
   return { code: item.code, name: item.display_name, description: item.description,
@@ -34,6 +34,10 @@ const catalogue = proposal.permissions.map(item => {
 
 const operationalCodes = new Set(catalogue.filter(item => item.assignable).map(item => item.code));
 const isOperational = code => !code.startsWith('admin.') && operationalCodes.has(code);
+
+// Only explicitly assigned controlled actions can pass through the session.
+// Keep permissionCodes and the standard role editor restricted to standard grants.
+const isSessionPermission = code => isOperational(code) || code === 'inventory.stock.adjust';
 
 function bodyWith(body, keys) {
   if (!body || Array.isArray(body) || typeof body !== 'object'
@@ -95,4 +99,4 @@ function setupFields(body) {
   return { code: body.code, password };
 }
 
-module.exports = { ManagementError, reject, catalogue, isOperational, bodyWith, text, profileFields, createAccountFields, roleIds, permissionCodes, setupFields };
+module.exports = { ManagementError, reject, catalogue, isOperational, isSessionPermission, bodyWith, text, profileFields, createAccountFields, roleIds, permissionCodes, setupFields };

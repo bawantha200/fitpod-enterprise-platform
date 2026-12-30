@@ -182,13 +182,10 @@ test('Inventory shows only completed Cafe orders once, newest first', async t =>
   t.after(() => vite.close());
   const {loadCafeOrders} = await vite.ssrLoadModule('/src/staff/features/inventory-management/viewmodels/loadCafeOrders.js');
   const order = (id,status) => ({id,orderNumber:id,status,source:'walk_in',total:1,
-    statusHistory:[{status:'completed',at:'2026-12-1'+(9-Number(id))+'T12:00:00Z'}],
+    completedAt:'2026-12-1'+(9-Number(id))+'T12:00:00Z',
     createdAt:'2026-12-0'+id+'T12:00:00Z',items:[{name:'Pineapple Mint',quantity:1}]});
   t.mock.method(globalThis,'fetch',async url => {
-    assert.match(url,/^\/api\/staff\/cafe\/orders\?/);
-    const params = new URL(url, 'https://localhost').searchParams;
-    assert.equal(params.get('bucket'), 'history');
-    assert.equal(params.get('status'), 'completed');
+    assert.equal(url,'/api/staff/inventory/samples/cafe-orders?offset=0');
     return Response.json({data:[order('4','accepted'),order('1','rejected'),order('3','completed'),
       order('2','completed'),order('2','completed'),order('5','cancelled')]});
   });

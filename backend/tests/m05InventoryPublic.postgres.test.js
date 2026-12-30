@@ -322,7 +322,7 @@ test('M05 authenticated canonical entries and restricted runtime', {skip:!pgBin}
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const origin = 'http://localhost:'+server.address().port;
   app.use('/api/staff',createOperationalStaffRouter({pool:staff.pool,origin,
-    readInventory:(page,permissions)=>liveInventory(runtime,page,permissions),
+    readInventory:(page,permissions,offset)=>liveInventory(runtime,page,permissions,offset),
     saveInventory:(action,body,actor)=>saveLiveInventory(runtime,action,body,actor).catch(e=>{t.diagnostic(e.message);throw e;})}));
   async function request(route,body,cookie) {
     const res = await fetch(origin+'/api/staff/'+route,{method:body?'POST':'GET',
@@ -407,6 +407,56 @@ test('M05 authenticated canonical entries and restricted runtime', {skip:!pgBin}
   assert.equal(reports.wastage.find(m=>m.materialId===id && m.qty===18).cost,54);
   assert.equal(reports.movements.filter(m=>m.materialId===id).reduce((n,m)=>n+m.qty,0),1);
   for (const page of ['overview','stock','alerts','wastage','recipes','purchases']) await get(page);
+  const correction = {materialId:id,mode:'increase',qty:2,expectedStock:1,reason:'Found extra stock',
+    note:'Stockroom',requestId:randomUUID()};
+  await post('adjustStock',correction,401,null);
+  await post('adjustStock',correction,403);
+  await staff.pool.query(await sql('migrations','adjust'));
+  await staff.pool.query(await sql('rollbacks','adjust'));
+  await staff.pool.query(await sql('migrations','adjust'));
+  await post('adjustStock',correction,403);
+  await staff.pool.query(await sql('migrations','adjust_role'));
+  await staff.pool.query(await sql('rollbacks','adjust_role'));
+  await post('adjustStock',correction,403);
+  await staff.pool.query(await sql('migrations','adjust_role'));
+  for (const patch of [{qty:0},{qty:-1},{qty:1.1234},{mode:'bad'},{reason:'bad'},{expectedStock:null}]) {
+    await post('adjustStock',{...correction,...patch},400);
+  }
+  const added = await post('adjustStock',correction);
+  assert.equal(added.inventory.materials.find(m=>m.id===id).stock,3);
+  const log = (await get('stock')).movements.find(m=>m.ref===added.id);
+  assert.equal(log.qty,2);
+  assert.equal(log.detail,correction.reason);
+  assert.equal(log.note,'Stockroom');
+  assert.ok(log.by && log.occurredAt);
+  const change = (mode,qty,expectedStock) => ({...correction,mode,qty,expectedStock,requestId:randomUUID()});
+  await post('adjustStock',change('set',5,1),409);
+  await post('adjustStock',change('decrease',4,3),409);
+  await post('adjustStock',change('decrease',2,3));
+  await post('adjustStock',correction,409);
+  assert.equal((await material()).stock,1);
+  await race('adjustStock',change('set',0,1));
+  assert.equal((await material()).stock,0);
+  await post('adjustStock',change('set',1,0));
+  const ordersPath = 'inventory/samples/cafe-orders';
+  assert.equal((await request(ordersPath,undefined,editor)).status,403);
+  await staff.pool.query(`INSERT INTO public.staff_roles(staff_profile_id,role_id)
+    SELECT p.id,r.id FROM public.staff_profiles p CROSS JOIN public.roles r
+    WHERE p.user_id=$1 AND r.code='CAFE_OPERATOR'`,[staff.ids.editor]);
+  await pool.query(`CREATE TABLE cafe_orders(id uuid DEFAULT gen_random_uuid(),order_number bigint,
+      order_type text,status text,updated_at timestamptz DEFAULT now());
+    CREATE TABLE order_items(id serial,order_id uuid,item_id uuid,item_name text,quantity int);
+    CREATE TABLE cafe_order_status_history(order_id uuid,status text,created_at timestamptz DEFAULT now());
+    GRANT SELECT ON cafe_orders,order_items,cafe_order_status_history TO fitpod_shared_runtime;
+    INSERT INTO cafe_orders(order_number,order_type,status) VALUES
+      (101,'WALK_IN','COMPLETED'),(102,'PRE_ORDER','COMPLETED'),(103,'PRE_ORDER','CANCELLED');
+    INSERT INTO order_items(order_id,item_name,quantity) SELECT id,'Mint shake',2 FROM cafe_orders;
+    INSERT INTO cafe_order_status_history(order_id,status) SELECT id,status FROM cafe_orders`);
+  assert.equal((await request(ordersPath+'?offset=-1',undefined,editor)).status,400);
+  assert.deepEqual(await get('cafe-orders?offset=2'),[]);
+  const completed = await get('cafe-orders');
+  assert.deepEqual(completed.map(o=>o.source),['mobile','walk_in']);
+  assert.ok(completed.every(o=>o.completedAt && o.items[0].name==='Mint shake' && o.items[0].quantity===2));
   if (process.env.FITPOD_CHROME_BINARY) await t.test('Chrome persists a restock through the Staff UI',async () => {
     const {pathToFileURL} = require('node:url');
     const root = path.resolve(__dirname,'../../web-app');
@@ -425,7 +475,7 @@ test('M05 authenticated canonical entries and restricted runtime', {skip:!pgBin}
         '--no-first-run','--user-data-dir='+profile,'--virtual-time-budget=12000','--dump-dom',origin+'/m05'],
         {windowsHide:true,timeout:45000,maxBuffer:2000000});
       assert.equal(stdout.match(/<title>(.*?)<\/title>/)?.[1],'M05 verified');
-      assert.equal((await material()).stock,3);
+      assert.equal((await material()).stock,5);
     } finally {
       await fs.rm(profile,{recursive:true,force:true,maxRetries:5});
     }
@@ -489,4 +539,72 @@ test('purchase history, weighted cost, duplicates and rollback on temporary tabl
   const next = await save({requestId:randomUUID(),invoice:'',lines:[{...line,unitCost:30}]});
   assert.equal(next.data.inventory.materials.find(m=>m.id===line.materialId).stock,6);
   assert.equal(next.data.inventory.purchases.find(p=>p.invoice).total,81);
+});
+
+test('Shared varchar schema supports Energy drink and Banana corrections with restricted saves', {skip:!pgBin}, async t => {
+  const {randomUUID} = require('node:crypto');
+  const {saveLiveInventory} = require('../src/modules/inventory/repositories/saveLiveInventory');
+  let runtime;
+  t.after(()=>runtime?.end());
+  const db = await startFixtureDatabase(t,{initialize:createInventoryFixture});
+  await runMigration(db);
+  await runCanonicalize(db);
+  const password = randomUUID();
+  await db.query(`ALTER TABLE raw_materials DROP CONSTRAINT raw_materials_unit_check,
+      ALTER COLUMN unit TYPE varchar(30);
+    ALTER TABLE cafe_items ALTER COLUMN name TYPE varchar(150), ALTER COLUMN category TYPE varchar(100);
+    CREATE ROLE fitpod_shared_runtime LOGIN PASSWORD '${password}';
+    GRANT SELECT(id,name,unit,is_active,current_quantity,minimum_quantity) ON raw_materials TO fitpod_shared_runtime;
+    GRANT SELECT(legacy_id,material_id,source_category,source_unit_cost) ON inventory_material_map TO fitpod_shared_runtime;
+    GRANT SELECT(id,material_id,kind,reference,occurred_at,quantity,detail,note,recorded_by,recorded_unit_cost)
+      ON inventory_movements TO fitpod_shared_runtime;
+    GRANT SELECT ON cafe_items,cafe_categories,recipe_items TO fitpod_shared_runtime;`);
+  const ids = [];
+  for (const [index,name,unit] of [[1,'Whey protein','g'],[2,'Fresh milk','ml'],[3,'Peanut butter','g'],[4,'Banana','pcs']]) {
+    const result = await db.query('UPDATE raw_materials SET name=$1,unit=$2,current_quantity=5 WHERE name=$3 RETURNING id',
+      [name,unit,'Material '+index]);
+    ids.push(result.rows[0].id);
+  }
+  const script = dir => fs.readFile(path.join(__dirname,'../database',dir,'20261230_m05_saves.sql'),'utf8');
+  for (const dir of ['migrations','rollbacks','migrations']) await db.query(await script(dir));
+  runtime = new (require('pg').Pool)({...db.options,user:'fitpod_shared_runtime',password});
+  const staff = {name:'Fixture operator',permissions:['stock.read','movements.read','stock.adjust',
+    'recipes.create','recipes.read','materials.read','materials.create'].map(code=>'inventory.'+code)};
+  const recipe = {name:'Energy drink',ingredients:[20,100,10].map((qty,i)=>({materialId:ids[i],qty:String(qty)}))};
+  const saved = await saveLiveInventory(runtime,'recipes',recipe,staff);
+  assert.equal(saved.status,200);
+  const fresh = await liveInventory(runtime,'recipes',staff.permissions);
+  assert.equal(fresh.data.menuItems.find(m=>m.id===saved.data.id).isAvailable,false);
+  assert.deepEqual(fresh.data.recipes[saved.data.id].map(x=>x.qty).sort((a,b)=>a-b),[10,20,100]);
+  const adjustment = {materialId:ids[3],mode:'increase',qty:'3',expectedStock:5,reason:'Other',note:'nnk',requestId:randomUUID()};
+  assert.equal((await saveLiveInventory(runtime,'adjustStock',adjustment,staff)).status,200);
+  const stock = await liveInventory(runtime,'stock',staff.permissions);
+  assert.equal(stock.data.materials.find(m=>m.id===ids[3]).stock,8);
+  assert.equal(stock.data.movements.find(m=>m.ref==='ADJ-'+adjustment.requestId).note,'nnk');
+  await assert.rejects(runtime.query('UPDATE public.cafe_items SET is_available=true WHERE false'),{code:'42501'});
+});
+
+test('stock-only operator permission and restricted grants roll back without changing stock', {skip:!pgBin}, async t => {
+  const {startOperationalStaffFixture} = require('./fixtures/operationalStaffFixture');
+  const {pool} = await startOperationalStaffFixture(t,{management:true});
+  await pool.query(`CREATE ROLE fitpod_shared_runtime;
+    CREATE TABLE raw_materials(current_quantity numeric, name text);
+    INSERT INTO raw_materials VALUES (5,'Banana');
+    CREATE TABLE inventory_movements(legacy_id text,material_id uuid,kind text,reference text,
+      occurred_at text,quantity numeric,detail text,note text,recorded_by text,recorded_unit_cost numeric,
+      source_occurred_at text,source_schema text,source_table text,source_timezone text);
+  `);
+  for (const dir of ['migrations','rollbacks','migrations']) {
+    await pool.query(await fs.readFile(path.join(__dirname,'../database',dir,'20261230_m05_stock_only.sql'),'utf8'));
+    const active = dir==='migrations';
+    const {rows:[result]} = await pool.query(`SELECT
+      has_column_privilege('fitpod_shared_runtime','raw_materials','current_quantity','UPDATE') AS stock,
+      has_column_privilege('fitpod_shared_runtime','raw_materials','name','UPDATE') AS rename,
+      has_column_privilege('fitpod_shared_runtime','inventory_movements','quantity','INSERT') AS movement,
+      (SELECT current_quantity::int FROM raw_materials) AS balance,
+      (SELECT count(*)::int FROM inventory_movements) AS entries,
+      (SELECT array_agg(r.code::text) FROM role_permissions rp JOIN roles r ON r.id=rp.role_id
+        JOIN permissions p ON p.id=rp.permission_id WHERE p.code='inventory.stock.adjust') AS roles`);
+    assert.deepEqual(result,{stock:active,rename:false,movement:active,balance:5,entries:0,roles:active?['INVENTORY_OPERATOR']:null});
+  }
 });

@@ -133,7 +133,7 @@ try {
   app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, {
     cafeOrderOperations,
     saveInventory: (action, body, staff) => saveLiveInventory(pool, action, body, staff),
-    readInventory: (page, permissions) => liveInventory(pool, page, permissions),
+    readInventory: (page, permissions, offset) => liveInventory(pool, page, permissions, offset),
   }) === true;
 } catch {
   app.locals.sharedStaffPortalMounted = false;

@@ -1,3 +1,4 @@
+import useInventorySave from '../../viewmodels/useInventorySave';
 import { loadCafeOrders } from '../../viewmodels/loadCafeOrders.js';
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -11,7 +12,23 @@ const typeTone = { usage: 'amber', purchase: 'green', order: 'grey', wastage: 'r
 const typeLabel = { usage: 'Recipe usage', purchase: 'Purchase', order: 'Cafe order', wastage: 'Wastage', adjustment: 'Adjustment' };
 
 function AdjustForm({ material: m, onClose }) {
-  const { actions, available } = useInventory();
+  const { actions, available, allowAdjustment, refreshAdjustmentAccess } = useInventory();
+  const [retry, setRetry] = useState(0);
+  const [access, setAccess] = useState(refreshAdjustmentAccess ? 'checking' : 'ready');
+  useEffect(() => {
+    if (!refreshAdjustmentAccess) return;
+    const controller = new AbortController();
+    refreshAdjustmentAccess(controller.signal).then(() => {
+      if (!controller.signal.aborted) setAccess('ready');
+    }).catch(() => {
+      if (!controller.signal.aborted) setAccess('failed');
+    });
+    return () => controller.abort();
+  }, [refreshAdjustmentAccess, retry]);
+  const canSave = available && access === 'ready' && allowAdjustment;
+  const [requestId] = useState(() => crypto.randomUUID());
+  const { saving, failure, submit, dismiss } = useInventorySave(onClose,
+    'Stock changed or this adjustment was already saved. Refresh before trying again.');
   const [mode, setMode] = useState('increase');
   const [qty, setQty] = useState('');
   const [reason, setReason] = useState(ADJUST_REASONS[0]);
@@ -19,26 +36,39 @@ function AdjustForm({ material: m, onClose }) {
   const [tried, setTried] = useState(false);
   const q = Number(qty);
   const next = mode === 'increase' ? m.stock + q : mode === 'decrease' ? m.stock - q : q;
-  const err = qty === '' || q < 0 || (mode !== 'set' && q === 0) ? 'Enter a quantity' : mode === 'decrease' && q > m.stock ? `Only ${fmtNum(m.stock)} ${m.unit} in stock` : '';
-  const save = () => { setTried(true); if (err) return; actions.adjustStock({ materialId: m.id, mode, qty, reason, note }); onClose(); };
+  const err = !/^\d{1,9}(?:\.\d{1,3})?$/.test(qty) || (mode !== 'set' && q === 0)
+    ? 'Enter a quantity with up to three decimal places'
+    : mode === 'set' && q === m.stock ? 'Count already matches stock'
+    : next < 0 ? 'Not enough stock' : next > 999999999.999 ? 'Quantity too large' : '';
+  const save = () => {
+    setTried(true);
+    if (err || saving || !canSave) return;
+    submit(() => actions.adjustStock({ materialId:m.id, mode, qty, reason, note, requestId, expectedStock:m.stock }));
+  };
   return (
-    <Modal size="sm" title={`Adjust ${m.name}`} subtitle={`Currently ${fmtNum(m.stock)} ${m.unit}`} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!available} onClick={save}>Save adjustment</Button></>}>
-      <div className="space-y-4">
+    <Modal size="sm" title={`Adjust ${m.name}`} subtitle={`Currently ${fmtNum(m.stock)} ${m.unit}`} onClose={dismiss}
+      footer={<><Button disabled={saving} onClick={dismiss}>Cancel</Button><Button variant="primary" disabled={saving || !canSave} onClick={save}>Save adjustment</Button></>}>
+      {refreshAdjustmentAccess && access !== 'checking' && !canSave &&
+        <Button onClick={() => { setAccess('checking'); setRetry(n=>n+1); }}>Recheck permission</Button>}
+      <fieldset disabled={saving} className="space-y-4">
+        {access === 'checking' && <p role="status">Checking stock adjustment access...</p>}
+        {access === 'failed' && <p role="alert">Could not verify your Staff session. Refresh the page and try again.</p>}
+        {access === 'ready' && !allowAdjustment && <p role="status">Preview only. Ask your administrator for stock adjustment permission before saving.</p>}
+        {failure && <p role="alert">{failure}</p>}
         <Segmented label="Adjustment type" value={mode} onChange={setMode} options={[{ value: 'increase', label: 'Add' }, { value: 'decrease', label: 'Remove' }, { value: 'set', label: 'Set count' }]} />
         <Field label={`${mode === 'set' ? 'Counted quantity' : 'Quantity'} (${m.unit})`} error={tried ? err : ''}>
           <input type="number" min="0" step="any" className={inputCls} value={qty} onChange={(e) => setQty(e.target.value)} autoFocus />
         </Field>
         <Field label="Reason"><select className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)}>{ADJUST_REASONS.map((r) => <option key={r}>{r}</option>)}</select></Field>
-        <Field label="Note" hint="Optional"><input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-        {qty !== '' && !err && <p className="text-xs text-adm-muted">New stock level: <b className="text-white">{fmtNum(next)} {m.unit}</b></p>}
-      </div>
+        <Field label="Note" hint="Optional"><input className={inputCls} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        {qty !== '' && !err && <p className="text-xs text-adm-muted">New stock level: <b className="text-white">{fmtNum(next, 3)} {m.unit}</b></p>}
+      </fieldset>
     </Modal>
   );
 }
 
 function CafeOrders() {
-  const [channel, setChannel] = useState('mobile');
+  const [channel, setChannel] = useState('all');
   const [orders, setOrders] = useState(null);
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -81,7 +111,7 @@ function CafeOrders() {
 
 export default function StockPage() {
   const loc = useLocation();
-  const { activeMaterials, materials, movements, available, allowAdjustment, allowCafeOrders } = useInventory();
+  const { activeMaterials, materials, movements, available, allowCafeOrders } = useInventory();
   const [tab, setTab] = useState(loc.state?.tab ?? 'levels');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
@@ -113,7 +143,7 @@ export default function StockPage() {
               { key: 's', header: 'In stock', render: (m) => <div className="space-y-1.5"><span className="tabular-nums">{fmtNum(m.stock)} {m.unit}</span><StockBar stock={m.stock} min={m.minStock} /></div> },
               { key: 'm', header: 'Minimum', render: (m) => <span className="text-adm-muted tabular-nums">{fmtNum(m.minStock)} {m.unit}</span> },
               { key: 'st', header: 'Status', render: (m) => <StockBadge state={stockState(m)} /> },
-              { key: 'a', header: '', align: 'right', render: (m) => <Button size="sm" disabled={!allowAdjustment} icon={SlidersHorizontal} onClick={() => setAdjust(m)}>Adjust</Button> },
+              { key: 'a', header: '', align: 'right', render: (m) => <Button size="sm" disabled={!available} icon={SlidersHorizontal} onClick={() => setAdjust(m)}>Adjust</Button> },
             ]}
           />
         </Card>
@@ -137,7 +167,7 @@ export default function StockPage() {
               { key: 't', header: 'Type', render: (m) => <Badge tone={typeTone[m.type]}>{typeLabel[m.type]}</Badge> },
               { key: 'c', header: 'Change', align: 'right', render: (m) => <span className={m.qty > 0 ? 'text-adm-green' : ''}>{m.qty > 0 ? '+' : ''}{fmtNum(m.qty)} {nameOf(m.materialId)?.unit}</span> },
               { key: 'r', header: 'Reference', render: (m) => m.ref },
-              { key: 'note', header: 'Details', render: (m) => <span className="text-adm-muted">{m.note}</span> },
+              { key: 'note', header: 'Details', render: (m) => <span className="text-adm-muted">{m.type === 'adjustment' ? [m.detail,m.note].filter(Boolean).join(' - ') : m.note}</span> },
               { key: 'by', header: 'By', render: (m) => <span className="text-adm-muted">{m.by}</span> },
             ]}
           />

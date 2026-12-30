@@ -34,8 +34,14 @@ function RecipeEditor({ item, initial, onCancel, onSaved }) {
     try {
       const id = await actions.saveRecipe(item?.id, rows, name);
       onSaved(id);
-    } catch {
-      setFailure('Could not save this recipe. Check your ingredients and permissions.');
+    } catch (error) {
+      setFailure({
+        400: 'Check ingredient quantities and the recipe name.',
+        401: 'Your Staff session expired. Sign in again.',
+        403: 'Your Staff role lacks recipe write access.',
+        409: 'Check for an existing recipe with this name or an inactive ingredient.',
+        503: 'Recipe saving is unavailable. Ask the administrator to verify the Inventory database setup.',
+      }[error.status] || 'Could not confirm the save. Check the recipe list before retrying.');
     } finally {
       setSaving(false);
     }
