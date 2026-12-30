@@ -296,7 +296,7 @@
       "description": "Export approved inventory operational datasets.",
       "is_operationally_assignable": true,
       "classification": "operational",
-      "api_status": "reserved"
+      "api_status": "implemented"
     },
     {
       "code": "admin.cafe_menu.read",

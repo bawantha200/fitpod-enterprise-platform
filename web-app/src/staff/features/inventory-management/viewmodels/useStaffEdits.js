@@ -24,7 +24,7 @@ export function staffEdits(session, page, setSample) {
     return id;
   }
   const actions = {
-    canRenameRecipe:true,
+    canRenameRecipe:false,
     addCategory: name => save('materials.create','categories',{name}),
     addUnit: name => save('materials.create','units',{name}),
     recordUsage: (id, servings, ingredients, requestId) =>

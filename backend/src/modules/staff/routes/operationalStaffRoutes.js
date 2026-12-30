@@ -178,6 +178,15 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
   // projection and never falls back to m05_demo.
   const inventoryReader = readInventory || readSamples;
   if (inventoryReader) {
+    router.get('/inventory/reports/export', handle(async (_req, token) => {
+      const access = await service.identity(token);
+      if (access.status !== 200) return access;
+      const { permissions } = access.data;
+      if (!['read','export'].every(key => permissions.includes('operations.inventory_reports.' + key))) {
+        return { status: 403 };
+      }
+      return { status: 200, data: { allowExport: true } };
+    }));
     router.get('/inventory/samples/:page', handle(async (req, token) => {
       const access = await service.identity(token);
       if (access.status !== 200) return access;

@@ -1,3 +1,4 @@
+import StockEntry from '../components/StockEntry';
 import { useState } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { MaterialForm } from './RawMaterialsPage';
@@ -107,6 +108,7 @@ export default function RecipesPage() {
   const [selection, setSelection] = useState(null);
   const [editing, setEditing] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [usage, setUsage] = useState(null);
   const [confirm, setConfirm] = useState(false);
 
   const item = menuItems.find((i) => i.id === selection) ?? menuItems[0];
@@ -161,6 +163,8 @@ export default function RecipesPage() {
               !editing && (recipe ? can('recipes.update') : canCreate) && (
                 <div className="flex gap-2">
                   <Button size="sm" icon={recipe ? Pencil : Plus} variant={recipe ? 'ghost' : 'primary'} onClick={() => setEditing(true)}>{recipe ? 'Update recipe' : 'Create recipe'}</Button>
+                  {recipe && !incomplete && actions.recordUsage && can('stock.read') && can('movements.read') &&
+                    <Button size="sm" onClick={() => setUsage({item,ingredients:recipe})}>Record usage</Button>}
                   {recipe && actions.removeRecipe && <Button size="sm" variant="danger" icon={Trash2} disabled={!available} onClick={() => setConfirm(true)}>Remove</Button>}
                 </div>
               )
@@ -207,6 +211,7 @@ export default function RecipesPage() {
         </ul>
       </Card>}
 
+      {usage && <StockEntry {...usage} onClose={() => setUsage(null)} />}
       {item && confirm && <ConfirmDialog disabled={!available} danger title={`Remove recipe for ${item.name}?`} confirmLabel="Remove recipe" message="This will remove the saved local recipe and its ingredient list." onConfirm={() => actions.removeRecipe(selId)} onClose={() => setConfirm(false)} />}
     </div>
   );

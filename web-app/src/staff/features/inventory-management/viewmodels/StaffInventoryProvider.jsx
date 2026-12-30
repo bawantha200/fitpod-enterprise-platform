@@ -31,9 +31,10 @@ export function SampleRecords({ sample, session, children, page, setSample }) {
   const { actions, can } = staffEdits(session, page, setSample);
   const value = {
     ...emptyInventory(), ...sample, available: true, actions,
+    authorizeExport: () => staffRequest('/inventory/reports/export'),
     allowCafeOrders: session.permissions.includes('cafe.orders.read'),
     allowMetadata: can('materials.create'),
-    allowExport: sample.allowExport === true && session.permissions.includes('operations.inventory_reports.read'),
+    allowExport: sample.allowExport === true && session.permissions.includes('operations.inventory_reports.export') && session.permissions.includes('operations.inventory_reports.read'),
     alerts: sample.materials.filter(m => m.active && stockState(m) !== 'ok').map(material => ({
       id: material.id, kind: 'stock', state: stockState(material), material, acknowledged: false,
     })),

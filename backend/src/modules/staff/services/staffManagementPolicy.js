@@ -15,7 +15,10 @@ const catalogue = proposal.permissions.map(item => {
   }
   seen.add(item.code);
   const implemented = ['operations.inventory_reports.read', 'operations.inventory_reports.export', 'operations.cafe_reports.read',
-    'inventory.stock.read', 'inventory.recipes.read', 'inventory.recipes.create',
+    'inventory.stock.read', 'inventory.recipes.read', 'inventory.recipes.create', 'inventory.recipes.update',
+    'inventory.movements.read', 'inventory.alerts.read', 'inventory.materials.read', 'inventory.materials.create',
+    'inventory.materials.update', 'inventory.purchases.read', 'inventory.purchases.record',
+    'inventory.waste.read', 'inventory.waste.record',
     'cafe.menu.read', 'cafe.categories.read', 'cafe.menu.set_availability',
     'cafe.orders.read', 'cafe.orders.create_walk_in', 'cafe.orders.accept', 'cafe.orders.reject',
     'cafe.orders.prepare', 'cafe.orders.mark_ready', 'cafe.orders.complete'].includes(item.code);
