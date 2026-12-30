@@ -4,11 +4,16 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createRoutesFromElements, matchRoutes, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { createServer } from 'vite';
+import { readFileSync } from 'node:fs';
+import { changePodMaintenance, readMonitoringResource } from '../src/admin/features/dashboard/viewmodels/adminMonitoring.js';
+
+const grants = JSON.parse(readFileSync(new URL('../../backend/database/catalogues/admin-rbac.phase-02.json', import.meta.url)));
 import { adminWorkspaces, commonAdminMenu, findAdminNavItem, resolveAdminWorkspace } from '../src/admin/layout/adminMenu.js';
 import { canonicalCafeAdminPath } from '../src/admin/adminCafePaths.js';
 
 let vite;
 let routes;
+let getAdminRoutes;
 let Sidebar;
 let PromotionManagementPage;
 let AdminSessionContext;
@@ -21,25 +26,76 @@ before(async () => {
   ({ createAdminSession } = await vite.ssrLoadModule('/src/admin/auth/adminSession.js'));
   ({ default: PromotionManagementPage } = await vite.ssrLoadModule(
     '/src/admin/features/promotion-management/views/pages/PromotionManagementPage.jsx'));
+  ({ getAdminRoutes } = await vite.ssrLoadModule('/src/admin/routes.jsx'));
   routes = createRoutesFromElements(getAppRouteElements());
 });
 after(() => vite?.close());
 
 const routeElements = (url) => matchRoutes(routes, url).flatMap(({ route }) => route.element ? [route.element.type.name] : []);
 
-test('System Admin deep links stop at the session boundary before the business layout renders', () => {
-  for (const path of ['/admin/roles', '/admin/bookings', '/admin/reports/cafe', '/cafe-portal/admin/menu']) {
-    const boundary = matchRoutes(routes, path).find(({ route }) => route.element?.type.name === 'RequireAdminSession');
-    const snapshot = { status: 'signed-in', user: { role: 'SYSTEM_ADMIN' } };
-    const page = createElement(Route, { path, element: createElement('div', null, 'Business layout') });
-    const tree = createElement(MemoryRouter, { initialEntries: [path] },
-      createElement(AdminSessionContext.Provider, { value: { snapshot, session: { logout() {} } } },
-        createElement(Routes, null, createElement(Route, { element: boundary.route.element }, page))));
-    const html = renderToStaticMarkup(tree);
-    assert.match(html, /System Admin/);
-    assert.match(html, /Sign out/);
-    assert.doesNotMatch(html, /Business layout/);
+function renderAdmin(path, role, permissions = grants[role], status = 'signed-in') {
+  const snapshot = { status, user: { id: 'fixture', name: 'Admin Fixture', role, permissions } };
+  return renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [path] },
+    createElement(AdminSessionContext.Provider, { value: { snapshot, session: {
+      logout() {}, request() { throw new Error('Requests cannot run during server rendering'); },
+    } } }, createElement(Routes, null, getAdminRoutes()))));
+}
+
+test('System Admin gets the shared shell and scoped dashboards in both workspaces', () => {
+  for (const status of ['signed-in', 'refreshing', 'expiring']) {
+    const gym = renderAdmin('/admin/dashboard', 'SYSTEM_ADMIN', undefined, status);
+    assert.match(gym, /Gym operations/);
+    assert.match(gym, /Pod status/);
+    assert.match(gym, /Service health/);
+    assert.doesNotMatch(gym, /Booking Management|Payments|Notifications|Inventory stock/);
+    assert.match(gym, /Business workspace/);
+    assert.match(gym, /Logout/);
   }
+  const cafe = renderAdmin('/admin/cafe/dashboard', 'SYSTEM_ADMIN');
+  assert.match(cafe, /Orders by status/);
+  assert.match(cafe, /Inventory stock/);
+  assert.doesNotMatch(cafe, /Menu Management|Pod status|Caf.*Reports/);
+});
+
+test('System Admin deep links never mount business pages', () => {
+  for (const path of ['/admin/roles', '/admin/bookings?view=schedule', '/admin/%62ookings',
+    '/admin/reports/cafe', '/admin/cafe/menu', '/admin/payments', '/admin/unknown']) {
+    const html = renderAdmin(path, 'SYSTEM_ADMIN');
+    assert.match(html, /Access denied/);
+    assert.match(html, /Return to workspace dashboard/);
+    assert.doesNotMatch(html, /Booking Management|Menu Management|<table/);
+  }
+  assert.doesNotMatch(renderAdmin('/admin/dashboard', 'SYSTEM_ADMIN', [], 'restoring'), /Gym operations/);
+});
+
+test('Super Admin keeps business navigation and effective grants govern scoped routes and widgets', () => {
+  const html = renderAdmin('/admin/dashboard', 'SUPER_ADMIN');
+  assert.match(html, /Booking Management/);
+  assert.match(html, /Payments/);
+  assert.doesNotMatch(html, /Gym operations/);
+  const scoped = renderAdmin('/admin/dashboard', 'SYSTEM_ADMIN', ['admin.portal.access', 'admin.system.health']);
+  assert.match(scoped, /Service health/);
+  assert.doesNotMatch(scoped, /Pod status|Session revocations/);
+});
+
+test('monitoring request boundary rejects ungranted reads and sends only the allowed maintenance fields', async () => {
+  const user = { role: 'SYSTEM_ADMIN', permissions: ['admin.portal.access', 'admin.pods.monitor'] };
+  const calls = [];
+  const request = async options => {
+    calls.push(options);
+    return { data: { success: true, data: [] } };
+  };
+  const pod = { id: '12345678-1234-1234-1234-123456789012', status: 'AVAILABLE', price: 100 };
+  await assert.rejects(readMonitoringResource(request, user, 'gym', 'orders'));
+  await assert.rejects(readMonitoringResource(request, user, 'gym', 'bookings'));
+  await assert.rejects(changePodMaintenance(request, user, pod));
+  assert.equal(calls.length, 0);
+  await readMonitoringResource(request, user, 'gym', 'pods');
+  await changePodMaintenance(request, { ...user, permissions: [...user.permissions, 'admin.pods.maintenance'] }, pod);
+  assert.deepEqual(calls.map(({ path, method, data }) => ({ path, method, data })), [
+    { path: '/monitoring/pods', method: undefined, data: undefined },
+    { path: '/pods/' + pod.id + '/maintenance', method: 'POST', data: { maintenance: true } },
+  ]);
 });
 
 test('Cafe management and Gym bookings share the Admin shell and sidebar destinations', () => {

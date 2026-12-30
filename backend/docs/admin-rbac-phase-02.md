@@ -147,5 +147,6 @@ The operational Staff runtime stays outside that grant.
    Use a separate untouched disposable cutover for rollback. Verify restored
    assignments, unchanged password hashes, retained session history and fresh legacy login.
 
-The restricted System Admin screen is the Phase 02 boundary. Phase 03 can consume the
-scoped APIs when the technical dashboard and navigation are ready.
+The restricted System Admin screen was the Phase 02 boundary. See the
+[Phase 03 qualification record](admin-rbac-phase-03.md) for the shared operational
+dashboards and subsequent authenticated verification.

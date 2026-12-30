@@ -35,6 +35,14 @@ Public images and icons are served from `web-app/public`. Features use the folde
 
 `App.jsx` owns the browser router. `routing/routeElements.jsx` composes each portal's route group, and `routing/AppRoutes.jsx` renders it.
 
+The shared Admin layout uses the effective grants returned by `/api/admin/auth/me`.
+The frontend permission policy gates navigation and page mounting. Both Admin
+roles use the same Gym and Café dashboard routes. Accounts with full business
+dashboard access keep the existing dashboards. Scoped accounts use only the
+Phase 02 monitoring projections and the permitted pod maintenance action.
+Session restoration and refresh re-read identity. A change to the session,
+role, or grants remounts the Admin workspace and clears its view state.
+
 | Portal | Routes and behavior |
 | --- | --- |
 | Customer | `CustomerLayout` wraps the public website, `/cafe`, `/cafe-order/*`, `/wallet`, and `/login`. The website-content boundary wraps the public pages and the primary wallet route. Customer Café uses the public catalogue API and a route-scoped cart. Checkout displays an unavailable state. |

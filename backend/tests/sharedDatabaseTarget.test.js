@@ -18,6 +18,19 @@ function settings(name) {
   return env;
 }
 
+test('qualification shared pool leaves connection headroom and retains verified TLS', () => {
+  const { spawnSync } = require('node:child_process');
+  const db = require.resolve('../src/shared/db/db');
+  for (const name of ['production', 'qualification']) {
+    const result = spawnSync(process.execPath, ['-e', `
+      const pool = require(process.argv[1]);
+      console.log(JSON.stringify([pool.options.max, pool.options.ssl.rejectUnauthorized, pool.options.enableChannelBinding]));
+    `, db], { env: { ...process.env, ...settings(name) }, encoding: 'utf8' });
+    assert.equal(result.status, 0);
+    assert.deepEqual(JSON.parse(result.stdout), [name === 'qualification' ? 4 : 10, true, true]);
+  }
+});
+
 test('all four endpoints agree before startup and reject mixed roles or branch settings', () => {
   for (const name of ['production', 'qualification']) {
     const env = settings(name);

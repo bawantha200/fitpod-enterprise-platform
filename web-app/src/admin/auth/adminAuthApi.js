@@ -97,8 +97,13 @@ export function createAdminAuthApi(transport, { persistent = false, protocol = '
         || !user.email.trim() || (user.employeeCode !== null && typeof user.employeeCode !== 'string')) {
         throw new PortalApiError('response');
       }
+      if (user.permissions !== undefined && (!Array.isArray(user.permissions)
+        || user.permissions.some(code => typeof code !== 'string' || !/^admin\.[a-z_]+(?:\.[a-z_]+)+$/.test(code)))) {
+        throw new PortalApiError('response');
+      }
       return { id: user.id.toLowerCase(), name: user.name, email: user.email, role: user.role,
-        userType: user.userType, employeeCode: user.employeeCode };
+        userType: user.userType, employeeCode: user.employeeCode,
+        ...(user.permissions === undefined ? {} : { permissions: [...new Set(user.permissions)].sort() }) };
     },
     async logout(token, signal, selector) {
       if (persistent) {

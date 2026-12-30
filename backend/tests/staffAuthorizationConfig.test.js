@@ -70,7 +70,7 @@ test('configuration rejects reuse of the general key, including equivalent HS256
 test('app composes staff auth with the existing pool, fails closed, and preserves customer sessions', async (t) => {
   const previousDb = require.cache[databasePath];
   const previousApp = require.cache[appPath];
-  const previousEnv = Object.fromEntries(['JWT_SECRET', 'STAFF_JWT_SIGNING_KEY'].map(key => [key, process.env[key]]));
+  const previousEnv = Object.fromEntries(['JWT_SECRET', 'STAFF_JWT_SIGNING_KEY', 'NODE_ENV'].map(key => [key, process.env[key]]));
   t.after(() => {
     for (const [key, value] of Object.entries(previousEnv)) {
       if (value === undefined) delete process.env[key];
@@ -144,12 +144,21 @@ test('app composes staff auth with the existing pool, fails closed, and preserve
   const configured = loadApp(encodedKey);
   assert.deepEqual(configured.locals.staffAuthorization.signingKey, key);
   assert.equal(calls.length, 0);
+  const restoreNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'development';
+  failure.code = '53300';
   for (const stage of ['public.revoked_auth_sessions', 'public.staff_profiles']) {
     failQuery = stage;
     assert.deepEqual(await checkGuard(configured, staffToken), {
       granted: false, user: undefined, status: 503, code: 'STAFF_AUTH_UNAVAILABLE',
     });
   }
+  assert.deepEqual(warn.mock.calls.slice(-2).map(call => call.arguments), [
+    ['Staff authorization unavailable', { audience: 'fitpod-admin', stage: 'token-revocation', category: '53300' }],
+    ['Staff authorization unavailable', { audience: 'fitpod-admin', stage: 'identity', category: '53300' }],
+  ]);
+  if (restoreNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = restoreNodeEnv;
   failQuery = undefined;
   assert.deepEqual(await checkGuard(configured, staffToken), {
     granted: true, user: { id: adminId, userId: adminId, userType: 'STAFF', role: 'ADMIN' },
@@ -185,6 +194,7 @@ test('app composes staff auth with the existing pool, fails closed, and preserve
   // Even an erroneous database grant cannot expand the technical allowlist.
   auth.identityRepository.findAdminAccess = async () => ({ authVersion, permissions: [
     'admin.portal.access', 'admin.portal.full_access', 'admin.bookings.export', 'admin.cafe_sales.read',
+    'admin.cafe_orders.read', 'admin.promotions.read',
     'admin.cms.publish', 'admin.chatbot.publish', 'admin.pricing.update', 'admin.admin_membership.manage',
     'admin.pods.read', 'admin.booking_config.update',
   ] });
@@ -196,7 +206,8 @@ test('app composes staff auth with the existing pool, fails closed, and preserve
       ['GET','admin/bookings/export.csv'], ['GET','admin/bookings'], ['GET','admin/booking-pricing'],
       ['POST','admin/booking-rules/publish'], ['PATCH','admin/pod-booking-configurations/' + adminId],
       ['GET','admin/pods'], ['PATCH','admin/pods/' + adminId], ['GET','cafe/admin/orders'],
-      ['GET','cafe/admin/reports'], ['POST','cafe/admin/promotions'], ['POST','admin/website-contents/home/publish'],
+      ['GET','cafe/admin/reports'], ['GET','cafe/admin/promotions'], ['POST','cafe/admin/promotions'],
+      ['POST','admin/website-contents/home/publish'],
       ['POST','admin/chatbot/knowledge/' + adminId + '/publish'],
     ]) {
       const response = await fetch(base + path, { method, headers: { Authorization: 'Bearer ' + systemToken,

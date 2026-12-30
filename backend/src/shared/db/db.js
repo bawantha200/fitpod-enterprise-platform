@@ -3,9 +3,12 @@ const { databasePoolOptions } = require("./databasePoolOptions");
 const { attachPoolErrorHandler } = require('./databaseLifecycle');
 
 const restricted = Boolean(process.env.FITPOD_BOOKING_DATABASE_URL || process.env.FITPOD_BOOKING_PUBLISHER_DATABASE_URL);
+const qualification = process.env.FITPOD_SHARED_DATABASE_TARGET === 'qualification';
 const pool = new Pool({
   ...databasePoolOptions(process.env.DATABASE_URL),
   ...(restricted && { Client: require('./boundClient').BoundClient, enableChannelBinding: true }),
+  // Leave room under the shared qualification login's eight-connection limit.
+  ...(qualification && { max: 4 }),
 });
 
 pool.on("connect", () => {

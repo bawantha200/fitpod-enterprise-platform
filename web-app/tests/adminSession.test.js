@@ -135,6 +135,14 @@ test('accepts both verified administrator identities', async () => {
   }
 });
 
+test('identity retains only well-formed effective Admin grants', async () => {
+  const permissions = ['admin.system.health', 'admin.portal.access', 'admin.portal.access'];
+  const api = createAdminAuthApi(async () => response({ ...user, role: 'SYSTEM_ADMIN', permissions }));
+  assert.deepEqual((await api.identity(token)).permissions, ['admin.portal.access', 'admin.system.health']);
+  const invalid = createAdminAuthApi(async () => response({ ...user, permissions: ['operations.inventory.read'] }));
+  await assert.rejects(invalid.identity(token), { kind: 'response' });
+});
+
 test('rejects malformed login responses and missing, Customer, or Café identity', async () => {
   for (const data of [null, { ...loginData, expiresIn: 901 }, { ...loginData, accessToken: 'invalid' },
     { ...loginData, tokenType: 'Basic' }, { ...loginData, user: { ...user, role: 'CAFE_STAFF' } }]) {

@@ -166,6 +166,11 @@ test('direct API authorization, technical projections and stale token rejection'
   assert.equal(superAdmin.user.role,'SUPER_ADMIN');
   assert.equal(system.user.role,'SYSTEM_ADMIN');
   const token = system.accessToken;
+  for (const account of [superAdmin, system]) {
+    const identity = await request('auth/me', account.accessToken);
+    assert.equal(identity.status, 200);
+    assert.deepEqual(identity.data.permissions.sort(), [...grants[account.user.role]].sort());
+  }
   assert.equal((await request('roles',superAdmin.accessToken)).status,200);
   assert.equal((await request('monitoring/health',token)).status,200);
   await pool.query(`CREATE TABLE public.bookings (pod_id uuid, status text, start_time timestamptz, end_time timestamptz,

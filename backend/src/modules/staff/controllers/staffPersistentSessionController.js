@@ -160,7 +160,9 @@ const status = withSessionService(async (req, res, service, signal) => {
 const identity = withSessionService(async (req, res, service, signal) => {
   const profile = await service.identity(req.staffSession, signal);
   if (!profile) return fail(res, 'STAFF_SESSION_INVALID');
-  return res.json(apiResponse(true, 'Staff identity retrieved', profile));
+  const permissions = req.adminPermissions;
+  return res.json(apiResponse(true, 'Staff identity retrieved',
+    permissions ? { ...profile, permissions: [...permissions] } : profile));
 });
 
 const activity = withSessionService(async (req, res, service, signal) => {

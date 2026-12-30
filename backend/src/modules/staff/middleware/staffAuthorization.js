@@ -21,6 +21,7 @@ function createStaffAuthorization(audience, role) {
     let session;
     let sessionBinding;
     let permissions;
+    let stage = 'request';
     try {
       // Only trusted Express composition may supply these dependencies.
       const { signingKey, revocationRepository, identityRepository, now, deadlines, monotonicNow } = req.app?.locals?.staffAuthorization || {};
@@ -34,11 +35,13 @@ function createStaffAuthorization(audience, role) {
       if (token === null) return deny(res, 401, 'STAFF_AUTH_INVALID', 'Invalid staff credentials');
 
       const tokenAudience = persistent?.protocol === BROWSER_PROTOCOL ? BROWSER_AUDIENCE : audience;
+      stage = 'token-revocation';
       session = await verifyStaffSession(token, { audience: tokenAudience, role, signingKey,
         revocationRepository: persistent?.service ?? revocationRepository, now, deadline,
         requireSessionId: Boolean(persistent), rejectSessionId: audience === 'fitpod-admin' && !persistent });
       deadline.check();
       if (session) {
+        stage = 'identity';
         const identity = await deadline.run('identityMs', context =>
           (persistent?.service ?? identityRepository).findEligibleStaff(session.userId, context));
         if (identity !== null) {
@@ -46,6 +49,7 @@ function createStaffAuthorization(audience, role) {
           if (identity.role === session.role && matchesRole(role, identity.role)) {
             if (identity.role === 'ADMIN') permissions = fullPermissions;
             if (['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(identity.role)) {
+              stage = 'grants';
               const access = await deadline.run('identityMs', context =>
                 (persistent?.service ?? identityRepository).findAdminAccess(identity.id, identity.role, context));
               if (!access || (!persistent && access.authVersion !== session.authVersion)) {
@@ -58,6 +62,7 @@ function createStaffAuthorization(audience, role) {
           }
         }
         if (principal && persistent) {
+          stage = 'session';
           sessionBinding = await deadline.run('identityMs', ({ signal }) =>
             persistent.service.authorize(session.userId, session.id, session.exp, signal));
           if (!sessionBinding || sessionBinding.role_at_issue !== session.role) {
@@ -69,8 +74,13 @@ function createStaffAuthorization(audience, role) {
       deadline.check();
       if (!session || expired) return deny(res, 401, 'STAFF_AUTH_INVALID', 'Invalid staff credentials');
       if (!principal) return deny(res, 403, 'STAFF_ACCESS_DENIED', 'Staff access denied');
-    } catch {
+    } catch (error) {
       if (deadline?.disconnected || responseFinished(res)) return;
+      if (process.env.NODE_ENV === 'development') {
+        const category = error?.message === 'Staff authorization deadline exceeded' ? 'deadline'
+          : /^[A-Z0-9]{5}$/.test(error?.code ?? '') ? error.code : 'unexpected';
+        console.warn('Staff authorization unavailable', { audience, stage, category });
+      }
       return deny(res, 503, 'STAFF_AUTH_UNAVAILABLE', 'Staff authorization is temporarily unavailable');
     } finally {
       deadline?.dispose();

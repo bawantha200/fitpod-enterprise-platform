@@ -1,33 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useManagementApi, useManagementResource } from '../viewmodels/useStaffManagement';
-import { action, field, primary, ResourceState, ManagementDialog, ReasonField, EffectivePermissions } from './ManagementFields';
+import { action, primary, ResourceState, ManagementDialog, ReasonField, EffectivePermissions } from './ManagementFields';
 
-const labels = { implemented:'Implemented',reserved:'Reserved',policy_pending:'Policy approval required',protected:'Protected Admin',retired:'Retired' };
-
-function PermissionPicker({ catalogue, value, onChange, readOnly }) {
-  const [search, setSearch] = useState('');
-  const term = search.trim().toLowerCase();
-  const visible = catalogue.filter(item => [item.code,item.name,item.module,item.resource].some(part => part.toLowerCase().includes(term)));
-  const groups = Map.groupBy(visible, item => item.module + ' / ' + item.resource.replaceAll('_',' '));
-  return <fieldset className="space-y-3">
-    <legend className="mb-1 font-semibold">Permission catalogue</legend>
-    <input className={field} aria-label="Search permissions" placeholder="Search permissions" value={search} onChange={event => setSearch(event.target.value)} />
-    <div className="portal-scrollbar max-h-60 space-y-4 overflow-y-auto rounded-lg border border-adm-line p-3">
-      {!visible.length && <p className="text-sm text-adm-muted">No permissions match.</p>}
-      {[...groups].map(([group,items]) => <div key={group} className="space-y-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-adm-muted">{group}</h3>
-        {items.map(item => <label key={item.code} className="grid grid-cols-[auto_1fr] gap-2 text-sm">
-          <input type="checkbox" className="mt-1 self-start" checked={value.includes(item.code)} disabled={readOnly || !item.assignable}
-            onChange={event => onChange(event.target.checked ? [...value,item.code] : value.filter(code => code !== item.code))} />
-          <span><span className="block font-medium">{item.name}</span>
-            <span className="block break-words text-xs text-adm-muted">{item.code} · {labels[item.classification]}</span>
-          </span>
-        </label>)}
-      </div>)}
-    </div>
-  </fieldset>;
-}
+import PermissionPicker from './PermissionPicker';
+import RoleEditorDialog from './RoleEditorDialog';
 
 export default function RolesPermissionsPage() {
   const api = useManagementApi();
@@ -36,7 +13,7 @@ export default function RolesPermissionsPage() {
   const [selected, setSelected] = useState(null);
   const [member, setMember] = useState(null);
   const [mode, setMode] = useState(null);
-  const [permissions, setPermissions] = useState([]);
+  const [editingRole, setEditingRole] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const roles = useManagementResource(api,'/roles',undefined,revision);
@@ -47,35 +24,28 @@ export default function RolesPermissionsPage() {
 
   function open(next) {
     setError('');
-    setPermissions(next === 'edit' ? role.permissions : []);
+    setEditingRole(next === 'edit' ? role : null);
     setMode(next);
   }
 
-  async function submit(event) {
+  async function saveRole(payload) {
+    if (mode === 'create') {
+      const created = await api('/roles', { method: 'POST', data: payload });
+      setSelected(created.id);
+    } else {
+      await api('/roles/' + editingRole.id, { method: 'PATCH', data: payload });
+    }
+    setMode(null);
+    reload();
+  }
+
+  async function deactivate(event) {
     event.preventDefault();
     setBusy(true);
     setError('');
-    const data = new FormData(event.currentTarget);
+    const { reason } = Object.fromEntries(new FormData(event.currentTarget));
     try {
-      if (mode === 'deactivate') {
-        await api('/roles/' + selected + '/deactivate',{method:'POST',data:{version:role.version,reason:data.get('reason')}});
-      } else {
-        const payload = { name:data.get('name'),description:data.get('description') };
-        const changed = mode === 'create' || permissions.length !== role.permissions.length
-          || permissions.some(code => !role.permissions.includes(code));
-        if (changed) {
-          if (permissions.some(code => !catalogue.data.some(item => item.code === code && item.assignable))) {
-            throw new Error('This role has permissions outside the editable catalogue. Reload and review its grants.');
-          }
-          payload.permissions = permissions;
-        }
-        if (mode === 'create') {
-          const created = await api('/roles',{method:'POST',data:{...payload,code:data.get('code')}});
-          setSelected(created.id);
-        } else {
-          await api('/roles/' + selected,{method:'PATCH',data:{...payload,version:role.version}});
-        }
-      }
+      await api('/roles/' + selected + '/deactivate', { method: 'POST', data: { version: role.version, reason } });
       setMode(null);
       reload();
     } catch (failure) {
@@ -90,6 +60,7 @@ export default function RolesPermissionsPage() {
       <div><h1 className="text-2xl font-bold">Roles &amp; Permissions</h1><p className="mt-1 text-sm text-adm-muted">Manage operational roles and their approved grants.</p></div>
       <button className={primary} disabled={!catalogue.data} onClick={() => open('create')}>Create custom role</button>
     </header>
+    {!catalogue.data && <ResourceState {...catalogue} retry={reload} />}
     <ResourceState {...roles} retry={reload}>
       {roles.data?.length ? <div className="overflow-x-auto rounded-xl border border-adm-line bg-adm-card">
         <table className="w-full text-left text-sm"><thead><tr className="border-b border-adm-line text-adm-muted">
@@ -125,16 +96,14 @@ export default function RolesPermissionsPage() {
       <ResourceState {...person} retry={reload}>{person.data && <EffectivePermissions permissions={person.data.permissions} />}</ResourceState>
       <Link className="text-adm-lime underline" to="/admin/staff">Open Staff Management</Link>
     </ManagementDialog>}
-    {mode && <ManagementDialog title={mode === 'create' ? 'Create custom role' : mode === 'edit' ? 'Edit role and grants' : 'Deactivate role'} onClose={() => setMode(null)} busy={busy}>
-      <form className="space-y-4" onSubmit={submit}>
-        {mode === 'deactivate' ? <><p className="text-sm">Deactivate {role?.name} and remove its effective permissions from assigned Staff.</p><ReasonField /></> : <>
-          {mode === 'create' && <label className="block space-y-1 text-sm"><span>Role code</span><input className={field} name="code" data-dialog-focus required minLength={3} maxLength={63} pattern="[A-Z][A-Z0-9_]*" /></label>}
-          <label className="block space-y-1 text-sm"><span>Role name</span><input className={field} name="name" defaultValue={mode === 'edit' ? role?.name : ''} minLength={2} maxLength={120} required /></label>
-          <label className="block space-y-1 text-sm"><span>Description</span><textarea className={field} name="description" defaultValue={mode === 'edit' ? role?.description : ''} maxLength={1000} /></label>
-          <PermissionPicker catalogue={catalogue.data ?? []} value={permissions} onChange={setPermissions} />
-        </>}
+    {(mode === 'create' || mode === 'edit') && <RoleEditorDialog
+      role={editingRole} catalogue={catalogue.data ?? []} onClose={() => setMode(null)} onSave={saveRole} />}
+    {mode === 'deactivate' && <ManagementDialog title="Deactivate role" onClose={() => setMode(null)} busy={busy}>
+      <form className="space-y-4" onSubmit={deactivate}>
+        <p className="text-sm">Deactivate {role?.name} and remove its effective permissions from assigned Staff.</p>
+        <ReasonField />
         {error && <p role="alert" className="text-sm text-adm-red">{error}</p>}
-        <button className={primary} disabled={busy}>{busy ? 'Saving…' : mode === 'deactivate' ? 'Confirm deactivation' : 'Save role'}</button>
+        <button className={primary} disabled={busy}>{busy ? 'Saving...' : 'Confirm deactivation'}</button>
       </form>
     </ManagementDialog>}
   </section>;

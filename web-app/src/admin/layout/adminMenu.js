@@ -2,7 +2,6 @@ import {
   Bell,
   Bot,
   CalendarDays,
-  CalendarRange,
   ChartNoAxesCombined,
   ClipboardList,
   Coffee,

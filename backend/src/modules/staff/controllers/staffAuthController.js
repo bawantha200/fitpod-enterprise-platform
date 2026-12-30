@@ -22,7 +22,9 @@ async function getStaffIdentity(req, res) {
     const { identityRepository } = req.app.locals.staffAuthorization;
     const identity = await identityRepository.findPortalIdentity(req.user.id, req.user.role);
     if (!identity) return res.status(403).json(apiResponse(false, 'Staff access denied', { code: 'STAFF_ACCESS_DENIED' }));
-    return res.json(apiResponse(true, 'Staff identity retrieved', identity));
+    const permissions = req.adminPermissions;
+    return res.json(apiResponse(true, 'Staff identity retrieved',
+      permissions ? { ...identity, permissions: [...permissions] } : identity));
   } catch {
     return sessionError(res);
   }
