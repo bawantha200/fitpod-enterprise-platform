@@ -1,5 +1,6 @@
 module.exports = {
   get createWalletRouter() { return require('./routes/walletRoutes').createWalletRouter; },
+  get getOwnWalletBalance() { return require('./services/walletBalanceService').getOwnWalletBalance; },
   get getConfig() { return require('./services/payhereService').getConfig; },
   get generateOrderId() { return require('./services/payhereService').generateOrderId; },
   get formatAmount() { return require('./services/payhereService').formatAmount; },

@@ -12,10 +12,71 @@ export default function useChatbotViewModel(identityKey, settings) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [validationError, setValidationError] = useState('');
+  const [ageSessionId, setAgeSessionId] = useState('');
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const [ageExpiresAt, setAgeExpiresAt] = useState(0);
+  const [isConfirmingAge, setIsConfirmingAge] = useState(false);
+  const [ageError, setAgeError] = useState('');
+  const ageSessionRef = useRef('');
   const activeRequest = useRef(null);
   const identity = useRef(identityKey);
   const retryRef = useRef(null);
   const mounted = useRef(true);
+
+  const clearAgeConfirmation = useCallback((revoke = true) => {
+    const previousSessionId = ageSessionRef.current;
+    ageSessionRef.current = '';
+    setAgeSessionId('');
+    setAgeConfirmed(false);
+    setAgeExpiresAt(0);
+    setIsConfirmingAge(false);
+    if (revoke && previousSessionId) void api.revokeAgeSession(previousSessionId).catch(() => {});
+  }, [api]);
+
+  const confirmAge = useCallback(async () => {
+    if (isConfirmingAge || ageSessionId) return false;
+    setIsConfirmingAge(true);
+    setAgeError('');
+    let sessionId = '';
+    try {
+      const created = await api.startAgeSession();
+      sessionId = created?.sessionId;
+      if (typeof sessionId !== 'string' || !sessionId) throw new Error('Age confirmation could not be started.');
+      ageSessionRef.current = sessionId;
+      const confirmed = await api.confirmAgeSession({ sessionId });
+      const expiresAt = Date.parse(confirmed?.expiresAt);
+      if (confirmed?.confirmed !== true || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+        throw new Error('Age confirmation could not be verified.');
+      }
+      if (!mounted.current) return false;
+      setAgeSessionId(sessionId);
+      setAgeConfirmed(true);
+      setAgeExpiresAt(expiresAt);
+      return true;
+    } catch (failure) {
+      if (sessionId) void api.revokeAgeSession(sessionId).catch(() => {});
+      ageSessionRef.current = '';
+      if (mounted.current) setAgeError(failure?.message || 'Age confirmation could not be verified. Try again.');
+      return false;
+    } finally {
+      if (mounted.current) setIsConfirmingAge(false);
+    }
+  }, [ageSessionId, api, isConfirmingAge]);
+
+  useEffect(() => () => {
+    mounted.current = false;
+    if (ageSessionRef.current) void api.revokeAgeSession(ageSessionRef.current).catch(() => {});
+    ageSessionRef.current = '';
+  }, [api]);
+
+  useEffect(() => {
+    if (!ageSessionId || !ageExpiresAt) return undefined;
+    const timeout = setTimeout(() => {
+      clearAgeConfirmation();
+      setAgeError('Your temporary age confirmation expired. Please confirm again.');
+    }, Math.max(0, ageExpiresAt - Date.now()));
+    return () => clearTimeout(timeout);
+  }, [ageExpiresAt, ageSessionId, clearAgeConfirmation]);
 
   const resetConversation = useCallback(() => {
     activeRequest.current?.abort();
@@ -45,11 +106,14 @@ export default function useChatbotViewModel(identityKey, settings) {
 
   useEffect(() => {
     const handleStorage = (event) => {
-      if (event.key === 'fitpod_token' || event.key === 'fitpod_user' || event.key === null) resetConversation();
+      if (event.key === 'fitpod_token' || event.key === 'fitpod_user' || event.key === null) {
+        resetConversation();
+        clearAgeConfirmation();
+      }
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [resetConversation]);
+  }, [clearAgeConfirmation, resetConversation]);
 
   const runRequest = useCallback(async (text, appendQuestion = true) => {
     if (activeRequest.current) return;
@@ -65,13 +129,23 @@ export default function useChatbotViewModel(identityKey, settings) {
       const previous = messages.filter((message) => message.role === 'user');
       const history = (appendQuestion ? previous : previous.slice(0, -1)).slice(-4)
         .map((message) => ({ role: 'user', content: message.text }));
-      const response = await api.sendMessage({ question: text, history, signal: controller.signal });
+      if (!ageSessionId || ageExpiresAt <= Date.now()) {
+        clearAgeConfirmation();
+        setAgeError('Your temporary age confirmation expired. Please confirm again.');
+        return;
+      }
+      const response = await api.sendMessage({ question: text, history, ageSessionId, signal: controller.signal });
       if (mounted.current && !controller.signal.aborted) {
         setMessages((current) => appendMessage(current, createMessage('assistant', response.answer, response.outcome || 'normal')));
         retryRef.current = null;
       }
     } catch (failure) {
       if (mounted.current && !controller.signal.aborted) {
+        if (failure?.kind === 'age_confirmation_required') {
+          clearAgeConfirmation(false);
+          setAgeError('Your temporary age confirmation is no longer valid. Please confirm again.');
+          return;
+        }
         setError(failure?.message || 'The assistant could not complete that request. Try again.');
       }
     } finally {
@@ -80,9 +154,10 @@ export default function useChatbotViewModel(identityKey, settings) {
         if (mounted.current) setIsLoading(false);
       }
     }
-  }, [api, messages]);
+  }, [ageExpiresAt, ageSessionId, api, clearAgeConfirmation, messages]);
 
   const sendQuestion = useCallback((text = question) => {
+    if (!ageSessionId || ageExpiresAt <= Date.now()) return false;
     if (activeRequest.current) return false;
     const validation = validateChatQuestion(text);
     if (validation) {
@@ -91,7 +166,7 @@ export default function useChatbotViewModel(identityKey, settings) {
     }
     void runRequest(text.trim());
     return true;
-  }, [question, runRequest]);
+  }, [ageExpiresAt, ageSessionId, question, runRequest]);
 
   const retry = useCallback(() => {
     if (!retryRef.current || activeRequest.current) return;
@@ -108,6 +183,11 @@ export default function useChatbotViewModel(identityKey, settings) {
     isLoading,
     error,
     validationError,
+    ageConfirmed,
+    isConfirmingAge,
+    ageError,
+    confirmAge,
+    clearAgeConfirmation,
     sendQuestion,
     retry,
     resetConversation,

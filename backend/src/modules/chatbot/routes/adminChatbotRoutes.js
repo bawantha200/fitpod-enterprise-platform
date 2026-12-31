@@ -47,7 +47,12 @@ const createAdminChatbotRouter = ({ service, requireAdmin } = {}) => {
   router.post('/knowledge/:id/approve', route(async (req, res) => envelope(res, await service.approveKnowledge(req.params.id, req.body, actor(req)))));
   router.post('/knowledge/:id/publish', route(async (req, res) => envelope(res, await service.publishKnowledge(req.params.id, req.body, actor(req)))));
   router.patch('/knowledge/:id/status', route(async (req, res) => envelope(res, await service.setKnowledgeActive(req.params.id, req.body, actor(req)))));
-  router.post('/test', testLimiter, route(async (req, res) => envelope(res, await service.testQuestion(req.body), 'Chatbot test completed.')));
+  router.post('/knowledge/:id/external-ai/authorize', route(async (req, res) => envelope(res,
+    await service.authorizeExternalAi(req.params.id, req.body, actor(req)), 'External AI authorization recorded for the current published version.')));
+  router.post('/knowledge/:id/external-ai/revoke', route(async (req, res) => envelope(res,
+    await service.revokeExternalAi(req.params.id, req.body, actor(req)), 'External AI authorization revoked.')));
+  router.post('/test', testLimiter, route(async (req, res) => envelope(res,
+    await service.testQuestion(req.body, actor(req)), 'Chatbot test completed.')));
   router.use((error, _req, res, _next) => {
     if (error?.type === 'entity.too.large') return res.status(413).json({ success: false, message: 'Chatbot request is too large.', data: { code: 'CHATBOT_REQUEST_TOO_LARGE' } });
     return res.status(400).json({ success: false, message: 'Chatbot request is invalid.', data: { code: 'CHATBOT_INVALID_INPUT' } });

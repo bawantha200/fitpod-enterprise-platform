@@ -29,8 +29,11 @@
   font-weight: 800;
   letter-spacing: -.01em;
   cursor: pointer;
+  touch-action: none;
+  user-select: none;
   transition: background-color .18s ease, transform .18s ease, box-shadow .18s ease;
 }
+.fitpod-chat-launcher.is-dragging { cursor: grabbing; transition: none; transform: none }
 .fitpod-chat-launcher:hover { background: #c4ff3b; transform: translateY(-2px); box-shadow: 0 14px 36px rgba(0,0,0,.4) }
 .fitpod-chat-launcher:focus-visible,
 .fitpod-chatbot-root button:focus-visible,
@@ -62,6 +65,19 @@
 .fitpod-chat-icon-button { display: grid; width: 34px; height: 34px; place-items: center; border: 0; border-radius: 10px; background: transparent; color: #c5c9c2; cursor: pointer }
 .fitpod-chat-icon-button:hover { background: rgba(255,255,255,.08); color: var(--chat-lime) }
 .fitpod-chat-preview-banner { padding: 8px 16px; border-bottom: 1px solid rgba(182,255,0,.09); background: rgba(182,255,0,.045); color: #c5d4a8; font-size: 10px; line-height: 1.4 }
+.fitpod-chat-age-gate { display: flex; flex: 1; flex-direction: column; align-items: flex-start; justify-content: center; gap: 14px; overflow-y: auto; padding: 24px; color: #fff }
+.fitpod-chat-age-icon { display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid #52651e; border-radius: 14px; color: var(--chat-lime); background: #181d0e }
+.fitpod-chat-age-gate h3 { margin: 0; font-size: 19px }
+.fitpod-chat-age-gate > p { margin: 0; color: #c8c8c8; line-height: 1.5 }
+.fitpod-chat-age-check { display: flex; align-items: flex-start; gap: 10px; color: #eee; line-height: 1.45; cursor: pointer }
+.fitpod-chat-age-check input { width: 19px; height: 19px; margin: 1px 0 0; accent-color: var(--chat-lime) }
+.fitpod-chat-age-error { color: #ffd5cf !important }
+.fitpod-chat-age-actions { display: flex; width: 100%; flex-wrap: wrap; gap: 10px; margin-top: 4px }
+.fitpod-chat-age-actions button { min-height: 44px; border-radius: 12px; padding: 0 16px; font: inherit; font-weight: 700; cursor: pointer }
+.fitpod-chat-age-continue { border: 1px solid #d9ff73; color: #090909; background: var(--chat-lime) }
+.fitpod-chat-age-continue:disabled { cursor: not-allowed; opacity: .48 }
+.fitpod-chat-age-cancel { border: 1px solid #444; color: #eee; background: #171717 }
+.fitpod-chat-age-actions button:focus-visible, .fitpod-chat-age-check input:focus-visible { outline: 2px solid var(--chat-lime); outline-offset: 3px }
 .fitpod-chat-transcript { flex: 1; min-height: 0; overflow: auto; padding: 17px 15px 15px; scrollbar-color: #444a40 transparent; scrollbar-width: thin }
 .fitpod-chat-day-label { margin: 0 0 15px; color: #777c75; font-size: 9px; font-weight: 800; letter-spacing: .15em; text-align: center }
 .fitpod-chat-message { display: flex; align-items: flex-start; gap: 8px; margin: 11px 0 }
