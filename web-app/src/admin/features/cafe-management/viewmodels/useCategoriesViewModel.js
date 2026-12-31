@@ -129,6 +129,21 @@ export default function useCategoriesViewModel() {
   };
   const cancelRemove = useCallback(() => setRemovingCategoryId(null), []);
 
+  const toggleCategoryActive = async (category) => {
+    setBusyCategoryId(category.id);
+    setActionError('');
+    setNotice('');
+    try {
+      const updated = await api.setCategoryActive(category.id, !category.isActive);
+      setCategories((previous) => previous.map((current) => current.id === updated.id ? updated : current));
+      setNotice(`Category "${updated.name}" is now ${updated.isActive ? 'active' : 'inactive'}.`);
+    } catch (error) {
+      setActionError(error.message || 'Could not update the category. Please try again.');
+    } finally {
+      setBusyCategoryId(null);
+    }
+  };
+
   const confirmRemove = async () => {
     const category = categories.find((c) => c.id === removingCategoryId);
     if (!category) return;
@@ -184,6 +199,7 @@ export default function useCategoriesViewModel() {
     saveCategory,
     requestRemove,
     cancelRemove,
+    toggleCategoryActive,
     confirmRemove,
   };
 }

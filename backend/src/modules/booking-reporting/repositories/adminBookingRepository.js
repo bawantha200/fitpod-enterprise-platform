@@ -73,7 +73,10 @@ function buildReservationsQuery({
   return { text, values };
 }
 
-function createAdminBookingRepository(executor = require('../../../shared/db/db')) {
+function createAdminBookingRepository(executor, calendarExecutor) {
+  const injected = executor;
+  executor ??= require('../../../shared/db/db');
+  calendarExecutor ??= injected ?? require('../../../shared/db/bookingPools').getBookingPool();
   return {
     async getSummary({ podId }) {
       // statement_timestamp() is fixed for the entire statement, including empty aggregates.
@@ -97,8 +100,29 @@ function createAdminBookingRepository(executor = require('../../../shared/db/db'
       return rows[0]?.details ?? null;
     },
     async getCalendarSnapshot({ podId, startDate, endDate, timezone }) {
-      const { rows } = await executor.query(bookingCalendarQuery, [podId, startDate, endDate, timezone]);
-      return rows[0]?.snapshot ?? null;
+      const pooled = typeof calendarExecutor.connect === 'function' && !calendarExecutor.connection;
+      const client = pooled ? await calendarExecutor.connect() : calendarExecutor;
+      try {
+        if (pooled) await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+        const { rows } = await client.query(bookingCalendarQuery, [podId, startDate, endDate, timezone]);
+        const snapshot = rows[0]?.snapshot ?? null;
+        if (snapshot?.requiresReadiness || pooled) {
+          const schedule = await require('../../booking/index').calendarSchedule(client);
+          if (schedule && snapshot) {
+            for (const day of snapshot.days) day.schedule = schedule(day.date);
+            const selected = snapshot.days.find(d => !d.schedule.unknown)?.schedule;
+            snapshot.settings = selected?.settings || {timezone};
+            snapshot.durations = selected?.durations || [];
+          }
+        }
+        if (pooled) await client.query('COMMIT');
+        return snapshot;
+      } catch (error) {
+        if (pooled) await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        if (pooled) client.release();
+      }
     },
     async getExportPreview(range) {
       const { rows: [result] } = await executor.query(buildBookingExportQuery(range));

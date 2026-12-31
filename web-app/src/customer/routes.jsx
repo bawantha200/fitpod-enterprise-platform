@@ -1,6 +1,8 @@
 import Dashboard from './features/group-booking/views/Dashboard';
 import Invitations from './features/group-booking/views/Invitations';
 import BookingConfirmation from './features/bookings/views/BookingConfirmation';
+import BookingPayment from './features/payment/views/BookingPayment';
+import PaymentReceipt from './features/payment/views/PaymentReceipt';
 import NewBooking from './features/new-booking/views/NewBooking';
 import { Route } from 'react-router-dom';
 import HomePage from '../customer/features/website/views/pages/HomePage';
@@ -13,6 +15,7 @@ import CafePage from '../customer/features/cafe-storefront/views/pages/CafePage'
 import CafeCustomerRoutes from '../customer/features/cafe-storefront/routes';
 import WalletPage from '../customer/features/wallet/views/pages/WalletPage';
 import LoginPage from '../customer/auth/LoginPage';
+import RegistrationPage from './auth/RegistrationPage';
 import WebsiteLayout from './layout/WebsiteLayout';
 import BookingsPage from './features/bookings/views/BookingsPage';
 import CustomerHome from './features/home/views/pages/CustomerHome';
@@ -37,12 +40,17 @@ export function getCustomerRoutes() {
         <Route path="/customer/login" element={<LegacyCustomerLogin />} />
         <Route path="/login" element={<LoginPage />} />
       </Route>
+      <Route element={<CustomerWebsiteContentBoundary />}>
+        <Route path="/register" element={<RegistrationPage />} />
+      </Route>
       <Route element={<CustomerLayout />}>
         <Route path="/customer/booking/new" element={<NewBooking />} />
         <Route path="/customer/home" element={<CustomerHome />} />
         <Route path="/customer/invitations" element={<Invitations />} />
         <Route path="/customer/invitations/:invitationId" element={<Dashboard />} />
         <Route path="/customer/bookings/:bookingId/group" element={<Dashboard />} />
+        <Route path="/customer/bookings/:bookingId/payment" element={<BookingPayment />} />
+        <Route path="/customer/bookings/:bookingId/receipt" element={<PaymentReceipt />} />
         <Route path="/customer/bookings/:bookingId/success" element={<BookingConfirmation />} />
         <Route path="/customer/bookings/:bookingId?" element={<BookingsPage />} />
         <Route path="/wallet" element={<WalletPage />} />

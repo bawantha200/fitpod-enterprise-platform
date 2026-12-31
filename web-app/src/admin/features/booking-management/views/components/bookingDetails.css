@@ -1,0 +1,18 @@
+.booking-details-drawer {
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(100%, 600px);
+  height: 100dvh;
+  max-height: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .booking-details-drawer[open] {
+    animation: booking-drawer-in 180ms ease-out;
+  }
+}
+
+@keyframes booking-drawer-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}

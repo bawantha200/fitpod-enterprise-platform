@@ -1,111 +1,539 @@
--- Café order foundation proposal. Review against the target database export
--- before applying; this migration is intentionally not executed by Stage 7B.
--- Existing total_cost/unit_cost values are retained, but future orders leave
--- those fields NULL until Module 05 defines an approved cost source.
+-- Café order schema reconciliation proposal for review only.
+-- Do not apply until this file is registered in the approved database migration
+-- workflow and the preflight output has been reviewed. Existing Café tables,
+-- profile foreign keys, cost defaults, and existing order data are preserved.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '60s';
 
 DO $$
 BEGIN
-  IF to_regclass('public.cafe_orders') IS NULL OR to_regclass('public.order_items') IS NULL
-     OR to_regclass('public.cafe_items') IS NULL OR to_regclass('public.cafe_categories') IS NULL
-     OR to_regclass('public.users') IS NULL THEN
-    RAISE EXCEPTION 'Café order migration requires cafe_orders, order_items, cafe_items, cafe_categories, and users tables';
+  IF to_regclass('public.cafe_orders') IS NULL
+     OR to_regclass('public.order_items') IS NULL
+     OR to_regclass('public.cafe_items') IS NULL
+     OR to_regclass('public.cafe_categories') IS NULL
+     OR to_regclass('public.customer_profiles') IS NULL
+     OR to_regclass('public.staff_profiles') IS NULL THEN
+    RAISE EXCEPTION 'Café order migration requires existing Café and profile tables';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'customer_profiles' AND column_name = 'user_id'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'staff_profiles' AND column_name = 'user_id'
+  ) THEN
+    RAISE EXCEPTION 'Café order identity mapping requires customer_profiles.user_id and staff_profiles.user_id';
+  END IF;
+END $$;
+
+-- Profile lookup is by authenticated users.id. Each profile must map that ID
+-- to at most one profile row or order ownership/staff attribution is ambiguous.
+-- Preserve existing unique definitions; refuse duplicate historical mappings.
+DO $$
+DECLARE
+  profile_table text;
+  user_id_attnum smallint;
+  expected_constraint text;
+  has_duplicates boolean;
+BEGIN
+  FOREACH profile_table IN ARRAY ARRAY['customer_profiles', 'staff_profiles'] LOOP
+    expected_constraint := profile_table || '_user_id_key';
+    SELECT attnum INTO user_id_attnum
+      FROM pg_attribute
+     WHERE attrelid = format('public.%I', profile_table)::regclass
+       AND attname = 'user_id' AND NOT attisdropped
+       AND atttypid = 'uuid'::regtype;
+    IF user_id_attnum IS NULL THEN
+      RAISE EXCEPTION 'Required UUID profile user_id column is missing';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM pg_constraint
+       WHERE conrelid = format('public.%I', profile_table)::regclass
+         AND conname = expected_constraint
+         AND (contype <> 'u' OR conkey <> ARRAY[user_id_attnum]::smallint[]
+              OR NOT convalidated OR condeferrable)
+    ) THEN
+      RAISE EXCEPTION 'Existing profile user_id uniqueness constraint has an unexpected definition';
+    END IF;
+    EXECUTE format(
+      'SELECT EXISTS (SELECT 1 FROM public.%I WHERE user_id IS NOT NULL GROUP BY user_id HAVING count(*) > 1)',
+      profile_table
+    ) INTO has_duplicates;
+    IF has_duplicates THEN
+      RAISE EXCEPTION 'Duplicate profile user_id mappings must be resolved before migration';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_index i
+       WHERE i.indrelid = format('public.%I', profile_table)::regclass
+         AND i.indisunique AND i.indisvalid AND i.indisready
+         AND i.indpred IS NULL AND i.indexprs IS NULL
+         AND i.indnkeyatts = 1 AND i.indnatts = 1
+         AND i.indkey[0] = user_id_attnum
+    ) THEN
+      EXECUTE format('ALTER TABLE public.%I ADD CONSTRAINT %I UNIQUE (user_id)', profile_table, expected_constraint);
+    END IF;
+  END LOOP;
+END $$;
+
+-- Admin item creation omits id; make its UUID generation explicit and safe.
+ALTER TABLE public.cafe_items
+  ALTER COLUMN id SET DEFAULT gen_random_uuid();
+
+-- The referenced schema export did not include order_number. New identity
+-- values are generated for existing rows when the column is added, but the
+-- live preflight must confirm this assumption before execution.
+-- If a different partial schema is encountered, stop instead of replacing it.
+DO $$
+DECLARE
+  order_number_type text;
+  order_number_identity text;
+  order_number_generation text;
+  order_number_attnum smallint;
+BEGIN
+  SELECT data_type, is_identity, identity_generation
+    INTO order_number_type, order_number_identity, order_number_generation
+    FROM information_schema.columns
+   WHERE table_schema = 'public' AND table_name = 'cafe_orders' AND column_name = 'order_number';
+  IF NOT FOUND THEN
+    ALTER TABLE public.cafe_orders
+      ADD COLUMN order_number bigint GENERATED BY DEFAULT AS IDENTITY;
+  ELSIF order_number_type <> 'bigint' OR order_number_identity <> 'YES'
+        OR order_number_generation <> 'BY DEFAULT' THEN
+    RAISE EXCEPTION 'Unexpected existing cafe_orders.order_number definition; inspect before migration';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.cafe_orders WHERE order_number IS NULL
+  ) OR EXISTS (
+    SELECT order_number FROM public.cafe_orders GROUP BY order_number HAVING count(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'Café order numbers are NULL or duplicated; resolve before adding uniqueness';
+  END IF;
+  SELECT attnum INTO order_number_attnum
+    FROM pg_attribute
+   WHERE attrelid = 'public.cafe_orders'::regclass
+     AND attname = 'order_number' AND NOT attisdropped;
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.cafe_orders'::regclass
+       AND conname = 'cafe_orders_order_number_key'
+       AND (contype <> 'u' OR conkey <> ARRAY[order_number_attnum]::smallint[]
+            OR NOT convalidated OR condeferrable)
+  ) THEN
+    RAISE EXCEPTION 'Existing cafe_orders_order_number_key has an unexpected definition';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.cafe_orders'::regclass
+       AND contype = 'u' AND conkey = ARRAY[order_number_attnum]::smallint[]
+       AND convalidated AND NOT condeferrable
+  ) THEN
+    ALTER TABLE public.cafe_orders
+      ADD CONSTRAINT cafe_orders_order_number_key UNIQUE (order_number);
   END IF;
 END $$;
 
 ALTER TABLE public.cafe_orders
-  ALTER COLUMN id SET DEFAULT gen_random_uuid(),
-  ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP,
-  ALTER COLUMN updated_at SET DEFAULT CURRENT_TIMESTAMP,
-  ALTER COLUMN total_cost DROP NOT NULL;
-
-ALTER TABLE public.cafe_orders
-  ADD COLUMN IF NOT EXISTS order_number bigint GENERATED BY DEFAULT AS IDENTITY,
   ADD COLUMN IF NOT EXISTS payment_method text,
   ADD COLUMN IF NOT EXISTS pickup_at timestamptz,
   ADD COLUMN IF NOT EXISTS notes text;
 
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'cafe_orders'
+         AND column_name = 'payment_method' AND data_type = 'text' AND is_nullable = 'YES')
+     OR NOT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'cafe_orders'
+         AND column_name = 'pickup_at' AND udt_name = 'timestamptz' AND is_nullable = 'YES')
+     OR NOT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'cafe_orders'
+         AND column_name = 'notes' AND data_type = 'text' AND is_nullable = 'YES') THEN
+    RAISE EXCEPTION 'Existing cafe_orders extension columns do not match the proposed definition';
+  END IF;
+END $$;
+
+-- Order source values are part of the persisted API contract. Reject legacy or
+-- unknown values rather than silently mapping them into a current report type.
+DO $$
+DECLARE
+  order_type_attnum smallint;
+  order_type_not_null boolean;
+  constraint_definition text;
+  values_found text[];
+  normalized_definition text;
+  matching_constraints integer;
+BEGIN
+  SELECT attnum, attnotnull INTO order_type_attnum, order_type_not_null
+    FROM pg_attribute
+   WHERE attrelid = 'public.cafe_orders'::regclass
+     AND attname = 'order_type' AND NOT attisdropped;
+  IF order_type_attnum IS NULL OR NOT order_type_not_null OR EXISTS (
+    SELECT 1 FROM public.cafe_orders
+     WHERE order_type IS NULL OR order_type::text NOT IN ('PRE_ORDER', 'WALK_IN')
+  ) THEN
+    RAISE EXCEPTION 'Existing Café order types are incompatible with the Module 04 API';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.cafe_orders'::regclass
+       AND conname = 'cafe_orders_module04_order_type_check'
+       AND (contype <> 'c' OR conkey <> ARRAY[order_type_attnum]::smallint[]
+            OR NOT convalidated OR condeferrable)
+  ) THEN
+    RAISE EXCEPTION 'Existing Café order-type constraint has an unexpected definition';
+  END IF;
+  SELECT count(*) INTO matching_constraints
+    FROM pg_constraint
+   WHERE conrelid = 'public.cafe_orders'::regclass
+     AND contype = 'c' AND conkey = ARRAY[order_type_attnum]::smallint[]
+     AND convalidated AND NOT condeferrable;
+  IF matching_constraints > 1 THEN
+    RAISE EXCEPTION 'Multiple Café order-type constraints need manual review';
+  END IF;
+  SELECT pg_get_constraintdef(oid, true)
+    INTO constraint_definition
+    FROM pg_constraint
+   WHERE conrelid = 'public.cafe_orders'::regclass
+     AND contype = 'c' AND conkey = ARRAY[order_type_attnum]::smallint[]
+     AND convalidated AND NOT condeferrable;
+  IF constraint_definition IS NOT NULL THEN
+    SELECT array_agg(value ORDER BY value) INTO values_found
+      FROM (SELECT DISTINCT capture[1] AS value
+        FROM regexp_matches(constraint_definition, '''([A-Z_]+)''', 'g') AS capture) found_values;
+    normalized_definition := upper(constraint_definition);
+    normalized_definition := regexp_replace(normalized_definition,
+      '''(PRE_ORDER|WALK_IN)''(::TEXT|::CHARACTER VARYING|::VARCHAR)?', '', 'g');
+    normalized_definition := regexp_replace(normalized_definition,
+      '\m(CHECK|ORDER_TYPE|ANY|ARRAY|TEXT|CHARACTER VARYING|VARCHAR|IN)\M', '', 'g');
+    normalized_definition := regexp_replace(normalized_definition, '[[:space:]()]', '', 'g');
+    normalized_definition := replace(replace(normalized_definition, '[', ''), ']', '');
+    normalized_definition := replace(replace(replace(replace(normalized_definition, '=', ''), ',', ''), ':', ''), '''', '');
+    IF values_found IS DISTINCT FROM ARRAY['PRE_ORDER', 'WALK_IN']::text[] OR normalized_definition <> '' THEN
+      RAISE EXCEPTION 'Existing Café order-type constraint has an unexpected definition';
+    END IF;
+  ELSE
+    ALTER TABLE public.cafe_orders
+      ADD CONSTRAINT cafe_orders_module04_order_type_check
+      CHECK (order_type IN ('PRE_ORDER', 'WALK_IN'));
+  END IF;
+END $$;
+
+-- Existing order items have no snapshot columns. Backfill only from a matching
+-- retained menu item; leave values NULL when the source row is unavailable.
 ALTER TABLE public.order_items
   ALTER COLUMN id SET DEFAULT gen_random_uuid(),
-  ALTER COLUMN unit_cost DROP NOT NULL,
   ADD COLUMN IF NOT EXISTS item_name text,
   ADD COLUMN IF NOT EXISTS category_id uuid;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cafe_orders_order_number_key' AND conrelid = 'public.cafe_orders'::regclass) THEN
-    ALTER TABLE public.cafe_orders ADD CONSTRAINT cafe_orders_order_number_key UNIQUE (order_number);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cafe_orders_order_type_check' AND conrelid = 'public.cafe_orders'::regclass) THEN
-    ALTER TABLE public.cafe_orders ADD CONSTRAINT cafe_orders_order_type_check
-      CHECK (order_type IN ('mobile', 'walk_in')) NOT VALID;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cafe_orders_status_check' AND conrelid = 'public.cafe_orders'::regclass) THEN
-    ALTER TABLE public.cafe_orders ADD CONSTRAINT cafe_orders_status_check
-      CHECK (status IN ('pending', 'accepted', 'preparing', 'ready', 'completed', 'rejected', 'cancelled')) NOT VALID;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cafe_orders_total_amount_check' AND conrelid = 'public.cafe_orders'::regclass) THEN
-    ALTER TABLE public.cafe_orders ADD CONSTRAINT cafe_orders_total_amount_check CHECK (total_amount >= 0) NOT VALID;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cafe_orders_payment_method_check' AND conrelid = 'public.cafe_orders'::regclass) THEN
-    ALTER TABLE public.cafe_orders ADD CONSTRAINT cafe_orders_payment_method_check
-      CHECK (payment_method IS NULL OR payment_method IN ('wallet', 'online')) NOT VALID;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'order_items_quantity_check' AND conrelid = 'public.order_items'::regclass) THEN
-    ALTER TABLE public.order_items ADD CONSTRAINT order_items_quantity_check CHECK (quantity > 0) NOT VALID;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'order_items_unit_price_check' AND conrelid = 'public.order_items'::regclass) THEN
-    ALTER TABLE public.order_items ADD CONSTRAINT order_items_unit_price_check CHECK (unit_price >= 0) NOT VALID;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cafe_orders_customer_user_fk' AND conrelid = 'public.cafe_orders'::regclass) THEN
-    ALTER TABLE public.cafe_orders ADD CONSTRAINT cafe_orders_customer_user_fk
-      FOREIGN KEY (customer_id) REFERENCES public.users(id) ON DELETE RESTRICT NOT VALID;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cafe_orders_staff_user_fk' AND conrelid = 'public.cafe_orders'::regclass) THEN
-    ALTER TABLE public.cafe_orders ADD CONSTRAINT cafe_orders_staff_user_fk
-      FOREIGN KEY (staff_id) REFERENCES public.users(id) ON DELETE RESTRICT NOT VALID;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'order_items_order_cafe_order_fk' AND conrelid = 'public.order_items'::regclass) THEN
-    ALTER TABLE public.order_items ADD CONSTRAINT order_items_order_cafe_order_fk
-      FOREIGN KEY (order_id) REFERENCES public.cafe_orders(id) ON DELETE RESTRICT NOT VALID;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'order_items_cafe_item_fk' AND conrelid = 'public.order_items'::regclass) THEN
-    ALTER TABLE public.order_items ADD CONSTRAINT order_items_cafe_item_fk
-      FOREIGN KEY (item_id) REFERENCES public.cafe_items(id) ON DELETE RESTRICT NOT VALID;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'order_items_category_cafe_category_fk' AND conrelid = 'public.order_items'::regclass) THEN
-    ALTER TABLE public.order_items ADD CONSTRAINT order_items_category_cafe_category_fk
-      FOREIGN KEY (category_id) REFERENCES public.cafe_categories(id) ON DELETE RESTRICT NOT VALID;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'order_items'
+         AND column_name = 'item_name' AND data_type = 'text' AND is_nullable = 'YES')
+     OR NOT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'order_items'
+         AND column_name = 'category_id' AND udt_name = 'uuid' AND is_nullable = 'YES') THEN
+    RAISE EXCEPTION 'Existing order_items snapshot columns do not match the proposed definition';
   END IF;
 END $$;
 
+UPDATE public.order_items oi
+   SET item_name = COALESCE(oi.item_name, ci.name),
+       category_id = COALESCE(oi.category_id, ci.category_id)
+  FROM public.cafe_items ci
+ WHERE ci.id = oi.item_id
+   AND (oi.item_name IS NULL OR oi.category_id IS NULL);
+
+-- Retain a deterministic display snapshot for orders whose original menu item
+-- is no longer present. Category remains NULL when it cannot be reconstructed.
+UPDATE public.order_items
+   SET item_name = 'Unavailable item'
+ WHERE item_name IS NULL;
+
+-- Keep the current uppercase database values and existing order type check.
+-- Expand exactly the existing status-only check for the two states the current
+-- Café lifecycle writes. Abort if the installed check cannot be identified
+-- conservatively or already has an unexpected definition.
+DO $$
+DECLARE
+  status_attnum smallint;
+  status_not_null boolean;
+  status_constraint text;
+  status_definition text;
+  matching_constraints integer;
+  status_values text[];
+  normalized_definition text;
+BEGIN
+  SELECT attnum, attnotnull INTO status_attnum, status_not_null
+    FROM pg_attribute
+   WHERE attrelid = 'public.cafe_orders'::regclass
+     AND attname = 'status' AND NOT attisdropped;
+  IF status_attnum IS NULL OR NOT status_not_null THEN
+    RAISE EXCEPTION 'Existing cafe_orders.status must be a non-null column';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.cafe_orders'::regclass
+       AND conname = 'cafe_orders_module04_status_check'
+  ) THEN
+    SELECT pg_get_constraintdef(oid, true)
+      INTO status_definition
+      FROM pg_constraint
+     WHERE conrelid = 'public.cafe_orders'::regclass
+       AND conname = 'cafe_orders_module04_status_check'
+       AND contype = 'c' AND convalidated;
+    IF status_definition IS NULL THEN
+      RAISE EXCEPTION 'Existing Café status constraint is not a validated CHECK constraint';
+    END IF;
+    SELECT array_agg(value ORDER BY value) INTO status_values
+      FROM (
+        SELECT DISTINCT capture[1] AS value
+          FROM regexp_matches(status_definition, '''([A-Z_]+)''', 'g') AS capture
+      ) values_found;
+    normalized_definition := upper(status_definition);
+    normalized_definition := regexp_replace(normalized_definition,
+      '''(ACCEPTED|CANCELLED|COMPLETED|PENDING|PREPARING|READY|REJECTED)''(::TEXT|::CHARACTER VARYING|::VARCHAR)?', '', 'g');
+    normalized_definition := regexp_replace(normalized_definition,
+      '\m(CHECK|STATUS|ANY|ARRAY|TEXT|CHARACTER VARYING|VARCHAR|IN)\M', '', 'g');
+    normalized_definition := regexp_replace(normalized_definition, '[[:space:]()]', '', 'g');
+    normalized_definition := replace(replace(normalized_definition, '[', ''), ']', '');
+    normalized_definition := replace(replace(replace(replace(normalized_definition, '=', ''), ',', ''), ':', ''), '''', '');
+    IF status_values IS DISTINCT FROM ARRAY['ACCEPTED','CANCELLED','COMPLETED','PENDING','PREPARING','READY','REJECTED']::text[]
+       OR normalized_definition <> '' THEN
+      RAISE EXCEPTION 'Existing Café status constraint has an unexpected definition';
+    END IF;
+    RETURN;
+  END IF;
+
+  SELECT count(*)
+    INTO matching_constraints
+    FROM pg_constraint
+   WHERE conrelid = 'public.cafe_orders'::regclass
+     AND contype = 'c'
+     AND pg_get_constraintdef(oid) ILIKE '%status%'
+     AND pg_get_constraintdef(oid) NOT ILIKE '%order_type%';
+
+  IF matching_constraints <> 1 THEN
+    RAISE EXCEPTION 'Could not safely identify the existing Café status constraint; inspect constraints first';
+  END IF;
+
+  SELECT conname, pg_get_constraintdef(oid)
+    INTO status_constraint, status_definition
+    FROM pg_constraint
+   WHERE conrelid = 'public.cafe_orders'::regclass
+     AND contype = 'c'
+     AND pg_get_constraintdef(oid) ILIKE '%status%'
+     AND pg_get_constraintdef(oid) NOT ILIKE '%order_type%';
+
+  SELECT array_agg(value ORDER BY value) INTO status_values
+    FROM (
+      SELECT DISTINCT capture[1] AS value
+        FROM regexp_matches(status_definition, '''([A-Z_]+)''', 'g') AS capture
+    ) values_found;
+  normalized_definition := upper(status_definition);
+  normalized_definition := regexp_replace(normalized_definition,
+    '''(CANCELLED|COMPLETED|PENDING|PREPARING|READY)''(::TEXT|::CHARACTER VARYING|::VARCHAR)?', '', 'g');
+  normalized_definition := regexp_replace(normalized_definition,
+    '\m(CHECK|STATUS|ANY|ARRAY|TEXT|CHARACTER VARYING|VARCHAR|IN)\M', '', 'g');
+  normalized_definition := regexp_replace(normalized_definition, '[[:space:]()]', '', 'g');
+  normalized_definition := replace(replace(normalized_definition, '[', ''), ']', '');
+  normalized_definition := replace(replace(replace(replace(normalized_definition, '=', ''), ',', ''), ':', ''), '''', '');
+  IF status_values IS DISTINCT FROM ARRAY['CANCELLED','COMPLETED','PENDING','PREPARING','READY']::text[]
+     OR normalized_definition <> '' THEN
+    RAISE EXCEPTION 'Could not safely identify the existing Café status constraint; inspect constraints first';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.cafe_orders
+     WHERE status IS NULL OR status::text NOT IN ('PENDING','ACCEPTED','PREPARING','READY','COMPLETED','REJECTED','CANCELLED')
+  ) THEN
+    RAISE EXCEPTION 'Existing Café order statuses are incompatible with the Module 04 lifecycle';
+  END IF;
+
+  EXECUTE format('ALTER TABLE public.cafe_orders DROP CONSTRAINT %I', status_constraint);
+  ALTER TABLE public.cafe_orders
+    ADD CONSTRAINT cafe_orders_module04_status_check
+    CHECK (status IN ('PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'COMPLETED', 'REJECTED', 'CANCELLED'));
+END $$;
+
+-- order_items already references cafe_orders with ON DELETE CASCADE and
+-- cafe_items with its existing FK. Do not add duplicate order/item FKs.
+-- The new historical category snapshot is protected from physical deletion.
+DO $$
+DECLARE
+  item_category_attnum smallint;
+  category_id_attnum smallint;
+BEGIN
+  SELECT attnum INTO item_category_attnum
+    FROM pg_attribute
+   WHERE attrelid = 'public.order_items'::regclass
+     AND attname = 'category_id' AND NOT attisdropped;
+  SELECT attnum INTO category_id_attnum
+    FROM pg_attribute
+   WHERE attrelid = 'public.cafe_categories'::regclass
+     AND attname = 'id' AND NOT attisdropped;
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.order_items'::regclass
+       AND conname = 'order_items_category_cafe_category_fk'
+       AND (contype <> 'f' OR conkey <> ARRAY[item_category_attnum]::smallint[]
+            OR confrelid <> 'public.cafe_categories'::regclass
+            OR confkey <> ARRAY[category_id_attnum]::smallint[]
+            OR confdeltype <> 'r' OR NOT convalidated OR condeferrable)
+  ) THEN
+    RAISE EXCEPTION 'Existing order_items category snapshot foreign key has an unexpected definition';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.order_items'::regclass
+       AND contype = 'f'
+       AND conkey = ARRAY[item_category_attnum]::smallint[]
+       AND confrelid = 'public.cafe_categories'::regclass
+       AND confkey = ARRAY[category_id_attnum]::smallint[]
+       AND confdeltype = 'r' AND convalidated AND NOT condeferrable
+  ) THEN
+    ALTER TABLE public.order_items
+      ADD CONSTRAINT order_items_category_cafe_category_fk
+      FOREIGN KEY (category_id) REFERENCES public.cafe_categories(id) ON DELETE RESTRICT;
+  END IF;
+END $$;
+
+-- Status history follows the existing order-item retention behavior. Actor IDs
+-- remain nullable UUIDs without an FK until the authentication owner confirms
+-- a stable actor-ID contract.
 CREATE TABLE IF NOT EXISTS public.cafe_order_status_history (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id uuid NOT NULL REFERENCES public.cafe_orders(id) ON DELETE RESTRICT,
-  status text NOT NULL CHECK (status IN ('pending', 'accepted', 'preparing', 'ready', 'completed', 'rejected', 'cancelled')),
-  changed_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
+  status text NOT NULL CHECK (status IN ('PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'COMPLETED', 'REJECTED', 'CANCELLED')),
+  changed_by uuid,
   note text,
   created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS cafe_orders_customer_created_idx
-  ON public.cafe_orders (customer_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS cafe_orders_staff_created_idx
-  ON public.cafe_orders (staff_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS cafe_orders_status_created_idx
-  ON public.cafe_orders (status, created_at DESC);
-CREATE INDEX IF NOT EXISTS cafe_orders_type_created_idx
-  ON public.cafe_orders (order_type, created_at DESC);
-CREATE INDEX IF NOT EXISTS order_items_order_idx ON public.order_items (order_id);
-CREATE INDEX IF NOT EXISTS cafe_order_status_history_order_time_idx
-  ON public.cafe_order_status_history (order_id, created_at, id);
+-- CREATE TABLE IF NOT EXISTS does not validate a pre-existing definition.
+DO $$
+DECLARE
+  history_id_attnum smallint;
+  history_order_attnum smallint;
+  history_status_attnum smallint;
+  history_constraint_count integer;
+  check_definition text;
+  check_values text[];
+  normalized_definition text;
+BEGIN
+  IF (SELECT count(*) FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'cafe_order_status_history') <> 6
+     OR NOT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'cafe_order_status_history'
+         AND column_name = 'id' AND udt_name = 'uuid' AND is_nullable = 'NO'
+         AND column_default ILIKE '%gen_random_uuid%')
+     OR NOT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'cafe_order_status_history'
+         AND column_name = 'order_id' AND udt_name = 'uuid' AND is_nullable = 'NO')
+     OR NOT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'cafe_order_status_history'
+         AND column_name = 'status' AND data_type = 'text' AND is_nullable = 'NO')
+     OR NOT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'cafe_order_status_history'
+         AND column_name = 'changed_by' AND udt_name = 'uuid' AND is_nullable = 'YES')
+     OR NOT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'cafe_order_status_history'
+         AND column_name = 'note' AND data_type = 'text' AND is_nullable = 'YES')
+     OR NOT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'cafe_order_status_history'
+         AND column_name = 'created_at' AND udt_name = 'timestamptz' AND is_nullable = 'NO'
+         AND column_default ILIKE '%CURRENT_TIMESTAMP%') THEN
+    RAISE EXCEPTION 'Existing cafe_order_status_history columns do not match the proposed definition';
+  END IF;
+  SELECT attnum INTO history_id_attnum FROM pg_attribute
+   WHERE attrelid = 'public.cafe_order_status_history'::regclass AND attname = 'id' AND NOT attisdropped;
+  SELECT attnum INTO history_order_attnum FROM pg_attribute
+   WHERE attrelid = 'public.cafe_order_status_history'::regclass AND attname = 'order_id' AND NOT attisdropped;
+  SELECT attnum INTO history_status_attnum FROM pg_attribute
+   WHERE attrelid = 'public.cafe_order_status_history'::regclass AND attname = 'status' AND NOT attisdropped;
+  SELECT count(*) INTO history_constraint_count
+    FROM pg_constraint
+   WHERE conrelid = 'public.cafe_order_status_history'::regclass;
+  IF history_constraint_count <> 3 THEN
+    RAISE EXCEPTION 'Existing cafe_order_status_history has unexpected extra or missing constraints';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+       WHERE conrelid = 'public.cafe_order_status_history'::regclass AND contype = 'p'
+         AND conkey = ARRAY[history_id_attnum]::smallint[] AND convalidated)
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint
+       WHERE conrelid = 'public.cafe_order_status_history'::regclass AND contype = 'f'
+         AND conkey = ARRAY[history_order_attnum]::smallint[]
+         AND confrelid = 'public.cafe_orders'::regclass AND confdeltype = 'r'
+         AND convalidated AND NOT condeferrable) THEN
+    RAISE EXCEPTION 'Existing cafe_order_status_history key constraints do not match the proposal';
+  END IF;
+
+  SELECT min(pg_get_constraintdef(oid, true)) INTO check_definition
+    FROM pg_constraint
+   WHERE conrelid = 'public.cafe_order_status_history'::regclass
+     AND contype = 'c' AND conkey = ARRAY[history_status_attnum]::smallint[] AND convalidated;
+  IF check_definition IS NULL THEN
+    RAISE EXCEPTION 'Existing cafe_order_status_history status check is missing';
+  END IF;
+  SELECT array_agg(value ORDER BY value) INTO check_values
+    FROM (SELECT DISTINCT capture[1] AS value
+      FROM regexp_matches(check_definition, '''([A-Z_]+)''', 'g') AS capture) values_found;
+  normalized_definition := upper(check_definition);
+  normalized_definition := regexp_replace(normalized_definition,
+    '''(ACCEPTED|CANCELLED|COMPLETED|PENDING|PREPARING|READY|REJECTED)''(::TEXT|::CHARACTER VARYING|::VARCHAR)?', '', 'g');
+  normalized_definition := regexp_replace(normalized_definition,
+    '\m(CHECK|STATUS|ANY|ARRAY|TEXT|CHARACTER VARYING|VARCHAR|IN)\M', '', 'g');
+  normalized_definition := regexp_replace(normalized_definition, '[[:space:]()]', '', 'g');
+  normalized_definition := replace(replace(normalized_definition, '[', ''), ']', '');
+  normalized_definition := replace(replace(replace(replace(normalized_definition, '=', ''), ',', ''), ':', ''), '''', '');
+  IF check_values IS DISTINCT FROM ARRAY['ACCEPTED','CANCELLED','COMPLETED','PENDING','PREPARING','READY','REJECTED']::text[]
+     OR normalized_definition <> '' THEN
+    RAISE EXCEPTION 'Existing cafe_order_status_history status check has an unexpected definition';
+  END IF;
+END $$;
+
+-- No unrelated order-table index is modified. The new history lookup index is
+-- created only when the exact ordered key shape is not already present.
+DO $$
+DECLARE
+  history_table regclass := 'public.cafe_order_status_history'::regclass;
+  index_oid oid;
+BEGIN
+  SELECT indexrelid INTO index_oid
+    FROM pg_index
+   WHERE indexrelid = to_regclass('public.cafe_order_status_history_order_time_idx');
+  IF index_oid IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM pg_index i
+     WHERE i.indexrelid = index_oid AND i.indrelid = history_table
+       AND i.indisvalid AND i.indisready AND NOT i.indisunique
+       AND i.indpred IS NULL AND i.indexprs IS NULL
+       AND i.indnkeyatts = 3 AND i.indnatts = 3
+       AND pg_get_indexdef(i.indexrelid, 1, true) = 'order_id'
+       AND pg_get_indexdef(i.indexrelid, 2, true) = 'created_at'
+       AND pg_get_indexdef(i.indexrelid, 3, true) = 'id'
+  ) THEN
+    RAISE EXCEPTION 'Existing cafe_order_status_history_order_time_idx has an unexpected definition';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_index i
+     WHERE i.indrelid = history_table AND i.indisvalid AND i.indisready
+       AND NOT i.indisunique AND i.indpred IS NULL AND i.indexprs IS NULL
+       AND i.indnkeyatts = 3 AND i.indnatts = 3
+       AND pg_get_indexdef(i.indexrelid, 1, true) = 'order_id'
+       AND pg_get_indexdef(i.indexrelid, 2, true) = 'created_at'
+       AND pg_get_indexdef(i.indexrelid, 3, true) = 'id'
+  ) THEN
+    CREATE INDEX cafe_order_status_history_order_time_idx
+      ON public.cafe_order_status_history (order_id, created_at, id);
+  END IF;
+END $$;
 
 COMMENT ON COLUMN public.cafe_orders.total_cost IS
-  'Optional cost snapshot; NULL until an approved Module 05 costing source is integrated.';
+  'Existing default-zero value is not an approved Module 05 cost calculation.';
 COMMENT ON COLUMN public.order_items.unit_cost IS
-  'Optional cost snapshot; NULL until an approved Module 05 costing source is integrated.';
+  'Existing default-zero value is not an approved Module 05 cost calculation.';
 COMMENT ON COLUMN public.cafe_orders.total_amount IS
   'Customer selling total, calculated from unit_price snapshots and quantity.';
 COMMENT ON COLUMN public.order_items.unit_price IS

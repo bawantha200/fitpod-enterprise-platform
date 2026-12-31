@@ -43,7 +43,8 @@ export async function checkConfirmation({width,send,until,evaluate,origin,direct
   };
   assert.deepEqual(apiCalls,['/api/bookings/'+id]);
   assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
-  assert.ok(await evaluate('!!document.querySelector(".bc-actions button:disabled") && !document.querySelector(".bc a[href$=receipt]")'));
+  assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".bc-actions a[href$=receipt]"), a => [a.textContent.trim(), a.pathname])'),
+    [['View Receipt', detail + '/receipt']]);
   await evaluate('window.scrollTo({top:document.body.scrollHeight,behavior:"instant"})');
   await capture('actions');
   if(slow || ![390,1440].includes(width)) return;

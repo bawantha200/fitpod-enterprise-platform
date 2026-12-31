@@ -1,6 +1,6 @@
 # Track B — database prerequisite proposal
 
-This proposal is documentation for a separate approval checkpoint. Review offline definitions and separately authorized catalog evidence before writing executable DDL. Leave existing provider mappings, Better Auth mappings, and customer business records intact.
+This is a historical proposal from the original approval checkpoint. See [the current integration runbook](direct-social-integration.md) for Google and [the schema history](customer-email-schema-history.md) for retired provider compatibility.
 
 | Area | Offline evidence and proposed prerequisite |
 | --- | --- |

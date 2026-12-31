@@ -27,6 +27,7 @@ export default function CustomerLayout() {
   const navigate = useNavigate();
   const [compact, setCompact] = useState(false);
   const [panel, setPanel] = useState('');
+  const [profile, setProfile] = useState(null);
   const dialog = useRef(null);
   let user;
   try { user = auth.getCurrentUser(); } catch { user = null; }
@@ -44,6 +45,16 @@ export default function CustomerLayout() {
     if (panel) dialog.current?.showModal();
   }, [panel]);
 
+  const customerId = user?.id;
+  useEffect(() => {
+    if (panel !== 'Profile' || !customerId) return;
+    const request = new AbortController();
+    auth.getCustomerProfile(request.signal).then(customer => {
+      if (!request.signal.aborted && customer?.id === customerId) setProfile(customer);
+    }).catch(() => {});
+    return () => request.abort();
+  }, [panel, customerId]);
+
   if (!auth.getToken() || user?.userType !== 'CUSTOMER') {
     return <Navigate replace to={'/login?next=' + encodeURIComponent(pathname + search + hash)} />;
   }
@@ -51,6 +62,7 @@ export default function CustomerLayout() {
     setPanel(title);
   }
   const name = user.name?.trim() || 'Customer';
+  const emailDetails = profile && profile.id === customerId ? profile : user;
   return (
     <div className={mobile ? 'customer-shell cp-phone' : 'customer-shell cp-wide' + (compact ? ' compact' : '')}>
       {!mobile && (
@@ -79,7 +91,15 @@ export default function CustomerLayout() {
         <button className="float-right" aria-label="Close" onClick={() => dialog.current.close()}><X /></button>
         <h2>{panel}</h2>
         {panel === 'Profile' ? <>
-          <p>{name}<br />{user.email}</p>
+          <p>{name}<br />{emailDetails.pendingContactEmail ?? emailDetails.email}</p>
+          {emailDetails.emailVerificationStatus === 'unverified' && <section className="mt-4">
+            <span className="text-sm font-semibold text-amber-300">Unverified</span>
+            <h3 className="mt-2 font-semibold">Verify your email address</h3>
+            <p>Your email address has not been verified. Please verify your email to keep your account secure.</p>
+            <button type="button" disabled aria-describedby="email-verification-unavailable">Verify email</button>
+            <p id="email-verification-unavailable">Email verification is currently unavailable.</p>
+          </section>}
+          {emailDetails.emailVerificationStatus === 'verified' && <span className="text-sm font-semibold">Verified</span>}
           <div className="grid gap-4 mt-6">
             <button onClick={() => setPanel('Friends')}>Friends</button>
             <button onClick={() => setPanel('Order history')}>Order history</button>

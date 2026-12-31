@@ -121,6 +121,7 @@ export const createBookingHold = async (bookingParams) => {
     startTime: bookingParams.startTime,
     podId: bookingParams.selectedPodId,
     durationId: bookingParams.durationId,
+    selectionKey: bookingParams.selectionKey,
   });
   if (generation !== sessionGeneration) throw new Error('Booking session ended.');
   const booking = response.data?.data?.booking;

@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useId } from 'react';
+import Dialog from '../../../../../shared/components/Dialog';
 import { Search, X } from 'lucide-react';
 
 const tones = {
@@ -133,13 +134,12 @@ export function SearchBox({ value, onChange, placeholder = 'Search', className =
 
 export function Segmented({ options, value, onChange, label }) {
   return (
-    <div role="tablist" aria-label={label} className="inline-flex max-w-full overflow-x-auto rounded-lg border border-adm-line bg-adm-side p-1">
+    <div role="group" aria-label={label} className="inline-flex max-w-full overflow-x-auto rounded-lg border border-adm-line bg-adm-side p-1">
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
-          role="tab"
-          aria-selected={value === o.value}
+          aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-adm-lime ${
             value === o.value ? 'bg-adm-chip text-adm-lime' : 'text-adm-muted hover:text-white'
@@ -153,21 +153,14 @@ export function Segmented({ options, value, onChange, label }) {
 }
 
 export function Modal({ title, subtitle, onClose, children, footer, size = 'md' }) {
-  useEffect(() => {
-    const h = (e) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [onClose]);
+  const titleId = useId();
   const w = size === 'lg' ? 'max-w-3xl' : size === 'sm' ? 'max-w-md' : 'max-w-xl';
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center sm:p-4"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div role="dialog" aria-modal="true" aria-label={title} className={`flex max-h-[92vh] w-full ${w} flex-col rounded-t-2xl border border-adm-line bg-adm-card sm:rounded-2xl`}>
+    <Dialog labelledBy={titleId} onDismiss={onClose} className="inset-0 m-auto w-full sm:w-[calc(100%-2rem)]">
+      <div className={`mx-auto flex max-h-[92dvh] w-full ${w} flex-col rounded-2xl border border-adm-line bg-adm-card`}>
         <div className="flex items-start justify-between gap-3 border-b border-adm-line px-5 py-4">
           <div>
-            <h3 className="text-base font-bold">{title}</h3>
+            <h3 id={titleId} className="text-base font-bold">{title}</h3>
             {subtitle && <p className="mt-0.5 text-xs text-adm-muted">{subtitle}</p>}
           </div>
           <IconButton label="Close" icon={X} onClick={onClose} />
@@ -175,7 +168,7 @@ export function Modal({ title, subtitle, onClose, children, footer, size = 'md' 
         <div className="overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-adm-line px-5 py-3">{footer}</div>}
       </div>
-    </div>
+    </Dialog>
   );
 }
 

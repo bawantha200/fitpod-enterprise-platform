@@ -18,6 +18,7 @@ const createGroupBooking = async ({
   userId,
   podId,
   durationId,
+  selectionKey,
   startTime,
   inviteeCustomerProfileIds,
   requestKey,
@@ -75,7 +76,7 @@ const createGroupBooking = async ({
     inviteeCustomerProfileIds: invitees,
     podId,
     startTime: startDate.toISOString(),
-    validateAndPrice: bookingService.createBookingPriceValidator({ startDate, podId, durationId, repository }),
+    validateAndPrice: bookingService.createBookingPriceValidator({ startDate, podId, durationId, repository, selectionKey }),
     ...(exactRequest && { exactRequest }),
   };
   let created;

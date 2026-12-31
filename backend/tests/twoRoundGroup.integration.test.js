@@ -70,13 +70,14 @@ test('isolated authenticated two-round booking lifecycle', async (t) => {
     const makeRequest = async (friends) => {
       const { slots } = await api(owner, `/bookings/availability?date=${date.date}&podId=${pod.id}&durationId=${durationId}`);
       assert.ok(slots.length > 0);
-      const request = { podId: pod.id, durationId, startTime: slots[0].startTime,
-        inviteeCustomerProfileIds: friends.map((friend) => friend.id) };
+      const slot = { podId: pod.id, durationId, startTime: slots[0].startTime };
+      const selectedFriendIds = friends.map((friend) => friend.id);
       const quote = await api(owner, '/group-bookings/friends/eligibility', {
-        ...request, participantCount: friends.length + 1, selectedFriendIds: request.inviteeCustomerProfileIds,
+        ...slot, participantCount: friends.length + 1, selectedFriendIds,
       });
       assert.ok(quote.friends.every((friend) => Object.keys(friend).sort().join(',') === 'available,id,name'));
-      return { ...request, requestKey: quote.requestKey, amountCents: quote.organizerShareCents };
+      return { ...slot, inviteeCustomerProfileIds: selectedFriendIds,
+        requestKey: quote.requestKey, amountCents: quote.organizerShareCents };
     };
     const create = async (friends) => {
       const request = await makeRequest(friends);

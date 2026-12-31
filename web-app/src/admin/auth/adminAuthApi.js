@@ -56,7 +56,9 @@ function persistentResult(result, browserSession, expectedRef) {
   const issuedAt = claims.iat * 1000;
   if (browserSession) {
     const timing = browserTiming(result, expectedRef);
-    if (issuedAt > timing.serverNow || timing.serverNow - issuedAt >= 1000 || claims.exp * 1000 <= timing.serverNow) {
+    // JWT issuance can use the app clock while session timing comes from the
+    // database. The database-time access deadline still must be in the future.
+    if (issuedAt > timing.serverNow || claims.exp * 1000 <= timing.serverNow) {
       throw new PortalApiError('response');
     }
     return { ...base, ...timing, accessExpiresAt: claims.exp * 1000 };

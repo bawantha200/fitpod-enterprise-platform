@@ -21,6 +21,8 @@ const main = async () => {
     pool = connected.pool;
     client = await pool.connect();
     await client.query('BEGIN READ ONLY');
+    // The restricted qualification role has no public schema on its default path.
+    await client.query('SET LOCAL search_path TO pg_catalog, public, pg_temp');
 
     const identityResult = await client.query(`
       SELECT current_database() AS database_name,

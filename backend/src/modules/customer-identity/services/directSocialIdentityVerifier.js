@@ -1,18 +1,15 @@
-const { createHmac } = require("node:crypto");
-
 const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
 const GOOGLE_KEYS = "https://www.googleapis.com/oauth2/v3/certs";
 const MAX_TOKEN_LENGTH = 32768;
-const MAX_PROFILE_BYTES = 65536;
 const EMAIL_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
 /**
  * @typedef {Object} VerifiedProviderIdentity
- * @property {"GOOGLE" | "FACEBOOK"} provider
- * @property {string} subject Stable identifier within the verified issuer or app.
- * @property {string} issuer Canonical Google issuer or the Facebook app ID.
+ * @property {"GOOGLE"} provider
+ * @property {string} subject Stable identifier within the verified issuer.
+ * @property {string} issuer Canonical Google issuer.
  * @property {string | null} email
- * @property {"missing" | "unverified" | "google-verified" | "google-authoritative"} emailEvidence
+ * @property {"missing" | "google-verified" | "google-authoritative"} emailEvidence
  * @property {string | null} displayName
  * @property {string | null} profileImage
  * @property {true} verified
@@ -34,6 +31,11 @@ const unavailable = () => new SocialAuthError(503, "PROVIDER_UNAVAILABLE",
   "Provider verification is temporarily unavailable.");
 const notConfigured = () => new SocialAuthError(503, "PROVIDER_NOT_CONFIGURED",
   "The authentication provider is not configured.");
+const logGoogleVerification = reason => {
+  if (process.env.NODE_ENV !== "production") {
+    console.warn("[GoogleAuth] verification rejected", { reason });
+  }
+};
 
 function readCredential(credentials, field) {
   const value = credentials?.[field];
@@ -63,30 +65,6 @@ function readImage(value) {
     return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
   } catch {
     return null;
-  }
-}
-
-async function readProfile(response) {
-  const reader = response.body?.getReader();
-  if (!reader) throw unavailable();
-  const chunks = [];
-  let length = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      length += value.byteLength;
-      if (length > MAX_PROFILE_BYTES) {
-        await reader.cancel().catch(() => {});
-        throw unavailable();
-      }
-      chunks.push(Buffer.from(value));
-    }
-    return JSON.parse(Buffer.concat(chunks, length).toString("utf8"));
-  } catch {
-    throw unavailable();
-  } finally {
-    reader.releaseLock();
   }
 }
 
@@ -121,8 +99,12 @@ function createDirectSocialIdentityVerifier({
     } catch (error) {
       if (error instanceof TypeError ||
           ["ERR_JWKS_TIMEOUT", "ERR_JWKS_INVALID", "ERR_JOSE_GENERIC", "ERR_MODULE_NOT_FOUND"].includes(error?.code)) {
+        logGoogleVerification("jwks_or_verifier_unavailable");
         throw unavailable();
       }
+      if (error?.claim === "aud") logGoogleVerification("audience_mismatch");
+      else if (error?.code === "ERR_JWT_EXPIRED" || error?.claim === "iat") logGoogleVerification("token_expired_or_too_old");
+      else logGoogleVerification("token_signature_or_claims_invalid");
       throw invalid();
     }
 
@@ -132,13 +114,23 @@ function createDirectSocialIdentityVerifier({
     const qualifiedPresenter = typeof androidPresenter === "string" &&
       audiences.length === 1 && tokenAudiences.length === 1 &&
       payload.azp === androidPresenter;
+    if (!tokenAudiences.length || !tokenAudiences.every(audience => audiences.includes(audience))) {
+      logGoogleVerification("audience_mismatch");
+      throw invalid();
+    }
+    if ((tokenAudiences.length > 1 && !hasAuthorizedParty) ||
+        (hasAuthorizedParty && !qualifiedPresenter && !tokenAudiences.includes(payload.azp))) {
+      logGoogleVerification("authorized_presenter_mismatch");
+      throw invalid();
+    }
+    if (typeof payload.nonce !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(payload.nonce)) {
+      logGoogleVerification("nonce_invalid");
+      throw invalid();
+    }
     if (typeof payload.sub !== "string" || !/^[\x21-\x7e]{1,255}$/.test(payload.sub) ||
         !Number.isSafeInteger(payload.exp) || !Number.isSafeInteger(payload.iat) ||
-        payload.iat >= payload.exp || typeof payload.nonce !== "string" ||
-        !/^[A-Za-z0-9_-]{43}$/.test(payload.nonce) ||
-        !tokenAudiences.every(audience => audiences.includes(audience)) ||
-        (tokenAudiences.length > 1 && !hasAuthorizedParty) ||
-        (hasAuthorizedParty && !qualifiedPresenter && !tokenAudiences.includes(payload.azp))) {
+        payload.iat >= payload.exp) {
+      logGoogleVerification("required_claims_invalid");
       throw invalid();
     }
     const email = readEmail(payload.email);
@@ -162,64 +154,7 @@ function createDirectSocialIdentityVerifier({
     };
   }
 
-  async function graph(url, bearer) {
-    let response;
-    try {
-      response = await fetchImpl(url, {
-        headers: { Authorization: `Bearer ${bearer}` },
-        redirect: "error",
-        signal: AbortSignal.timeout(5000),
-      });
-    } catch {
-      throw unavailable();
-    }
-    if (!response.ok || !/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type") || "")) {
-      await response.body?.cancel().catch(() => {});
-      if (response.ok || response.status === 429 || response.status >= 500) throw unavailable();
-      throw invalid();
-    }
-    const payload = await readProfile(response);
-    if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.error) throw invalid();
-    return payload;
-  }
-
-  /** @returns {Promise<VerifiedProviderIdentity>} */
-  async function verifyFacebook(credential) {
-    // Limited Login yields a compact JWT. The Graph flow takes a classic access token.
-    if (credential.length > 8192 || /^[\w-]+\.[\w-]+\.[\w-]+$/.test(credential)) throw invalid();
-    const { FACEBOOK_APP_ID: appId, FACEBOOK_APP_SECRET: appSecret, FACEBOOK_GRAPH_API_VERSION: version } = env;
-    if (!/^[0-9]+$/.test(appId || "") || !appSecret || !/^v\d+\.\d+$/.test(version || "")) {
-      throw notConfigured();
-    }
-    const debugUrl = new URL(`https://graph.facebook.com/${version}/debug_token`);
-    debugUrl.searchParams.set("input_token", credential);
-    const { data } = await graph(debugUrl, `${appId}|${appSecret}`);
-    const seconds = Math.floor(now() / 1000);
-    if (!data || data.error || data.is_valid !== true || data.type !== "USER" || data.app_id !== appId ||
-        typeof data.user_id !== "string" || !/^\d{1,255}$/.test(data.user_id) ||
-        !Number.isSafeInteger(data.expires_at) || data.expires_at <= seconds ||
-        (data.data_access_expires_at !== undefined &&
-          (!Number.isSafeInteger(data.data_access_expires_at) || data.data_access_expires_at <= seconds)) ||
-        (data.issued_at !== undefined &&
-          (!Number.isSafeInteger(data.issued_at) || data.issued_at > seconds || data.issued_at >= data.expires_at))) {
-      throw invalid();
-    }
-    const profileUrl = new URL(`https://graph.facebook.com/${version}/me`);
-    profileUrl.searchParams.set("fields", "id,name,email,picture");
-    profileUrl.searchParams.set("appsecret_proof", createHmac("sha256", appSecret).update(credential).digest("hex"));
-    const profile = await graph(profileUrl, credential);
-    const expiresAt = Math.min(data.expires_at, data.data_access_expires_at ?? Infinity) * 1000;
-    if (profile.id !== data.user_id || !Number.isSafeInteger(expiresAt) || expiresAt <= now()) throw invalid();
-    const email = readEmail(profile.email);
-    return {
-      provider: "FACEBOOK", subject: data.user_id, issuer: appId,
-      email, emailEvidence: email ? "unverified" : "missing",
-      displayName: cleanText(profile.name, 255), profileImage: readImage(profile.picture?.data?.url),
-      verified: true, expiresAt,
-    };
-  }
-
-  return { verifyGoogle, verifyFacebook };
+  return { verifyGoogle };
 }
 
 module.exports = { createDirectSocialIdentityVerifier, readCredential, SocialAuthError };

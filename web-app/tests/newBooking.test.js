@@ -53,3 +53,9 @@ test('countdown uses server timestamps and never resumes someone else’s, share
   for(const change of [{is_organizer:false},{booking_type:'SHARED'},{payment_status:'COMPLETED'},
     {status:'CANCELLED'},{server_now:null},{hold_expires_at:'bad'}]) assert.equal(remaining({...hold,...change},0),0);
 });
+test('a new 45-minute duration carries its original decision into the hold', () => {
+  const result = indexAvailability([{...response, selectionKey:'current', durationMinutes:45,
+    slots:[{ ...slot, endTime:date+'T01:45:00.000Z' }]}],date,podId,[{id:durationId,durationMinutes:45}]);
+  const [selected] = result.times.find(([minute])=>minute===390)[1];
+  assert.equal(reservationBody(selected,0).selectionKey,'current');
+});

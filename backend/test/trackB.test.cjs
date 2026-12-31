@@ -1,7 +1,6 @@
 const isolation = require("./trackBIsolation.cjs");
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
-const { createHmac } = require("node:crypto");
 const { createRequire } = require("node:module");
 const { before, test } = require("node:test");
 const express = require("express");
@@ -11,7 +10,7 @@ const jwt = require("jsonwebtoken");
 const app = require("../src/app");
 const { createAuthRouter } = require("../src/modules/customer-identity/routes/authRoutes");
 const customerAuth = require("../src/modules/customer-identity/middleware/customerAuth");
-const { developmentListener, tunnelAuthOnly } = require("../scripts/start-android-dev.cjs");
+const { createLocalCustomerAuthApp, developmentListener, tunnelAuthOnly } = require("../scripts/start-android-dev.cjs");
 const { readTestDatabase } = require("../scripts/android-dev-test-database.cjs");
 const { createDirectSocialIdentityVerifier } = require("../src/modules/customer-identity/services/directSocialIdentityVerifier");
 const {
@@ -24,19 +23,12 @@ const now = () => epoch * 1000;
 const env = {
   DIRECT_SOCIAL_AUTH_ENABLED: "true",
   GOOGLE_CLIENT_IDS: "fitpod-test-client, fitpod-other-test-client",
-  FACEBOOK_APP_ID: "123456",
-  FACEBOOK_APP_SECRET: "synthetic-app-secret",
-  FACEBOOK_GRAPH_API_VERSION: "v0.0", // Synthetic path queried only through the transport double.
 };
 const googleClaims = {
   iss: "https://accounts.google.com", aud: "fitpod-test-client", sub: "google-subject",
   nonce: "G".repeat(43), iat: epoch - 10, exp: epoch + 100,
   email: "Test@gmail.com", email_verified: true, name: "Test Customer",
   picture: "https://images.example.test/avatar",
-};
-const facebookData = {
-  is_valid: true, type: "USER", app_id: env.FACEBOOK_APP_ID, user_id: "98765",
-  expires_at: epoch + 100, data_access_expires_at: epoch + 200, issued_at: epoch - 5,
 };
 const user = {
   id: "fitpod-user", name: "Test Customer", email: "test@example.test", user_type: "CUSTOMER",
@@ -58,27 +50,10 @@ function signGoogle(changes = {}, key = signingKey) {
     .setProtectedHeader({ alg: "RS256", kid: publicJwk.kid }).sign(key);
 }
 
-function mockTransport({ data = facebookData, facebookProfile = { id: data.user_id, email: "fb@example.test" } } = {}) {
-  return async (input, options) => {
-    const url = new URL(input);
-    if (url.href === "https://www.googleapis.com/oauth2/v3/certs") {
-      return Response.json({ keys: [publicJwk] });
-    }
-    assert.equal(url.origin, "https://graph.facebook.com");
-    assert.equal(options.redirect, "error");
-    assert.ok(options.signal instanceof AbortSignal);
-    assert.equal(url.searchParams.has("access_token"), false);
-    if (url.pathname === "/v0.0/debug_token") {
-      assert.match(url.searchParams.get("input_token"), /^synthetic-facebook/);
-      assert.equal(options.headers.Authorization, `Bearer ${env.FACEBOOK_APP_ID}|${env.FACEBOOK_APP_SECRET}`);
-      return Response.json({ data });
-    }
-    assert.equal(url.pathname, "/v0.0/me");
-    const credential = options.headers.Authorization.slice("Bearer ".length);
-    assert.match(credential, /^synthetic-facebook/);
-    assert.equal(url.searchParams.get("appsecret_proof"),
-      createHmac("sha256", env.FACEBOOK_APP_SECRET).update(credential).digest("hex"));
-    return Response.json(facebookProfile);
+function mockTransport() {
+  return async input => {
+    assert.equal(new URL(input).href, "https://www.googleapis.com/oauth2/v3/certs");
+    return Response.json({ keys: [publicJwk] });
   };
 }
 
@@ -103,6 +78,29 @@ async function request(target, work) {
   }
 }
 
+test("USB customer auth permits only loopback customer routes independently of the main application", async () => {
+  const old = process.env.DIRECT_SOCIAL_AUTH_ENABLED;
+  process.env.DIRECT_SOCIAL_AUTH_ENABLED = "true";
+  const pool = { query: () => assert.fail("Unexpected database query") };
+  const fixture = express().use((req, _res, next) => {
+    req.headers.host = req.get("X-Fixture-Host") || "127.0.0.1:5001";
+    next();
+  }).use(createLocalCustomerAuthApp(pool));
+  try {
+    await request(fixture, async send => {
+      const form = { "Content-Type": "text/plain" };
+      assert.equal((await send("/api/auth/google", "synthetic", form)).status, 415);
+      assert.equal((await send("/api/auth/google/link", "synthetic", form)).status, 401);
+      assert.equal((await send("/api/admin/staff")).status, 403);
+      assert.equal((await send("/api/auth/google", "synthetic", { ...form, Origin: "https://other.test" })).status, 403);
+      assert.equal((await send("/api/auth/google", "synthetic", { ...form, "X-Fixture-Host": "other.test" })).status, 403);
+    });
+  } finally {
+    if (old === undefined) delete process.env.DIRECT_SOCIAL_AUTH_ENABLED;
+    else process.env.DIRECT_SOCIAL_AUTH_ENABLED = old;
+  }
+});
+
 test("private test ingress requires TLS and permits only the configured host and auth paths", async () => {
   const hostname = "auth-test.fitpod.example";
   const headers = { "X-Fixture-Host": `${hostname}:5001`, "X-Fixture-TLS": "true" };
@@ -113,12 +111,12 @@ test("private test ingress requires TLS and permits only the configured host and
     next();
   }).use(tunnelAuthOnly(downstream, hostname));
   await request(fixture, async send => {
-    const cleartext = await send("/api/auth/facebook", undefined, {
+    const cleartext = await send("/api/auth/google", undefined, {
       ...headers, "X-Fixture-TLS": "false", "X-Forwarded-Proto": "https",
     });
     assert.equal(cleartext.status, 403);
     assert.equal(cleartext.headers.get("cache-control"), "no-store");
-    for (const path of ["/api/auth/facebook", "/api/auth/facebook/link", "/api/auth/google",
+    for (const path of ["/api/auth/google",
       "/api/auth/google/nonce", "/api/auth/google/link", "/api/auth/login", "/api/auth/logout"]) {
       assert.equal((await send(path, undefined, headers)).status, 204, path);
     }
@@ -126,12 +124,12 @@ test("private test ingress requires TLS and permits only the configured host and
       assert.equal((await send(path, undefined, headers, "GET")).status, 204, path);
     }
     for (const path of ["/api/auth/register", "/api/bookings", "/api/wallet/payhere/notify",
-      "/api/admin", "/api/auth/facebook/link/anything"]) {
+      "/api/admin", "/api/auth/google/link/anything"]) {
       assert.equal((await send(path, undefined, headers)).status, 403, path);
     }
     assert.equal((await send("/api/health", undefined, headers, "GET")).status, 403);
-    assert.equal((await send("/api/auth/facebook", undefined, headers, "GET")).status, 403);
-    assert.equal((await send("/api/auth/facebook", undefined, { ...headers, "X-Fixture-Host": "other.example:5001" })).status, 403);
+    assert.equal((await send("/api/auth/google", undefined, headers, "GET")).status, 403);
+    assert.equal((await send("/api/auth/google", undefined, { ...headers, "X-Fixture-Host": "other.example:5001" })).status, 403);
   });
 });
 
@@ -214,7 +212,7 @@ test("isolated composition requires explicit opt-in and credential requests use 
   const active = createIsolatedDirectSocial({ env, fetchImpl, repository, now });
   const activeApp = express().use(express.json()).use("/api/auth", createAuthRouter(active));
   await request(activeApp, async post => {
-    const form = await post("/api/auth/facebook", "accessToken=synthetic-token", { "Content-Type": "application/x-www-form-urlencoded" });
+    const form = await post("/api/auth/google", "idToken=synthetic-token", { "Content-Type": "application/x-www-form-urlencoded" });
     assert.equal(form.status, 415);
     const identityOnly = await post("/api/auth/google", { sub: "spoofed", email: "test@example.test" });
     assert.equal(identityOnly.status, 400);
@@ -229,14 +227,31 @@ test("the retired Google session exchange route returns 404", async () => {
   });
 });
 
-test("normal application keeps both providers disabled by default and omits authentication credentials from logs", async t => {
+test("retired Facebook sign-in, linking and browser callback routes are unavailable", async () => {
+  const previousTrust = app.get("trust proxy");
+  app.set("trust proxy", ip => ip === "127.0.0.1");
+  try {
+    await request(app, async send => {
+      const postHeaders = { "X-Forwarded-For": "192.0.2.17" };
+      const getHeaders = { "X-Forwarded-For": "192.0.2.18" };
+      for (const path of ["facebook", "facebook/link", "facebook/web/start", "facebook/web/complete"]) {
+        assert.equal((await send(`/api/auth/${path}`, {}, postHeaders)).status, 404);
+      }
+      for (const path of ["facebook/web/status", "facebook/web/callback"]) {
+        assert.equal((await send(`/api/auth/${path}`, undefined, getHeaders, "GET")).status, 404);
+      }
+    });
+  } finally {
+    app.set("trust proxy", previousTrust);
+  }
+});
+
+test("normal application keeps Google disabled by default and omits authentication credentials from logs", async t => {
   const logs = t.mock.method(console, "log", () => {});
   await request(app, async post => {
     try {
-      for (const path of ["google", "google/nonce", "facebook", "google/link", "FACEBOOK/link/"]) {
-        const body = path === "FACEBOOK/link/" ? {
-          accessToken: "synthetic-private-facebook-token", password: "synthetic-private-password",
-        } : undefined;
+      for (const path of ["google", "google/nonce", "GOOGLE/link/"]) {
+        const body = path === "GOOGLE/link/" ? { idToken: "synthetic-private-token", password: "synthetic-private-password" } : undefined;
         const response = await post(`/api/auth/${path}`, body);
         assert.equal(response.status, 503);
         assert.equal(response.headers.get("cache-control"), "no-store");
@@ -245,14 +260,14 @@ test("normal application keeps both providers disabled by default and omits auth
       const malformed = await post("/api/auth/GOOGLE/", '{"idToken": synthetic-sensitive-fragment');
       assert.equal(malformed.status, 400);
       assert.doesNotMatch(await malformed.text(), /synthetic-sensitive-fragment/);
-      const large = await post("/api/auth/facebook", { accessToken: "x".repeat(41 * 1024) });
+      const large = await post("/api/auth/google", { idToken: "x".repeat(41 * 1024) });
       assert.equal(large.status, 413);
       const compressed = await post("/api/auth/google", "does-not-need-to-be-decoded", { "Content-Encoding": "gzip" });
       assert.equal(compressed.status, 415);
-      for (let count = 0; count < 2; count++) {
-        assert.equal((await post("/api/auth/facebook", "malformed-json")).status, 400);
+      for (let count = 0; count < 4; count++) {
+        assert.equal((await post("/api/auth/google", "malformed-json")).status, 400);
       }
-      const limited = await post("/api/auth/facebook", "malformed-json");
+      const limited = await post("/api/auth/google", "malformed-json");
       assert.equal(limited.status, 429);
       assert.equal(limited.headers.get("cache-control"), "no-store");
     } finally {
@@ -262,30 +277,6 @@ test("normal application keeps both providers disabled by default and omits auth
   const output = JSON.stringify(logs.mock.calls.map(call => call.arguments));
   assert.match(output, /Authentication request body omitted/);
   assert.doesNotMatch(output, /synthetic-private-/);
-});
-
-test("Facebook routes require TLS or HTTPS from an explicitly trusted reverse proxy", async () => {
-  const previousTrust = app.get("trust proxy");
-  process.env.DIRECT_SOCIAL_AUTH_ENABLED = "true";
-  app.set("trust proxy", false);
-  try {
-    await request(app, async post => {
-      for (const path of ["/api/auth/facebook", "/api/auth/FACEBOOK/link/"]) {
-        const response = await post(path, { accessToken: "synthetic-facebook" }, { "X-Forwarded-Proto": "https" });
-        assert.equal(response.status, 403);
-        assert.equal((await response.json()).data.code, "FACEBOOK_HTTPS_REQUIRED");
-      }
-      app.set("trust proxy", ip => ip === "127.0.0.1");
-      const forwarded = { "Content-Type": "text/plain", "X-Forwarded-For": "198.51.100.17" };
-      const ambiguous = await post("/api/auth/facebook", "synthetic", { ...forwarded, "X-Forwarded-Proto": "https, http" });
-      assert.equal(ambiguous.status, 403);
-      const secure = await post("/api/auth/facebook", "synthetic", { ...forwarded, "X-Forwarded-Proto": "https" });
-      assert.equal(secure.status, 415);
-    });
-  } finally {
-    app.set("trust proxy", previousTrust);
-    delete process.env.DIRECT_SOCIAL_AUTH_ENABLED;
-  }
 });
 
 test("shared replay adapter sends only digests and claims the challenge and credential in one statement", async () => {
@@ -319,10 +310,10 @@ test("database options prevent URI parameters from overriding certificate valida
 
 test("explicit linking uses the authenticated account and does not create a session", async () => {
   const subject = "linked-test-user";
-  const identity = { provider: "FACEBOOK", issuer: "123456", subject, verified: true, expiresAt: epoch * 1000 + 1000 };
+  const identity = { provider: "GOOGLE", issuer: "https://accounts.google.com", subject, verified: true, expiresAt: epoch * 1000 + 1000 };
   const link = { userId: user.id, password: "test-password" };
   const login = createDirectSocialLogin({
-    verifier: { verifyFacebook: async () => identity },
+    verifier: { verifyGoogle: async () => identity },
     replayGuard: { canVerify: async () => true, consume: async () => true },
     issueSession: () => assert.fail("Linking must keep the current session."),
     repository: { async withIdentityTransaction(_identity, _email, resolve) {
@@ -336,10 +327,10 @@ test("explicit linking uses the authenticated account and does not create a sess
       });
     } },
   });
-  assert.deepEqual(await login("FACEBOOK", { accessToken: "synthetic-access-token" }, link), { linked: true });
+  assert.deepEqual(await login("GOOGLE", { idToken: "synthetic-access-token" }, link), { linked: true });
 });
 
-test("isolated Express flow verifies Google and Facebook, issues customer JWTs and rejects replay", async () => {
+test("isolated Express flow verifies Google, issues customer JWTs and rejects replay", async () => {
   const { repository, events } = repositoryFixture({ mapped: { user, profile } });
   const router = createAuthRouter(createIsolatedDirectSocial({ env, fetchImpl: mockTransport(), repository, now }));
   const isolatedApp = express().use(express.json()).use("/api/auth", router);
@@ -357,30 +348,26 @@ test("isolated Express flow verifies Google and Facebook, issues customer JWTs a
     const googleBody = await makeGoogleBody({});
     const stolen = await post("/api/auth/google", { idToken: googleBody.idToken, nonceProof: nonce });
     assert.equal((await stolen.json()).data.code, "INVALID_OR_REPLAYED_CREDENTIAL");
-    const facebookBody = { accessToken: "synthetic-facebook-success", id: "client-claimed-id" };
-    for (const [path, body] of [["google", googleBody], ["facebook", facebookBody]]) {
-      const response = await post(`/api/auth/${path}`, body);
-      assert.equal(response.status, 200);
-      assert.equal(response.headers.get("cache-control"), "no-store");
-      const result = await response.json();
-      const { token, user: sessionUser } = result.data;
-      assert.equal(result.success, true);
-      assert.deepEqual(sessionUser, { id: user.id, email: user.email, name: user.name, userType: "CUSTOMER", profile });
-      const claims = jwt.verify(token, process.env.JWT_SECRET);
-      assert.equal(claims.userType, "CUSTOMER");
-      assert.equal(claims.role, null);
-      assert.equal(claims.userId, user.id);
-      assert.equal(claims.exp - claims.iat, 7 * 86400);
-      assert.equal(events.at(-1)[0], "commit");
-      const replayed = await post(`/api/auth/${path}`, body);
-      assert.equal(replayed.status, 401);
-      assert.equal((await replayed.json()).data.code, "INVALID_OR_REPLAYED_CREDENTIAL");
-    }
+    const response = await post("/api/auth/google", googleBody);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const result = await response.json();
+    const { token, user: sessionUser } = result.data;
+    assert.equal(result.success, true);
+    assert.deepEqual(sessionUser, { id: user.id, email: user.email, name: user.name, userType: "CUSTOMER", profile });
+    const claims = jwt.verify(token, process.env.JWT_SECRET);
+    assert.equal(claims.userType, "CUSTOMER");
+    assert.equal(claims.role, null);
+    assert.equal(claims.userId, user.id);
+    assert.equal(claims.exp - claims.iat, 7 * 86400);
+    assert.equal(events.at(-1)[0], "commit");
+    const replayed = await post("/api/auth/google", googleBody);
+    assert.equal(replayed.status, 401);
+    assert.equal((await replayed.json()).data.code, "INVALID_OR_REPLAYED_CREDENTIAL");
     const anotherTokenWithUsedNonce = await post("/api/auth/google", await makeGoogleBody({ jti: "second-token" }));
     assert.equal(anotherTokenWithUsedNonce.status, 401);
     assert.deepEqual(events, [
       ["begin", "GOOGLE", googleClaims.sub, "test@gmail.com"], ["commit"],
-      ["begin", "FACEBOOK", facebookData.user_id, "fb@example.test"], ["commit"],
     ]);
   });
 });
@@ -414,26 +401,7 @@ test("Google verifies signature, issuer, audience, authorized party, time, subje
   }
 });
 
-test("Facebook validates application, user type, token and data expiry, and profile subject", async () => {
-  for (const change of [
-    { app_id: "999" }, { is_valid: false }, { expires_at: epoch }, { expires_at: undefined },
-    { data_access_expires_at: epoch }, { issued_at: epoch + 1 }, { type: "APP" },
-    { user_id: undefined }, { user_id: "x" }, { error: { message: "synthetic-secret" } },
-  ]) {
-    const facebook = verifier({ fetchImpl: mockTransport({ data: { ...facebookData, ...change } }) });
-    await assert.rejects(facebook.verifyFacebook("synthetic-facebook"), { code: "INVALID_PROVIDER_CREDENTIAL" });
-  }
-  const withProfile = facebookProfile => verifier({ fetchImpl: mockTransport({ facebookProfile }) });
-  await assert.rejects(withProfile({ id: "999" }).verifyFacebook("synthetic-facebook"), { code: "INVALID_PROVIDER_CREDENTIAL" });
-  const missing = await withProfile({ id: facebookData.user_id }).verifyFacebook("synthetic-facebook");
-  assert.equal(missing.email, null);
-  assert.equal(missing.emailEvidence, "missing");
-  assert.equal((await verifier().verifyFacebook("synthetic-facebook")).emailEvidence, "unverified");
-  await assert.rejects(verifier({ env: { ...env, FACEBOOK_GRAPH_API_VERSION: "" } })
-    .verifyFacebook("synthetic-facebook"), { code: "PROVIDER_NOT_CONFIGURED" });
-});
-
-function loginFixture({ identity = {}, repository, clock = now, issueSession, verifyFacebook } = {}) {
+function loginFixture({ identity = {}, repository, clock = now, issueSession } = {}) {
   const replayGuard = createInMemorySocialReplayGuard({ now: clock });
   const { nonce, nonceProof } = replayGuard.issueGoogleNonce();
   const googleIdentity = {
@@ -442,11 +410,46 @@ function loginFixture({ identity = {}, repository, clock = now, issueSession, ve
     expiresAt: now() + 100000, nonce, ...identity,
   };
   const login = createDirectSocialLogin({
-    verifier: { verifyGoogle: async () => googleIdentity, verifyFacebook },
+    verifier: { verifyGoogle: async () => googleIdentity },
     repository, replayGuard, issueSession, createPasswordHash: async () => "synthetic-password-hash",
   });
-  return (provider, credentials) => login(provider, { ...credentials, nonceProof });
+  return (provider, credentials, link, options) => login(provider, { ...credentials, nonceProof }, link, options);
 }
+
+test("Google web provisioning uses no password and records only authoritative email as verified", async () => {
+  const { repository, events } = repositoryFixture();
+  const login = loginFixture({ repository });
+  await login("GOOGLE", { idToken: "synthetic-web-credential" }, undefined, { passwordless: true });
+  assert.deepEqual(events[1], ["provision", { name: user.name, email: "test@gmail.com",
+    passwordHash: null, emailVerificationStatus: "verified" }]);
+  const untrusted = repositoryFixture();
+  await assert.rejects(loginFixture({ repository: untrusted.repository, identity: { emailEvidence: "google-verified" } })(
+    "GOOGLE", { idToken: "synthetic-low-assurance" }, undefined, { passwordless: true }), { code: "PROVIDER_PROFILE_INCOMPLETE" });
+  assert.equal(untrusted.events.length, 1);
+});
+
+test("web Google routes use the browser composition and reject cross-origin requests", async () => {
+  const web = { isEnabled: () => true, issueGoogleNonce: async () => ({ nonce: "fixture-nonce" }),
+    socialLogin: async (provider, credentials, link) => {
+      assert.equal(provider, "GOOGLE");
+      assert.deepEqual(credentials, { idToken: "fixture-token", nonceProof: "fixture-proof" });
+      assert.equal(link, undefined);
+      return { token: "fixture-session", user };
+    } };
+  const router = express().set("trust proxy", "loopback").use((req, _res, next) => {
+    req.headers.host = "localhost:5173";
+    next();
+  }).use(express.json()).use("/api/auth", createAuthRouter({ googleWeb: web }));
+  await request(router, async send => {
+    const headers = { Origin: "https://localhost:5173", "X-Forwarded-Proto": "https" };
+    assert.equal((await send("/api/auth/google/web/nonce", {}, { ...headers, Origin: "https://elsewhere.test" })).status, 403);
+    assert.equal((await send("/api/auth/google/web/nonce", {}, { ...headers, "Sec-Fetch-Site": "cross-site" })).status, 403);
+    assert.equal((await send("/api/auth/google/web/nonce", {}, headers)).status, 200);
+    const result = await send("/api/auth/google/web", { idToken: "fixture-token", nonceProof: "fixture-proof" }, headers);
+    assert.equal(result.status, 200);
+    assert.equal((await result.json()).data.token, "fixture-session");
+  });
+});
 
 test("challenge proofs are process-local, bounded, paired with their nonce and single-use", () => {
   const guard = createInMemorySocialReplayGuard({ now, capacity: 2 });
@@ -462,42 +465,26 @@ test("challenge proofs are process-local, bounded, paired with their nonce and s
   assert.equal(guard.canVerify({ ...attempt, ...first }), false);
 });
 
-test("Facebook rejects Limited Login, non-JSON Graph replies and expiry during profile lookup", async () => {
-  const noTransport = () => assert.fail("Limited Login must not reach Graph");
-  await assert.rejects(verifier({ fetchImpl: noTransport }).verifyFacebook("aaa.bbb.ccc"), {
-    code: "INVALID_PROVIDER_CREDENTIAL",
-  });
-  await assert.rejects(verifier({ fetchImpl: async () => new Response('<html>synthetic</html>') })
-    .verifyFacebook("synthetic-facebook"), { code: "PROVIDER_UNAVAILABLE" });
-  let clock = now();
-  const transport = mockTransport();
-  const facebook = verifier({ now: () => clock, fetchImpl: (url, options) => {
-    if (url.pathname.endsWith("/me")) clock += 100000;
-    return transport(url, options);
-  } });
-  await assert.rejects(facebook.verifyFacebook("synthetic-facebook"), { code: "INVALID_PROVIDER_CREDENTIAL" });
-});
-
 test("verification workload is bounded and rejects duplicate in-flight credentials before provider calls", async () => {
   let finish;
   const provider = new Promise(resolve => { finish = resolve; });
   let calls = 0;
   const login = createDirectSocialLogin({
-    verifier: { verifyFacebook: () => { calls++; return provider; } },
+    verifier: { verifyGoogle: () => { calls++; return provider; } },
     repository: { withIdentityTransaction: () => assert.fail("Unexpected identity lookup") },
-    replayGuard: createInMemorySocialReplayGuard({ now }),
+    replayGuard: { canVerify: async () => true },
   });
   const pending = Array.from({ length: 16 }, (_, index) =>
-    assert.rejects(login("FACEBOOK", { accessToken: `synthetic-facebook-${index}` }), { code: "INVALID_PROVIDER_CREDENTIAL" }));
+    assert.rejects(login("GOOGLE", { idToken: `synthetic-google-${index}` }), { code: "INVALID_PROVIDER_CREDENTIAL" }));
   try {
-    await assert.rejects(login("FACEBOOK", { accessToken: "synthetic-facebook-0" }), { code: "INVALID_OR_REPLAYED_CREDENTIAL" });
-    await assert.rejects(login("FACEBOOK", { accessToken: "synthetic-facebook-overflow" }), { code: "PROVIDER_UNAVAILABLE" });
+    await assert.rejects(login("GOOGLE", { idToken: "synthetic-google-0" }), { code: "INVALID_OR_REPLAYED_CREDENTIAL" });
+    await assert.rejects(login("GOOGLE", { idToken: "synthetic-google-overflow" }), { code: "PROVIDER_UNAVAILABLE" });
     assert.equal(calls, 16);
   } finally {
     finish(null);
     await Promise.all(pending);
   }
-  await assert.rejects(login("FACEBOOK", { accessToken: "synthetic-facebook-retry" }), { code: "INVALID_PROVIDER_CREDENTIAL" });
+  await assert.rejects(login("GOOGLE", { idToken: "synthetic-google-retry" }), { code: "INVALID_PROVIDER_CREDENTIAL" });
   assert.equal(calls, 17);
 });
 
@@ -529,14 +516,6 @@ test("unmapped accounts fail closed on email matches, collisions, missing or unv
     await assert.rejects(login("GOOGLE", { idToken: "synthetic-token" }), { code });
     assert.deepEqual(events.map(event => event[0]), ["begin"]);
   }
-  const facebook = loginFixture({
-    repository: repositoryFixture().repository,
-    verifyFacebook: credential => verifier().verifyFacebook(credential),
-    issueSession: () => assert.fail("Unexpected session"),
-  });
-  await assert.rejects(facebook("FACEBOOK", { accessToken: "synthetic-facebook" }), {
-    code: "PROVIDER_PROFILE_INCOMPLETE",
-  });
 });
 
 test("disabled, suspended, deleted, staff, admin and profile-less accounts get no session", async () => {
@@ -556,7 +535,7 @@ test("disabled, suspended, deleted, staff, admin and profile-less accounts get n
 
 test("unverified proof, invalid subject, and an expired nonce never start identity resolution", async () => {
   const repository = { withIdentityTransaction: () => assert.fail("Unexpected identity lookup") };
-  for (const identity of [{ verified: false }, { subject: " " }, { provider: "FACEBOOK" }, { issuer: null }]) {
+  for (const identity of [{ verified: false }, { subject: " " }, { provider: "UNKNOWN" }, { issuer: null }]) {
     const login = loginFixture({ identity, repository });
     await assert.rejects(login("GOOGLE", { idToken: "synthetic-token" }), { code: "INVALID_PROVIDER_CREDENTIAL" });
   }
@@ -682,6 +661,28 @@ test("transaction conflicts and commit failures roll back without issuing a sess
   }
 });
 
+test("web Google writes verified canonical email, profile, wallet and mapping before issuing a session", async () => {
+  const { pool, statements } = sqlFixture();
+  const repository = createDirectSocialIdentityRepository({
+    pool, canonicalUniquenessVerified: true, recordDirectMapping: async () => true, isDirectMapping: async () => true,
+  });
+  const login = loginFixture({ repository, issueSession: (created, customerProfile) => {
+    assert.equal(statements.at(-2)[0], "COMMIT");
+    assert.equal(created.email, "test@gmail.com");
+    assert.equal(customerProfile.id, profile.id);
+    return "session-issued";
+  } });
+  assert.equal(await login("GOOGLE", { idToken: "synthetic-web-token" }, undefined, { passwordless: true }), "session-issued");
+  const writes = statements.filter(([sql]) => sql.startsWith("INSERT"));
+  assert.deepEqual(writes.map(([sql]) => sql.split(" ")[2]), [
+    "public.users", "public.customer_profiles", "public.wallets", "public.user_auth_providers",
+  ]);
+  assert.match(writes[0][0], /email_verification_status\)\s+VALUES \(\$1, \$2, NULL, 'CUSTOMER', 'ACTIVE', 'verified'\)/);
+  assert.deepEqual(writes.map(([, params]) => params), [
+    [user.name, "test@gmail.com"], [user.id, null], [profile.id], [user.id, "GOOGLE", googleClaims.sub],
+  ]);
+});
+
 test("concurrent attempts to provision the same email have one winner and one safe conflict", async () => {
   const clients = [
     sqlFixture(),
@@ -795,18 +796,19 @@ test("provider transport, upstream payload and unexpected repository errors stay
   for (const key of Object.keys(original)) console[key] = (...args) => logs.push(args);
   try {
     for (const [fetchImpl, expected, code] of [
-      [async () => { throw new Error(marker); }, 503, "PROVIDER_UNAVAILABLE"],
-      [async () => Response.json({ error: { message: marker } }), 401, "INVALID_PROVIDER_CREDENTIAL"],
+      [async () => { throw new TypeError(marker); }, 503, "PROVIDER_UNAVAILABLE"],
+      [async () => Response.json({ keys: [], error: { message: marker } }), 401, "INVALID_PROVIDER_CREDENTIAL"],
       [mockTransport(), 500, "SOCIAL_AUTH_FAILED"],
     ]) {
       const repository = { async withIdentityTransaction() { throw new Error(marker); } };
       const router = createAuthRouter(createIsolatedDirectSocial({ env, fetchImpl, repository, now }));
       await request(express().use(express.json()).use("/api/auth", router), async post => {
-        const response = await post("/api/auth/facebook", { accessToken: "synthetic-facebook-private" });
+        const { data: { nonce, nonceProof } } = await (await post("/api/auth/google/nonce")).json();
+        const response = await post("/api/auth/google", { idToken: await signGoogle({ nonce }), nonceProof });
         assert.equal(response.status, expected);
         const body = await response.text();
         assert.equal(JSON.parse(body).data.code, code);
-        assert.doesNotMatch(body, /synthetic-secret-through-error|synthetic-facebook-private|synthetic-app-secret/);
+        assert.doesNotMatch(body, /synthetic-secret-through-error/);
       });
     }
   } finally {

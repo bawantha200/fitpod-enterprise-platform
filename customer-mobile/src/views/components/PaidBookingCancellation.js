@@ -98,7 +98,7 @@ export default function PaidBookingCancellation({
             {formatCancellationCountdown(remainingMs)}
           </Text>
           <Text className="mb-4 text-xs leading-5 text-[#A0A0A0]">
-            You can cancel within 60 minutes after your booking is confirmed.
+            Cancel before {new Date(preview.deadline).toLocaleString('en-GB', { timeZone: 'Asia/Colombo' })} (Colombo time).
           </Text>
           <TouchableOpacity accessibilityRole="button" className="min-h-11 items-center justify-center rounded-xl border border-red-400 px-3"
             onPress={() => { if (canCancelNow()) setConfirmation(preview.expected_refund); }}>

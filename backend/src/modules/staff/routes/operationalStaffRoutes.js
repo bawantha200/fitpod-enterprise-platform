@@ -36,7 +36,7 @@ const statusPermission = Object.freeze({
   completed: 'cafe.orders.complete',
 });
 
-function createOperationalStaffRouter({ pool, origin, setup, shared = false, cafeOrderOperations }) {
+function createOperationalStaffRouter({ pool, origin, setup, shared = false, cafeOrderOperations, readSamples }) {
   const parsed = new URL(origin);
   if (origin !== parsed.origin || (shared ? parsed.protocol !== 'https:'
     : process.env.NODE_ENV === 'production' || parsed.hostname !== 'localhost')) {
@@ -144,6 +144,16 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
   router.post('/auth/refresh', handle((_req, token) => service.identity(token)));
   router.post('/auth/activity', handle((_req, token) => service.activity(token)));
   router.post('/auth/logout', handle((_req, token) => service.logout(token), { authenticated: false }));
+  if (readSamples) {
+    router.get('/inventory/samples/:page', handle(async (req, token) => {
+      const access = await service.identity(token);
+      if (access.status !== 200) return access;
+      return readSamples(req.params.page, access.data.permissions);
+    }));
+  }
+  router.get('/inventory/recipes', handle((_req, token) => service.recipes(token)));
+  router.post('/inventory/recipes', express.json({ limit: '8kb', inflate: false }),
+    handle((req, token) => service.createRecipe(token, req.body)));
   router.get('/cafe/menu', handle((_req, token) => service.items(token)));
   router.get('/cafe/categories', handle((_req, token) => service.categories(token)));
   router.patch('/cafe/menu/:itemId/availability', json, handle((req, token) => {

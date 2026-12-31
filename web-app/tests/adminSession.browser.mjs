@@ -11,7 +11,9 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { checkBookingBrowser, mountBookingBrowserFixture } from './fixtures/adminBookingBrowser.mjs';
+import { checkBookingBrowser, checkUnifiedBookingBrowser, mountBookingBrowserFixture } from './fixtures/adminBookingBrowser.mjs';
+import { checkAvailability, createAvailabilityFixture } from './fixtures/availabilityBrowser.mjs';
+import { checkRulesWorkspace, createRulesUiFixture } from './fixtures/bookingRulesBrowser.mjs';
 
 const binary = process.env.FITPOD_CHROME_BINARY;
 if (!binary) throw new Error('Set FITPOD_CHROME_BINARY to a locally installed Chromium browser.');
@@ -22,6 +24,11 @@ const qualifyStaff = qualifyManagement || process.env.FITPOD_STAFF_BROWSER_MODE 
 if (persistent && qualifyStaff) throw new Error('Run Staff and persistent Admin browser qualifications separately.');
 const localHost = persistent || qualifyStaff ? 'localhost' : '127.0.0.1';
 const verifyReporting = shared && process.env.FITPOD_VERIFY_BOOKING_UI === '1';
+const verifyBookingRedesign = process.env.FITPOD_VERIFY_BOOKING_REDESIGN === '1';
+const verifyUnifiedBooking = process.env.FITPOD_VERIFY_UNIFIED_BOOKING === '1';
+const rulesUiFixture = process.env.FITPOD_VERIFY_RULES_WORKSPACE === '1'
+  ? createRulesUiFixture(createRequire(new URL('../../backend/package.json', import.meta.url))) : null;
+const availabilityFixture = process.env.FITPOD_VERIFY_AVAILABILITY_UI === '1' ? createAvailabilityFixture() : null;
 const user = { id: '0ed01532-b67a-4800-abd4-7931893d4c77', userType: 'STAFF', role: 'ADMIN',
   name: 'Fixture Operator', email: 'operator@example.invalid', employeeCode: 'FIXTURE' };
 const token = 'browser.fixture.signature';
@@ -47,6 +54,7 @@ let socket;
 let browserControl;
 let pg;
 let reportingFixture;
+let bookingRulesCheck;
 const fixtureCleanup = [];
 let staffFixture;
 let staffMiddleware;
@@ -73,7 +81,13 @@ async function mockApi(req, res, next) {
   if (path.startsWith('/api/bookings/') || path.startsWith('/api/group-bookings/')) {
     return bookingFixture(req, res, path);
   }
-  if (path === '/api/admin/auth/login') {
+  const url = new URL(req.url, 'http://fixture');
+  const authorized = req.headers.authorization === 'Bearer ' + token;
+  const fixtureResponse = rulesUiFixture?.response(url, req.method, Buffer.concat(chunks).toString(), authorized)
+    ?? await availabilityFixture?.response(url, authorized);
+  if (fixtureResponse) {
+    [status, data] = fixtureResponse;
+  } else if (path === '/api/admin/auth/login') {
     status = loginStatus;
     data = { accessToken: token, tokenType: 'Bearer', expiresIn: 900, user };
     if (status === 429) res.setHeader('Retry-After', '2');
@@ -112,14 +126,24 @@ async function mockApi(req, res, next) {
 
 try {
   let postgresMiddleware;
+  let bookingMiddleware;
+  if (verifyBookingRedesign || verifyUnifiedBooking) {
+    const fromBackend = createRequire(new URL('../../backend/package.json', import.meta.url));
+    bookingMiddleware = fromBackend('express')();
+    reportingFixture = mountBookingBrowserFixture(bookingMiddleware, fromBackend, (req, res, next) => {
+      if (req.headers.authorization === 'Bearer ' + token) return next();
+      return res.status(401).json({ success: false });
+    });
+  }
   // This fixture owns all API traffic. The project's opt-in dev proxy can
   // forward unmounted fixture routes to the normal local application.
   server = await createServer({ configFile: false, envDir: false, cacheDir: join(profile, 'vite-cache'), define: { 'import.meta.env.VITE_API_URL': '"/api"',
     'import.meta.env.VITE_ADMIN_PERSISTENT_SESSION_PROTOCOL': JSON.stringify(shared ? 'browser-v1' : 'tab-v1'),
     'import.meta.env.VITE_ADMIN_PERSISTENT_SESSIONS_ENABLED': JSON.stringify(String(persistent)) },
   plugins: [react(), tailwindcss(), { name: 'staff-browser-fixture', configureServer(vite) {
-    vite.middlewares.use((req, res, next) =>
-      staffMiddleware && (req.url.startsWith('/api/staff/') ||
+      vite.middlewares.use((req, res, next) =>
+      bookingMiddleware && /^\/api\/(?:admin\/bookings|pods)(?:[/?]|$)/.test(req.url) ? bookingMiddleware(req, res, next)
+      : staffMiddleware && (req.url.startsWith('/api/staff/') ||
         (qualifyManagement && req.url.startsWith('/api/admin/')) ||
         (req.url === '/api/cafe/menu' && req.headers['x-fitpod-check-fixture-catalogue'] === '1'))
         ? staffMiddleware(req, res, next)
@@ -204,6 +228,10 @@ try {
     const next = (req, res, forward) => forward();
     app.use('/api', createStaffAuthRouter(next, next, cutover));
     if (verifyReporting) reportingFixture = mountBookingBrowserFixture(app, fromBackend);
+    if (shared && process.env.FITPOD_VERIFY_BOOKING_RULES_UI === '1') {
+      const { mountRulesFixture } = await import('./fixtures/bookingRulesBrowser.mjs');
+      bookingRulesCheck = await mountRulesFixture(app, fromBackend, fixtureCleanup);
+    }
     app.use((_req, res) => res.status(404).json({ success: false }));
     postgresMiddleware = (req, res, next) => req.url.startsWith('/api/') ? app(req, res) : next();
   }
@@ -296,12 +324,22 @@ try {
   }
   const clickText = text => evaluate('Array.from(document.querySelectorAll("button")).find(button => button.textContent.trim() === '
     + JSON.stringify(text) + ')?.click()');
-  const sidebarLink = (nav, path, action) => evaluate(`(() => {
-    const links = [...document.querySelectorAll(${JSON.stringify([nav].flat()
-      .map(label => 'nav[aria-label="' + label + '"] a[href="' + path + '"]').join(','))})];
-    const link = links.find(item => item.getClientRects().length);
-    return link ? link.${action} : false;
-  })()`);
+  const sidebarLink = async (nav, path, action) => {
+    const labels = [nav].flat();
+    const query = labels.map(label => (label === 'Common Administration' ? '[role="group"]' : 'nav')
+      + '[aria-label="' + label + '"] a[href="' + path + '"]').join(',');
+    const locate = () => evaluate(`(() => {
+      const link = [...document.querySelectorAll(${JSON.stringify(query)})].find(item => item.getClientRects().length);
+      return link ? [true, link.${action}] : [false];
+    })()`);
+    let [found, result] = await locate();
+    if (!found && labels.includes('Common Administration')) {
+      await evaluate(`[...document.querySelectorAll('button[aria-expanded="false"]')]
+        .find(button => button.getClientRects().length && button.textContent.trim() === 'Common Administration')?.click()`);
+      [found, result] = await locate();
+    }
+    return found ? result : false;
+  };
   const clickSidebar = path => sidebarLink(['Admin navigation', 'Common Administration'], path, 'click()');
   const switchWorkspace = path => sidebarLink('Business workspace', path, 'click()');
   const workspaceSelected = async path => (await sidebarLink('Business workspace', path, 'getAttribute("aria-current")')) === 'true';
@@ -331,7 +369,40 @@ try {
     };
   }
 
-  if (qualifyManagement) {
+  if (rulesUiFixture) {
+    verificationStage = 'checking Booking Settings workspace';
+    await navigate('/admin/booking-rules');
+    await waitForText('Sign In to Admin Portal');
+    await submit();
+    await checkRulesWorkspace({ evaluate, clickText, waitForText, assertWidths, waitFor, send }, rulesUiFixture);
+  } else if (verifyBookingRedesign || verifyUnifiedBooking) {
+    verificationStage = 'checking Booking Management views';
+    const screenshotDir = process.env.FITPOD_BOOKING_SCREENSHOTS;
+    const capture = screenshotDir ? async name => {
+      await send('Emulation.setDeviceMetricsOverride', { width: 1520, height: 1050, deviceScaleFactor: 1, mobile: false });
+      await evaluate('window.scrollTo(0, 0)');
+      await delay(250);
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(join(screenshotDir, name + '.png'), Buffer.from(data, 'base64'));
+    } : undefined;
+    await send('Browser.grantPermissions', { origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+    await send('Page.bringToFront');
+    await navigate('/admin/bookings');
+    await waitForText('Sign In to Admin Portal');
+    await submit();
+    const check = verifyUnifiedBooking ? checkUnifiedBookingBrowser : checkBookingBrowser;
+    await check({ evaluate, clickText, waitForText, assertWidths, waitFor, capture, send }, reportingFixture);
+  } else if (availabilityFixture) {
+    verificationStage = 'checking Availability & Schedule';
+    const screenshot = process.env.FITPOD_AVAILABILITY_SCREENSHOT;
+    const capture = screenshot ? async () => {
+      await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1120, deviceScaleFactor: 1, mobile: false });
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(screenshot, Buffer.from(data, 'base64'));
+    } : undefined;
+    await checkAvailability({ navigate, waitForText, submit, clickText, evaluate, waitFor, assertWidths, capture }, availabilityFixture);
+    console.log('Availability & Schedule browser verification passed.');
+  } else if (qualifyManagement) {
     verificationStage = 'checking Admin management pages';
     await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
     const form = (values, choices = [], inspect = evaluate, selector = 'dialog form') => inspect(`(() => {
@@ -438,6 +509,7 @@ try {
     await waitForText('Booking Management');
     await assertWidths();
     if (reportingFixture) await checkBookingBrowser({ evaluate, clickText, waitForText, assertWidths, waitFor }, reportingFixture);
+    if (bookingRulesCheck) await bookingRulesCheck({ evaluate, clickText, waitForText, assertWidths, waitFor, send });
     const ref = await evaluate(history);
     assert.match(ref, /^[0-9a-f-]{36}$/);
     const cookies = (await send('Network.getCookies', { urls: [origin] })).cookies;
@@ -1119,9 +1191,10 @@ try {
     await workspaceSelected('/admin/cafe/dashboard'), 'Back did not restore the Café workspace on a shared route');
   await evaluate('history.forward()');
   await waitFor(() => workspaceSelected('/admin/dashboard'), 'Forward did not restore the Gym workspace');
-  await clickSidebar('/admin/bookings#booking-calendar-title');
-  await waitFor(() => evaluate('document.activeElement.id === "booking-calendar-title"'), 'Schedule link did not focus the booking calendar');
-  assert.equal(await sidebarLink('Admin navigation', '/admin/bookings#booking-calendar-title', 'getAttribute("aria-current")'), 'page');
+  await clickSidebar('/admin/bookings');
+  await waitForText('Schedule View');
+  assert.equal(await sidebarLink('Admin navigation', '/admin/availability', 'href'), false);
+  assert.equal(await sidebarLink('Admin navigation', '/admin/bookings', 'getAttribute("aria-current")'), 'page');
 
   const sidebarMetrics = selector => evaluate(`(() => {
     const panel = document.querySelector(${JSON.stringify(selector)});
@@ -1130,18 +1203,9 @@ try {
       return { x, y, width, height };
     };
     const regions = Array.from(panel.querySelectorAll('.admin-sidebar-nav'), nav => ({
-      heading: nav.previousElementSibling.textContent.trim(),
-      headingBox: box(nav.previousElementSibling),
-      box: box(nav),
-      top: nav.scrollTop,
-      overflow: nav.scrollHeight - nav.clientHeight,
+      box: box(nav), top: nav.scrollTop, overflow: nav.scrollHeight - nav.clientHeight,
       horizontalOverflow: nav.scrollWidth - nav.clientWidth,
       scrollbarWidth: getComputedStyle(nav, '::-webkit-scrollbar').width,
-      rowHeights: [...new Set(Array.from(nav.children, link => box(link).height))],
-      completeRows: Array.from(nav.children, link => box(link)).filter(row => {
-        const viewport = box(nav);
-        return row.y >= viewport.y && row.y + row.height <= viewport.y + viewport.height;
-      }).length,
     }));
     return { regions, header: box(panel.querySelector('header')), footer: box(panel.querySelector('footer')),
       outerTop: panel.scrollTop, outerOverflow: panel.scrollHeight - panel.clientHeight,
@@ -1149,66 +1213,51 @@ try {
   })()`);
   const checkSidebar = async (selector, height) => {
     const before = await sidebarMetrics(selector);
-    assert.equal(before.regions.length, 2);
-    assert.equal(before.regions[1].heading, 'Common Administration');
+    assert.equal(before.regions.length, 1);
     assert.equal(before.websiteManagementVisible, false);
-    assert.equal(before.regions[0].rowHeights.length, 1);
-    for (const region of before.regions) {
-      assert.equal(region.scrollbarWidth, '5px');
-      assert.equal(region.horizontalOverflow, 0);
-      assert.ok(region.box.height > 0);
-      assert.ok(region.headingBox.y + region.headingBox.height <= region.box.y);
-    }
-    assert.ok(before.header.y + before.header.height <= before.regions[0].headingBox.y);
-    assert.ok(before.regions[0].box.y + before.regions[0].box.height < before.regions[1].headingBox.y);
-    assert.ok(before.regions[1].box.y + before.regions[1].box.height <= before.footer.y);
+    const [region] = before.regions;
+    assert.equal(region.scrollbarWidth, '5px');
+    assert.equal(region.horizontalOverflow, 0);
+    assert.ok(region.box.height > 0);
+    assert.ok(before.header.y + before.header.height <= region.box.y);
+    assert.ok(region.box.y + region.box.height <= before.footer.y);
     assert.ok(before.footer.y + before.footer.height <= height);
     assert.equal(before.outerOverflow, 0);
     return before;
   };
-  const checkWorkspaceAllocation = (gym, cafe, expectedRows) => {
-    assert.equal(gym.regions[0].heading, 'Gym Management');
-    assert.equal(cafe.regions[0].heading, 'Café Management');
+  const checkWorkspaceAllocation = (gym, cafe) => {
     assert.deepEqual(cafe.regions[0].box, gym.regions[0].box);
-    assert.deepEqual(cafe.regions[0].rowHeights, gym.regions[0].rowHeights);
-    assert.equal(cafe.regions[0].completeRows, gym.regions[0].completeRows);
-    assert.ok(gym.regions[0].completeRows > 0);
-    if (expectedRows !== undefined) assert.equal(gym.regions[0].completeRows, expectedRows);
-    assert.deepEqual(cafe.regions[1].box, gym.regions[1].box);
-    assert.deepEqual(cafe.regions[1].headingBox, gym.regions[1].headingBox);
   };
-  const scrollSidebar = async (selector, index) => {
+  const scrollSidebar = async selector => {
+    await evaluate(`document.querySelector(${JSON.stringify(selector + ' .admin-sidebar-nav')}).scrollTop=0`);
     const before = await sidebarMetrics(selector);
-    const { box, top, overflow } = before.regions[index];
+    const { box, top, overflow } = before.regions[0];
     assert.ok(overflow > top + 30);
     await send('Input.dispatchMouseEvent', {
       type: 'mouseWheel', x: Math.floor(box.x + box.width / 2), y: Math.floor(box.y + box.height / 2), deltaX: 0, deltaY: 45,
     });
-    await waitFor(async () => (await sidebarMetrics(selector)).regions[index].top > top, 'Sidebar section did not scroll');
+    await waitFor(async () => (await sidebarMetrics(selector)).regions[0].top > top, 'Sidebar did not scroll');
     const after = await sidebarMetrics(selector);
-    assert.deepEqual(after.regions[1 - index], before.regions[1 - index]);
-    assert.deepEqual(after.regions[index].headingBox, before.regions[index].headingBox);
     assert.deepEqual(after.header, before.header);
     assert.deepEqual(after.footer, before.footer);
     assert.equal(after.outerTop, 0);
-    return after.regions[index].top;
+    return after.regions[0].top;
   };
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   const gymDesktop = await checkSidebar('aside', 900);
   await switchWorkspace('/admin/cafe/dashboard');
   await waitForText('Café Dashboard');
-  checkWorkspaceAllocation(gymDesktop, await checkSidebar('aside', 900), 4);
+  checkWorkspaceAllocation(gymDesktop, await checkSidebar('aside', 900));
   await switchWorkspace('/admin/dashboard');
   await waitForText('Gym Dashboard');
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 480, deviceScaleFactor: 1, mobile: false });
   const gymShort = await checkSidebar('aside', 480);
-  await scrollSidebar('aside', 0);
-  const desktopCommonTop = await scrollSidebar('aside', 1);
+  const desktopCommonTop = await scrollSidebar('aside');
   await switchWorkspace('/admin/cafe/dashboard');
   await waitForText('Café Dashboard');
   const switchedDesktop = await checkSidebar('aside', 480);
   checkWorkspaceAllocation(gymShort, switchedDesktop);
-  assert.equal(switchedDesktop.regions[1].top, desktopCommonTop);
+  assert.equal(switchedDesktop.regions[0].top, desktopCommonTop);
   assert.equal(await sidebarLink('Admin navigation', '/admin/cafe/dashboard', 'getAttribute("aria-current")'), 'page');
   await switchWorkspace('/admin/dashboard');
   await waitForText('Gym Dashboard');
@@ -1218,8 +1267,7 @@ try {
   await evaluate('document.querySelector(\'[aria-label="Open admin navigation"]\').click()');
   await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] .admin-sidebar-nav"))'), 'Mobile workspace drawer did not open');
   const gymMobile = await checkSidebar(mobileSidebar, 460);
-  await scrollSidebar(mobileSidebar, 0);
-  const drawerCommonTop = await scrollSidebar(mobileSidebar, 1);
+  const drawerCommonTop = await scrollSidebar(mobileSidebar);
   await sidebarLink('Business workspace', '/admin/cafe/dashboard', 'focus()');
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
@@ -1228,7 +1276,7 @@ try {
   assert.equal(await evaluate('document.documentElement.scrollWidth === document.documentElement.clientWidth'), true);
   await evaluate('document.querySelector(\'[aria-label="Open admin navigation"]\').click()');
   await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] .admin-sidebar-nav"))'), 'Mobile workspace drawer did not reopen');
-  await waitFor(async () => (await sidebarMetrics(mobileSidebar)).regions[1].top === drawerCommonTop,
+  await waitFor(async () => (await sidebarMetrics(mobileSidebar)).regions[0].top === drawerCommonTop,
     'Common Administration lost its scroll position when switching workspaces in the drawer');
   checkWorkspaceAllocation(gymMobile, await checkSidebar(mobileSidebar, 460));
   await sidebarLink('Common Administration', '/admin/page-settings', 'focus()');
@@ -1236,7 +1284,7 @@ try {
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
   assert.ok(await evaluate(`(() => {
     const link = document.activeElement;
-    const nav = link.closest('nav[aria-label="Common Administration"]');
+    const nav = link.closest('nav[aria-label="Admin navigation"]');
     if (!nav || link.getAttribute('href') !== '/admin/audit-logs') return false;
     const bounds = nav.getBoundingClientRect();
     const item = link.getBoundingClientRect();
@@ -1277,8 +1325,7 @@ try {
     assert.equal(await sidebarLink(nav, path, 'querySelector("span").className'), 'sr-only');
   }
   assert.equal(await sidebarLink('Common Administration', '/admin/page-settings', 'getAttribute("aria-current")'), 'page');
-  await scrollSidebar('aside', 0);
-  await scrollSidebar('aside', 1);
+  await scrollSidebar('aside');
   await switchWorkspace('/admin/dashboard');
   await waitFor(() => workspaceSelected('/admin/dashboard'), 'Collapsed rail did not switch to Gym');
   await switchWorkspace('/admin/cafe/dashboard');
@@ -1326,6 +1373,7 @@ try {
   throw error;
 } finally {
   const cleanupErrors = [];
+  availabilityFixture?.release();
   reportingFixture?.releaseSummary();
   reportingFixture?.releaseLate();
   holdIdentity?.resolve();

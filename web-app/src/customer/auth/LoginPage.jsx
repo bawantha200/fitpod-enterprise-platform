@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import authService from '../../shared/services/auth/authService';
+import GoogleSignIn from './GoogleSignIn.jsx';
 
 const LoginPage = () => {
   const navigate = useNavigate();
@@ -9,9 +10,11 @@ const LoginPage = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (isSubmitting || googleBusy) return;
     setError('');
     setIsSubmitting(true);
     try {
@@ -47,6 +50,7 @@ const LoginPage = () => {
         <h1 className="mt-2 text-3xl font-extrabold">Sign in</h1>
         <p className="mt-2 text-sm text-white/55">Sign in to access your customer portal.</p>
 
+        <div className="mt-6"><GoogleSignIn disabled={isSubmitting} onBusyChange={setGoogleBusy} /></div>
         <form className="mt-7 space-y-4" onSubmit={handleSubmit}>
           <label className="block text-sm font-semibold text-white/80" htmlFor="login-email">
             Email
@@ -83,6 +87,7 @@ const LoginPage = () => {
             {isSubmitting ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
+        <p className="mt-5 text-center text-sm text-white/65">New to FitPod? <Link to="/register" className="font-semibold text-[#B6FF00] underline">Create an account</Link></p>
       </section>
     </main>
   );

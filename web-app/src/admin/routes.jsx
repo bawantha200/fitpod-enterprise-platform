@@ -1,4 +1,4 @@
-import { Route } from 'react-router-dom';
+import { Navigate, Route, useLocation } from 'react-router-dom';
 import AdminLayout from './layout/AdminLayout';
 import AdminWorkspaceEntry from './layout/AdminWorkspaceEntry';
 import { AdminLoginEntry, RequireAdminSession } from './auth/AdminSessionBoundary';
@@ -15,6 +15,7 @@ import PromotionManagementPage from './features/promotion-management/views/pages
 import AuditLogsPage from './features/audit-logs/views/pages/AuditLogsPage';
 import PageSettingsPage from './features/page-settings/views/pages/PageSettingsPage';
 import BookingPricesPage from './features/booking-pricing/views/pages/BookingPricesPage';
+import BookingRulesPage from './features/booking-rules/views/pages/BookingRulesPage';
 import LegacyCafeAdminRedirect from './layout/LegacyCafeAdminRedirect';
 import CafeManagementLayout from './features/cafe-management/views/components/CafeManagementLayout';
 import AdminMenuPage from './features/cafe-management/views/pages/AdminMenuPage';
@@ -22,6 +23,13 @@ import AdminCategoriesPage from './features/cafe-management/views/pages/AdminCat
 import AdminOrdersPage from './features/order-management/views/pages/AdminOrdersPage';
 import AdminReportsPage from './features/reports/views/pages/AdminReportsPage';
 import ChatbotManagementPage from './features/chatbot/views/ChatbotManagementPage';
+
+function LegacyAvailabilityRedirect() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  params.set('view', 'schedule');
+  return <Navigate replace to={{ pathname: '/admin/bookings', search: params.toString() }} />;
+}
 
 export function getAdminRoutes() {
   return (
@@ -36,11 +44,14 @@ export function getAdminRoutes() {
             <Route path="dashboard" element={<GymDashboardPage />} />
             <Route path="pods" element={<PodManagementPage />} />
             <Route path="pricing" element={<BookingPricesPage />} />
+            <Route path="booking-rules" element={<BookingRulesPage />} />
             <Route path="bookings" element={<BookingManagementPage />} />
+            <Route path="availability" element={<LegacyAvailabilityRedirect />} />
             <Route path="users" element={<UserManagementPage />} />
             <Route path="staff" element={<StaffManagementPage />} />
             <Route path="roles" element={<RolesPermissionsPage />} />
             <Route path="promotions" element={<PromotionManagementPage />} />
+            <Route path="notifications" element={<PromotionManagementPage notificationsOnly />} />
             <Route path="page-settings" element={<PageSettingsPage />} />
             <Route path="chatbot" element={<ChatbotManagementPage />} />
             <Route path="audit-logs" element={<AuditLogsPage />} />
