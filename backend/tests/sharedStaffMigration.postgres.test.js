@@ -100,6 +100,10 @@ test('shared schema forward, least privilege, compatibility, locking and activat
     const result = await run(pool,step);
     t.diagnostic(step + ' forward ' + result.durationMs + ' ms');
   }
+  const registerExport = await read('../database/migrations/20261230_m05_export.sql');
+  await pool.query(registerExport);
+  await pool.query(await read('../database/rollbacks/20261230_m05_export.sql'));
+  await pool.query(registerExport);
   const {rows:grants}=await pool.query('SELECT r.code AS role,p.code FROM public.role_permissions rp'
     +' JOIN public.roles r ON r.id=rp.role_id JOIN public.permissions p ON p.id=rp.permission_id');
   const defaults=require('../src/modules/staff/services/staffManagementPolicy').catalogue

@@ -15,6 +15,11 @@ test('ZIP contains filtered Excel and PDF tables for every report including empt
     movements:[],wastage:[],
   };
   const reports = REPORT_TYPES.map(meta => ({...meta,scope:'Milk',period:'December',...buildReport(inventory,meta.key,'2026-12-01','2026-12-31','a')}));
+  const {reportCSV} = await vite.ssrLoadModule('/src/staff/features/inventory-management/models/inventoryHelpers.js');
+  const filtered = reports.find(r=>r.key==='purchases');
+  assert.match(reportCSV(filtered.columns,filtered.rows),/"6.42"/);
+  const stock = buildReport({...inventory,materials:[{...inventory.materials[0],unitCost:2.15}]},'stock');
+  assert.equal(stock.total.value,10.75);
   const zip = await JSZip.loadAsync(await generateReports('zip',reports),{checkCRC32:true});
   assert.equal(Object.keys(zip.files).length,12);
   for (const r of reports) {

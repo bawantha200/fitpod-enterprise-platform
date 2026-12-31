@@ -1,4 +1,4 @@
-const { isOperational } = require('./staffManagementPolicy');
+const { isSessionPermission } = require('./staffManagementPolicy');
 const { randomBytes, createHash } = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const { createStaffPortalRepository } = require('../repositories/staffPortalRepository');
@@ -46,7 +46,9 @@ function createStaffPortalService(pool, { shared = false } = {}) {
     const access = await createStaffRbacRepository(db).findOperationalAccess(session.id);
     if (!access) return reply(401);
     // Keep protected capabilities excluded independently of catalogue metadata.
-    const permissions = access.permissions.filter(isOperational);
+    // Controlled stock corrections require an explicit DB assignment. They stay
+    // outside the standard role editor and are never implied by stock.read.
+    const permissions = access.permissions.filter(isSessionPermission);
     if (!grants.every(code => permissions.includes(code))) return reply(403);
     return reply(200, { ...session, permissions });
   }

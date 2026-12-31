@@ -1,4 +1,4 @@
-﻿const assert = require('node:assert/strict');
+const assert = require('node:assert/strict');
 const { spawn, execFileSync } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 const { once } = require('node:events');
@@ -123,7 +123,7 @@ async function verifyLocalStaffStartup(t, { pool, email, password, customerPassw
     });
     try {
       return await loadConfigFromFile({ command: 'serve', mode: 'development', isPreview: false },
-        path.join(web, 'vite.config.js'), web, 'error', undefined, 'native');
+        path.join(web, 'vite.config.js'), web, 'error', undefined, 'bundle');
     } finally {
       names.forEach((name, index) => {
         if (previous[index] === undefined) delete process.env[name];

@@ -29,6 +29,8 @@ export default function ReportsPage() {
     setBusy(true);
     setFailure('');
     try {
+      if (inventory.authorizeExport && !(await inventory.authorizeExport()).allowExport) throw new Error('Access denied');
+      if (format === 'print') return window.print();
       if (format === 'csv') {
         downloadCSV(`fitpod-${type}-report-${TODAY_ISO}.csv`, report.columns, report.rows);
       } else {
@@ -47,10 +49,10 @@ export default function ReportsPage() {
   }
 
   return (
-    <div className="inventory-report">
+    <div className={allowExport ? 'inventory-report' : 'inventory-report print:hidden'}>
       <PageHeader eyebrow="Inventory operations" title="Inventory Reports" subtitle="Choose a report and period to review inventory activity."
         actions={<div role="group" aria-label="Inventory report actions" className="flex flex-wrap items-center gap-2 print:hidden">
-          <Button icon={Printer} disabled={disabled} onClick={() => window.print()}>Print</Button>
+          <Button icon={Printer} disabled={busy || disabled} onClick={() => download('print')}>Print</Button>
           {['pdf','xlsx','csv'].map(f => <Button key={f} icon={Download} disabled={busy || disabled} onClick={() => download(f)}>
             {f === 'xlsx' ? 'Excel (.xlsx)' : f.toUpperCase()}
           </Button>)}

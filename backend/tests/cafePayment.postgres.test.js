@@ -354,10 +354,14 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
   assert.equal((await read(cancelled.id)).paymentStatus,'PENDING');
   await Promise.all([notify(),notify()]);
   assert.equal((await read(online.id)).paymentStatus,'PAID');
+  const paidStock = await stockLevel();
   for (const status of ['accepted','preparing','ready','completed']) {
     await service.updateStaffStatus(online.id,status,user);
     assert.equal((await read(online.id)).status,status);
+    assert.equal(await stockLevel(),paidStock);
   }
+  await assert.rejects(service.updateStaffStatus(online.id,'completed',user),{statusCode:409});
+  assert.equal(await stockLevel(),paidStock);
   assert.equal(await balance(),750);
   await notify({order_id:retry,payment_id:'late'});
   await notify({order_id:retry,payment_id:'late'});
@@ -514,4 +518,19 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
   assert.equal(await balance(),beforeCredit+15);
   assert.equal((await topup(successKey)).status,'paid');
   assert.equal((await historyPage(user,{kind:'topup',search:success.orderId})).transactions.length,1);
+
+  // Two competing paid orders each need four units across two menu items.
+  const secondItem = randomUUID();
+  await pool.query("INSERT INTO cafe_items SELECT $1,id,'Second drink',50,true,null FROM cafe_categories",[secondItem]);
+  await pool.query('INSERT INTO recipe_items SELECT $1,id,2 FROM raw_materials',[secondItem]);
+  await pool.query('UPDATE raw_materials SET current_quantity=4,is_active=true');
+  await pool.query('UPDATE wallets SET balance=2000 WHERE customer_id=$1',[profile]);
+  const batch = () => service.createCustomerOrder(user,{checkoutKey:randomUUID(),paymentMethod:'wallet',
+    items:[{menuItemId:item,quantity:2},{menuItemId:secondItem,quantity:1}]});
+  const orders = await Promise.all([batch(),batch()]);
+  const results = await Promise.allSettled(orders.map(o=>pay(o.id)));
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.match(results.find(r=>r.status==='rejected').reason.message,/stock/i);
+  assert.equal(await stockLevel(),0);
+  assert.equal(await balance(),1450);
 });

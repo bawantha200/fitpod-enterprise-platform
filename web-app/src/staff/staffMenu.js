@@ -27,7 +27,7 @@ export const staffFeatures = [
   feature('cafe-history', 'Order History', 'cafe', 'history', History, 50, { all: ['cafe.orders.read'] }),
   feature('cafe-reports', 'Café Reports', 'cafe', 'reports', ChartNoAxesCombined, 60, { all: ['operations.cafe_reports.read'] }),
   feature('inventory-overview', 'Inventory Overview', 'inventory', 'overview', LayoutDashboard, 10, { all: ['inventory.stock.read'] }),
-  feature('inventory-materials', 'Raw Materials', 'inventory', 'materials', Boxes, 20, { all: ['inventory.materials.read'] }),
+  feature('inventory-materials', 'Raw Materials', 'inventory', 'materials', Boxes, 20, { all: ['inventory.materials.read','inventory.stock.read'] }),
   feature('inventory-recipes', 'Recipes', 'inventory', 'recipes', BookOpen, 30, { all: ['inventory.recipes.read'] }),
   feature('inventory-purchases', 'Purchases', 'inventory', 'purchases', ShoppingCart, 40, { all: ['inventory.purchases.read'] }),
   feature('inventory-stock', 'Stock & Movements', 'inventory', 'stock', ClipboardList, 50, {

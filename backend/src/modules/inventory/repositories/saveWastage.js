@@ -6,6 +6,7 @@ const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4})
 
 async function saveWastage(pool, body, staff) {
   if (!required.every(code => staff.permissions.includes('inventory.' + code))) return {status:403};
+  if (body?.note === undefined) body = {...body, note:''};
   if (!uuid(body?.materialId) || !uuid(body.requestId) || !reasons.includes(body.reason)
     || !['string','number'].includes(typeof body.qty) || !/^\d{1,9}(?:\.\d{1,3})?$/.test(String(body.qty))
     || Number(body.qty) <= 0 || typeof body.note !== 'string' || body.note.length > 500
@@ -17,6 +18,7 @@ async function saveWastage(pool, body, staff) {
     await db.query('BEGIN');
     await db.query("SET LOCAL TIME ZONE 'Asia/Colombo'");
     await db.query("SET LOCAL lock_timeout = '4s'");
+    await db.query('SELECT id FROM public.raw_materials WHERE id=$1 FOR UPDATE',[body.materialId]);
     // Guard the deduction on the row being updated. The unique legacy_id also
     // prevents a retry from committing a second deduction.
     const result = await db.query(`WITH deducted AS (
@@ -42,7 +44,7 @@ async function saveWastage(pool, body, staff) {
     return {status:200,data:{id,inventory}};
   } catch (error) {
     await db.query('ROLLBACK');
-    if (['23505','55P03'].includes(error.code)) return {status:409};
+    if (['23505','55P03','22003','40P01'].includes(error.code)) return {status:409};
     throw error;
   } finally {
     db.release();

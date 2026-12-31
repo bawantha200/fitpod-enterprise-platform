@@ -18,9 +18,10 @@ function valid(body) {
     && new Set(body.lines.map(l => l.materialId)).size === body.lines.length;
 }
 
-async function savePurchase(pool, action, body, staff) {
+async function savePurchase(pool, action, body, staff, page = 'purchases') {
   if (action !== 'purchases') return {status:404};
   if (!required.every(p => staff.permissions.includes('inventory.' + p))) return {status:403};
+  if (body?.invoice === undefined) body = {...body, invoice:''};
   if (!valid(body)) return {status:400};
   const supplier = body.supplier.trim();
   const invoice = body.invoice.trim() || null;
@@ -36,7 +37,7 @@ async function savePurchase(pool, action, body, staff) {
       WHERE kind='purchase' AND (reference=$1 OR (lower(detail)=lower($2) AND lower(note)=lower($3))) LIMIT 1`,
       [id, supplier, invoice]);
     if (duplicate.rowCount) throw Object.assign(new Error('Duplicate receipt'), {status:409});
-    for (const {materialId, qty, unitCost} of body.lines) {
+    for (const {materialId, qty, unitCost} of [...body.lines].sort((a,b) => a.materialId.localeCompare(b.materialId))) {
       const updated = await db.query(`WITH prior AS (
           SELECT id, current_quantity AS stock FROM public.raw_materials
           WHERE id=$1 AND is_active FOR UPDATE
@@ -56,16 +57,16 @@ async function savePurchase(pool, action, body, staff) {
         FROM (SELECT to_char($8::date + LOCALTIME,'YYYY-MM-DD HH24:MI:SS.US') AS stamp) t`,
         [materialId,id,qty,supplier,invoice,staff.name || staff.id,unitCost,body.date]);
     }
-    const {data:inventory} = await liveInventory(db,'purchases',staff.permissions);
+    const {data:inventory} = await liveInventory(db,page,staff.permissions);
     await db.query('COMMIT');
     return {status:200,data:{id,inventory}};
   } catch (error) {
     await db.query('ROLLBACK');
-    if (error.status === 409 || ['23505','55P03','22003'].includes(error.code)) return {status:409};
+    if (error.status === 409 || ['23505','55P03','22003','40P01'].includes(error.code)) return {status:409};
     throw error;
   } finally {
     db.release();
   }
 }
 
-module.exports = { savePurchase };
+module.exports = { savePurchase, uuid };
