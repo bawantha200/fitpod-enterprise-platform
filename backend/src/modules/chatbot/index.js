@@ -43,7 +43,7 @@ const createChatbotModule = ({ db, authenticateCustomer, provider,
   const faqSource = createPublishedFaqSource({ websiteContentRepository: faqRepository, resolveAccess: faqAccessResolver });
   const limits = rateLimiter || createChatbotRateLimiter();
   const ageConfirmationService = createChatbotAgeConfirmationService();
-  const service = createChatbotService({ settingsRepository, knowledgeRepository, faqSource,
+  const service = createChatbotService({ settingsRepository, knowledgeRepository, faqSource, runtimeEnvironment,
     provider: provider || createGeminiProvider(),
     walletBalanceService,
     allowLiveInference: allowCustomerLiveInference === true

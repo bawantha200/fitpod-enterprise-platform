@@ -283,7 +283,15 @@ test('chat ViewModel prevents duplicate sends, supports explicit retry and reset
   harness.unmount();
 });
 
-test('unmounted customer conversation ignores an asynchronous response from an old session', async () => {
+test('Mobile Close resets the chat, Minimize only dismisses the keyboard and hides the panel', () => {
+  const panel = fs.readFileSync(path.join(sourceRoot, 'features/chatbot/views/ChatbotPanel.js'), 'utf8');
+  assert.match(panel, /accessibilityLabel="Minimize chat" onPress=\{minimize\}/);
+  assert.match(panel, /accessibilityLabel="Close chat" onPress=\{close\}/);
+  assert.match(panel, /const minimize = \(\) => \{\s*Keyboard.dismiss\(\);\s*onClose\(\);\s*\}/);
+  assert.match(panel, /const close = \(\) => \{\s*model.resetConversation\(\);\s*minimize\(\);/);
+});
+
+for (const action of ['unmount', 'reset']) test(action + ' ignores an asynchronous response from an old session', async () => {
   let resolveResponse;
   let activeReact;
   const hook = load('features/chatbot/viewmodels/useChatbotViewModel.js', {
@@ -308,10 +316,20 @@ test('unmounted customer conversation ignores an asynchronous response from an o
   const view = harness.render({ welcomeMessage: 'Welcome.' }, true);
   await view.confirmAge();
   harness.render({ welcomeMessage: 'Welcome.' }, true).sendQuestion('Private customer question');
-  harness.unmount();
+  if (action === 'unmount') harness.unmount();
+  else harness.render({ welcomeMessage: 'Welcome.' }, true).resetConversation();
   resolveResponse({ answer: 'Old session answer', outcome: 'answered' });
   await new Promise(setImmediate);
   assert.equal(harness.render({ welcomeMessage: 'Welcome.' }, true).messages.some((message) => message.text === 'Old session answer'), false);
+  if (action === 'reset') {
+    const fresh = harness.render({ welcomeMessage: 'Welcome.' }, true);
+    assert.equal(fresh.messages.length, 1);
+    assert.equal(fresh.messages[0].text, 'Welcome.');
+    assert.equal(fresh.isLoading, false);
+    assert.equal(fresh.retry(), false);
+    assert.equal(fresh.ageConfirmed, true);
+    harness.unmount();
+  }
 });
 
 test('mobile root mounts one global chatbot host and chatbot feature adds no persistent message storage', () => {

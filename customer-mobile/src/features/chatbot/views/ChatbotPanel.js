@@ -61,13 +61,17 @@ const ChatbotPanel = ({ visible, settings, authenticated, onClose }) => {
     if (visible) requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
   }, [visible, model.messages.length, model.isLoading, model.error]);
 
-  const close = () => {
+  const minimize = () => {
     Keyboard.dismiss();
     onClose();
   };
+  const close = () => {
+    model.resetConversation();
+    minimize();
+  };
 
   return (
-    <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={close}>
+    <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={minimize}>
       <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: BACKGROUND }} accessibilityViewIsModal>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: BORDER, backgroundColor: SURFACE }}>
@@ -81,7 +85,7 @@ const ChatbotPanel = ({ visible, settings, authenticated, onClose }) => {
             {model.ageConfirmed && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Start a new conversation" onPress={model.resetConversation} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }}>
               <Plus size={21} color={GREEN} />
             </TouchableOpacity>}
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Minimize chat" onPress={close} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Minimize chat" onPress={minimize} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }}>
               <Minus size={22} color="#FFFFFF" />
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close chat" onPress={close} style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }}>

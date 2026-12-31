@@ -127,7 +127,7 @@ test('mixed external authorizations send only exact-version authorized public ca
   ];
   let retrievedAccessLevels;
   const harness = createHarness({ provider: { generateAnswer: async (input) => {
-    providerInputs.push(input); return { answer: 'Grounded public answer.' };
+    providerInputs.push(input); return { answer: 'Approved public overview.' };
   } }, externalKnowledgeAuthorizer: async ({ sourceId, publishedVersion, accessLevel }) => {
     if (sourceId === 'not-authorized' || sourceId === 'stale-v3') return null;
     return { authorized: true, sourceId, publishedVersion, accessLevel };
@@ -167,7 +167,7 @@ test('authorized content is rechecked for conflicts and authorization errors fai
     { id: 'unapproved-b', version: 1, question: 'Overview B', answer: 'Conflicting answer B.', rank: 0.305,
       access_level: 'PUBLIC', is_active: true, category_active: true, approved_by: 'admin', approved_at: '2026-12-01T00:00:00Z' },
   ];
-  const provider = { generateAnswer: async () => { calls += 1; return { answer: 'Grounded.' }; } };
+  const provider = { generateAnswer: async () => { calls += 1; return { answer: 'Public answer A.' }; } };
   const oneAuthorized = createHarness({ search: rows, provider,
     externalKnowledgeAuthorizer: async ({ sourceId, publishedVersion, accessLevel }) => sourceId === 'approved-a'
       ? { authorized: true, sourceId, publishedVersion, accessLevel } : null });
@@ -226,10 +226,10 @@ test('Admin Live AI Test uses only current authorized public knowledge and repor
   const harness = createHarness({ search: [row], allowAdminLiveInference: true,
     externalKnowledgeAuthorizer: async ({ sourceId, publishedVersion, accessLevel }) => ({
       authorized: true, sourceId, publishedVersion, accessLevel,
-    }), provider: { generateAnswer: async (payload) => { calls.push(payload); return { answer: 'Grounded mocked answer.' }; } } });
+    }), provider: { generateAnswer: async (payload) => { calls.push(payload); return { answer: 'Public approved facts.' }; } } });
   const result = await harness.service.answerAdminTest({ question: 'Can you explain FitPod?',
     accessLevel: 'GUEST', testMode: 'live_ai' });
-  assert.deepEqual(result, { answer: 'Grounded mocked answer.', outcome: 'answered', testMode: 'live_ai',
+  assert.deepEqual(result, { answer: 'Public approved facts.', outcome: 'answered', testMode: 'live_ai',
     simulatedAccessLevel: 'GUEST', responseSource: 'gemini', geminiInvoked: true, providerSucceeded: true,
     authorizedKnowledgeCount: 1, fallbackReason: null });
   assert.deepEqual(calls[0].priorUserMessages, []);
@@ -270,7 +270,7 @@ test('customer assistance question variations classify to one fixed public inten
     ['How can I change my profile?', 'profile_guidance'],
     ['Where is FitPod located?', 'business_location_contact'],
     ['What is the FitPod contact number?', 'business_location_contact'],
-    ['How do I order food from the Cafe?', 'cafe'],
+    ['How do I order food from the Cafe?', 'cafe_order'],
     ['How can I add a friend?', 'friends'],
   ];
   for (const [question, expected] of cases) assert.equal(classifyPublicIntent(question)?.intent, expected, question);
@@ -282,13 +282,13 @@ test('assistance topics use only fixed prompt and authorized evidence, never raw
     ['How do I add money to my wallet?', 'wallet_top_up'],
     ['How can I change my profile?', 'profile_guidance'],
     ['Where is FitPod located?', 'business_location_contact'],
-    ['How do I order food from the Cafe?', 'cafe'],
+    ['How do I order food from the Cafe?', 'cafe_order'],
     ['How can I add a friend?', 'friends'],
     ['Where can I see my old bookings?', 'booking_history_guidance'],
   ];
   for (const [question, intent] of cases) {
     let providerInput;
-    const row = { id: `synthetic-${intent}`, version: 1, question: 'Approved synthetic guidance',
+    const row = { id: `synthetic-${intent}`, version: 1, question: 'Approved synthetic guidance', aliases: [question],
       answer: 'Synthetic approved public guidance.', rank: 0.3, access_level: 'PUBLIC', is_active: true,
       category_active: true, approved_by: 'synthetic-admin', approved_at: '2026-12-01T00:00:00Z' };
     const harness = createHarness({ provider: { generateAnswer: async (input) => {
@@ -566,9 +566,9 @@ test('low relevance and conflicting near-ties fall back without Gemini', async (
   const low = createHarness({ search: [{ question: 'A', answer: 'A', rank: 0.01, access_level: 'PUBLIC' }], provider });
   assert.equal((await low.service.answerQuestion({ question: 'How to book?' })).outcome, 'insufficient_knowledge');
   const tied = createHarness({ search: [
-    { id: '1', version: 1, question: 'A', answer: 'First', rank: 0.2, access_level: 'PUBLIC', is_active: true,
+    { id: '1', version: 1, question: 'Booking help', answer: 'First', rank: 0.2, access_level: 'PUBLIC', is_active: true,
       category_active: true, approved_by: 'admin', approved_at: '2026-12-01T00:00:00Z' },
-    { id: '2', version: 1, question: 'B', answer: 'Second', rank: 0.205, access_level: 'PUBLIC', is_active: true,
+    { id: '2', version: 1, question: 'Booking steps', answer: 'Second', rank: 0.205, access_level: 'PUBLIC', is_active: true,
       category_active: true, approved_by: 'admin', approved_at: '2026-12-01T00:00:00Z' },
   ], provider, externalKnowledgeAuthorizer: async ({ sourceId, publishedVersion, accessLevel }) => ({
     authorized: true, sourceId, publishedVersion, accessLevel,
@@ -580,7 +580,7 @@ test('low relevance and conflicting near-ties fall back without Gemini', async (
 test('provider stays disabled by default despite retrieved knowledge', async () => {
   let called = false;
   const harness = createHarness({ allowLiveInference: false,
-    search: [{ id: 'entry-1', version: 1, question: 'How', answer: 'Evidence.', rank: 0.3, access_level: 'PUBLIC',
+    search: [{ id: 'entry-1', version: 1, question: 'Booking help', answer: 'Evidence.', rank: 0.3, access_level: 'PUBLIC',
       is_active: true, category_active: true, approved_by: 'admin', approved_at: '2026-12-01T00:00:00Z' }],
     provider: { generateAnswer: async () => { called = true; return { answer: 'Answer.' }; } } });
   assert.equal((await harness.service.answerQuestion({ question: 'How to book?' })).outcome, 'provider_unavailable');
@@ -594,7 +594,7 @@ test('customer inference requires explicit opt-in and is allowed only in support
       welcome_message: 'Welcome', suggested_questions: [], fallback_message: 'Fallback',
       sign_in_guidance: 'Sign in', support_contact: {} }] };
     if (sql.includes('unnest(e.published_aliases)')) return { rows: [] };
-    return { rows: [{ question: 'Evidence', answer: 'Approved evidence.', rank: 0.3,
+    return { rows: [{ question: 'Booking help', answer: 'Generated from approved public knowledge.', rank: 0.3,
       access_level: 'PUBLIC', id: 'entry-1', version: 1, is_active: true, category_active: true,
       approved_by: 'admin', approved_at: '2026-12-01T00:00:00Z' }] };
   } };
@@ -685,8 +685,9 @@ test('provider failure is normalized and generated markup or oversized output fa
   const authorized = async (approval) => ({ ...approval, authorized: true });
   const failed = createHarness({ search: [row], externalKnowledgeAuthorizer: authorized,
     provider: { generateAnswer: async () => { throw new Error('sensitive provider body'); } } });
-  await assert.rejects(failed.service.answerQuestion({ question: 'How to book?' }), (error) =>
-    error.code === 'CHATBOT_PROVIDER_UNAVAILABLE' && !error.message.includes('sensitive'));
+  const unavailable = await failed.service.answerQuestion({ question: 'How to book?' });
+  assert.deepEqual(unavailable, { answer: enabledSettings.fallbackMessage, outcome: 'safe_fallback' });
+  assert.doesNotMatch(JSON.stringify(unavailable), /sensitive|provider body/);
   for (const answer of ['<script>alert(1)</script>', 'x'.repeat(801)]) {
     const harness = createHarness({ search: [row], externalKnowledgeAuthorizer: authorized,
       provider: { generateAnswer: async () => ({ answer }) } });

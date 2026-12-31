@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { setImmediate } from 'node:timers';
 import {
   avoidChatbotLauncherOverlap,
   CHATBOT_LAUNCHER_POSITION_KEY,
@@ -11,12 +13,63 @@ import {
   parseChatbotLauncherPositionPreference,
   snapChatbotLauncherToEdge,
   createWelcomeMessage,
+  createMessage,
   getChatbotBranding,
   customerChatIdentity,
   isCustomerChatRoute,
   validateChatQuestion,
 } from '../src/customer/features/chatbot/models/chatbotModel.js';
 import { createCustomerChatbotApi } from '../src/customer/features/chatbot/services/chatbotApi.js';
+
+test('Web Close and launcher X reset, Minimize only hides, and late messages cannot repopulate chat', async () => {
+  const source = readFileSync(new URL('../src/customer/features/chatbot/views/components/CustomerChatbot.jsx', import.meta.url), 'utf8');
+  assert.match(source, /onClick=\{closeChat\} aria-label="Close chat"/);
+  assert.match(source, /if \(isOpen\) closeChat\(\)/);
+  assert.match(source, /onClick=\{\(\) => setIsOpen\(false\)\} aria-label="Minimize chat"/);
+  const hook = readFileSync(new URL('../src/customer/features/chatbot/viewmodels/useChatbotViewModel.js', import.meta.url), 'utf8');
+  const state = [];
+  let cursor, finish, signal;
+  const api = {
+    startAgeSession: async () => ({ sessionId: 'verified' }),
+    confirmAgeSession: async () => ({ confirmed: true, expiresAt: new Date(Date.now() + 60000).toISOString() }),
+    sendMessage: request => new Promise(resolve => { signal = request.signal; finish = resolve; }),
+  };
+  const renderHook = runInNewContext(hook.replace(/^import .*$/gm, '').replace('export default ', '') + '\nuseChatbotViewModel', {
+    createMessage, createWelcomeMessage, validateChatQuestion, AbortController,
+    createCustomerChatbotApi: () => api, apiClient: {}, useMemo: fn => fn(), useCallback: fn => fn, useEffect: () => {},
+    useRef(initial) { return state[cursor++] ??= { current: initial }; },
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in state)) state[i] = typeof initial === 'function' ? initial() : initial;
+      return [state[i], next => { state[i] = typeof next === 'function' ? next(state[i]) : next; }];
+    },
+  });
+  const render = () => { cursor = 0; return renderHook('guest', { welcomeMessage: 'Welcome back!' }); };
+  await render().confirmAge();
+  render().sendQuestion('About FitPod?');
+  render().setQuestion('draft');
+  let open = true;
+  const context = { model: render(), setIsOpen: value => { open = value; } };
+  runInNewContext(source.match(/onClick=\{\(\) => (setIsOpen\(false\))\} aria-label="Minimize chat"/)[1], context);
+  assert.equal(open, false);
+  assert.equal(render().messages.length, 2);
+  assert.equal(render().question, 'draft');
+  assert.equal(signal.aborted, false);
+  open = true;
+  runInNewContext(source.match(/const closeChat = \(\) => \{([^}]+)\}/)[1], context);
+  assert.equal(open, false);
+  assert.equal(signal.aborted, true);
+  finish({ answer: 'late response' });
+  await new Promise(setImmediate);
+  const fresh = render();
+  assert.equal(fresh.messages.length, 1);
+  assert.equal(fresh.messages[0].text, 'Welcome back!');
+  assert.equal(fresh.question, '');
+  assert.equal(fresh.isLoading, false);
+  assert.equal(fresh.ageConfirmed, true);
+  fresh.retry();
+  assert.equal(render().isLoading, false);
+});
 
 test('the single host route matcher includes public and authenticated customer routes only', () => {
   for (const route of ['/', '/about', '/services', '/our-pod', '/contact', '/faq', '/cafe', '/cafe-order/menu', '/wallet', '/customer/home', '/customer/bookings/123']) {

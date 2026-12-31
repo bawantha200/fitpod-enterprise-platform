@@ -55,6 +55,10 @@ export default function CustomerChatbot({ identityKey, settings }) {
   const model = useChatbotViewModel(identityKey, settings);
   const { displayName, launcherText, subtitle } = getChatbotBranding(settings);
   const [isOpen, setIsOpen] = useState(false);
+  const closeChat = () => {
+    model.resetConversation();
+    setIsOpen(false);
+  };
   const [isDragging, setIsDragging] = useState(false);
   const [position, setPosition] = useState(null);
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
@@ -227,7 +231,7 @@ export default function CustomerChatbot({ identityKey, settings }) {
         <div className="fitpod-chat-header-actions">
           {model.ageConfirmed && <button type="button" className="fitpod-chat-icon-button" onClick={model.resetConversation} aria-label="Start a new conversation" title="New conversation"><Plus size={18} /></button>}
           <button type="button" className="fitpod-chat-icon-button" onClick={() => setIsOpen(false)} aria-label="Minimize chat"><Minus size={19} /></button>
-          <button type="button" className="fitpod-chat-icon-button" onClick={() => setIsOpen(false)} aria-label="Close chat"><X size={18} /></button>
+          <button type="button" className="fitpod-chat-icon-button" onClick={closeChat} aria-label="Close chat"><X size={18} /></button>
         </div>
       </header>
       <div className="fitpod-chat-preview-banner" role="note">
@@ -263,7 +267,7 @@ export default function CustomerChatbot({ identityKey, settings }) {
       style={position ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' } : undefined}
       aria-label={isOpen ? `Close ${displayName}` : `Open ${displayName}`} aria-expanded={isOpen} aria-haspopup="dialog"
       onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp}
-      onClick={(event) => { if (suppressClick.current) { event.preventDefault(); suppressClick.current = false; return; } setIsOpen((current) => !current); }}>
+      onClick={(event) => { if (suppressClick.current) { event.preventDefault(); suppressClick.current = false; return; } if (isOpen) closeChat(); else setIsOpen(true); }}>
       {isOpen ? <X size={21} aria-hidden="true" /> : <MessageCircle size={22} aria-hidden="true" />}<span>{isOpen ? `Close ${displayName}` : launcherText}</span>
     </button>
   </div>;

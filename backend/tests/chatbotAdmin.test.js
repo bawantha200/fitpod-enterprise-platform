@@ -188,7 +188,7 @@ test('Admin synthetic live inference is independent from customer inference and 
     if (sql.includes('ts_rank_cd')) return { rows: [{ id: 'database-row', question: 'Locker information', answer: 'Database knowledge.', rank: 0.2, access_level: 'PUBLIC' }] };
     return { rows: [] };
   } };
-  const provider = { generateAnswer: async (input) => { calls.push(input); return { answer: 'Synthetic provider answer.' }; } };
+  const provider = { generateAnswer: async (input) => { calls.push(input); return { answer: 'Demo Facility Alpha provides lockers for visitors.' }; } };
   const options = { db, provider, authenticateCustomer: (_req, _res, next) => next(),
     requireAdmin: (_req, _res, next) => next() };
   const defaults = createChatbotModule({ ...options, runtimeEnvironment: 'development' });
@@ -228,7 +228,7 @@ test('Admin published-knowledge inference gate is independent and development-on
     return { rows: [] };
   } };
   const options = { db, authenticateCustomer: (_req, _res, next) => next(),
-    provider: { generateAnswer: async (input) => { providerCalls.push(input); return { answer: 'Mocked grounded response.' }; } } };
+    provider: { generateAnswer: async (input) => { providerCalls.push(input); return { answer: 'Public synthetic facts.' }; } } };
   const development = createChatbotModule({ ...options, runtimeEnvironment: 'development',
     allowAdminKnowledgeInference: true, allowAdminSyntheticInference: false, allowCustomerLiveInference: false });
   const response = await development.adminService.testQuestion({ question: 'Can you explain FitPod?',

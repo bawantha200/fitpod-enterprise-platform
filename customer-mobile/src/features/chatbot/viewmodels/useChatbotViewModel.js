@@ -22,6 +22,7 @@ export default function useChatbotViewModel(settings, authenticated) {
   const [isConfirmingAge, setIsConfirmingAge] = useState(false);
   const [ageError, setAgeError] = useState('');
   const ageSessionRef = useRef('');
+  const ageAttempt = useRef(0);
   const apiRef = useRef(null);
   const requestRef = useRef(null);
   const retryRef = useRef(null);
@@ -31,6 +32,7 @@ export default function useChatbotViewModel(settings, authenticated) {
   if (!apiRef.current) apiRef.current = createChatbotApi();
 
   const clearAgeConfirmation = useCallback((revoke = true) => {
+    ageAttempt.current += 1;
     const previousSessionId = ageSessionRef.current;
     ageSessionRef.current = '';
     setAgeSessionId('');
@@ -44,6 +46,8 @@ export default function useChatbotViewModel(settings, authenticated) {
 
   const confirmAge = useCallback(async () => {
     if (isConfirmingAge || ageSessionId) return false;
+    const attempt = ++ageAttempt.current;
+    const current = () => mountedRef.current && ageAttempt.current === attempt;
     setIsConfirmingAge(true);
     setAgeError('');
     let sessionId = '';
@@ -51,24 +55,29 @@ export default function useChatbotViewModel(settings, authenticated) {
       const created = await apiRef.current.startAgeSession({ authenticated });
       sessionId = created?.sessionId;
       if (typeof sessionId !== 'string' || !sessionId) throw new Error('Age confirmation could not be started.');
+      if (!current()) {
+        void apiRef.current.revokeAgeSession({ sessionId, authenticated }).catch(() => {});
+        return false;
+      }
       ageSessionRef.current = sessionId;
       const confirmed = await apiRef.current.confirmAgeSession({ sessionId, authenticated });
       const expiresAt = Date.parse(confirmed?.expiresAt);
       if (confirmed?.confirmed !== true || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
         throw new Error('Age confirmation could not be verified.');
       }
-      if (!mountedRef.current) return false;
+      if (!current()) return false;
       setAgeSessionId(sessionId);
       setAgeConfirmed(true);
       setAgeExpiresAt(expiresAt);
       return true;
     } catch (failure) {
+      if (!current()) return false;
       if (sessionId) void apiRef.current.revokeAgeSession({ sessionId, authenticated }).catch(() => {});
       ageSessionRef.current = '';
       if (mountedRef.current) setAgeError(failure?.message || 'Age confirmation could not be verified. Try again.');
       return false;
     } finally {
-      if (mountedRef.current) setIsConfirmingAge(false);
+      if (current()) setIsConfirmingAge(false);
     }
   }, [ageSessionId, authenticated, isConfirmingAge]);
 
@@ -101,6 +110,8 @@ export default function useChatbotViewModel(settings, authenticated) {
   }, [settings.welcomeMessage]);
 
   const resetConversation = useCallback(() => {
+    if (isConfirmingAge) clearAgeConfirmation();
+    setAgeError('');
     generationRef.current += 1;
     requestRef.current?.abort();
     requestRef.current = null;
@@ -110,7 +121,7 @@ export default function useChatbotViewModel(settings, authenticated) {
     setIsLoading(false);
     setError(null);
     setValidationError('');
-  }, [settings]);
+  }, [settings, isConfirmingAge, clearAgeConfirmation]);
 
   const runRequest = useCallback(async (text, history, appendQuestion) => {
     if (requestRef.current) return false;

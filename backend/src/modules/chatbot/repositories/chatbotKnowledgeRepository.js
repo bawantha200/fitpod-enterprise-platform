@@ -7,6 +7,8 @@ const createChatbotKnowledgeRepository = ({ db }) => {
     AND (e.published_expires_at IS NULL OR e.published_expires_at > now())
     AND c.is_active = true`;
   const searchVector = `to_tsvector('english'::regconfig, e.published_search_text)`;
+  const titleVector = `to_tsvector('english'::regconfig, concat_ws(' ', e.published_question,
+    array_to_string(e.published_aliases, ' '), array_to_string(e.published_keywords, ' ')))`;
   const searchQuery = `to_tsquery('english'::regconfig,
     array_to_string(tsvector_to_array(to_tsvector('english'::regconfig, $1)), ' | '))`;
   const normalizedQuestionSql = (expression) => `lower(btrim(regexp_replace(
@@ -216,14 +218,16 @@ const createChatbotKnowledgeRepository = ({ db }) => {
       );
       return result.rows;
     },
-    async searchPublished({ question, accessLevels }) {
+    async searchPublished({ question, searchText = question, priorityText = searchText, accessLevels }) {
       const result = await db.query(
         `SELECT ${rowColumns}, ts_rank_cd(${searchVector}, ${searchQuery}) AS rank
            FROM public.chatbot_knowledge_entries e
            JOIN public.chatbot_knowledge_categories c ON c.id = e.published_category_id
           WHERE ${publishedFilter} AND e.published_access_level = ANY($2::text[])
             AND ${searchVector} @@ ${searchQuery}
-          ORDER BY rank DESC, e.id ASC LIMIT 3`, [question, accessLevels]
+          ORDER BY (${titleVector} @@ plainto_tsquery('english'::regconfig, $3)) DESC,
+            ts_rank_cd(${titleVector}, ${searchQuery}) DESC,
+            rank DESC, e.id ASC LIMIT 32`, [searchText, accessLevels, priorityText]
       );
       return result.rows;
     },
