@@ -124,6 +124,8 @@ const generalLimiter = rateLimit({
 
 // Staff login has a dedicated limiter and parser. Protected staff routes use the general limiter.
 app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adminPersistentSessions));
+app.use('/api/admin/users', logRequest, generalLimiter,
+  require('./modules/staff/routes/customerManagementRoutes').createCustomerManagementRoutes(pool));
 try {
   app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, {
     cafeOrderOperations,
