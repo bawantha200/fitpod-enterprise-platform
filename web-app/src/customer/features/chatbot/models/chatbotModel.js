@@ -5,6 +5,67 @@ export const DEFAULT_CHATBOT_BRANDING = Object.freeze({
   subtitle: 'Your Virtual Assistant',
 });
 
+export const CHATBOT_LAUNCHER_POSITION_KEY = 'fitpod_chatbot_launcher_position_v1';
+export const CHATBOT_LAUNCHER_DRAG_THRESHOLD = 6;
+
+export function clampChatbotLauncherPosition(position, { width, height, buttonWidth, buttonHeight, insets = {}, gap = 16 }) {
+  const minX = Math.max(gap, Number(insets.left) || 0);
+  const minY = Math.max(gap, Number(insets.top) || 0);
+  const maxX = Math.max(minX, width - buttonWidth - Math.max(gap, Number(insets.right) || 0));
+  const maxY = Math.max(minY, height - buttonHeight - Math.max(gap, Number(insets.bottom) || 0));
+  return {
+    x: Math.max(minX, Math.min(Number(position?.x) || 0, maxX)),
+    y: Math.max(minY, Math.min(Number(position?.y) || 0, maxY)),
+  };
+}
+
+export function defaultChatbotLauncherPosition(bounds) {
+  return clampChatbotLauncherPosition({
+    x: bounds.width - bounds.buttonWidth - Math.max(16, Number(bounds.insets?.right) || 0),
+    y: bounds.height - bounds.buttonHeight - Math.max(16, Number(bounds.insets?.bottom) || 0),
+  }, bounds);
+}
+
+export function snapChatbotLauncherToEdge(position, bounds) {
+  const clamped = clampChatbotLauncherPosition(position, bounds);
+  const left = Math.max(bounds.gap || 16, Number(bounds.insets?.left) || 0);
+  const right = Math.max(left, bounds.width - bounds.buttonWidth - Math.max(bounds.gap || 16, Number(bounds.insets?.right) || 0));
+  return { ...clamped, x: clamped.x - left <= right - clamped.x ? left : right };
+}
+
+export function hasChatbotLauncherDragExceededThreshold(dx, dy, threshold = CHATBOT_LAUNCHER_DRAG_THRESHOLD) {
+  return Math.hypot(dx, dy) >= threshold;
+}
+
+export function parseChatbotLauncherPositionPreference(value, bounds) {
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    if (!parsed || !Number.isFinite(parsed.x) || !Number.isFinite(parsed.y)) return null;
+    return clampChatbotLauncherPosition(parsed, bounds);
+  } catch {
+    return null;
+  }
+}
+
+export function avoidChatbotLauncherOverlap(position, bounds, obstacle, gap = 12) {
+  const base = clampChatbotLauncherPosition(position, bounds);
+  if (!obstacle || ![obstacle.left, obstacle.top, obstacle.right, obstacle.bottom].every(Number.isFinite)) return base;
+  const collides = (point) => point.x < obstacle.right + gap
+    && point.x + bounds.buttonWidth > obstacle.left - gap
+    && point.y < obstacle.bottom + gap
+    && point.y + bounds.buttonHeight > obstacle.top - gap;
+  if (!collides(base)) return base;
+  const candidates = [
+    { x: obstacle.left - bounds.buttonWidth - gap, y: base.y },
+    { x: obstacle.right + gap, y: base.y },
+    { x: base.x, y: obstacle.top - bounds.buttonHeight - gap },
+    { x: base.x, y: obstacle.bottom + gap },
+  ].map((point) => clampChatbotLauncherPosition(point, bounds)).filter((point) => !collides(point));
+  if (!candidates.length) return base;
+  return candidates.sort((a, b) => ((a.x - base.x) ** 2 + (a.y - base.y) ** 2)
+    - ((b.x - base.x) ** 2 + (b.y - base.y) ** 2))[0];
+}
+
 export function getChatbotBranding(settings) {
   return {
     displayName: typeof settings?.displayName === 'string' && settings.displayName.trim() ? settings.displayName.trim() : DEFAULT_CHATBOT_BRANDING.displayName,

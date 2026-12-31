@@ -124,10 +124,20 @@ test('successful synthetic answer uses the fixed endpoint, header key, bounded b
   assert.match(body.contents[0].parts[0].text, /Prior customer messages/i);
   assert.match(body.systemInstruction.parts[0].text, /untrusted quoted data/i);
   assert.match(body.systemInstruction.parts[0].text, /Do not invent facts/);
+  assert.match(body.systemInstruction.parts[0].text, /directly, naturally, and in a friendly, concise, professional support tone/i);
+  assert.match(body.systemInstruction.parts[0].text, /Avoid filler introductions/i);
+  assert.match(body.systemInstruction.parts[0].text, /clear step-by-step instructions/i);
+  assert.match(body.systemInstruction.parts[0].text, /information is unavailable/i);
   assert.equal(result.answer, 'Demo Facility Alpha provides lockers for visitors.');
   assert.equal(result.finishReason, 'STOP');
   assert.deepEqual(result.tokenUsage, { promptTokenCount: 20, candidatesTokenCount: 9, totalTokenCount: 29 });
   assert.equal(JSON.stringify(result).includes('synthetic-gemini-key-marker'), false);
+});
+
+test('provider preserves a legitimate uncertainty statement without post-processing it', async () => {
+  const answer = 'The available information does not specify whether that facility is open today.';
+  const provider = providerWith(async () => successResponse(answer));
+  assert.equal((await provider.generateAnswer(syntheticRequest())).answer, answer);
 });
 
 test('empty authorized knowledge prevents provider invocation', async () => {

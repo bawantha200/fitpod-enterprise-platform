@@ -10,6 +10,82 @@ export const MAX_HISTORY_MESSAGES = 4;
 export const MAX_HISTORY_ITEM_LENGTH = 500;
 export const MAX_HISTORY_TOTAL_LENGTH = 2000;
 export const MAX_VISIBLE_MESSAGES = 16;
+export const CHATBOT_LAUNCHER_POSITION_KEY = 'fitpod_chatbot_launcher_position_v1';
+export const CHATBOT_LAUNCHER_DRAG_THRESHOLD = 6;
+
+export function clampChatbotLauncherPosition(position, { width, height, buttonWidth, buttonHeight, insets = {} }) {
+  const minX = Math.max(12, Number(insets.left) + 12 || 12);
+  const minY = Math.max(12, Number(insets.top) + 12 || 12);
+  const maxX = Math.max(minX, width - buttonWidth - Math.max(12, Number(insets.right) + 12 || 12));
+  const maxY = Math.max(minY, height - buttonHeight - Math.max(76, Number(insets.bottom) + 76 || 76));
+  return {
+    x: Math.max(minX, Math.min(Number(position?.x) || 0, maxX)),
+    y: Math.max(minY, Math.min(Number(position?.y) || 0, maxY)),
+  };
+}
+
+export function defaultChatbotLauncherPosition(bounds) {
+  return clampChatbotLauncherPosition({
+    x: bounds.width - bounds.buttonWidth - Math.max(12, Number(bounds.insets?.right) + 12 || 12),
+    y: bounds.height - bounds.buttonHeight - Math.max(76, Number(bounds.insets?.bottom) + 76 || 76),
+  }, bounds);
+}
+
+export function snapChatbotLauncherToEdge(position, bounds) {
+  const clamped = clampChatbotLauncherPosition(position, bounds);
+  const left = Math.max(12, Number(bounds.insets?.left) + 12 || 12);
+  const right = Math.max(left, bounds.width - bounds.buttonWidth - Math.max(12, Number(bounds.insets?.right) + 12 || 12));
+  return { ...clamped, x: clamped.x - left <= right - clamped.x ? left : right };
+}
+
+export function hasChatbotLauncherDragExceededThreshold(dx, dy, threshold = CHATBOT_LAUNCHER_DRAG_THRESHOLD) {
+  return Math.hypot(dx, dy) >= threshold;
+}
+
+export function parseChatbotLauncherPositionPreference(value, bounds) {
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    if (!parsed || !Number.isFinite(parsed.x) || !Number.isFinite(parsed.y)) return null;
+    return clampChatbotLauncherPosition(parsed, bounds);
+  } catch {
+    return null;
+  }
+}
+
+export function createChatbotLauncherResponderConfig({ getPosition, getBounds, setPosition, persistPosition, suppressPress, onDragStart = () => {} }) {
+  let origin = null;
+  let moved = false;
+  const update = (gesture) => {
+    if (!origin || !hasChatbotLauncherDragExceededThreshold(gesture.dx, gesture.dy, CHATBOT_LAUNCHER_DRAG_THRESHOLD)) return;
+    moved = true;
+    setPosition(clampChatbotLauncherPosition({ x: origin.x + gesture.dx, y: origin.y + gesture.dy }, getBounds()));
+  };
+  const finish = (gesture) => {
+    const didDrag = moved || hasChatbotLauncherDragExceededThreshold(gesture.dx, gesture.dy, CHATBOT_LAUNCHER_DRAG_THRESHOLD);
+    if (origin && didDrag) {
+      const next = snapChatbotLauncherToEdge({ x: origin.x + gesture.dx, y: origin.y + gesture.dy }, getBounds());
+      setPosition(next);
+      persistPosition(next);
+      suppressPress();
+    }
+    origin = null;
+    moved = false;
+  };
+  const shouldCaptureMove = (_event, gesture) => hasChatbotLauncherDragExceededThreshold(
+    gesture.dx, gesture.dy, CHATBOT_LAUNCHER_DRAG_THRESHOLD);
+
+  return {
+    onStartShouldSetPanResponderCapture: () => false,
+    onMoveShouldSetPanResponderCapture: shouldCaptureMove,
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: shouldCaptureMove,
+    onPanResponderGrant: () => { origin = getPosition(); moved = false; onDragStart(); },
+    onPanResponderMove: (_event, gesture) => update(gesture),
+    onPanResponderRelease: (_event, gesture) => finish(gesture),
+    onPanResponderTerminate: (_event, gesture) => finish(gesture),
+    onPanResponderTerminationRequest: () => false,
+  };
+}
 
 export function getAuthenticatedChatbotIdentity(status, user) {
   const userType = user?.userType || user?.user_type;
