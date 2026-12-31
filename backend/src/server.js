@@ -224,7 +224,7 @@ async function startServer(port = PORT, host) {
       listener.closeIdleConnections?.();
     });
     await Promise.all([close(server), close(webServer), sandbox?.stop(), running, reconciliationRun]);
-    await Promise.all([pool.end(), closeBookingPools(), app.locals.closeSharedStaffPool?.()]);
+    await Promise.all([pool.end(), closeBookingPools(), app.locals.closeSharedStaffPool?.(), app.locals.closeAdminWriterPool?.()]);
   })();
   server.once('close', () => {
     server.shutdown().catch(error => console.error('Backend shutdown failed', error.code));
@@ -248,7 +248,7 @@ if (require.main === module) {
     if (localDevelopment) console.log(localStaff ? 'Shared Staff routes registered.' : 'Shared Staff routes disabled. Secure development and FITPOD_SHARED_STAFF_DATABASE_URL are required.');
   }).catch(async (error) => {
     console.error('Backend startup failed.', error.runtimeRole || 'Database startup checks', error.code || (error.runtimeRole ? 'Runtime verification failed.' : 'Check the database target, privileges and runtime prerequisites.'));
-    await Promise.all([pool.end(), closeBookingPools(), app.locals.closeSharedStaffPool?.()]);
+    await Promise.all([pool.end(), closeBookingPools(), app.locals.closeSharedStaffPool?.(), app.locals.closeAdminWriterPool?.()]);
     process.exitCode = 1;
   });
 }

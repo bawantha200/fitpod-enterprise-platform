@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createRoutesFromElements, matchRoutes, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { createRoutesFromElements, matchRoutes, MemoryRouter, Routes } from 'react-router-dom';
 import { createServer } from 'vite';
 import { readFileSync } from 'node:fs';
 import { changePodMaintenance, readMonitoringResource } from '../src/admin/features/dashboard/viewmodels/adminMonitoring.js';
@@ -66,6 +66,43 @@ test('System Admin deep links never mount business pages', () => {
     assert.doesNotMatch(html, /Booking Management|Menu Management|<table/);
   }
   assert.doesNotMatch(renderAdmin('/admin/dashboard', 'SYSTEM_ADMIN', [], 'restoring'), /Gym operations/);
+});
+
+test('Administrator Accounts navigation and deep links require the protected role and effective membership grant', () => {
+  const base = '/admin/administrator-accounts';
+  const detail = base + '/12345678-1234-1234-1234-123456789012';
+  for (const path of [base, detail]) {
+    const superHtml = renderAdmin(path, 'SUPER_ADMIN');
+    assert.match(superHtml, /<h2[^>]*>Administrator Accounts<\/h2>/);
+    assert.match(superHtml, /href="\/admin\/administrator-accounts"/);
+    assert.doesNotMatch(superHtml, /Create Administrator|Reissue setup link|Suspend account|Reset credentials|Revoke all sessions/);
+    for (const [role, permissions] of [
+      ['SYSTEM_ADMIN', grants.SUPER_ADMIN],
+      ['CAFE_STAFF', grants.SUPER_ADMIN],
+      ['CUSTOMER', grants.SUPER_ADMIN],
+      ['ADMIN', undefined],
+      ['SUPER_ADMIN', grants.SUPER_ADMIN.filter(code => code !== 'admin.admin_membership.manage')],
+    ]) {
+      const denied = renderAdmin(path, role, permissions);
+      assert.match(denied, /Access denied/);
+      assert.doesNotMatch(denied, /Administrator directory|Search administrators|Back to administrator accounts|href="\/admin\/administrator-accounts"/);
+    }
+    assert.doesNotMatch(renderAdmin(path, 'SUPER_ADMIN', [], 'restoring'), /Administrator directory|Search administrators/);
+  }
+});
+
+test('Administrator password setup is public and does not enter the Admin session layout', () => {
+  assert.deepEqual(routeElements('/admin/setup'), ['AdministratorPasswordSetupPage']);
+  assert.deepEqual(routeElements('/admin/reset-credential'), ['AdministratorPasswordSetupPage']);
+});
+
+test('Administrator Approvals requires the security grant on both directory and detail routes', () => {
+  for (const suffix of ['', '/12345678-1234-1234-1234-123456789012']) {
+    const path = '/admin/administrator-accounts/approvals' + suffix;
+    assert.match(renderAdmin(path, 'SUPER_ADMIN'), /Administrator approvals are unavailable/);
+    assert.match(renderAdmin(path, 'SYSTEM_ADMIN', grants.SUPER_ADMIN), /Access denied/);
+    assert.match(renderAdmin(path, 'SUPER_ADMIN', grants.SUPER_ADMIN.filter(code => code !== 'admin.security.manage')), /Access denied/);
+  }
 });
 
 test('Super Admin keeps business navigation and effective grants govern scoped routes and widgets', () => {

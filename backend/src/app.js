@@ -17,6 +17,8 @@ const { createAdminBookingRouter } = require('./modules/booking-reporting/index'
 const { requireAdminAuth } = require('./modules/staff/index');
 const { requireAdminSession } = require('./modules/staff/middleware/requireAdminAuth');
 const { createAdminMonitoringRouter } = require('./modules/staff/routes/adminMonitoringRoutes');
+const { mountAdministratorAccounts } = require('./modules/staff/routes/administratorAccountsRoutes');
+const { createAdminWriterPool } = require('./shared/db/adminWriterPool');
 const { createDirectSocialComposition } = require("./modules/customer-identity/index");
 const { createWalletRouter } = require("./modules/payments/index");
 const { processVerifiedBookingNotification } = require("./modules/booking");
@@ -128,7 +130,6 @@ const generalLimiter = rateLimit({
 app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adminPersistentSessions));
 try {
   app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, {
-    adminPool: pool,
     cafeOrderOperations,
     saveInventory: (action, body, staff) => action === 'wastage'
       ? saveWastage(pool, body, staff)
@@ -203,6 +204,11 @@ app.get("/api/health", async (req, res, next) => {
 
 // API Routes
 app.use('/api/admin/monitoring', createAdminMonitoringRouter(pool));
+const adminWriterPool = createAdminWriterPool();
+if (adminWriterPool) app.locals.closeAdminWriterPool = () => adminWriterPool.end();
+mountAdministratorAccounts(app, pool, adminWriterPool && {
+  pool: adminWriterPool, origin: process.env.ADMIN_SESSION_ORIGIN, lifecycle: true, approvals: true,
+});
 app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth }));
 app.use('/api/admin/booking-pricing', createAdminBookingPricingRouter({ verifiedAdminMiddleware: requireAdminAuth }));
 app.use('/api/admin/pods', createAdminPodRouter({ verifiedAdminMiddleware: requireAdminSession }));

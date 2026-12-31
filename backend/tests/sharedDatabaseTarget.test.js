@@ -6,6 +6,7 @@ process.env.DATABASE_URL ||= 'postgres://fitpod_shared_runtime:password@ep-misty
 const { TARGETS, approvedSharedDatabaseTarget, validateRuntimeTargets, runtimeRoles } = require('../src/config/sharedDatabaseTarget');
 const { auditedRuntimeOptions } = require('../src/config/sharedStaffPortal');
 const { validateSimpleLanDatabase } = require('../src/shared/db/bookingPools');
+const { createAdminWriterPool } = require('../src/shared/db/adminWriterPool');
 
 const url = (role, host) => `postgres://${role}:password@${host}/fitpod_db?sslmode=verify-full&channel_binding=require`;
 
@@ -17,6 +18,27 @@ function settings(name) {
   env.FITPOD_SHARED_STAFF_DATABASE_URL = url('fitpod_staff_app', target.host);
   return env;
 }
+
+test('optional Administrator writer requires a direct verified qualification endpoint', async () => {
+  const { EventEmitter } = require('node:events');
+  const key = 'FITPOD_ADMIN_SETUP_DATABASE_URL';
+  const env = settings('qualification');
+  const direct = url('fitpod_admin_setup_runtime', TARGETS.qualification.host);
+  assert.equal(createAdminWriterPool(env), null);
+  for (const value of [env.DATABASE_URL, direct.replace('verify-full', 'require'),
+    direct.replace('.c-2.', '-pooler.c-2.'), direct.replace(TARGETS.qualification.host, TARGETS.production.host)]) {
+    assert.throws(() => createAdminWriterPool({ ...env, [key]: value }), /restricted Administrator qualification login/);
+  }
+  assert.throws(() => createAdminWriterPool({ ...settings('production'), [key]: direct }), /approved qualification/);
+  assert.throws(() => createAdminWriterPool({
+    ...env, [key]: direct, DATABASE_URL: settings('production').DATABASE_URL,
+  }), /shared read pool on the same qualification endpoint/);
+  const pool = createAdminWriterPool({ ...env, [key]: direct }, options => Object.assign(new EventEmitter(), { options }));
+  assert.equal(pool.options.max, 2);
+  assert.equal(pool.options.ssl.rejectUnauthorized, true);
+  assert.equal(pool.options.enableChannelBinding, true);
+  await assert.rejects(pool.options.onConnect({ connection: { stream: { authorized: false } } }), /verified TLS/);
+});
 
 test('qualification shared pool leaves connection headroom and retains verified TLS', () => {
   const { spawnSync } = require('node:child_process');

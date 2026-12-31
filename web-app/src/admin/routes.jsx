@@ -10,6 +10,7 @@ import PodManagementPage from './features/pod-management/views/pages/PodManageme
 import BookingManagementPage from './features/booking-management/views/pages/BookingManagementPage';
 import UserManagementPage from './features/user-management/views/pages/UserManagementPage';
 import StaffManagementPage from './features/staff-management/views/StaffManagementPage';
+import AdministratorAccountsPage from './features/administrator-accounts/views/AdministratorAccountsPage';
 import RolesPermissionsPage from './features/staff-management/views/RolesPermissionsPage';
 import PromotionManagementPage from './features/promotion-management/views/pages/PromotionManagementPage';
 import AuditLogsPage from './features/audit-logs/views/pages/AuditLogsPage';
@@ -49,6 +50,10 @@ export function getAdminRoutes() {
             <Route path="availability" element={<LegacyAvailabilityRedirect />} />
             <Route path="users" element={<UserManagementPage />} />
             <Route path="staff" element={<StaffManagementPage />} />
+            <Route path="administrator-accounts" element={<AdministratorAccountsPage />} />
+            <Route path="administrator-accounts/approvals" element={<AdministratorAccountsPage approvals />} />
+            <Route path="administrator-accounts/approvals/:approvalId" element={<AdministratorAccountsPage approvals />} />
+            <Route path="administrator-accounts/:id" element={<AdministratorAccountsPage />} />
             <Route path="roles" element={<RolesPermissionsPage />} />
             <Route path="promotions" element={<PromotionManagementPage />} />
             <Route path="notifications" element={<PromotionManagementPage notificationsOnly />} />

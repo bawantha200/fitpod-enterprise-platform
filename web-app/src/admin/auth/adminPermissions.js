@@ -41,6 +41,12 @@ export function canOpenAdminPath(user, pathname) {
   const path = normalizeAdminPath(pathname);
   if (!path) return false;
   if (!hasAdminPermission(user, 'portal.access')) return false;
+  if (path === '/admin/administrator-accounts' || path.startsWith('/admin/administrator-accounts/')) {
+    return user?.role === 'SUPER_ADMIN' && hasAdminPermission(user, fullAccess)
+      && hasAdminPermission(user, 'admin_membership.manage')
+      && (!(path === '/admin/administrator-accounts/approvals' || path.startsWith('/admin/administrator-accounts/approvals/'))
+        || hasAdminPermission(user, 'security.manage'));
+  }
   if (['/admin', '/admin/dashboard', '/admin/cafe/dashboard'].includes(path)) return true;
   return hasAdminPermission(user, fullAccess)
     && (businessRoutes[path] ?? []).every(permission => hasAdminPermission(user, permission));

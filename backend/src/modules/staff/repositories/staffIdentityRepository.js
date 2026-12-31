@@ -75,8 +75,9 @@ function createStaffIdentityRepository(query) {
       return rows[0];
     },
 
-    async findAdminAccess(userId, role) {
+    async findAdminAccess(userId, role, { matchedPasswordHash = null } = {}) {
       if (!isUuid(userId) || !['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(role)) throw new Error('Invalid administrator');
+      const verifyPassword = matchedPasswordHash !== null;
       const rows = resultRows(await query(`
         SELECT sp.admin_auth_version AS "authVersion", array_agg(p.code ORDER BY p.code) AS permissions
         ${STAFF_JOINS}
@@ -84,9 +85,10 @@ function createStaffIdentityRepository(query) {
         JOIN public.role_permissions rp ON rp.role_id = r.id
         JOIN public.permissions p ON p.id = rp.permission_id
         WHERE u.id = $1 AND r.name = $2 AND r.code = $2 AND r.is_active AND r.is_system
+          ${verifyPassword ? 'AND u.password_hash = $3' : ''}
           AND p.is_active AND NOT p.is_operationally_assignable AND p.module = 'admin'
           AND p.code LIKE 'admin.%'${STAFF_ELIGIBILITY}
-        GROUP BY sp.admin_auth_version`, [userId, role]));
+        GROUP BY sp.admin_auth_version`, verifyPassword ? [userId, role, matchedPasswordHash] : [userId, role]));
       if (!rows.length) return null;
       const [access] = rows;
       if (rows.length !== 1 || !isUuid(access.authVersion) || !Array.isArray(access.permissions)

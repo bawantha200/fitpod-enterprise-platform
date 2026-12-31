@@ -1,0 +1,83 @@
+'use strict';
+
+const { Pool } = require('pg');
+const { BoundClient } = require('./boundClient');
+const { databasePoolOptions } = require('./databasePoolOptions');
+const { attachPoolErrorHandler } = require('./databaseLifecycle');
+const { approvedSharedDatabaseTarget, validateEndpoint, TARGETS } = require('../../config/sharedDatabaseTarget');
+
+const login = 'fitpod_admin_setup_runtime';
+const routines = [
+  'fitpod_admin_setup_authorize(uuid,uuid,text,jsonb)',
+  'fitpod_admin_setup_issue(uuid,uuid,uuid,jsonb,bytea)',
+  'fitpod_admin_setup_delivery(uuid,text)',
+  'fitpod_admin_setup_status(uuid)',
+  'fitpod_admin_setup_complete(bytea,text)',
+  'fitpod_admin_lifecycle_apply(uuid,uuid,uuid,jsonb,bytea)',
+  'fitpod_admin_reset_delivery(uuid,text)',
+  'fitpod_admin_reset_complete(bytea,text)',
+  'fitpod_admin_approval_change(uuid,uuid,uuid,jsonb,bytea)',
+].map(signature => 'public.' + signature);
+
+async function verifyAdminWriter(client, branch) {
+  if (!client.connection?.stream?.authorized) throw new Error('Administrator writer requires verified TLS');
+  const { rows: [state] } = await client.query(`
+    WITH expected AS (SELECT to_regprocedure(signature)::oid AS oid FROM unnest($3::text[]) AS t(signature)),
+    app_routines AS (
+      SELECT p.* FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname !~ '^pg_' AND n.nspname<>'information_schema'
+    )
+    SELECT current_database()='fitpod_db' AND current_setting('neon.branch_id',true)=$1
+      AND current_user=session_user AND session_user=$2
+      AND r.rolcanlogin AND NOT (r.rolinherit OR r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls)
+      AND NOT EXISTS (SELECT FROM pg_auth_members m WHERE m.member=r.oid OR (m.roleid=r.oid AND NOT (
+        m.member='neondb_owner'::regrole AND m.grantor=10 AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option)))
+      AND NOT EXISTS (SELECT FROM pg_shdepend d WHERE d.refclassid='pg_authid'::regclass AND d.refobjid=r.oid AND d.deptype='o')
+      AND NOT has_database_privilege(current_database(),'CREATE')
+      AND has_schema_privilege('public','USAGE')
+      AND NOT EXISTS (SELECT FROM pg_namespace n WHERE n.nspname !~ '^pg_' AND n.nspname<>'information_schema'
+        AND has_schema_privilege(n.oid,'CREATE'))
+      AND NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname !~ '^pg_' AND n.nspname<>'information_schema' AND c.relkind IN ('r','p','v','m','f','S')
+          AND CASE WHEN c.relkind='S' THEN has_sequence_privilege(c.oid,'USAGE,SELECT,UPDATE')
+          ELSE has_table_privilege(c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+            OR has_any_column_privilege(c.oid,'SELECT,INSERT,UPDATE,REFERENCES') END)
+      AND NOT EXISTS (SELECT FROM expected e LEFT JOIN app_routines p ON p.oid=e.oid WHERE
+        p.oid IS NULL OR p.proowner<>'neondb_owner'::regrole OR NOT p.prosecdef
+        OR p.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog, pg_temp']
+        OR NOT has_function_privilege(p.oid,'EXECUTE') OR has_function_privilege(p.oid,'EXECUTE WITH GRANT OPTION')
+        OR EXISTS (SELECT FROM aclexplode(p.proacl) a WHERE a.grantee NOT IN (p.proowner,r.oid)))
+      AND NOT EXISTS (SELECT FROM app_routines p WHERE NOT EXISTS (SELECT FROM expected e WHERE e.oid=p.oid)
+        AND ((p.prosecdef AND p.prorettype<>'trigger'::regtype AND has_function_privilege(p.oid,'EXECUTE'))
+          OR EXISTS (SELECT FROM aclexplode(p.proacl) a WHERE a.grantee=r.oid)))
+      AS safe FROM pg_roles r WHERE r.rolname=session_user`, [branch, login, routines]);
+  if (state?.safe !== true) throw new Error('Administrator writer identity or privileges are unsafe');
+}
+
+function createAdminWriterPool(env = process.env, makePool = options => new Pool(options)) {
+  const value = env.FITPOD_ADMIN_SETUP_DATABASE_URL;
+  if (!value) return null;
+  const target = approvedSharedDatabaseTarget(env);
+  if (target !== TARGETS.qualification || env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+    throw new Error('Administrator writer requires the approved qualification database and verified TLS');
+  }
+  try {
+    validateEndpoint(value, login, target);
+  } catch {
+    throw new Error('FITPOD_ADMIN_SETUP_DATABASE_URL must use the restricted Administrator qualification login');
+  }
+  try {
+    validateEndpoint(env.DATABASE_URL, 'fitpod_shared_runtime', target);
+  } catch {
+    throw new Error('Administrator writer requires the shared read pool on the same qualification endpoint');
+  }
+  const pool = makePool({
+    ...databasePoolOptions(value), Client: BoundClient, enableChannelBinding: true, max: 2,
+    idleTimeoutMillis: 10_000, statement_timeout: 6000, application_name: login,
+    onConnect: client => verifyAdminWriter(client, target.branch),
+  });
+  attachPoolErrorHandler(pool, 'Restricted Administrator writer');
+  return pool;
+}
+
+module.exports = { createAdminWriterPool, verifyAdminWriter };

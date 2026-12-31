@@ -34,7 +34,8 @@ function createStaffLoginService() {
       const currentIdentity = await identityRepository.findEligibleStaff(id);
       if (currentIdentity?.role !== actualRole) return null;
       const managed = ['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(actualRole);
-      const access = managed && await identityRepository.findAdminAccess(id, actualRole);
+      const access = managed && await identityRepository.findAdminAccess(id, actualRole,
+        { matchedPasswordHash: identity.password_hash });
       if (managed && !access) return null;
       const user = { id, userType: 'STAFF', role: actualRole };
       const iat = Math.floor(Date.now() / 1000);

@@ -98,7 +98,7 @@ async function requireExpandedWriters(db) {
   if (!gate?.allowed) reject(503, 'Expanded Staff writes are disabled.');
 }
 
-function createStaffManagementService(pool, { shared = false, adminPool } = {}) {
+function createStaffManagementService(pool, { shared = false } = {}) {
   const staffDetail = (db, id) => readStaffDetail(db, id, shared);
   async function write(actor, work) {
     return transaction(pool, async db => {
@@ -169,13 +169,6 @@ function createStaffManagementService(pool, { shared = false, adminPool } = {}) 
       await storeAudit(db,actor,id,'staff.roles_changed',{ roles: before.roles },{ roles: after.roles });
       return after;
     }),
-    async changeAdminRole(actor, id, role, version) {
-      // The operational Staff runtime cannot write protected identities. The shared
-      // Admin pool can only call the checked, audited database operation.
-      const executor = shared ? adminPool : pool;
-      if (!executor) reject(503, 'Protected administrator management unavailable.');
-      await executor.query('SELECT public.fitpod_change_admin_role($1,$2,$3,$4)', [actor,id,role,version]);
-    },
     status: (actor, id, input) => write(actor, async db => {
       const before = await staffDetail(db,id);
       editable(before,input.version);

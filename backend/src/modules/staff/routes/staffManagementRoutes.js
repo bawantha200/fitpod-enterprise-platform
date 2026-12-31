@@ -27,13 +27,13 @@ function errors(res, error) {
   return res.status(503).json({ message: 'Staff management is temporarily unavailable.' });
 }
 
-function createStaffManagementRoutes({ pool, adminPool, origin, shared = false, authorizeWrite }) {
+function createStaffManagementRoutes({ pool, origin, shared = false, authorizeWrite }) {
   const host = new URL(origin);
   if (host.origin !== origin || (shared ? (host.protocol !== 'https:' || typeof authorizeWrite !== 'function')
     : process.env.NODE_ENV === 'production' || host.hostname !== 'localhost')) {
     throw new Error('Staff management origin is not permitted.');
   }
-  const service = createStaffManagementService(pool, { shared, adminPool });
+  const service = createStaffManagementService(pool, { shared });
   const admin = express.Router();
   const endpoint = (work, status = 200) => async (req, res) => {
     try {
@@ -69,12 +69,6 @@ function createStaffManagementRoutes({ pool, adminPool, origin, shared = false, 
     bodyWith(req.body,['version','roleIds']);
     return service.assign(req.user.id,identifier(req.params.id),{ roleIds: roleIds(req.body.roleIds),version: version(req.body) });
   }));
-  admin.put('/staff/:id/admin-role', requireAdminPermission('admin.admin_membership.manage'), parse, endpoint(req => {
-    if (req.user.role !== 'SUPER_ADMIN') reject(403, 'Super Admin access required.');
-    const { role } = bodyWith(req.body, ['role', 'version']);
-    if (!['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(role)) reject(400, 'Select a protected administrator role.');
-    return service.changeAdminRole(req.user.id, identifier(req.params.id), role, version(req.body));
-  }, 204));
   admin.post('/staff/:id/status', requireAdminPermission('admin.staff_accounts.manage'), parse,endpoint(req => {
     const body = bodyWith(req.body,['version','status','reason']);
     if (!statuses.includes(body.status) || !statusReasons.includes(body.reason)) reject(400,'Select a status and reason.');
