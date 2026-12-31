@@ -49,11 +49,9 @@ async function detail(pool, id) {
 }
 async function history(pool, id) {
   const { rows } = await pool.query(
-    `SELECT a.actor_id,a.target_id,a.action,a.before_values->>'status' AS previous,
- a.after_values->>'status' AS status,a.after_values->>'reason' AS reason,a.occurred_at,a.correlation_id
- FROM public.staff_management_audit a JOIN public.users u ON u.id=a.target_id
- WHERE ${scope} AND u.id=$1 AND a.action='customer.status_changed'
- ORDER BY a.occurred_at DESC,a.id DESC LIMIT 50`,
+    `SELECT actor_id,target_id,action,previous,status,reason,occurred_at,correlation_id
+ FROM public.fitpod_customer_management_audit_read
+ WHERE target_id=$1 ORDER BY occurred_at DESC,id DESC LIMIT 50`,
     [id],
   );
   return rows;
@@ -66,9 +64,14 @@ async function change(pool, actor, id, input, validate) {
     const admin = await db.query(
       `SELECT u.id FROM public.users u JOIN public.staff_profiles p ON p.user_id=u.id
  JOIN public.roles r ON r.id=p.role_id WHERE u.id=$1 AND u.account_status='ACTIVE'
- AND u.deleted_at IS NULL AND u.user_type='STAFF' AND r.name='ADMIN' AND r.code='ADMIN'
- AND r.is_active AND r.is_system FOR SHARE OF u,p,r`,
-      [actor],
+ AND u.deleted_at IS NULL AND u.user_type='STAFF' AND r.name=$2 AND r.code=$2
+ AND r.is_active AND r.is_system
+ AND (($2='ADMIN' AND NOT EXISTS (SELECT FROM public.roles WHERE name='SUPER_ADMIN'))
+ OR ($2='SUPER_ADMIN' AND EXISTS (
+   SELECT FROM public.staff_roles sr WHERE sr.staff_profile_id=p.id AND sr.role_id=r.id
+ )))
+ FOR SHARE OF u,p,r`,
+      [actor.id, actor.role],
     );
     if (!admin.rowCount) reject(403, 'Admin access required.');
     const {
@@ -86,13 +89,11 @@ async function change(pool, actor, id, input, validate) {
       [id, input.status],
     );
     if (result.rows[0]?.status !== input.status) throw new Error('Status update failed');
-    // An outstanding recovery link must not regain access after reactivation.
-    await db.query('DELETE FROM public.customer_password_resets WHERE user_id=$1', [id]);
     const audit = await db.query(
       `INSERT INTO public.staff_management_audit
  (actor_id,target_id,action,before_values,after_values,correlation_id)
  VALUES ($1,$2,'customer.status_changed',$3,$4,$5)`,
-      [actor, id, { status: current.status }, { status: input.status, reason: input.reason }, randomUUID()],
+      [actor.id, id, { status: current.status }, { status: input.status, reason: input.reason }, randomUUID()],
     );
     if (audit.rowCount !== 1) throw new Error('Audit failed');
     await db.query('COMMIT');

@@ -45,9 +45,24 @@ async function liveInventory(db, page, permissions, offset = 0) {
 
   const stock = ['alerts', 'reports'].includes(page) || permissions.includes('inventory.stock.read');
   const wasteCost = page === 'wastage' && grants.materials && permissions.includes('inventory.waste.record');
+  const materialCosts = ['materials', 'reports'].includes(page) ||
+    (page === 'purchases' && grants.materials && permissions.includes('inventory.purchases.record'));
+  const lookupRequested = page === 'materials' ||
+    (page === 'recipes' && grants.materials && permissions.includes('inventory.materials.create'));
+  let supplierReadable = false;
+  let lookupsReadable = false;
+  if (materialCosts || lookupRequested) {
+    const { rows: [access] } = await db.query(`SELECT
+      has_column_privilege('public.inventory_material_map', 'source_supplier', 'SELECT') AS supplier,
+      has_column_privilege(to_regclass('public.inventory_material_categories'), 'legacy_name', 'SELECT')
+        AND has_column_privilege(to_regclass('public.inventory_measurement_units'), 'legacy_name', 'SELECT') AS lookups`);
+    supplierReadable = access.supplier;
+    lookupsReadable = access.lookups;
+  }
   const { rows: materials } = await db.query(`SELECT m.id, map.legacy_id AS code, map.legacy_id AS "legacyId", m.name,
       map.source_category AS category, m.unit, m.is_active AS active,
-      ${['materials', 'reports'].includes(page) || (page === 'purchases' && grants.materials && permissions.includes('inventory.purchases.record')) ? 'map.source_unit_cost::float AS "unitCost", map.source_supplier AS supplier' : wasteCost ? 'map.source_unit_cost::float AS "unitCost"' : 'NULL::float AS "unitCost"'}
+      ${materialCosts || wasteCost ? 'map.source_unit_cost::float AS "unitCost"' : 'NULL::float AS "unitCost"'}
+      ${materialCosts ? (supplierReadable ? ', map.source_supplier AS supplier' : ', NULL::text AS supplier') : ''}
       ${stock ? ', m.current_quantity::float AS stock, m.minimum_quantity::float AS "minStock"' : ''}
     FROM public.raw_materials m
     LEFT JOIN public.inventory_material_map map ON map.material_id = m.id
@@ -55,7 +70,7 @@ async function liveInventory(db, page, permissions, offset = 0) {
     ORDER BY lower(m.name), m.id`);
 
   const data = { materials, menuItems: [], recipes: {}, standaloneRecipes: [] };
-  if (page === 'materials' || (page === 'recipes' && grants.materials && permissions.includes('inventory.materials.create'))) {
+  if (lookupRequested && lookupsReadable) {
     const {rows} = await db.query(`SELECT legacy_name AS name, 'categories' AS list FROM public.inventory_material_categories
       UNION ALL SELECT legacy_name, 'units' FROM public.inventory_measurement_units ORDER BY name`);
     data.categories = [];

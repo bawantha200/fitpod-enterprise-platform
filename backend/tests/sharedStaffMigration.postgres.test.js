@@ -183,11 +183,12 @@ test('shared schema forward, least privilege, compatibility, locking and activat
   const orderPolicy=catalogue.data.filter(item=>orderCodes.includes(item.code));
   assert.equal(orderPolicy.length,2);
   assert.ok(orderPolicy.every(item=>item.assignable && item.classification==='implemented'));
-  // The optional inventory export proposal is outside the three core Staff migrations.
+  // Export is assignable only after registration and confers no default grant.
   const exportCode = 'operations.inventory_reports.export';
-  assert.equal(catalogue.data.find(item => item.code === exportCode).assignable, false);
+  assert.equal(catalogue.data.find(item => item.code === exportCode).assignable, true);
+  assert.equal(grants.some(row => row.code === exportCode), false);
   const expected=require('../src/modules/staff/services/staffManagementPolicy').catalogue
-    .filter(item=>item.assignable && item.code !== exportCode);
+    .filter(item=>item.assignable);
   const registered=(await pool.query('SELECT code,module FROM public.permissions WHERE is_active AND is_operationally_assignable ORDER BY code')).rows;
   assert.deepEqual(registered,expected.map(({code,module})=>({code,module})).sort((a,b)=>a.code<b.code?-1:1));
   assert.deepEqual(catalogue.data.filter(item=>item.assignable).map(item=>item.code).sort(),registered.map(item=>item.code));

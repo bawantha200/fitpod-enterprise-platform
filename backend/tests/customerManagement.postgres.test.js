@@ -5,14 +5,64 @@ const { randomBytes, randomUUID, createHash } = require('node:crypto');
 const { readFile } = require('node:fs/promises');
 const http = require('node:http');
 const express = require('express');
+const { Pool } = require('pg');
 const jwt = require('jsonwebtoken');
-const { pgBin } = require('./fixtures/staffSessionPostgres');
-const { startOperationalStaffFixture } = require('./fixtures/operationalStaffFixture');
+const { pgBin, startFixtureDatabase } = require('./fixtures/staffSessionPostgres');
+const { executeSharedStaffFile, manifest } = require('../scripts/shared-staff-migration.cjs');
 const { createStaffAuthorizationConfig } = require('../src/modules/staff/config/staffAuthorizationConfig');
 const { createCustomerManagementRoutes } = require('../src/modules/staff/routes/customerManagementRoutes');
 
+const read = file => readFile(__dirname + '/' + file, 'utf8');
+
+async function startCustomerManagementFixture(t) {
+  const password = randomBytes(16).toString('base64url');
+  const hash = await require('bcryptjs').hash(password, 4);
+  const emails = { admin: 'admin@staff-fixture.invalid', reader: 'reader@staff-fixture.invalid',
+    customer: 'customer@staff-fixture.invalid' };
+  const ids = {};
+  const pool = await startFixtureDatabase(t, { initialize: async db => {
+    await db.query(await read('fixtures/rbacLegacyIdentity.sql'));
+    for (const file of ['20261206_create_revoked_auth_sessions', '20261212_create_staff_session_tables']) {
+      await db.query(await read('../database/migrations/' + file + '.sql'));
+    }
+    await db.query("INSERT INTO public.roles (name) VALUES ('ADMIN'), ('CAFE_STAFF')");
+    for (const [type, email] of Object.entries(emails)) {
+      const customer = type === 'customer';
+      const { rows: [user] } = await db.query(
+        'INSERT INTO public.users (name,email,password_hash,user_type) VALUES ($1,$2,$3,$4) RETURNING id',
+        [type, email, hash, customer ? 'CUSTOMER' : 'STAFF'],
+      );
+      ids[type] = user.id;
+      if (customer) {
+        await db.query('INSERT INTO public.customer_profiles (user_id) VALUES ($1)', [user.id]);
+      } else {
+        await db.query(`INSERT INTO public.staff_profiles (user_id,role_id,employee_code)
+          SELECT $1,id,$2 FROM public.roles WHERE name=$3`, [user.id, type, type === 'admin' ? 'ADMIN' : 'CAFE_STAFF']);
+      }
+    }
+    await db.query(await read('../database/migrations/20261216_expand_staff_rbac.sql'));
+    await db.query(await read('fixtures/sharedStaffBusinessBaseline.sql'));
+    await db.query('CREATE ROLE fitpod_staff_runtime NOLOGIN');
+    const client = await db.connect();
+    try {
+      for (const step of ['portal', 'management']) {
+        await executeSharedStaffFile(client, step, { target: 'disposable', checksum: manifest[step].sha256 });
+      }
+      await client.query("SELECT set_config('fitpod.admin_super_ids',$1,false)", ['{' + ids.admin + '}']);
+      await client.query(await read('../database/migrations/20261229_admin_rbac.sql'));
+    } finally {
+      await client.query('ROLLBACK').catch(() => {});
+      await client.query('RESET fitpod.admin_super_ids');
+      client.release();
+    }
+  } });
+  return { pool, ids, emails, password };
+}
+
 test('Admin customer management on disposable PostgreSQL', { skip: !pgBin }, async (t) => {
-  const { pool, ids, emails, password } = await startOperationalStaffFixture(t, { management: true });
+  let runtime;
+  t.after(() => runtime?.end());
+  const { pool, ids, emails, password } = await startCustomerManagementFixture(t);
   const sql = pool.query.bind(pool);
   await sql(await readFile(__dirname + '/../database/proposals/customer_password_recovery.sql', 'utf8'));
   await sql(`ALTER TABLE users ADD COLUMN email_verification_status text;
@@ -23,9 +73,30 @@ test('Admin customer management on disposable PostgreSQL', { skip: !pgBin }, asy
  CASE WHEN nr=4 THEN now() END FROM users CROSS JOIN
  (VALUES(1,'Nadia Silva','ACTIVE'),(2,'Arun Fernando','SUSPENDED'),(3,'Leah Thomas','DEACTIVATED'),(4,'Deleted','ACTIVE')) v(nr,n,s)
  WHERE user_type='CUSTOMER';
- INSERT INTO customer_profiles(user_id,phone,date_of_birth) SELECT id,'0000000000','1998-02-17' FROM users WHERE user_type='CUSTOMER';
+ INSERT INTO customer_profiles(user_id,phone,date_of_birth) SELECT id,'0000000000','1998-02-17' FROM users WHERE user_type='CUSTOMER'
+ ON CONFLICT (user_id) DO UPDATE SET phone=excluded.phone,date_of_birth=excluded.date_of_birth;
  INSERT INTO user_auth_providers(user_id,provider,provider_user_id,direct_issuer)
  SELECT id,'GOOGLE',id::text,'https://accounts.google.com' FROM users WHERE name IN ('Maya Perera','Nadia Silva');`);
+  const runtimePassword = randomUUID();
+  await sql(`CREATE ROLE fitpod_shared_runtime LOGIN PASSWORD '${runtimePassword}';
+    GRANT SELECT (id,name,email,user_type,account_status,created_at,updated_at,deleted_at,email_verification_status,password_hash),
+      UPDATE (account_status,updated_at) ON public.users TO fitpod_shared_runtime;
+    GRANT SELECT (user_id,provider) ON public.user_auth_providers TO fitpod_shared_runtime;
+    GRANT SELECT (user_id,phone,date_of_birth) ON public.customer_profiles TO fitpod_shared_runtime;
+    GRANT SELECT (id,name,code,is_active,is_system), UPDATE (name) ON public.roles TO fitpod_shared_runtime;
+    GRANT SELECT (id,user_id,role_id,admin_auth_version), UPDATE (phone) ON public.staff_profiles TO fitpod_shared_runtime;
+    GRANT SELECT (role_id,permission_id) ON public.role_permissions TO fitpod_shared_runtime;
+    GRANT SELECT (id,code,is_active,is_operationally_assignable,module) ON public.permissions TO fitpod_shared_runtime;
+    GRANT SELECT (token_hash,expires_at) ON public.revoked_auth_sessions TO fitpod_shared_runtime;
+    GRANT SELECT (staff_profile_id,role_id) ON public.staff_roles TO fitpod_shared_runtime;
+    GRANT INSERT (actor_id,target_id,action,before_values,after_values,correlation_id)
+      ON public.staff_management_audit TO fitpod_shared_runtime`);
+  const migration = suffix => readFile(__dirname + '/../database/proposals/20261231_integration_customer_management' + suffix + '.sql', 'utf8');
+  await sql(await migration(''));
+  runtime = new Pool({ ...pool.options, user: 'fitpod_shared_runtime', password: runtimePassword });
+  await assert.rejects(runtime.query('SELECT * FROM public.staff_management_audit'), { code: '42501' });
+  await assert.rejects(runtime.query('UPDATE public.staff_management_admin_guard SET generation=generation+1'), { code: '42501' });
+  await assert.rejects(runtime.query('DELETE FROM public.customer_password_resets WHERE false'), { code: '42501' });
   const historyTables = [
     'wallets',
     'wallet_transactions',
@@ -38,12 +109,12 @@ test('Admin customer management on disposable PostgreSQL', { skip: !pgBin }, asy
   ];
   for (const table of historyTables)
     await sql(
-      'CREATE TABLE ' + table + " AS SELECT id AS user_id,42 AS marker FROM users WHERE user_type='CUSTOMER'",
+      'CREATE TABLE IF NOT EXISTS ' + table + " AS SELECT id AS user_id,42 AS marker FROM users WHERE user_type='CUSTOMER'",
     );
   async function snapshot() {
     return Promise.all(
       [...historyTables, 'customer_profiles', 'user_auth_providers'].map(
-        async (table) => (await sql('SELECT * FROM ' + table + ' ORDER BY user_id')).rows,
+        async (table) => (await sql('SELECT * FROM ' + table + ' AS row ORDER BY to_jsonb(row)::text')).rows,
       ),
     );
   }
@@ -81,25 +152,28 @@ test('Admin customer management on disposable PostgreSQL', { skip: !pgBin }, asy
     }),
   });
   const app = express();
-  const auth = (app.locals.staffAuthorization = createStaffAuthorizationConfig(pool, {
+  const auth = (app.locals.staffAuthorization = createStaffAuthorizationConfig(runtime, {
     STAFF_JWT_SIGNING_KEY: randomBytes(32).toString('base64url'),
   }));
   const origin = 'https://admin.test';
   const env = {
-    FITPOD_SHARED_STAFF_ADMIN_ORIGIN: origin,
+    ADMIN_SESSION_ORIGIN: origin,
     FITPOD_CUSTOMER_ADMIN_READ: ids.admin,
     FITPOD_CUSTOMER_ADMIN_WRITE: ids.admin,
   };
-  app.use('/api/admin/users', createCustomerManagementRoutes(pool, env));
-  app.use('/readonly', createCustomerManagementRoutes(pool, { ...env, FITPOD_CUSTOMER_ADMIN_WRITE: '' }));
+  app.use('/api/admin/users', createCustomerManagementRoutes(runtime, env));
+  app.use('/readonly', createCustomerManagementRoutes(runtime, { ...env, FITPOD_CUSTOMER_ADMIN_WRITE: '' }));
   app.get('/customer', require('../src/modules/customer-identity/middleware/customerAuth'), (_req, res) =>
     res.json({}),
   );
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
-  function sign(userId = ids.admin, role = 'ADMIN', expiresIn = 600) {
-    return jwt.sign({ userId, userType: 'STAFF', role, purpose: 'staff-access' }, auth.signingKey, {
+  const { rows: [{ admin_auth_version: authVersion }] } = await sql(
+    'SELECT admin_auth_version FROM public.staff_profiles WHERE user_id=$1', [ids.admin],
+  );
+  function sign(userId = ids.admin, role = 'SUPER_ADMIN', expiresIn = 600) {
+    return jwt.sign({ userId, userType: 'STAFF', role, purpose: 'staff-access', authVersion }, auth.signingKey, {
       audience: 'fitpod-admin',
       issuer: 'fitpod',
       jwtid: randomUUID(),
@@ -156,13 +230,14 @@ test('Admin customer management on disposable PostgreSQL', { skip: !pgBin }, asy
   assert.equal(await access(old), 200);
   assert.equal(await access(oldGoogle), 200);
   const revoked = sign();
-  await auth.revocationRepository.revoke({
+  await createStaffAuthorizationConfig(pool, { STAFF_JWT_SIGNING_KEY: auth.signingKey.toString('base64url') }).revocationRepository.revoke({
     tokenHash: createHash('sha256').update(revoked).digest('hex'),
     expiresAt: Math.floor(Date.now() / 1000) + 900,
   });
-  for (const bearer of [null, old, revoked, sign(ids.admin, 'ADMIN', -1), sign(ids.reader, 'CAFE_STAFF')])
+  for (const bearer of [null, old, revoked, sign(ids.admin, 'SUPER_ADMIN', -1), sign(ids.reader, 'CAFE_STAFF')])
     assert.equal((await request('', { bearer })).status, 401);
   assert.equal((await request('', { bearer: sign(ids.reader) })).status, 403);
+  assert.equal((await request('', { bearer: sign(ids.admin, 'ADMIN') })).status, 403);
   assert.deepEqual(await get('/stats'), { total: 4, active: 2, suspended: 1, deactivated: 1 });
   for (const method of ['google', 'password', 'both', 'unknown'])
     assert.equal((await get('?method=' + method)).total, 1);
@@ -229,4 +304,12 @@ test('Admin customer management on disposable PostgreSQL', { skip: !pgBin }, asy
   assert.equal(logs[0].previous, 'ACTIVE');
   assert.equal(logs[0].status, 'DEACTIVATED');
   assert.deepEqual(await snapshot(), original);
+  const { rows: [statusBeforeRollback] } = await sql('SELECT account_status,customer_session_version FROM public.users WHERE id=$1', [ids.customer]);
+  assert.ok(statusBeforeRollback.customer_session_version);
+  await sql(await migration('_rollback'));
+  await assert.rejects(runtime.query('UPDATE public.users SET customer_session_version=gen_random_uuid() WHERE false'), { code: '42501' });
+  const { rows: [statusAfterRollback] } = await sql('SELECT account_status,customer_session_version FROM public.users WHERE id=$1', [ids.customer]);
+  assert.deepEqual(statusAfterRollback, statusBeforeRollback);
+  await sql(await migration(''));
+  assert.deepEqual(await get(id + '/audit-logs'), logs);
 });

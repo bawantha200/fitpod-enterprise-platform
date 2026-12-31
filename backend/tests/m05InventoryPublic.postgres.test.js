@@ -541,7 +541,7 @@ test('purchase history, weighted cost, duplicates and rollback on temporary tabl
   assert.equal(next.data.inventory.purchases.find(p=>p.invoice).total,81);
 });
 
-test('Shared varchar schema supports Energy drink and Banana corrections with restricted saves', {skip:!pgBin}, async t => {
+test('Production-shaped varchar units and restricted Inventory writes survive rollback and reapply', {skip:!pgBin}, async t => {
   const {randomUUID} = require('node:crypto');
   const {saveLiveInventory} = require('../src/modules/inventory/repositories/saveLiveInventory');
   let runtime;
@@ -565,11 +565,23 @@ test('Shared varchar schema supports Energy drink and Banana corrections with re
       [name,unit,'Material '+index]);
     ids.push(result.rows[0].id);
   }
-  const script = dir => fs.readFile(path.join(__dirname,'../database',dir,'20261230_m05_saves.sql'),'utf8');
-  for (const dir of ['migrations','rollbacks','migrations']) await db.query(await script(dir));
+  const script = suffix => fs.readFile(path.join(__dirname,'../database/proposals',
+    '20261231_integration_inventory'+suffix+'.sql'),'utf8');
   runtime = new (require('pg').Pool)({...db.options,user:'fitpod_shared_runtime',password});
   const staff = {name:'Fixture operator',permissions:['stock.read','movements.read','stock.adjust',
     'recipes.create','recipes.read','materials.read','materials.create'].map(code=>'inventory.'+code)};
+  const baseline = await liveInventory(runtime,'materials',staff.permissions);
+  assert.equal(baseline.status,200);
+  assert.equal(baseline.data.materials.find(m=>m.id===ids[3]).supplier,null);
+  assert.equal(Object.hasOwn(baseline.data,'units'),false);
+  await db.query(await script(''));
+  assert.equal((await runtime.query("SELECT count(*)::int AS memberships FROM pg_auth_members WHERE member=current_user::regrole")).rows[0].memberships,0);
+  assert.equal((await saveLiveInventory(runtime,'categories',{name:'Fixture supplies'},staff)).status,200);
+  assert.equal((await saveLiveInventory(runtime,'units',{name:'cup'},staff)).status,200);
+  const material = {name:'Ground oats',category:'Fixture supplies',unit:'cup',stock:3,minStock:1,unitCost:4,supplier:'Fixture supplier'};
+  const created = await saveLiveInventory(runtime,'materials',material,staff);
+  assert.equal(created.status,200);
+  assert.equal((await saveLiveInventory(runtime,'materials',{...material,name:'Missing unit',unit:'unknown'},staff)).status,409);
   const recipe = {name:'Energy drink',ingredients:[20,100,10].map((qty,i)=>({materialId:ids[i],qty:String(qty)}))};
   const saved = await saveLiveInventory(runtime,'recipes',recipe,staff);
   assert.equal(saved.status,200);
@@ -582,6 +594,11 @@ test('Shared varchar schema supports Energy drink and Banana corrections with re
   assert.equal(stock.data.materials.find(m=>m.id===ids[3]).stock,8);
   assert.equal(stock.data.movements.find(m=>m.ref==='ADJ-'+adjustment.requestId).note,'nnk');
   await assert.rejects(runtime.query('UPDATE public.cafe_items SET is_available=true WHERE false'),{code:'42501'});
+  await db.query(await script('_rollback'));
+  await assert.rejects(runtime.query('UPDATE public.raw_materials SET current_quantity=10 WHERE false'),{code:'42501'});
+  assert.equal((await liveInventory(runtime,'materials',staff.permissions)).data.materials.find(m=>m.id===created.data.id).unit,'cup');
+  await db.query(await script(''));
+  assert.equal((await liveInventory(runtime,'materials',staff.permissions)).data.materials.find(m=>m.id===created.data.id).supplier,material.supplier);
 });
 
 test('stock-only operator permission and restricted grants roll back without changing stock', {skip:!pgBin}, async t => {
