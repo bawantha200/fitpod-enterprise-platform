@@ -140,4 +140,31 @@ async function closeBookingPools() {
   pools.clear();
 }
 
-module.exports = { getBookingPool, getPublisherPool, verifyBookingPoolIsolation, closeBookingPools, validateSimpleLanDatabase, qualificationGuardHash };
+// Café uses its own verified login and never falls back to a shared pool.
+async function connectCafe() {
+  if (!process.env.FITPOD_CAFE_DATABASE_URL) throw new Error('Restricted Cafe runtime unavailable');
+  const target = approvedSharedDatabaseTarget();
+  const client = await restrictedPool('FITPOD_CAFE_DATABASE_URL', 'fitpod_cafe_runtime', 4).connect();
+  try {
+    const { rows: [session] } = await client.query(`SELECT session_user='fitpod_cafe_runtime'
+      AND current_user=session_user AND current_database()='fitpod_db'
+      AND current_setting('neon.branch_id',true)=$1
+      AND NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
+      AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid)
+      AND NOT has_schema_privilege('public','CREATE')
+      AND NOT has_any_column_privilege('public.payments','INSERT,UPDATE')
+      AND NOT has_any_column_privilege('public.wallets','INSERT,UPDATE')
+      AND NOT has_any_column_privilege('public.wallet_transactions','INSERT,UPDATE')
+      AND NOT has_table_privilege('public.payments','DELETE,TRUNCATE,TRIGGER')
+      AND NOT has_table_privilege('public.wallets','DELETE,TRUNCATE,TRIGGER')
+      AND NOT has_table_privilege('public.wallet_transactions','DELETE,TRUNCATE,TRIGGER')
+      AS safe FROM pg_roles r WHERE rolname=session_user`, [target.branch]);
+    if (session?.safe !== true) throw new Error('Unsafe Cafe runtime');
+    return client;
+  } catch (error) {
+    client.release(true);
+    throw error;
+  }
+}
+
+module.exports = { connectCafe, getBookingPool, getPublisherPool, verifyBookingPoolIsolation, closeBookingPools, validateSimpleLanDatabase, qualificationGuardHash };
