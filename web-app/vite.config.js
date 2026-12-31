@@ -1,8 +1,7 @@
-import { homedir } from 'node:os';
 import process from 'node:process';
 import { readFileSync } from 'node:fs';
 import { Agent } from 'node:https';
-import { join } from 'node:path';
+import { localTlsPaths } from '../scripts/local-tls-paths.cjs';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -16,13 +15,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
   const protectedProfile = profile.usb || profile.lan;
   if (env.FITPOD_LOCAL_ADMIN === 'false' && !protectedProfile) return config;
 
-  const directory = join(process.env.LOCALAPPDATA || homedir(), 'FitPod', 'local-https');
-  const certPath = env.FITPOD_LOCAL_TLS_CERT || (directory && join(directory, 'localhost.pem'));
-  const keyPath = env.FITPOD_LOCAL_TLS_KEY || (directory && join(directory, 'localhost-key.pem'));
-  const caPath = env.FITPOD_LOCAL_TLS_CA || (directory && join(directory, 'ca.pem'));
-  if (!certPath || !keyPath || !caPath) {
-    throw new Error('Configure the FitPod local HTTPS certificate, key and CA before starting Vite.');
-  }
+  const { cert: certPath, key: keyPath, ca: caPath } = localTlsPaths({ ...process.env, ...env });
   const apiPort = Number(env.FITPOD_LOCAL_API_TLS_PORT || (protectedProfile ? 5106 : 5001));
   if (!Number.isInteger(apiPort) || apiPort < 1024 || apiPort > 65535) {
     throw new Error('FITPOD_LOCAL_API_TLS_PORT must be a port between 1024 and 65535.');

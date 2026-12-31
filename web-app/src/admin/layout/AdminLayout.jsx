@@ -6,6 +6,8 @@ import {
   rememberAdminWorkspace, resolveAdminWorkspace,
 } from './adminMenu';
 import { BOOKING_TIME_ZONE } from '../features/booking-management/models/bookingDates';
+import OperationsDashboard from '../features/dashboard/views/OperationsDashboard.jsx';
+import { canOpenAdminPath, canOpenBusinessDashboard, normalizeAdminPath } from '../auth/adminPermissions.js';
 import { useAdminSession } from '../auth/adminSessionContext';
 import AdminDialog from '../../shared/components/Dialog';
 import { createInitialHeaderContent } from '../../shared/models/website-content/websiteContentContract';
@@ -20,7 +22,9 @@ export function Sidebar({ user, workspace, activePath, onLogout, onClose, collap
   const drawer = Boolean(onClose);
   const navigation = useRef(null);
   const commonId = useId();
-  const commonActive = commonAdminMenu.some(item => item.path === activePath);
+  const commonMenu = commonAdminMenu.filter(item => canOpenAdminPath(user, item.path));
+  const workspaceMenu = adminWorkspaces[workspace].menu.filter(item => canOpenAdminPath(user, item.path));
+  const commonActive = commonMenu.some(item => item.path === activePath);
   const toggleLabel = collapsed ? 'Expand admin sidebar' : 'Collapse admin sidebar';
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const staffManagementBrand = activePath === '/admin/staff' || activePath === '/admin/roles';
@@ -75,7 +79,7 @@ export function Sidebar({ user, workspace, activePath, onLogout, onClose, collap
         </div>
         {drawer && <p className="mb-3 wrap-anywhere px-1 text-xs text-adm-muted">{user.name} · {user.role}</p>}
         <nav aria-label="Business workspace" className={`mb-4 grid gap-1 rounded-xl border border-adm-line bg-adm-card p-1 [@media(max-height:580px)]:mb-2 ${collapsed ? 'grid-cols-1' : 'grid-cols-2'}`}>
-          {Object.entries(adminWorkspaces).map(([id, { label, icon: Icon, dashboard }]) => (
+          {Object.entries(adminWorkspaces).filter(([, item]) => canOpenAdminPath(user, item.dashboard)).map(([id, { label, icon: Icon, dashboard }]) => (
           <Link key={id} to={dashboard} onClick={onClose} aria-current={id === workspace ? 'true' : undefined} title={collapsed ? label : undefined}
               className={'flex min-h-10 min-w-0 items-center justify-center gap-2 rounded-lg border px-2 text-xs font-semibold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-adm-lime ' +
                 (id === workspace ? 'border-adm-lime/40 bg-adm-lime/10 text-adm-lime' : 'border-transparent text-adm-muted hover:bg-adm-chip hover:text-white')}>
@@ -92,10 +96,10 @@ export function Sidebar({ user, workspace, activePath, onLogout, onClose, collap
             {adminWorkspaces[workspace].label} Management
           </h2>
           <div className="admin-workspace-nav space-y-1">
-            {menuLinks(adminWorkspaces[workspace].menu)}
+            {menuLinks(workspaceMenu)}
           </div>
         </section>
-        <section className="mt-4 flex flex-col gap-1 border-t border-adm-line pt-3 [@media(max-height:580px)]:mt-2 [@media(max-height:580px)]:pt-2">
+        {commonMenu.length > 0 && <section className="mt-4 flex flex-col gap-1 border-t border-adm-line pt-3 [@media(max-height:580px)]:mt-2 [@media(max-height:580px)]:pt-2">
           <h2>
             <button type="button" aria-expanded={commonExpanded} aria-controls={commonId}
               title={collapsed ? 'Common Administration' : undefined} onClick={onToggleCommon}
@@ -106,9 +110,9 @@ export function Sidebar({ user, workspace, activePath, onLogout, onClose, collap
             </button>
           </h2>
           <div id={commonId} role="group" aria-label="Common Administration" hidden={!commonExpanded} className="space-y-1">
-            {menuLinks(commonAdminMenu, { adminWorkspace: workspace })}
+            {menuLinks(commonMenu, { adminWorkspace: workspace })}
           </div>
-        </section>
+        </section>}
       </nav>
       <footer className="mt-4 shrink-0 border-t border-adm-line pt-4 [@media(max-height:580px)]:mt-2 [@media(max-height:580px)]:pt-2">
         {!collapsed && <p className="mb-3 px-1 text-[10px] text-adm-muted [@media(max-height:580px)]:mb-1">One pod. Your space.</p>}
@@ -137,8 +141,13 @@ function AdminLayout() {
   const [commonExpanded, setCommonExpanded] = useState(false);
   const toggleCommon = () => setCommonExpanded(open => !open);
   const drawerScrollPositionRef = useRef(0);
-  const currentPage = findAdminNavItem(pathname, hash);
-  const workspace = resolveAdminWorkspace(pathname, state?.adminWorkspace, readAdminWorkspace());
+  const canonicalPath = normalizeAdminPath(pathname);
+  const currentPage = findAdminNavItem(canonicalPath, hash);
+  const workspace = resolveAdminWorkspace(canonicalPath, state?.adminWorkspace, readAdminWorkspace());
+  const canOpen = canOpenAdminPath(user, pathname);
+  const dashboard = adminWorkspaces[workspace].dashboard;
+  const showOperations = canonicalPath === dashboard
+    && !canOpenBusinessDashboard(user, workspace);
   const today = new Date().toLocaleDateString('en-GB', {
     weekday: 'long', day: '2-digit', month: 'long', year: 'numeric',
     timeZone: currentPage?.path.split('#')[0] === '/admin/bookings' ? BOOKING_TIME_ZONE : undefined,
@@ -207,14 +216,14 @@ function AdminLayout() {
               <Menu aria-hidden="true" size={21} />
             </button>
             <div className="min-w-0 py-1">
-              <h1 className="text-sm leading-tight font-medium">{currentPage?.label ?? 'Admin'}</h1>
+              <h1 className="text-sm leading-tight font-medium">{canOpen ? currentPage?.label ?? 'Admin' : 'Admin'}</h1>
               <p className="mt-0.5 text-[10px] text-adm-muted">{today}</p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1 sm:gap-3 md:gap-4">
-            <button type="button" aria-label="Notifications" className={iconButton + ' xl:size-auto'}>
+            {canOpenAdminPath(user, '/admin/notifications') && <button type="button" aria-label="Notifications" className={iconButton + ' xl:size-auto'}>
               <Bell aria-hidden="true" size={17} />
-            </button>
+            </button>}
             <div className="flex items-center gap-2" title={user.name + ' · ' + user.role}>
               <span className="grid size-8 place-items-center rounded-full bg-adm-chip text-[10px] font-semibold">{initials}</span>
               <div className="hidden max-w-44 sm:block">
@@ -225,7 +234,13 @@ function AdminLayout() {
           </div>
         </header>
         <main className="w-full min-w-0 flex-1 p-3 sm:p-4 md:p-6">
-          <Outlet />
+          {!canOpen ? <section className="rounded-xl border border-adm-line bg-adm-card p-5">
+            <h2 className="text-lg font-semibold">Access denied</h2>
+            <p className="mt-2 text-sm text-adm-muted">Your account cannot open this page.</p>
+            {canOpenAdminPath(user, dashboard) && <Link className="mt-4 inline-flex min-h-11 items-center text-adm-lime underline focus-visible:outline-2" to={dashboard}>
+              Return to workspace dashboard
+            </Link>}
+          </section> : showOperations ? <OperationsDashboard workspace={workspace} /> : <Outlet />}
         </main>
       </div>
     </div>

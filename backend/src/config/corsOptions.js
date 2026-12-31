@@ -10,6 +10,10 @@ const createCorsOptions = (env = process.env) => {
     .split(',')
     .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean);
+  if (configuredOrigins.some(value => {
+    const url = URL.parse(value);
+    return !url || url.origin !== value || !['https:', 'http:'].includes(url.protocol) || value.includes('*');
+  })) throw new Error('CORS_ORIGINS requires exact HTTP or HTTPS origins.');
   const allowedOrigins = new Set([
     ...configuredOrigins,
     ...(env.NODE_ENV === 'production' ? [] : DEFAULT_DEVELOPMENT_ORIGINS),

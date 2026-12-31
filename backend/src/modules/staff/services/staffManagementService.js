@@ -5,10 +5,10 @@ const { catalogue, isOperational, reject } = require('./staffManagementPolicy');
 
 const pendingPassword = '!staff-setup-pending';
 const digest = code => createHash('sha256').update(code, 'ascii').digest();
-const protectedRole = "(r.is_system OR r.code IN ('ADMIN','CAFE_STAFF'))";
+const protectedRole = "(r.is_system OR r.code IN ('ADMIN','SUPER_ADMIN','SYSTEM_ADMIN','CAFE_STAFF'))";
 const staffColumns = 'u.id,u.name,u.email,u.account_status AS status,p.id AS "profileId",p.employee_code AS "employeeCode",p.phone,p.joined_date::text AS "joinedDate",u.updated_at::text AS version';
 const staffJoin = 'FROM public.users u JOIN public.staff_profiles p ON p.user_id=u.id LEFT JOIN public.roles legacy ON legacy.id=p.role_id';
-const eligibleAdmin = "u.user_type='STAFF' AND u.account_status='ACTIVE' AND u.deleted_at IS NULL AND legacy.name='ADMIN' AND legacy.code='ADMIN' AND legacy.is_active AND legacy.is_system";
+const eligibleAdmin = "u.user_type='STAFF' AND u.account_status='ACTIVE' AND u.deleted_at IS NULL AND legacy.name=legacy.code AND (legacy.code='SUPER_ADMIN' OR (legacy.code='ADMIN' AND NOT EXISTS (SELECT FROM public.roles WHERE code='SUPER_ADMIN'))) AND legacy.is_active AND legacy.is_system";
 
 async function transaction(pool, work) {
   const db = await pool.connect();
@@ -30,7 +30,7 @@ async function transaction(pool, work) {
 async function readStaffDetail(db, id, shared) {
   const setupPending = shared ? 'public.fitpod_staff_credential_matches(u.id,$2)' : 'u.password_hash=$2';
   const { rows: [staff] } = await db.query(
-    'SELECT ' + staffColumns + ',coalesce(legacy.is_system,false) OR coalesce(legacy.code=\'ADMIN\',false) AS protected,'
+    'SELECT ' + staffColumns + ',coalesce(legacy.is_system,false) OR coalesce(legacy.code IN (\'ADMIN\',\'SUPER_ADMIN\',\'SYSTEM_ADMIN\'),false) AS protected,'
       + ' ' + setupPending + ' AS "setupPending" ' + staffJoin + " WHERE u.id=$1 AND u.user_type='STAFF' AND u.deleted_at IS NULL",
     [id, pendingPassword]);
   if (!staff) reject(404, 'Staff account unavailable.');
@@ -106,7 +106,7 @@ function createStaffManagementService(pool, { shared = false } = {}) {
       if (shared) await requireExpandedWriters(db);
       else await db.query('LOCK TABLE public.roles,public.staff_roles,public.permissions,public.role_permissions IN SHARE ROW EXCLUSIVE MODE');
       const { rowCount } = await db.query('SELECT u.id ' + staffJoin + ' WHERE u.id=$1 AND ' + eligibleAdmin + ' FOR SHARE OF u,p', [actor]);
-      if (!rowCount) reject(403, 'An eligible Admin is required.');
+      if (!rowCount) reject(403, 'An eligible administrator is required.');
       const result = await work(db);
       const { rows: [{ allowed }] } = await db.query('SELECT public.staff_management_eligible_admin() AS allowed');
       if (!allowed) reject(409, 'At least one eligible Admin is required.');

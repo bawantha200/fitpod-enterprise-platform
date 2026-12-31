@@ -1,5 +1,6 @@
 'use strict';
 
+const { requireAdminPermission } = require('../../staff/middleware/requireAdminAuth');
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { apiResponse } = require('../../../shared/http/apiResponse');
@@ -36,18 +37,18 @@ function createAdminBookingRulesRouter({requireAdminAuth,pool,publisher = pool} 
     try { await preview(req,res); }
     finally { previews--; }
   }
-  router.get('/',handle(pool,'current'));
-  router.get('/effective',handle(pool,'effective'));
-  router.get('/durations',handle(pool,'durations'));
-  router.get('/exceptions',handle(pool,'exceptions'));
-  router.get('/scheduled',handle(pool,'scheduled'));
-  router.get('/scheduled/:id',handle(pool,'scheduledDetail'));
-  router.get('/history',handle(pool,'history'));
-  router.get('/history/:id',handle(pool,'historyDetail'));
-  router.post('/preview',previewLimit,boundedPreview);
-  router.post('/publish',handle(publisher,'publish'));
-  router.patch('/scheduled/:id',handle(publisher,'replace'));
-  router.post('/scheduled/:id/cancel',handle(publisher,'cancel'));
+  router.get('/', requireAdminPermission('admin.booking_config.read'), handle(pool,'current'));
+  router.get('/effective', requireAdminPermission('admin.booking_config.read'), handle(pool,'effective'));
+  router.get('/durations', requireAdminPermission('admin.booking_config.read'), handle(pool,'durations'));
+  router.get('/exceptions', requireAdminPermission('admin.booking_config.read'), handle(pool,'exceptions'));
+  router.get('/scheduled', requireAdminPermission('admin.booking_config.read'), handle(pool,'scheduled'));
+  router.get('/scheduled/:id', requireAdminPermission('admin.booking_config.read'), handle(pool,'scheduledDetail'));
+  router.get('/history', requireAdminPermission('admin.booking_config.read'), handle(pool,'history'));
+  router.get('/history/:id', requireAdminPermission('admin.booking_config.read'), handle(pool,'historyDetail'));
+  router.post('/preview', requireAdminPermission('admin.booking_config.read'), previewLimit,boundedPreview);
+  router.post('/publish', requireAdminPermission('admin.booking_config.publish'), handle(publisher,'publish'));
+  router.patch('/scheduled/:id', requireAdminPermission('admin.booking_config.publish'), handle(publisher,'replace'));
+  router.post('/scheduled/:id/cancel', requireAdminPermission('admin.booking_config.publish'), handle(publisher,'cancel'));
   return router;
 }
 

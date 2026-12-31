@@ -42,7 +42,7 @@ async function launch(t, directory, pool, tlsPort, staffEnabled) {
   // Only the endpoint check sees this URL. The preload directs queries to loopback.
   const script = await fs.readFile(path.join(backend, 'scripts/apply-auth-migrations.cjs'), 'utf8');
   const endpoint = script.match(/const productionPooler = '([^']+)'/)[1];
-  const dotenv = 'DATABASE_URL=postgresql://127.0.0.1/postgres\n'
+  const dotenv = 'DATABASE_URL=postgresql://' + (staffEnabled ? endpoint : '127.0.0.1') + '/postgres\n'
     + (staffEnabled ? 'FITPOD_SHARED_STAFF_DATABASE_URL=postgresql://fitpod_fixture@' + endpoint + '/fitpod_db' : '');
   await fs.writeFile(path.join(directory, '.env'), dotenv);
   const { host, port, user, password, database } = pool.options;
@@ -123,7 +123,7 @@ async function verifyLocalStaffStartup(t, { pool, email, password, customerPassw
     });
     try {
       return await loadConfigFromFile({ command: 'serve', mode: 'development', isPreview: false },
-        path.join(web, 'vite.config.js'), web, 'error', undefined, 'runner');
+        path.join(web, 'vite.config.js'), web, 'error', undefined, 'native');
     } finally {
       names.forEach((name, index) => {
         if (previous[index] === undefined) delete process.env[name];

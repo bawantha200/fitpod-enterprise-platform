@@ -1,3 +1,4 @@
+const { fullPermissions } = require('../src/modules/staff/services/adminPolicy');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const test = require('node:test');
@@ -29,7 +30,7 @@ function testRouter(t, options) {
 
 // This header is interpreted exclusively by the authorization double in these tests.
 const testAdminGate = (req, res, next) => req.get('x-test-booking-admin') === 'approved'
-  ? next()
+  ? (req.adminPermissions = fullPermissions, next())
   : res.status(403).json({ success: false, message: 'Forbidden' });
 const adminHeaders = { 'x-test-booking-admin': 'approved' };
 

@@ -24,8 +24,9 @@ function createStaffPersistentSessionService(repository, signingKey, protocol) {
 
   function identity(principal, signal) {
     return repository.transaction(async db => {
-      const profile = await identityRepository(db).findPortalIdentity(principal.userId, 'ADMIN');
-      if (!profile || !await repository.eligibleSession(db, principal.id, principal.userId, { exp: principal.exp })) return null;
+      const session = await repository.eligibleSession(db, principal.id, principal.userId, { exp: principal.exp });
+      if (!session) return null;
+      const profile = await identityRepository(db).findPortalIdentity(principal.userId, session.role_at_issue);
       return profile;
     }, signal, { readOnly: true });
   }
@@ -42,7 +43,7 @@ function createStaffPersistentSessionService(repository, signingKey, protocol) {
     const iat = Math.min(unit(session.now), now);
     const exp = Math.min(iat + MAX_TOKEN_LIFETIME, unit(session.idle_expires_at));
     if (exp <= iat || exp <= now) return invalid;
-    const user = { id: session.user_id, userType: 'STAFF', role: 'ADMIN' };
+    const user = { id: session.user_id, userType: 'STAFF', role: session.role_at_issue };
     const accessToken = jwt.sign({ userId: user.id, userType: user.userType, role: user.role,
       purpose: PURPOSE, sid: session.id, iat, exp }, signingKey, {
       algorithm: 'HS256', issuer: ISSUER, audience: browser ? BROWSER_AUDIENCE : 'fitpod-admin', subject: user.id, jwtid: randomUUID(),
@@ -70,9 +71,11 @@ function createStaffPersistentSessionService(repository, signingKey, protocol) {
     return null;
   }
 
-  async function login({ userId, matchedPasswordHash }, previous, mayAdd, signal, expectedRef) {
+  async function login({ userId, role, matchedPasswordHash }, previous, mayAdd, signal, expectedRef) {
     const result = await repository.transaction(async db => {
-      if (!(await repository.lockIdentity(db, userId, matchedPasswordHash))?.eligible) return invalid;
+      const identity = await repository.lockIdentity(db, userId, matchedPasswordHash);
+      if (!identity?.eligible || (role && role !== identity.role)) return invalid;
+      if (identity.role !== 'ADMIN' && !await identityRepository(db).findAdminAccess(userId, identity.role)) return invalid;
       let replacedTab;
       if (browser) {
         const rejected = await replaceBrowserSession(db, userId, previous, expectedRef);
@@ -90,7 +93,7 @@ function createStaffPersistentSessionService(repository, signingKey, protocol) {
         }
       }
       if (!mayAdd && !replacedTab) return { error: 'STAFF_COOKIE_LIMIT' };
-      const created = await repository.createSession(db, userId, randomUUID());
+      const created = await repository.createSession(db, userId, randomUUID(), identity.role);
       const raw = await issueCredential(db, created, 1);
       return { session: created, raw, replacedTab };
     }, signal);
@@ -108,6 +111,8 @@ function createStaffPersistentSessionService(repository, signingKey, protocol) {
       const token = locked && await repository.lockCredential(db, locked.id, cookie.digest);
       const session = token && await repository.eligibleSession(db, locked.id, observed.user_id);
       if (!session) return invalid;
+      if (session.role_at_issue !== 'ADMIN' &&
+        !await identityRepository(db).findAdminAccess(session.user_id, session.role_at_issue)) return invalid;
       if (token.consumed_at) {
         if (!observed.consumed_at) return { error: 'STAFF_REFRESH_CONFLICT' };
         await repository.revoke(db, locked.id, 'refresh_reuse');
@@ -187,7 +192,10 @@ function createStaffPersistentSessionService(repository, signingKey, protocol) {
   const findEligibleStaff = (userId, { signal }) =>
     repository.transaction(db => identityRepository(db).findEligibleStaff(userId), signal, { readOnly: true });
 
-  return { findStaffCredentials, isRevoked, findEligibleStaff, identity, login, refresh, status, authorize, activity, logout,
+  const findAdminAccess = (userId, role, { signal }) =>
+    repository.transaction(db => identityRepository(db).findAdminAccess(userId, role), signal, { readOnly: true });
+
+  return { findAdminAccess, findStaffCredentials, isRevoked, findEligibleStaff, identity, login, refresh, status, authorize, activity, logout,
     withAccountRevocation, cleanup: repository.cleanup };
 }
 

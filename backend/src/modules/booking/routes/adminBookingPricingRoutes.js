@@ -1,3 +1,4 @@
+const { requireAdminPermission } = require('../../staff/middleware/requireAdminAuth');
 const express = require('express');
 const controller = require('../controllers/adminBookingPricingController');
 const {
@@ -25,13 +26,13 @@ const createAdminBookingPricingRouter = ({ verifiedAdminMiddleware, handlers = c
     return next();
   });
   router.use(typeof verifiedAdminMiddleware === 'function' ? verifiedAdminMiddleware : failClosedAdminPricing);
-  router.get('/', validatePricingPodQuery, validatePricingRequest, handlers.list);
-  router.get('/:id', validatePricingPodQuery, validatePricingRuleId, validatePricingRequest, handlers.get);
-  router.post('/', rejectUnknownFields(['rule_name', 'start_time', 'end_time', 'price_per_hour', 'applicable_days']),
+  router.get('/', requireAdminPermission('admin.pricing.read'), validatePricingPodQuery, validatePricingRequest, handlers.list);
+  router.get('/:id', requireAdminPermission('admin.pricing.read'), validatePricingPodQuery, validatePricingRuleId, validatePricingRequest, handlers.get);
+  router.post('/', requireAdminPermission('admin.pricing.update'), rejectUnknownFields(['rule_name', 'start_time', 'end_time', 'price_per_hour', 'applicable_days']),
     validatePricingPodQuery, validateCreatePricingRule, validatePricingRequest, handlers.create);
-  router.patch('/:id/activation', validatePricingPodQuery, validatePricingRuleId, validatePricingRequest,
+  router.patch('/:id/activation', requireAdminPermission('admin.pricing.update'), validatePricingPodQuery, validatePricingRuleId, validatePricingRequest,
     rejectUnknownFields(['is_active', 'expected_updated_at']), validatePricingActivation, validatePricingRequest, handlers.activation);
-  router.patch('/:id', validatePricingPodQuery, validatePricingRuleId, validatePricingRequest,
+  router.patch('/:id', requireAdminPermission('admin.pricing.update'), validatePricingPodQuery, validatePricingRuleId, validatePricingRequest,
     rejectUnknownFields(['rule_name', 'start_time', 'end_time', 'price_per_hour', 'applicable_days', 'expected_updated_at']),
     validateUpdatePricingRule, validatePricingRequest, handlers.update);
   return router;

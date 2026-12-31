@@ -38,7 +38,8 @@ test('M02.6 disposable migration evidence and closed barriers', {skip:!pgBin || 
     assert.notEqual(before.inventory,clean.inventory);
     for (const sql of scripts) await c.query(sql);
     const after = await check('additive');
-    assert.deepEqual(after,{...before,runtime:'not-provisioned'});
+    assert.deepEqual(after,{...before,runtime:'not-provisioned',
+      retirement:{total:'0',elapsed_access:'0',unknown_occupancy:'0',retired:'0'}});
     await assert.rejects(c.query('INSERT INTO public.booking_configuration_revisions DEFAULT VALUES'),{code:'42501'});
     await assert.rejects(c.query('SELECT public.issue_booking(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)'),{code:'42501'});
     assert.deepEqual(await check('additive'),after);

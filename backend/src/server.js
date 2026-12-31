@@ -1,9 +1,8 @@
-require("dotenv").config();
+if (require.main === module) require("dotenv").config({ quiet: true });
 
 const { existsSync, readFileSync } = require('node:fs');
 const { createServer: createHttpServer } = require('node:http');
 const { createServer: createHttpsServer } = require('node:https');
-const { join } = require('node:path');
 const { X509Certificate, randomBytes } = require('node:crypto');
 const express = require('express');
 const localDevelopment = require.main === module && process.argv.includes('--local-development');
@@ -20,7 +19,10 @@ if (localDevelopment) {
         (simpleLan && secureLan))) {
       throw new Error('LAN requires the protected local development launcher.');
     }
-    require('./config/localSharedBooking').configureLocalSharedBooking();
+    if (process.env.FITPOD_LOCAL_SHARED_ACCEPTANCE === 'true') throw new Error('Use restricted development URLs from backend/.env.');
+    if (process.env.PAYHERE_SANDBOX !== undefined && process.env.PAYHERE_SANDBOX !== 'true') {
+      throw new Error('Local development requires PayHere sandbox mode.');
+    }
   } catch (error) {
     console.error(error.message);
     process.exit(1);
@@ -54,16 +56,15 @@ if (localDevelopment) {
       process.env.FITPOD_ANDROID_AUTH_EVIDENCE = 'false';
     }
     if (secureDevelopment) {
+      const { localTlsPaths } = require('../../scripts/local-tls-paths.cjs');
       if (!process.env.DATABASE_URL?.trim()) throw new Error('DATABASE_URL is required.');
-      const directory = join(process.env.LOCALAPPDATA || require('node:os').homedir(), 'FitPod', 'local-https');
-      const certPath = process.env.FITPOD_LOCAL_TLS_CERT || (directory && join(directory, 'localhost.pem'));
-      const keyPath = process.env.FITPOD_LOCAL_TLS_KEY || (directory && join(directory, 'localhost-key.pem'));
-      if (!certPath || !keyPath) throw new Error('Configure the FitPod local HTTPS certificate and key before starting Express.');
+      const { cert: certPath, key: keyPath } = localTlsPaths(process.env);
       // The browser API is optional for Simple LAN and always uses loopback TLS.
       if (simpleLan && !existsSync(certPath) && !existsSync(keyPath)) {
         secureDevelopment = false;
       } else {
         require('./config/localAdminDevelopment').configureLocalAdminDevelopment({ https: true });
+        if (!existsSync(certPath) || !existsSync(keyPath)) throw new Error('Set up localhost HTTPS using docs/local-development-setup.md.');
         localTls = { cert: readFileSync(certPath), key: readFileSync(keyPath) };
       }
       if (!lan && process.env.FITPOD_LOCAL_MOBILE_TLS_HOST) {
@@ -72,8 +73,8 @@ if (localDevelopment) {
         if (!validMobileHost(localMobileHost)) {
           throw new Error('Mobile HTTPS requires 127.0.0.1 or a local private IPv4 address.');
         }
-        const cert = readFileSync(process.env.FITPOD_LOCAL_MOBILE_TLS_CERT);
-        const key = readFileSync(process.env.FITPOD_LOCAL_MOBILE_TLS_KEY);
+        const cert = readFileSync(process.env.FITPOD_LOCAL_MOBILE_TLS_CERT || certPath);
+        const key = readFileSync(process.env.FITPOD_LOCAL_MOBILE_TLS_KEY || keyPath);
         const leaf = new X509Certificate(cert);
         if (!leaf.checkIP(localMobileHost) || Date.parse(leaf.validFrom)>Date.now() ||
             Date.parse(leaf.validTo)<=Date.now()) throw new Error('Mobile HTTPS certificate is invalid for the configured endpoint.');
@@ -95,7 +96,24 @@ if (localDevelopment) {
 }
 const pauseLocalJobs = localDevelopment && (process.env.FITPOD_LOCAL_PAUSE_JOBS === 'true'
   || (localStaff && process.env.FITPOD_LOCAL_PAUSE_JOBS !== 'false'));
+let qualification = false;
 
+try {
+  const { validateRuntimeTargets, TARGETS } = require('./config/sharedDatabaseTarget');
+  const target = validateRuntimeTargets(process.env, { local: localDevelopment });
+  if (target === TARGETS.qualification) {
+    if (simpleLan) throw new Error('Qualification requires HTTPS for LAN devices.');
+    qualification = true;
+    process.env.FITPOD_PASSWORD_RECOVERY = 'false';
+    // Only the verified Simple LAN tunnel can supply a qualification callback.
+    delete process.env.PUBLIC_BASE_URL;
+    delete process.env.PAYHERE_NOTIFY_URL;
+  }
+} catch (error) {
+  if (require.main !== module) throw error;
+  console.error(error.message);
+  process.exit(1);
+}
 const app = require("./app");
 const pool = require("./shared/db/db");
 const { getBookingPool, verifyBookingPoolIsolation, closeBookingPools } = require("./shared/db/bookingPools");
@@ -147,6 +165,11 @@ async function startServer(port = PORT, host) {
   if (localStaff && !app.locals.sharedStaffPortalMounted) {
     throw new Error('Check FITPOD_SHARED_STAFF_DATABASE_URL and the approved Staff runtime role.');
   }
+  try {
+    await app.locals.verifyQualificationStaff?.();
+  } catch (error) {
+    throw Object.assign(error, { runtimeRole: 'fitpod_staff_app' });
+  }
   await verifyBookingPoolIsolation();
   const bookingPool = getBookingPool();
   const groupBooking = await prepareGroupBookingRuntime(bookingPool);
@@ -181,12 +204,12 @@ async function startServer(port = PORT, host) {
     throw error;
   }
   let reconciliationRun;
-  const reconciliation = pauseLocalJobs ? null : cron.schedule('* * * * *', () => {
+  const reconciliation = (pauseLocalJobs || qualification) ? null : cron.schedule('* * * * *', () => {
     if (reconciliationRun) return;
     reconciliationRun = reconcileBookings().finally(() => { reconciliationRun = null; });
   });
   let running;
-  const dispatcher = !pauseLocalJobs && groupBooking.executor ? setInterval(() => {
+  const dispatcher = !pauseLocalJobs && !qualification && groupBooking.executor ? setInterval(() => {
     if (running || financialMaintenanceEnabled()) return;
     running = dispatchTwoRound(groupBooking.executor)
       .catch((error) => console.error('Group Booking dispatcher failed.', { code: error.code }))
@@ -201,7 +224,7 @@ async function startServer(port = PORT, host) {
       listener.closeIdleConnections?.();
     });
     await Promise.all([close(server), close(webServer), sandbox?.stop(), running, reconciliationRun]);
-    await Promise.all([pool.end(), closeBookingPools(), app.locals.closeSharedStaffPool?.()]);
+    await Promise.all([pool.end(), closeBookingPools(), app.locals.closeSharedStaffPool?.(), app.locals.closeAdminWriterPool?.()]);
   })();
   server.once('close', () => {
     server.shutdown().catch(error => console.error('Backend shutdown failed', error.code));
@@ -224,8 +247,8 @@ if (require.main === module) {
     if (secureDevelopment) console.log(`Customer mobile transport: ${localMobileTls ? 'HTTPS' : 'HTTP'}. Secure web API is on 127.0.0.1:${localApiPort} for ${process.env.ADMIN_SESSION_ORIGIN}.`);
     if (localDevelopment) console.log(localStaff ? 'Shared Staff routes registered.' : 'Shared Staff routes disabled. Secure development and FITPOD_SHARED_STAFF_DATABASE_URL are required.');
   }).catch(async (error) => {
-    console.error('Backend startup failed.', error.code || error.message);
-    await Promise.all([pool.end(), closeBookingPools(), app.locals.closeSharedStaffPool?.()]);
+    console.error('Backend startup failed.', error.runtimeRole || 'Database startup checks', error.code || (error.runtimeRole ? 'Runtime verification failed.' : 'Check the database target, privileges and runtime prerequisites.'));
+    await Promise.all([pool.end(), closeBookingPools(), app.locals.closeSharedStaffPool?.(), app.locals.closeAdminWriterPool?.()]);
     process.exitCode = 1;
   });
 }

@@ -109,6 +109,23 @@ test('same-origin status requires exact authority and browser metadata when Orig
   assert.equal(await request.rawStatus('admin/auth/refresh', 'POST', headers), 403);
 });
 
+test('session probes have a separate budget and give a retry deadline without blocking refresh', async t => {
+  const request = await fixture(t, { origin, service: {
+    status: async () => true,
+    refresh: async () => ({ error: 'STAFF_REFRESH_CONFLICT' }),
+  } });
+  const headers = { Origin: origin, 'X-FitPod-Staff-Request': '1', 'X-FitPod-Tab': tab, Cookie: cookie };
+  for (let i = 0; i < 30; i++) {
+    assert.equal(await request.rawStatus('admin/auth/session', 'GET', headers), 204);
+  }
+  const limited = await request('admin/auth/session', 'GET', headers);
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get('retry-after'), '60');
+  assert.equal(limited.headers.get('cache-control'), 'no-store');
+  assert.equal((await limited.json()).data.code, 'STAFF_SESSION_RATE_LIMITED');
+  assert.equal(await request.rawStatus('admin/auth/refresh', 'POST', headers), 409);
+});
+
 test('overlap and uncertain commit responses carry no credentials or cookies', async t => {
   const error = async () => { throw new Error('private SQL and request detail'); };
   const request = await fixture(t, { origin, service: {

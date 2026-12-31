@@ -547,7 +547,7 @@ test('shared API validates the protocol and uses cookie-free bearer transport fo
   const sessionRef = randomUUID();
   const iat = 2_000_000_000;
   const token = 'header.' + Buffer.from(JSON.stringify({ iat, exp: iat + 900, sid: sessionRef, sub: user.id,
-    userId: user.id, aud: 'fitpod-admin-browser' })).toString('base64url') + '.signature';
+    userId: user.id, role: user.role, aud: 'fitpod-admin-browser' })).toString('base64url') + '.signature';
   // The database can be ahead of the app clock across the JWT second boundary.
   const when = new Date(iat * 1000 + 1400).toISOString();
   const timing = { sessionRef, serverNow: when, lastActivityAt: when,

@@ -14,7 +14,8 @@ const prefix = 'fitpod-staff-session-test-';
 const run = (name, args) => promisify(execFile)(path.join(pgBin, name + (process.platform === 'win32' ? '.exe' : '')),
   args, { windowsHide: true, timeout: 35_000 });
 
-async function startFixtureDatabase(t, { initialize = createStaffSessionFixtureSchema } = {}) {
+async function startFixtureDatabase(t, { initialize = createStaffSessionFixtureSchema, databaseName = 'postgres' } = {}) {
+  assert.ok(['postgres', 'fitpod_db'].includes(databaseName));
   const tempRoot = await fs.realpath(os.tmpdir());
   const root = await fs.mkdtemp(path.join(tempRoot, prefix));
   const directory = path.join(root, 'data');
@@ -51,6 +52,16 @@ async function startFixtureDatabase(t, { initialize = createStaffSessionFixtureS
   assert.equal(await fs.realpath(actual.directory), await fs.realpath(directory));
   assert.equal(actual.address, '127.0.0.1');
   assert.equal(actual.db, 'postgres');
+  if (databaseName !== 'postgres') {
+    await pool.query('CREATE DATABASE fitpod_db');
+    await pool.end();
+    pool = new Pool({ host: '127.0.0.1', port, user: 'fitpod_fixture', password, database: databaseName,
+      ssl: false, connectionTimeoutMillis: 3000, options: '-c timezone=America/Los_Angeles' });
+    const { rows: [target] } = await pool.query("SELECT current_database() db, host(inet_server_addr()) address, current_setting('data_directory') directory");
+    assert.equal(target.db, databaseName);
+    assert.equal(target.address, '127.0.0.1');
+    assert.equal(await fs.realpath(target.directory), await fs.realpath(directory));
+  }
   await initialize(pool);
   return pool;
 }

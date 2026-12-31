@@ -1,3 +1,4 @@
+const { fullPermissions } = require('../src/modules/staff/services/adminPolicy');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
@@ -45,7 +46,7 @@ async function listen(t, app) {
 function createApp(t, repository, guarded = true) {
   const app = express();
   const requireAdminAuth = guarded ? (req, res, next) => req.get('x-fixture-admin') === 'yes'
-    ? next() : res.status(403).json({ success: false, message: 'Forbidden' }) : undefined;
+    ? (req.adminPermissions = fullPermissions, next()) : res.status(403).json({ success: false, message: 'Forbidden' }) : undefined;
   const controller = {
     ...createAdminBookingController(createAdminBookingExportService(repository)),
     details: () => assert.fail('Booking ID route captured an export route.'),

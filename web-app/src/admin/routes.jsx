@@ -1,4 +1,5 @@
-import { Navigate, Route, useLocation } from 'react-router-dom';
+import { Route } from 'react-router-dom';
+import LegacyAvailabilityRedirect from './layout/LegacyAvailabilityRedirect';
 import AdminLayout from './layout/AdminLayout';
 import AdminWorkspaceEntry from './layout/AdminWorkspaceEntry';
 import { AdminLoginEntry, RequireAdminSession } from './auth/AdminSessionBoundary';
@@ -10,6 +11,7 @@ import PodManagementPage from './features/pod-management/views/pages/PodManageme
 import BookingManagementPage from './features/booking-management/views/pages/BookingManagementPage';
 import UserManagementPage from './features/user-management/views/pages/UserManagementPage';
 import StaffManagementPage from './features/staff-management/views/StaffManagementPage';
+import AdministratorAccountsPage from './features/administrator-accounts/views/AdministratorAccountsPage';
 import RolesPermissionsPage from './features/staff-management/views/RolesPermissionsPage';
 import PromotionManagementPage from './features/promotion-management/views/pages/PromotionManagementPage';
 import AuditLogsPage from './features/audit-logs/views/pages/AuditLogsPage';
@@ -23,13 +25,6 @@ import AdminCategoriesPage from './features/cafe-management/views/pages/AdminCat
 import AdminOrdersPage from './features/order-management/views/pages/AdminOrdersPage';
 import AdminReportsPage from './features/reports/views/pages/AdminReportsPage';
 import ChatbotManagementPage from './features/chatbot/views/ChatbotManagementPage';
-
-function LegacyAvailabilityRedirect() {
-  const { search } = useLocation();
-  const params = new URLSearchParams(search);
-  params.set('view', 'schedule');
-  return <Navigate replace to={{ pathname: '/admin/bookings', search: params.toString() }} />;
-}
 
 export function getAdminRoutes() {
   return (
@@ -49,6 +44,10 @@ export function getAdminRoutes() {
             <Route path="availability" element={<LegacyAvailabilityRedirect />} />
             <Route path="users" element={<UserManagementPage />} />
             <Route path="staff" element={<StaffManagementPage />} />
+            <Route path="administrator-accounts" element={<AdministratorAccountsPage />} />
+            <Route path="administrator-accounts/approvals" element={<AdministratorAccountsPage approvals />} />
+            <Route path="administrator-accounts/approvals/:approvalId" element={<AdministratorAccountsPage approvals />} />
+            <Route path="administrator-accounts/:id" element={<AdministratorAccountsPage />} />
             <Route path="roles" element={<RolesPermissionsPage />} />
             <Route path="promotions" element={<PromotionManagementPage />} />
             <Route path="notifications" element={<PromotionManagementPage notificationsOnly />} />

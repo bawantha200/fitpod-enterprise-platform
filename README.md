@@ -4,23 +4,9 @@ FitPod combines a Node.js and Express API backed by Neon PostgreSQL, a React and
 
 ## Start development
 
-1. Use Git, Node.js 22.16 or a compatible project runtime, and npm. Run `npm ci` separately in `backend`, `web-app` and `customer-mobile` on a new checkout. Keep all three directories together for cross-app tests.
-2. Review the three tracked `.env.example` files. Create local `.env` files as needed. For restricted shared development, follow the [local database guide](backend/docs/local-development-database.md) to supply the three approved runtime connections. Customer sessions also need `JWT_SECRET`. Keep backend secrets out of Vite and Expo public variables.
-3. Set up trusted HTTPS once. Put a certificate covering localhost and 127.0.0.1 (localhost.pem), its private key (localhost-key.pem) and the issuing CA certificate (ca.pem) in %LOCALAPPDATA%/FitPod/local-https on Windows or ~/FitPod/local-https on macOS/Linux. Keep keys private and outside Git. The existing Windows setup-local-web-tls.ps1 helper is optional and changes user trust. Alternatively export FITPOD_LOCAL_TLS_CERT, FITPOD_LOCAL_TLS_KEY and FITPOD_LOCAL_TLS_CA as absolute paths in both terminals.
-4. For USB development follow the [startup commands](backend/docs/local-development-database.md#normal-startup). Run `.\backend\scripts\start-usb-development.ps1` from the repository root and start Vite in a separate terminal. Open https://localhost:5173. Android uses the debug client, two ADB reverse mappings and the Customer HTTPS API at `https://127.0.0.1:5105/api`.
-5. Read the [web architecture](web-app/docs/architecture.md), [mobile conventions](customer-mobile/README.md) and [native checklist](customer-mobile/NATIVE_RELEASE.md). Work on a personal branch and coordinate changes to shared API contracts with the affected client owners.
+Get the approved development environment files from the project lead and place them in `backend/.env`, `web-app/.env` and `customer-mobile/.env`. Run `npm ci` separately in each application. Start the backend and web app with `npm run dev` and the mobile app with `npm start`.
 
-## Local Staff access
-
-The USB launcher binds the privileged web API to loopback HTTPS port 5106. Vite proxies same-origin `/api` traffic over verified TLS from HTTPS port 5173. The separate Customer listener on 5105 rejects Staff and Admin routes.
-
-Configure these existing settings in the ignored backend/.env before starting development.
-
-- DATABASE_URL connects the application and Admin identity service to the approved Neon database. JWT_SECRET signs customer tokens.
-- STAFF_JWT_SIGNING_KEY signs Admin and Cafe JWTs. Obtain an independent random development key of at least 32 bytes encoded as unpadded base64url. Changing it invalidates existing access tokens.
-- FITPOD_SHARED_STAFF_DATABASE_URL enables Staff and management routes. Obtain the restricted runtime connection to the reviewed Neon database from the project owner. The login must inherit fitpod_staff_runtime without owner membership or RLS bypass. Never substitute an owner URL. The reviewed endpoint, branch, migrations and database activation flags still apply. Scheduled booking jobs pause by default with Staff enabled. Coordinate before overriding FITPOD_LOCAL_PAUSE_JOBS.
-
-Open https://localhost:5173/admin/login or https://localhost:5173/staff/login with an active account for that portal. Account passwords and permissions stay in PostgreSQL. A blank Staff connection leaves Staff routes unmounted (404). With a valid deployment the signed-out Staff identity request from the UI returns 401. A 503 can indicate missing database privileges or inactive gates. Keep all connection strings and signing keys out of frontend configuration.
+See the [local setup guide](docs/local-development-setup.md) for localhost HTTPS and optional Android USB. See the [database guide](backend/docs/local-development-database.md) for the four runtime roles and Admin Phase 02 compatibility.
 
 ## API ownership
 

@@ -53,7 +53,7 @@ function SessionNotice({ snapshot, session }) {
 export function RequireAdminSession() {
   const { session, snapshot } = useAdminSession();
   const location = useLocation();
-  if (hasAccess(snapshot)) return <Outlet key={snapshot.sessionRef} />;
+  if (hasAccess(snapshot)) return <Outlet key={JSON.stringify([snapshot.sessionRef, snapshot.user.id, snapshot.user.role, snapshot.user.permissions])} />;
   if (!['signed-out', 'expired'].includes(snapshot.status)) return <SessionNotice snapshot={snapshot} session={session} />;
   const returnTo = safeAdminReturnPath(location.pathname + location.search + location.hash);
   return <Navigate to="/admin/login" replace state={{ returnTo }} />;

@@ -92,6 +92,7 @@ test('Admin router requires verified Admin middleware before parsing and returns
   const requireAdmin = (req, res, next) => {
     if (req.get('authorization') !== 'Bearer synthetic-admin') return res.status(401).json({ success: false });
     req.user = { id: actorId, role: 'ADMIN' };
+    req.adminPermissions = new Set(['admin.chatbot.read', 'admin.chatbot.update']);
     return next();
   };
   app.use('/admin/chatbot', createAdminChatbotRouter({ service, requireAdmin }));

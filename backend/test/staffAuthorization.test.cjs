@@ -355,7 +355,7 @@ test('S12/S13 token revoked after a successful request is denied on the next req
 test('repository identity query uses the exact minimal parameterized SELECT and handles zero and one row', async () => {
   let rows = [];
   const repo = createStaffIdentityRepository(async (sql, values) => {
-    assert.equal(sql.trim().replace(/\s+/g, ' '), "SELECT u.id, u.user_type, r.name AS role FROM public.users AS u JOIN public.staff_profiles AS sp ON sp.user_id = u.id JOIN public.roles AS r ON r.id = sp.role_id WHERE u.id = $1::uuid AND u.user_type = 'STAFF' AND u.account_status = 'ACTIVE' AND u.deleted_at IS NULL");
+    assert.equal(sql.trim().replace(/\s+/g, ' '), "SELECT u.id, u.user_type, r.name AS role FROM public.users AS u JOIN public.staff_profiles AS sp ON sp.user_id = u.id JOIN public.roles AS r ON r.id = sp.role_id WHERE u.id = $1::uuid AND u.user_type = 'STAFF' AND u.account_status = 'ACTIVE' AND u.deleted_at IS NULL AND (r.name <> 'ADMIN' OR NOT EXISTS ( SELECT FROM public.roles WHERE name = 'SUPER_ADMIN' ))");
     assert.deepEqual(values, [ID]);
     return result(rows);
   });

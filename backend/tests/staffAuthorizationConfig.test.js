@@ -38,6 +38,39 @@ test('valid staff configuration decodes the key and delegates bound reads to the
   assert.deepEqual(await identityRepository.findEligibleStaff(userId), identity);
 });
 
+test('cancelling a grants read discards its connection exactly once and a later read succeeds', async () => {
+  const releases = [];
+  const userId = randomUUID();
+  const controller = new AbortController();
+  let started;
+  const pending = new Promise(resolve => { started = resolve; });
+  const pool = {
+    options: {},
+    async connect() {
+      return {
+        async query() {
+          if (releases.length === 0) {
+            started();
+            return new Promise(() => {});
+          }
+          return { rowCount: 1, rows: [{ authVersion: randomUUID(), permissions: ['admin.portal.access'] }] };
+        },
+        release(discard) { releases.push(discard); },
+      };
+    },
+  };
+  const { identityRepository } = createStaffAuthorizationConfig(pool, {
+    STAFF_JWT_SIGNING_KEY: randomBytes(32).toString('base64url'),
+  });
+  const read = identityRepository.findAdminAccess(userId, 'SUPER_ADMIN', { signal: controller.signal });
+  await pending;
+  controller.abort();
+  await assert.rejects(read, { name: 'AbortError' });
+  const result = await identityRepository.findAdminAccess(userId, 'SUPER_ADMIN', { signal: new AbortController().signal });
+  assert.deepEqual(result.permissions, ['admin.portal.access']);
+  assert.deepEqual(releases, [true, undefined]);
+});
+
 test('missing staff key leaves authorization unavailable even when the general key exists', () => {
   assert.equal(createStaffAuthorizationConfig(null, { JWT_SECRET: randomBytes(32).toString('hex') }), undefined);
 });
@@ -70,7 +103,7 @@ test('configuration rejects reuse of the general key, including equivalent HS256
 test('app composes staff auth with the existing pool, fails closed, and preserves customer sessions', async (t) => {
   const previousDb = require.cache[databasePath];
   const previousApp = require.cache[appPath];
-  const previousEnv = Object.fromEntries(['JWT_SECRET', 'STAFF_JWT_SIGNING_KEY'].map(key => [key, process.env[key]]));
+  const previousEnv = Object.fromEntries(['JWT_SECRET', 'STAFF_JWT_SIGNING_KEY', 'NODE_ENV'].map(key => [key, process.env[key]]));
   t.after(() => {
     for (const [key, value] of Object.entries(previousEnv)) {
       if (value === undefined) delete process.env[key];
@@ -144,12 +177,21 @@ test('app composes staff auth with the existing pool, fails closed, and preserve
   const configured = loadApp(encodedKey);
   assert.deepEqual(configured.locals.staffAuthorization.signingKey, key);
   assert.equal(calls.length, 0);
+  const restoreNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'development';
+  failure.code = '53300';
   for (const stage of ['public.revoked_auth_sessions', 'public.staff_profiles']) {
     failQuery = stage;
     assert.deepEqual(await checkGuard(configured, staffToken), {
       granted: false, user: undefined, status: 503, code: 'STAFF_AUTH_UNAVAILABLE',
     });
   }
+  assert.deepEqual(warn.mock.calls.slice(-2).map(call => call.arguments), [
+    ['Staff authorization unavailable', { audience: 'fitpod-admin', stage: 'token-revocation', category: '53300' }],
+    ['Staff authorization unavailable', { audience: 'fitpod-admin', stage: 'identity', category: '53300' }],
+  ]);
+  if (restoreNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = restoreNodeEnv;
   failQuery = undefined;
   assert.deepEqual(await checkGuard(configured, staffToken), {
     granted: true, user: { id: adminId, userId: adminId, userType: 'STAFF', role: 'ADMIN' },
@@ -174,6 +216,41 @@ test('app composes staff auth with the existing pool, fails closed, and preserve
     } finally {
       await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
+  }
+  const authVersion = randomUUID();
+  const auth = configured.locals.staffAuthorization;
+  const originalIdentity = auth.identityRepository.findEligibleStaff;
+  const systemToken = jwt.sign({ userId: adminId, userType: 'STAFF', role: 'SYSTEM_ADMIN', authVersion,
+    purpose: 'staff-access' }, key, { algorithm: 'HS256', issuer: 'fitpod', audience: 'fitpod-admin',
+    jwtid: randomUUID(), expiresIn: 900 });
+  auth.identityRepository.findEligibleStaff = async () => ({ id: adminId, user_type: 'STAFF', role: 'SYSTEM_ADMIN' });
+  // Even an erroneous database grant cannot expand the technical allowlist.
+  auth.identityRepository.findAdminAccess = async () => ({ authVersion, permissions: [
+    'admin.portal.access', 'admin.portal.full_access', 'admin.bookings.export', 'admin.cafe_sales.read',
+    'admin.cafe_orders.read', 'admin.promotions.read',
+    'admin.cms.publish', 'admin.chatbot.publish', 'admin.pricing.update', 'admin.admin_membership.manage',
+    'admin.pods.read', 'admin.booking_config.update',
+  ] });
+  const protectedServer = configured.listen(0,'127.0.0.1');
+  await once(protectedServer,'listening');
+  try {
+    const base = 'http://127.0.0.1:' + protectedServer.address().port + '/api/';
+    for (const [method, path] of [
+      ['GET','admin/bookings/export.csv'], ['GET','admin/bookings'], ['GET','admin/booking-pricing'],
+      ['POST','admin/booking-rules/publish'], ['PATCH','admin/pod-booking-configurations/' + adminId],
+      ['GET','admin/pods'], ['PATCH','admin/pods/' + adminId], ['GET','cafe/admin/orders'],
+      ['GET','cafe/admin/reports'], ['GET','cafe/admin/promotions'], ['POST','cafe/admin/promotions'],
+      ['POST','admin/website-contents/home/publish'],
+      ['POST','admin/chatbot/knowledge/' + adminId + '/publish'],
+    ]) {
+      const response = await fetch(base + path, { method, headers: { Authorization: 'Bearer ' + systemToken,
+        'Content-Type': 'application/json', 'X-Role': 'SUPER_ADMIN' }, body: method === 'GET' ? undefined : '{}' });
+      assert.equal(response.status, 403, path);
+      await response.text();
+    }
+  } finally {
+    auth.identityRepository.findEligibleStaff = originalIdentity;
+    await new Promise(resolve => protectedServer.close(resolve));
   }
   const { createCustomerApi } = require('../src/config/localCustomerApi');
   const mobile = createCustomerApi(configured, { lan: true, simpleLan: true, simpleSubnet: () => true });

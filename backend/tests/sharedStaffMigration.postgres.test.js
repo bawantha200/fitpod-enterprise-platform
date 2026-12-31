@@ -179,7 +179,11 @@ test('shared schema forward, least privilege, compatibility, locking and activat
   const orderPolicy=catalogue.data.filter(item=>orderCodes.includes(item.code));
   assert.equal(orderPolicy.length,2);
   assert.ok(orderPolicy.every(item=>item.assignable && item.classification==='implemented'));
-  const expected=require('../src/modules/staff/services/staffManagementPolicy').catalogue.filter(item=>item.assignable);
+  // The optional inventory export proposal is outside the three core Staff migrations.
+  const exportCode = 'operations.inventory_reports.export';
+  assert.equal(catalogue.data.find(item => item.code === exportCode).assignable, false);
+  const expected=require('../src/modules/staff/services/staffManagementPolicy').catalogue
+    .filter(item=>item.assignable && item.code !== exportCode);
   const registered=(await pool.query('SELECT code,module FROM public.permissions WHERE is_active AND is_operationally_assignable ORDER BY code')).rows;
   assert.deepEqual(registered,expected.map(({code,module})=>({code,module})).sort((a,b)=>a.code<b.code?-1:1));
   assert.deepEqual(catalogue.data.filter(item=>item.assignable).map(item=>item.code).sort(),registered.map(item=>item.code));
@@ -245,6 +249,30 @@ test('shared schema forward, least privilege, compatibility, locking and activat
   await assert.rejects(run(pool,'catalogue-rollback'));
   await assert.rejects(run(pool,'management-rollback'));
   await assert.rejects(run(pool,'portal-rollback'));
+});
+
+test('Admin cutover preserves shared Staff runtime isolation and restores legacy eligibility', { skip: !pgBin }, async t => {
+  const pool = await fixture(t);
+  for (const step of ['portal','management','catalogue']) await run(pool,step);
+  const restricted = runtime(pool);
+  const { rows: [admin] } = await pool.query("SELECT id FROM public.users WHERE email=$1", [email]);
+  const db = await pool.connect();
+  try {
+    await db.query("SELECT set_config('fitpod.admin_super_ids',$1,false)", ['{' + admin.id + '}']);
+    await db.query(await read('../database/migrations/20261229_admin_rbac.sql'));
+    assert.equal((await restricted.query('SELECT public.staff_management_eligible_admin() AS ok')).rows[0].ok,true);
+    assert.equal((await restricted.query("SELECT * FROM public.fitpod_staff_login_credential($1)",[email])).rowCount,0);
+    await assert.rejects(restricted.query("UPDATE public.users SET account_status='SUSPENDED' WHERE id=$1",[admin.id]),{code:'42501'});
+    await assert.rejects(restricted.query("SELECT public.fitpod_change_admin_role($1,$1,'SYSTEM_ADMIN','')",[admin.id]),{code:'42501'});
+    await assert.rejects(db.query("UPDATE public.users SET account_status='SUSPENDED' WHERE id=$1",[admin.id]),{code:'23514'});
+    await assert.rejects(restricted.query("UPDATE public.staff_management_admin_guard SET admin_cutover_at=now()"),{code:'42501'});
+    await db.query("UPDATE public.staff_management_admin_guard SET admin_cutover_at=clock_timestamp()-interval '15 minutes'");
+    await db.query(await read('../database/rollbacks/20261229_admin_rbac.sql'));
+    assert.equal((await restricted.query('SELECT public.staff_management_eligible_admin() AS ok')).rows[0].ok,true);
+  } finally {
+    await db.query('ROLLBACK');
+    db.release();
+  }
 });
 
 test('shared guarded unused rollback preserves the legacy baseline and prevents replay', { skip: !pgBin }, async t => {

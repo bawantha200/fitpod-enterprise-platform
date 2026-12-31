@@ -2,13 +2,18 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createRoutesFromElements, matchRoutes, MemoryRouter } from 'react-router-dom';
+import { createRoutesFromElements, matchRoutes, MemoryRouter, Routes } from 'react-router-dom';
 import { createServer } from 'vite';
+import { readFileSync } from 'node:fs';
+import { changePodMaintenance, readMonitoringResource } from '../src/admin/features/dashboard/viewmodels/adminMonitoring.js';
+
+const grants = JSON.parse(readFileSync(new URL('../../backend/database/catalogues/admin-rbac.phase-02.json', import.meta.url)));
 import { adminWorkspaces, commonAdminMenu, findAdminNavItem, resolveAdminWorkspace } from '../src/admin/layout/adminMenu.js';
 import { canonicalCafeAdminPath } from '../src/admin/adminCafePaths.js';
 
 let vite;
 let routes;
+let getAdminRoutes;
 let Sidebar;
 let PromotionManagementPage;
 let AdminSessionContext;
@@ -21,11 +26,114 @@ before(async () => {
   ({ createAdminSession } = await vite.ssrLoadModule('/src/admin/auth/adminSession.js'));
   ({ default: PromotionManagementPage } = await vite.ssrLoadModule(
     '/src/admin/features/promotion-management/views/pages/PromotionManagementPage.jsx'));
+  ({ getAdminRoutes } = await vite.ssrLoadModule('/src/admin/routes.jsx'));
   routes = createRoutesFromElements(getAppRouteElements());
 });
 after(() => vite?.close());
 
 const routeElements = (url) => matchRoutes(routes, url).flatMap(({ route }) => route.element ? [route.element.type.name] : []);
+
+function renderAdmin(path, role, permissions = grants[role], status = 'signed-in') {
+  const snapshot = { status, user: { id: 'fixture', name: 'Admin Fixture', role, permissions } };
+  return renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [path] },
+    createElement(AdminSessionContext.Provider, { value: { snapshot, session: {
+      logout() {}, request() { throw new Error('Requests cannot run during server rendering'); },
+    } } }, createElement(Routes, null, getAdminRoutes()))));
+}
+
+test('System Admin gets the shared shell and scoped dashboards in both workspaces', () => {
+  for (const status of ['signed-in', 'refreshing', 'expiring']) {
+    const gym = renderAdmin('/admin/dashboard', 'SYSTEM_ADMIN', undefined, status);
+    assert.match(gym, /Gym operations/);
+    assert.match(gym, /Pod status/);
+    assert.match(gym, /Service health/);
+    assert.doesNotMatch(gym, /Booking Management|Payments|Notifications|Inventory stock/);
+    assert.match(gym, /Business workspace/);
+    assert.match(gym, /Logout/);
+  }
+  const cafe = renderAdmin('/admin/cafe/dashboard', 'SYSTEM_ADMIN');
+  assert.match(cafe, /Orders by status/);
+  assert.match(cafe, /Inventory stock/);
+  assert.doesNotMatch(cafe, /Menu Management|Pod status|Caf.*Reports/);
+});
+
+test('System Admin deep links never mount business pages', () => {
+  for (const path of ['/admin/roles', '/admin/bookings?view=schedule', '/admin/%62ookings',
+    '/admin/reports/cafe', '/admin/cafe/menu', '/admin/payments', '/admin/unknown']) {
+    const html = renderAdmin(path, 'SYSTEM_ADMIN');
+    assert.match(html, /Access denied/);
+    assert.match(html, /Return to workspace dashboard/);
+    assert.doesNotMatch(html, /Booking Management|Menu Management|<table/);
+  }
+  assert.doesNotMatch(renderAdmin('/admin/dashboard', 'SYSTEM_ADMIN', [], 'restoring'), /Gym operations/);
+});
+
+test('Administrator Accounts navigation and deep links require the protected role and effective membership grant', () => {
+  const base = '/admin/administrator-accounts';
+  const detail = base + '/12345678-1234-1234-1234-123456789012';
+  for (const path of [base, detail]) {
+    const superHtml = renderAdmin(path, 'SUPER_ADMIN');
+    assert.match(superHtml, /<h2[^>]*>Administrator Accounts<\/h2>/);
+    assert.match(superHtml, /href="\/admin\/administrator-accounts"/);
+    assert.doesNotMatch(superHtml, /Create Administrator|Reissue setup link|Suspend account|Reset credentials|Revoke all sessions/);
+    for (const [role, permissions] of [
+      ['SYSTEM_ADMIN', grants.SUPER_ADMIN],
+      ['CAFE_STAFF', grants.SUPER_ADMIN],
+      ['CUSTOMER', grants.SUPER_ADMIN],
+      ['ADMIN', undefined],
+      ['SUPER_ADMIN', grants.SUPER_ADMIN.filter(code => code !== 'admin.admin_membership.manage')],
+    ]) {
+      const denied = renderAdmin(path, role, permissions);
+      assert.match(denied, /Access denied/);
+      assert.doesNotMatch(denied, /Administrator directory|Search administrators|Back to administrator accounts|href="\/admin\/administrator-accounts"/);
+    }
+    assert.doesNotMatch(renderAdmin(path, 'SUPER_ADMIN', [], 'restoring'), /Administrator directory|Search administrators/);
+  }
+});
+
+test('Administrator password setup is public and does not enter the Admin session layout', () => {
+  assert.deepEqual(routeElements('/admin/setup'), ['AdministratorPasswordSetupPage']);
+  assert.deepEqual(routeElements('/admin/reset-credential'), ['AdministratorPasswordSetupPage']);
+});
+
+test('Administrator Approvals requires the security grant on both directory and detail routes', () => {
+  for (const suffix of ['', '/12345678-1234-1234-1234-123456789012']) {
+    const path = '/admin/administrator-accounts/approvals' + suffix;
+    assert.match(renderAdmin(path, 'SUPER_ADMIN'), /Administrator approvals are unavailable/);
+    assert.match(renderAdmin(path, 'SYSTEM_ADMIN', grants.SUPER_ADMIN), /Access denied/);
+    assert.match(renderAdmin(path, 'SUPER_ADMIN', grants.SUPER_ADMIN.filter(code => code !== 'admin.security.manage')), /Access denied/);
+  }
+});
+
+test('Super Admin keeps business navigation and effective grants govern scoped routes and widgets', () => {
+  const html = renderAdmin('/admin/dashboard', 'SUPER_ADMIN');
+  assert.match(html, /Booking Management/);
+  assert.match(html, /Payments/);
+  assert.doesNotMatch(html, /Gym operations/);
+  const scoped = renderAdmin('/admin/dashboard', 'SYSTEM_ADMIN', ['admin.portal.access', 'admin.system.health']);
+  assert.match(scoped, /Service health/);
+  assert.doesNotMatch(scoped, /Pod status|Session revocations/);
+});
+
+test('monitoring request boundary rejects ungranted reads and sends only the allowed maintenance fields', async () => {
+  const user = { role: 'SYSTEM_ADMIN', permissions: ['admin.portal.access', 'admin.pods.monitor'] };
+  const calls = [];
+  const request = async options => {
+    calls.push(options);
+    return { data: { success: true, data: [] } };
+  };
+  const pod = { id: '12345678-1234-1234-1234-123456789012', status: 'AVAILABLE', price: 100 };
+  await assert.rejects(readMonitoringResource(request, user, 'gym', 'orders'));
+  await assert.rejects(readMonitoringResource(request, user, 'gym', 'bookings'));
+  await assert.rejects(changePodMaintenance(request, user, pod));
+  assert.equal(calls.length, 0);
+  await readMonitoringResource(request, user, 'gym', 'pods');
+  await changePodMaintenance(request, { ...user, permissions: [...user.permissions, 'admin.pods.maintenance'] }, pod);
+  assert.deepEqual(calls.map(({ path, method, data }) => ({ path, method, data })), [
+    { path: '/monitoring/pods', method: undefined, data: undefined },
+    { path: '/pods/' + pod.id + '/maintenance', method: 'POST', data: { maintenance: true } },
+  ]);
+});
 
 test('Cafe management and Gym bookings share the Admin shell and sidebar destinations', () => {
   const shell = ['AdminSessionProvider', 'RequireAdminSession', 'AdminLayout'];

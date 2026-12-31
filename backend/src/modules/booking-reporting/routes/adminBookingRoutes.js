@@ -1,3 +1,4 @@
+const { requireAdminPermission } = require('../../staff/middleware/requireAdminAuth');
 const { Router } = require('express');
 const validateRequest = require('../../../shared/http/validateRequest');
 const { errorResponse } = require('../../../shared/http/apiResponse');
@@ -21,13 +22,13 @@ function createAdminBookingRouter({ requireAdminAuth, controller } = {}) {
 
   router.use(requireAdminAuth);
   const handlers = controller ?? createAdminBookingController();
-  router.get('/summary', summaryQueryValidators, validateRequest, handlers.summary);
-  router.get('/calendar', calendarQueryValidators, validateRequest, (req, res, next) => handlers.calendar(req, res, next));
-  router.get('/export/preview', exportQueryValidators, validateRequest, (req, res, next) => handlers.exportPreview(req, res, next));
-  router.get('/export.csv', exportQueryValidators, validateRequest, (req, res, next) => handlers.exportCsv(req, res, next));
-  router.get('/', reservationsQueryValidators, validateRequest, handlers.list);
+  router.get('/summary', requireAdminPermission('admin.bookings.read'), summaryQueryValidators, validateRequest, handlers.summary);
+  router.get('/calendar', requireAdminPermission('admin.bookings.read'), calendarQueryValidators, validateRequest, (req, res, next) => handlers.calendar(req, res, next));
+  router.get('/export/preview', requireAdminPermission('admin.bookings.export'), exportQueryValidators, validateRequest, (req, res, next) => handlers.exportPreview(req, res, next));
+  router.get('/export.csv', requireAdminPermission('admin.bookings.export'), exportQueryValidators, validateRequest, (req, res, next) => handlers.exportCsv(req, res, next));
+  router.get('/', requireAdminPermission('admin.bookings.read'), reservationsQueryValidators, validateRequest, handlers.list);
   // Keep named reporting routes above this UUID route.
-  router.get('/:bookingId', bookingDetailsValidators, validateRequest, (req, res, next) => handlers.details(req, res, next));
+  router.get('/:bookingId', requireAdminPermission('admin.bookings.read'), bookingDetailsValidators, validateRequest, (req, res, next) => handlers.details(req, res, next));
   return router;
 }
 

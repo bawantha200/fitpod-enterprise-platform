@@ -125,6 +125,24 @@ test('login, identity and bodyless logout map the exact staff contract', async (
   assert.deepEqual(calls.slice(1), [[{ path: '/auth/me', signal }, token], [{ path: '/auth/logout', method: 'POST', signal }, token]]);
 });
 
+test('accepts both verified administrator identities', async () => {
+  for (const role of ['SUPER_ADMIN', 'SYSTEM_ADMIN']) {
+    const identity = { ...user, role };
+    const api = createAdminAuthApi(async request => response(request.path === '/auth/login'
+      ? { ...loginData, user: identity } : identity));
+    const login = await api.login(credentials);
+    assert.deepEqual(await api.identity(login.token), identity);
+  }
+});
+
+test('identity retains only well-formed effective Admin grants', async () => {
+  const permissions = ['admin.system.health', 'admin.portal.access', 'admin.portal.access'];
+  const api = createAdminAuthApi(async () => response({ ...user, role: 'SYSTEM_ADMIN', permissions }));
+  assert.deepEqual((await api.identity(token)).permissions, ['admin.portal.access', 'admin.system.health']);
+  const invalid = createAdminAuthApi(async () => response({ ...user, permissions: ['operations.inventory.read'] }));
+  await assert.rejects(invalid.identity(token), { kind: 'response' });
+});
+
 test('rejects malformed login responses and missing, Customer, or Café identity', async () => {
   for (const data of [null, { ...loginData, expiresIn: 901 }, { ...loginData, accessToken: 'invalid' },
     { ...loginData, tokenType: 'Basic' }, { ...loginData, user: { ...user, role: 'CAFE_STAFF' } }]) {

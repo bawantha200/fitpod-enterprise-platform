@@ -74,8 +74,9 @@ async function coordinateRecovery(client) {
 
 // Only the two reviewed test-data branches may expose this optional disposition.
 // Never trust a caller-supplied list or a routine owned by a runtime login.
+const { TARGETS } = require('../../../config/sharedDatabaseTarget');
 const retirementAvailable = `current_database()='fitpod_db'
-  AND current_setting('neon.branch_id',true) IN ('br-dark-waterfall-aos7ndjd','br-green-sunset-ao1gag58')
+  AND current_setting('neon.branch_id',true) IN ('${TARGETS.qualification.branch}','${TARGETS.production.branch}')
   AND EXISTS (SELECT FROM pg_proc p JOIN pg_class t ON t.relowner=p.proowner
     WHERE t.oid='public.bookings'::regclass AND p.oid=to_regprocedure('public.m026_retired_ids()')
       AND p.prosecdef AND p.proretset AND p.prorettype='uuid'::regtype)`;

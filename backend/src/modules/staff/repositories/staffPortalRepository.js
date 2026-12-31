@@ -1,5 +1,5 @@
 const eligible = `u.user_type = 'STAFF' AND u.account_status = 'ACTIVE' AND u.deleted_at IS NULL
-  AND NOT EXISTS (SELECT FROM public.roles legacy WHERE legacy.id = p.role_id AND legacy.code = 'ADMIN')`;
+  AND NOT EXISTS (SELECT FROM public.roles legacy WHERE legacy.id = p.role_id AND legacy.code IN ('ADMIN','SUPER_ADMIN','SYSTEM_ADMIN'))`;
 const deadline = "least(s.last_activity_at + interval '30 minutes', s.created_at + interval '12 hours')";
 const active = `s.revoked_at IS NULL AND ${deadline} > clock_timestamp()`;
 

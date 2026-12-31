@@ -48,10 +48,11 @@ async function assess(client, rows, decision, command) {
 }
 
 // Dedicated checked-out client. Actor comes only from the trusted service boundary.
-// The production gate is checked before any transaction or database access.
+// The verified target gate is checked before any transaction or database access.
 async function publish(client, command, actor) {
   check(policy.publicationEnabled, 'PUBLICATION_DISABLED');
-  check(actor?.role === 'ADMIN' && actor.userId && actor.displayName, 'ADMIN_REQUIRED');
+  if (policy.qualificationPublication) check(actor?.role === 'SUPER_ADMIN', 'ADMIN_REQUIRED');
+  check(['ADMIN', 'SUPER_ADMIN'].includes(actor?.role) && actor.userId && actor.displayName, 'ADMIN_REQUIRED');
   return coordinated(client,true,async ({rows,decision}) => {
     const existing = rows.find(r => r.id === command.id);
     if (existing) {

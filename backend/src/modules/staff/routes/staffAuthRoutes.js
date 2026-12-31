@@ -2,7 +2,8 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { body, checkExact } = require('express-validator');
 const { createStaffLoginHandler, getStaffIdentity, logoutStaff } = require('../controllers/staffAuthController');
-const requireAdminAuth = require('../middleware/requireAdminAuth');
+const { adminRoles } = require('../services/adminPolicy');
+const { requireAdminSession } = require('../middleware/requireAdminAuth');
 const requireCafeStaffAuth = require('../middleware/requireCafeStaffAuth');
 const validateRequest = require('../../../shared/http/validateRequest');
 const { createStaffLoginService } = require('../services/staffLoginService');
@@ -46,33 +47,36 @@ function createStaffAuthRouter(logRequest, generalLimiter, persistent) {
   const parseJson = express.json({ limit: '4kb', inflate: false });
   const limitSessionOperation = () => rateLimit({
     windowMs: 60_000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
+    handler: (_req, res) => res.set('Retry-After', '60').status(429)
+      .json(apiResponse(false, 'Too many staff session requests. Please try again later.', { code: 'STAFF_SESSION_RATE_LIMITED' })),
     message: apiResponse(false, 'Too many staff session requests. Please try again later.', { code: 'STAFF_SESSION_RATE_LIMITED' }),
   });
 
   for (const [path, portal, authorize] of [
-    ['/admin/auth', { audience: 'fitpod-admin', role: 'ADMIN' }, requireAdminAuth],
+    ['/admin/auth', { audience: 'fitpod-admin', role: adminRoles }, requireAdminSession],
     ['/cafe/auth', { audience: 'fitpod-cafe', role: 'CAFE_STAFF' }, requireCafeStaffAuth],
   ]) {
-    if (persistent && authorize === requireAdminAuth) {
+    if (persistent && authorize === requireAdminSession) {
       const browser = sessions.browserRequest();
       const optionalTab = sessions.browserRequest({ optionalTab: true });
       const logoutRequest = persistent.protocol === BROWSER_PROTOCOL
         ? sessions.browserRequest({ requireRef: true }) : optionalTab;
       const refreshLimiter = limitSessionOperation();
+      const sessionLimiter = limitSessionOperation();
       const activityLimiter = limitSessionOperation();
       router.post(`${path}/login`, logRequest, noStore, optionalTab, limiter, requireJson, parseJson, handleLoginBodyError,
         loginFields, validateRequest, sessions.createLogin(login, portal));
       router.get(`${path}/me`, logRequest, noStore, generalLimiter, authorize, sessions.identity);
       router.post(`${path}/refresh`, logRequest, noStore, browser, refreshLimiter, sessions.noBody, sessions.refresh);
       router.get(`${path}/session`, logRequest, noStore, sessions.browserRequest({ sameOriginRead: true }),
-        refreshLimiter, sessions.noBody, sessions.status);
+        sessionLimiter, sessions.noBody, sessions.status);
       router.post(`${path}/activity`, logRequest, noStore, browser, activityLimiter, authorize, requireJson, parseJson,
         handleLoginBodyError, sessions.activity);
       router.post(`${path}/logout`, logRequest, noStore, logoutRequest, generalLimiter, sessions.noBody,
         sessions.authorizeLogout(authorize), sessions.logout);
       continue;
     }
-    const protocolGuard = authorize === requireAdminAuth ? [sessions.rejectSharedProtocol] : [];
+    const protocolGuard = authorize === requireAdminSession ? [sessions.rejectSharedProtocol] : [];
     router.post(`${path}/login`, logRequest, noStore, ...protocolGuard, limiter, requireJson, parseJson, handleLoginBodyError,
       loginFields, validateRequest, createStaffLoginHandler(login, portal));
     router.get(`${path}/me`, logRequest, noStore, generalLimiter, authorize, getStaffIdentity);

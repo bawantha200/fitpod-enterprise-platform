@@ -1,3 +1,4 @@
+const { fullPermissions } = require('../src/modules/staff/services/adminPolicy');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
@@ -90,8 +91,8 @@ test('Admin middleware is registered before bounded raw image parsing', () => {
   assert.ok(authIndex < router.stack.indexOf(uploadRoute));
   const handlers = uploadRoute.route.stack.map((layer) => layer.handle);
   assert.equal(handlers.at(-1), upload);
-  assert.equal(handlers.length, 7);
-  assert.notEqual(handlers[5], handlers[6]);
+  assert.equal(handlers.length, 8);
+  assert.notEqual(handlers[6], handlers[7]);
 });
 
 const managedUrl = 'https://res.cloudinary.com/demo/image/upload/v1/managed.webp';
@@ -252,7 +253,7 @@ test('upload API rejects excess concurrent requests before invoking the handler'
   const bothEntered = new Promise((resolve) => { ready = resolve; });
   const hold = new Promise((resolve) => { release = resolve; });
   const { server, url } = await startServer(createAdminWebsiteContentRouter({
-    requireAdmin: (req, _res, next) => { req.user = { id: 'admin-concurrency-test' }; next(); },
+    requireAdmin: (req, _res, next) => { req.adminPermissions = fullPermissions; req.user = { id: 'admin-concurrency-test' }; next(); },
     uploadHandler: async (_req, res) => {
       entered += 1;
       if (entered === 2) ready();
@@ -278,7 +279,7 @@ test('upload API rejects excess concurrent requests before invoking the handler'
 test('upload API enforces raw body size and per-Admin request rate limits', async () => {
   let handled = 0;
   const { server, url } = await startServer(createAdminWebsiteContentRouter({
-    requireAdmin: (req, _res, next) => { req.user = { id: 'admin-rate-test' }; next(); },
+    requireAdmin: (req, _res, next) => { req.adminPermissions = fullPermissions; req.user = { id: 'admin-rate-test' }; next(); },
     uploadHandler: (_req, res) => { handled += 1; res.status(201).json({ success: true }); },
   }));
   try {

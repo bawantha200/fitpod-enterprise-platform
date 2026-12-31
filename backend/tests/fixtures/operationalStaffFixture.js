@@ -16,7 +16,7 @@ async function verifyDatabase(executor) {
     current_user AS principal, host(inet_server_addr()) AS address, current_setting('data_directory') AS directory`);
   const directory = await fs.realpath(identity.directory);
   const root = await fs.realpath(os.tmpdir());
-  if (identity.database !== 'postgres' || identity.principal !== 'fitpod_fixture' || identity.address !== '127.0.0.1'
+  if (!['postgres','fitpod_db'].includes(identity.database) || identity.principal !== 'fitpod_fixture' || identity.address !== '127.0.0.1'
     || path.dirname(path.dirname(directory)) !== root || !path.basename(path.dirname(directory)).startsWith('fitpod-staff-session-test-')) {
     throw new Error('Disposable Staff Portal database identity mismatch.');
   }
@@ -35,13 +35,13 @@ async function guardedSql(pool, file) {
   }
 }
 
-async function startOperationalStaffFixture(t, { management = false } = {}) {
+async function startOperationalStaffFixture(t, { management = false, databaseName = 'postgres' } = {}) {
   const password = randomBytes(16).toString('base64url');
   const hash = await bcrypt.hash(password, 4);
   const ids = {};
   const managementForward = '../../database/migrations/20261218_staff_management_isolated.sql';
   const managementRollback = '../../database/rollbacks/20261218_staff_management_isolated.sql';
-  const pool = await startFixtureDatabase(t, { initialize: async db => {
+  const pool = await startFixtureDatabase(t, { databaseName, initialize: async db => {
     await verifyDatabase(db);
     await db.query(await load('rbacLegacyIdentity.sql'));
     await db.query("INSERT INTO public.roles (name) VALUES ('ADMIN'), ('CAFE_STAFF')");

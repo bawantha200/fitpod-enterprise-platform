@@ -29,7 +29,48 @@ function createStaffAuthorizationConfig(pool, env = process.env) {
     throw new Error('STAFF_JWT_SIGNING_KEY must be independent of JWT_SECRET.');
   }
 
-  const repository = createStaffIdentityRepository((text, values) => pool.query(text, values));
+  const query = async (text, values) => {
+    if (typeof text !== 'object') return pool.query(text, values);
+    const { signal } = text;
+    const abortError = () => signal?.reason || new Error('Staff authorization query interrupted');
+    let client;
+    let released = false;
+    let cancelled = false;
+    let onAbort;
+    const interrupted = new Promise((resolve, reject) => {
+      onAbort = () => {
+        cancelled = true;
+        if (client && !released) {
+          released = true;
+          client.release(true);
+        }
+        reject(abortError());
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+      const acquired = pool.connect().then(value => {
+        client = value;
+        if (cancelled) {
+          released = true;
+          client.release(true);
+          throw abortError();
+        }
+        return value;
+      });
+      acquired.catch(() => {});
+      client = await Promise.race([acquired, interrupted]);
+      const result = await Promise.race([client.query({ text: text.text, values: text.values }), interrupted]);
+      client.release();
+      released = true;
+      return result;
+    } finally {
+      signal?.removeEventListener?.('abort', onAbort);
+      if (client && !released) client.release(true);
+    }
+  };
+  query.supportsAbort = Boolean(pool?.options);
+  const repository = createStaffIdentityRepository(query);
   return { signingKey, revocationRepository: repository, identityRepository: repository };
 }
 

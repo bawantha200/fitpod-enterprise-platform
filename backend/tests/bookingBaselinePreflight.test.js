@@ -93,11 +93,30 @@ async function verifySeedAndGrants(setup, runner) {
   return { customerId: customers.rows[0].id, durationId: duration.rows[0].id };
 }
 
-async function verifyPublicHold(runner, { customerId, durationId }) {
+async function verifyPublicHold(runner, identity, { customerId, durationId }) {
+  const appDb = require('../src/shared/db/db');
+  const pools = require('../src/shared/db/bookingPools');
+  const getBookingPool = pools.getBookingPool;
+  const connect = appDb.connect;
+  // Exercise the separate identity lock used by the production booking pool.
+  pools.getBookingPool = () => runner;
+  appDb.connect = identity.connect.bind(identity);
+  try {
+    await verifyHoldWithPools(runner, { customerId, durationId });
+  } finally {
+    pools.getBookingPool = getBookingPool;
+    appDb.connect = connect;
+  }
+}
+
+async function verifyHoldWithPools(runner, { customerId, durationId }) {
+  const appDb = require('../src/shared/db/db');
   const repository = require('../src/modules/booking/repositories/bookingRepository');
   const service = require('../src/modules/booking/services/bookingService');
   const { rows: [pod] } = await runner.query("INSERT INTO public.pods (name, status) VALUES ('Local schema preflight', 'AVAILABLE') RETURNING id, capacity");
+  const query = appDb.query;
   try {
+    appDb.query = runner.query.bind(runner);
     assert.match(pod.id, /^[a-f0-9-]{36}$/);
     assert.equal(pod.capacity, 3);
     const { rows: [{ date }] } = await runner.query("SELECT ((now() AT TIME ZONE 'Asia/Colombo')::date + 1)::text AS date");
@@ -124,6 +143,7 @@ async function verifyPublicHold(runner, { customerId, durationId }) {
     assert.deepEqual(timing, { hold_starts_at_creation: true, creation_at_or_after_transaction_start: true });
     await assert.rejects(runner.query("UPDATE public.bookings SET status = 'INVALID' WHERE id = $1", [booking.id]), { code: '23514' });
   } finally {
+    appDb.query = query;
     await runner.query(`DELETE FROM public.booking_price_breakdowns WHERE booking_id IN
       (SELECT id FROM public.bookings WHERE pod_id = $1)`, [pod.id]);
     await runner.query('DELETE FROM public.bookings WHERE pod_id = $1', [pod.id]);
@@ -299,24 +319,32 @@ test('synthetic booking baseline installs and replays under dedicated local role
   const admin = await startFixtureDatabase(t, { initialize: async () => {} });
   await admin.query(sql('roles'));
   const setup = await loginPool(admin, setupRole);
-  let runner;
+  let runner, identity;
   try {
     await setup.query(sql('schema'));
     await setup.query(sql('seed'));
     await setup.query(sql('grants'));
     runner = await loginPool(admin, runnerRole);
+    await admin.query(`CREATE ROLE fitpod_fixture_identity LOGIN NOINHERIT;
+      GRANT CONNECT ON DATABASE postgres TO fitpod_fixture_identity;
+      GRANT USAGE ON SCHEMA public TO fitpod_fixture_identity`);
+    await setup.query(`GRANT SELECT (id, email, deleted_at), UPDATE (id) ON public.users TO fitpod_fixture_identity;
+      GRANT SELECT (id, user_id) ON public.customer_profiles TO fitpod_fixture_identity`);
+    identity = await loginPool(admin, 'fitpod_fixture_identity');
+    await assert.rejects(runner.query('SELECT id FROM public.users FOR SHARE'), { code: '42501' });
+    await assert.rejects(identity.query('SELECT password_hash FROM public.users'), { code: '42501' });
     const seed = await verifySeedAndGrants(setup, runner);
     t.diagnostic('schema, deterministic seed, guard footprint and role grants verified');
     const publicTables = [...fixtures, 'customer_friend_requests', 'revoked_auth_sessions'];
     const before = await counts(runner, 'public', publicTables);
     assert.deepEqual(before, { ...Object.fromEntries(publicTables.map(table => [table, 0])), users: 3, customer_profiles: 3 });
-    await verifyPublicHold(runner, seed);
+    await verifyPublicHold(runner, identity, seed);
     await verifyGroupClone(runner);
     await verifySandbox(t, runner);
     assert.deepEqual(await counts(runner, 'public', publicTables), before);
     const remaining = await runner.query("SELECT nspname FROM pg_namespace WHERE nspowner = current_user::regrole");
     assert.deepEqual(remaining.rows, []);
   } finally {
-    await Promise.all([setup.end(), runner?.end()]);
+    await Promise.all([setup.end(), runner?.end(), identity?.end()]);
   }
 });

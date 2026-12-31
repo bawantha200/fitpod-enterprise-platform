@@ -8,6 +8,7 @@ const unauthorized = () => new PortalApiError('unauthorized');
 const pendingError = () => new PortalApiError('unavailable');
 const warningMs = 60_000;
 const renewMs = 30_000;
+const statusThrottleMs = 5_000;
 const terminal = new Set(['unauthorized', 'forbidden', 'session-mismatch']);
 
 export function createAdminBrowserSession({
@@ -112,11 +113,13 @@ export function createAdminBrowserSession({
     stateFor(target);
   }
 
-  async function status(target) {
+  async function status(target, { force = false } = {}) {
     bound(target);
+    if (!force && target.lastStatusAt !== undefined && now() - target.lastStatusAt < statusThrottleMs) return;
     const started = now();
     const data = await api.status(target.ref, target.controller.signal);
     bound(target);
+    target.lastStatusAt = started;
     applyTiming(target, data, started);
   }
 
@@ -127,7 +130,7 @@ export function createAdminBrowserSession({
         const verified = await browser.lock(async () => {
           bound(target);
           browser.ready();
-          if (probeFirst) await status(target);
+          if (probeFirst) await status(target, { force: true });
           const refresh = async () => {
             bound(target);
             const started = now();
@@ -136,7 +139,7 @@ export function createAdminBrowserSession({
           };
           try { return await refresh(); } catch (error) {
             if (!['refresh-conflict', 'network', 'unavailable'].includes(portalError(error).kind)) throw error;
-            await status(target);
+            await status(target, { force: true });
             return refresh();
           }
         });

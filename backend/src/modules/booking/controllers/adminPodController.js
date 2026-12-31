@@ -19,7 +19,11 @@ const createAdminPodController = (service = createAdminPodService()) => ({
     catch (error) { return next(error); }
   },
   maintenance: async (req, res, next) => {
-    try { return successResponse(res, req.body.maintenance ? 'Pod placed in maintenance.' : 'Pod reopened.', await service.setMaintenance(req.params.id, req.body.maintenance)); }
+    try {
+      const pod = await service.setMaintenance(req.params.id, req.body.maintenance);
+      const data = req.user?.role === 'SYSTEM_ADMIN' ? { id: pod.id, status: pod.status } : pod;
+      return successResponse(res, req.body.maintenance ? 'Pod placed in maintenance.' : 'Pod reopened.', data);
+    }
     catch (error) { return next(error); }
   },
 });

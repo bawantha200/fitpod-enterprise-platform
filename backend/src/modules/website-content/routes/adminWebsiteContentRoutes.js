@@ -1,3 +1,4 @@
+const { requireAdminPermission } = require('../../staff/middleware/requireAdminAuth');
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const controller = require('../controllers/websiteContentController');
@@ -104,11 +105,11 @@ const createAdminWebsiteContentRouter = ({ requireAdmin, handlers = controller, 
     return next();
   });
   router.use(requireAdmin || failClosed);
-  router.get('/', handlers.listAdmin);
-  router.get('/:contentKey', validateContentKeyParam, handlers.getAdmin);
-  router.put('/:contentKey/draft', validateContentKeyParam, validateDraftBody, handlers.saveDraft);
-  router.post('/:contentKey/publish', validateContentKeyParam, validatePublishBody, handlers.publish);
-  router.post('/:contentKey/images', validateContentKeyParam,
+  router.get('/', requireAdminPermission('admin.cms.read'), handlers.listAdmin);
+  router.get('/:contentKey', requireAdminPermission('admin.cms.read'), validateContentKeyParam, handlers.getAdmin);
+  router.put('/:contentKey/draft', requireAdminPermission('admin.cms.update'), validateContentKeyParam, validateDraftBody, handlers.saveDraft);
+  router.post('/:contentKey/publish', requireAdminPermission('admin.cms.publish'), validateContentKeyParam, validatePublishBody, handlers.publish);
+  router.post('/:contentKey/images', requireAdminPermission('admin.cms.update'), validateContentKeyParam,
     validateImageUploadTarget,
     imageUploadRateLimit,
     limitConcurrentImageUploads,

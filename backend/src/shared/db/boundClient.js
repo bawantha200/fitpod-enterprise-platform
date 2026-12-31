@@ -34,4 +34,4 @@ class BoundClient extends Client {
   }
 }
 
-module.exports = BoundClient;
+module.exports = { BoundClient };

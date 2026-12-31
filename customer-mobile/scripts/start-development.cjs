@@ -8,7 +8,7 @@ const { startLanMetro, waitForMetro } = require('./lan-metro.cjs');
 
 async function start() {
   const args = process.argv.slice(2);
-  const override = ['--lan', '--lan-secure'].includes(args[0]) ? args.shift().slice(2) : undefined;
+  const override = ['--usb', '--lan', '--lan-secure'].includes(args[0]) ? args.shift().slice(2) : undefined;
   const profile = readLocalDevelopmentProfile({ override });
   const env = { ...process.env };
   delete env.EXPO_PUBLIC_FITPOD_PROFILE;

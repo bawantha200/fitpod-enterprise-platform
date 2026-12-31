@@ -1,0 +1,6 @@
+# Preserve the exact bytes used for Phase 04 qualification SHA-256 approvals.
+admin_legacy_role_change_revoke*.sql -text
+admin_system_setup*.sql -text
+admin_system_lifecycle*.sql -text
+admin_dual_approval*.sql -text
+admin_qualification_0464_approver_retirement.sql -text

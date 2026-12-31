@@ -2,7 +2,6 @@ import {
   Bell,
   Bot,
   CalendarDays,
-  CalendarRange,
   ChartNoAxesCombined,
   ClipboardList,
   Coffee,
@@ -60,6 +59,7 @@ export const adminWorkspaces = {
 export const commonAdminMenu = [
   { label: 'User Management', path: '/admin/users', icon: Users },
   { label: 'Staff Management', path: '/admin/staff', icon: UserRoundCog },
+  { label: 'Administrator Accounts', path: '/admin/administrator-accounts', icon: ShieldCheck },
   { label: 'Roles & Permissions', path: '/admin/roles', icon: ShieldCheck },
   { label: 'Payments & Refunds', path: '/admin/payments', icon: CreditCard },
   { label: 'Wallet Management', path: '/admin/wallets', icon: Wallet },

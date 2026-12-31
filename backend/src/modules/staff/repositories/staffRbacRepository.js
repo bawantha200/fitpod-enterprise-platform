@@ -46,8 +46,8 @@ function createStaffRbacRepository(executor) {
           JOIN public.roles r ON r.id = sr.role_id
           JOIN public.role_permissions rp ON rp.role_id = r.id
           JOIN public.permissions p ON p.id = rp.permission_id
-          WHERE sr.staff_profile_id = sp.id AND r.is_active AND NOT r.is_system AND r.code <> 'ADMIN'
-            AND p.is_active AND p.is_operationally_assignable
+          WHERE sr.staff_profile_id = sp.id AND r.is_active AND NOT r.is_system AND r.code NOT IN ('ADMIN','SUPER_ADMIN','SYSTEM_ADMIN')
+            AND p.is_active AND p.is_operationally_assignable AND p.code NOT LIKE 'admin.%'
           ORDER BY p.code
         ) AS permissions
         FROM public.users u JOIN public.staff_profiles sp ON sp.user_id = u.id

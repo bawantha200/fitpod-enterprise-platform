@@ -12,7 +12,7 @@ for (const offset of [0, 49, 206, -950]) {
     t.mock.method(Date, 'now', () => local);
     const signingKey = randomBytes(32);
     const session = {
-      id: randomUUID(), user_id: randomUUID(), now: new Date(local + offset),
+      id: randomUUID(), user_id: randomUUID(), role_at_issue: 'ADMIN', now: new Date(local + offset),
       idle_expires_at: new Date(local + offset + MAX_TOKEN_LIFETIME * 1000),
     };
     const service = createStaffPersistentSessionService({

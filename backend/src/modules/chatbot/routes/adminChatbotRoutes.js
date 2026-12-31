@@ -1,5 +1,6 @@
 'use strict';
 
+const { requireAdminPermission } = require('../../staff/middleware/requireAdminAuth');
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 
@@ -36,18 +37,18 @@ const createAdminChatbotRouter = ({ service, requireAdmin } = {}) => {
     handler: (_req, res) => res.status(429).json({ success: false, message: 'Chatbot testing is temporarily rate limited.', data: { code: 'CHATBOT_RATE_LIMITED' } }),
   });
 
-  router.get('/settings', route(async (req, res) => envelope(res, await service.getSettings(actor(req)))));
-  router.put('/settings', route(async (req, res) => envelope(res, await service.updateSettings(req.body, actor(req)))));
-  router.get('/categories', route(async (_req, res) => envelope(res, await service.listCategories())));
-  router.post('/categories', route(async (req, res) => res.status(201).json({ success: true, message: 'Category created.', data: await service.createCategory(req.body, actor(req)) })));
-  router.put('/categories/:id', route(async (req, res) => envelope(res, await service.updateCategory(req.params.id, req.body, actor(req)))));
-  router.get('/knowledge', route(async (req, res) => envelope(res, await service.listKnowledge(req.query))));
-  router.post('/knowledge', route(async (req, res) => res.status(201).json({ success: true, message: 'Knowledge draft created.', data: await service.createKnowledge(req.body, actor(req)) })));
-  router.put('/knowledge/:id/draft', route(async (req, res) => envelope(res, await service.updateKnowledge(req.params.id, req.body, actor(req)))));
-  router.post('/knowledge/:id/approve', route(async (req, res) => envelope(res, await service.approveKnowledge(req.params.id, req.body, actor(req)))));
-  router.post('/knowledge/:id/publish', route(async (req, res) => envelope(res, await service.publishKnowledge(req.params.id, req.body, actor(req)))));
-  router.patch('/knowledge/:id/status', route(async (req, res) => envelope(res, await service.setKnowledgeActive(req.params.id, req.body, actor(req)))));
-  router.post('/test', testLimiter, route(async (req, res) => envelope(res, await service.testQuestion(req.body), 'Chatbot test completed.')));
+  router.get('/settings', requireAdminPermission('admin.chatbot.read'), route(async (req, res) => envelope(res, await service.getSettings(actor(req)))));
+  router.put('/settings', requireAdminPermission('admin.chatbot.update'), route(async (req, res) => envelope(res, await service.updateSettings(req.body, actor(req)))));
+  router.get('/categories', requireAdminPermission('admin.chatbot.read'), route(async (_req, res) => envelope(res, await service.listCategories())));
+  router.post('/categories', requireAdminPermission('admin.chatbot.update'), route(async (req, res) => res.status(201).json({ success: true, message: 'Category created.', data: await service.createCategory(req.body, actor(req)) })));
+  router.put('/categories/:id', requireAdminPermission('admin.chatbot.update'), route(async (req, res) => envelope(res, await service.updateCategory(req.params.id, req.body, actor(req)))));
+  router.get('/knowledge', requireAdminPermission('admin.chatbot.read'), route(async (req, res) => envelope(res, await service.listKnowledge(req.query))));
+  router.post('/knowledge', requireAdminPermission('admin.chatbot.update'), route(async (req, res) => res.status(201).json({ success: true, message: 'Knowledge draft created.', data: await service.createKnowledge(req.body, actor(req)) })));
+  router.put('/knowledge/:id/draft', requireAdminPermission('admin.chatbot.update'), route(async (req, res) => envelope(res, await service.updateKnowledge(req.params.id, req.body, actor(req)))));
+  router.post('/knowledge/:id/approve', requireAdminPermission('admin.chatbot.publish'), route(async (req, res) => envelope(res, await service.approveKnowledge(req.params.id, req.body, actor(req)))));
+  router.post('/knowledge/:id/publish', requireAdminPermission('admin.chatbot.publish'), route(async (req, res) => envelope(res, await service.publishKnowledge(req.params.id, req.body, actor(req)))));
+  router.patch('/knowledge/:id/status', requireAdminPermission('admin.chatbot.publish'), route(async (req, res) => envelope(res, await service.setKnowledgeActive(req.params.id, req.body, actor(req)))));
+  router.post('/test', requireAdminPermission('admin.chatbot.update'), testLimiter, route(async (req, res) => envelope(res, await service.testQuestion(req.body), 'Chatbot test completed.')));
   router.use((error, _req, res, _next) => {
     if (error?.type === 'entity.too.large') return res.status(413).json({ success: false, message: 'Chatbot request is too large.', data: { code: 'CHATBOT_REQUEST_TOO_LARGE' } });
     return res.status(400).json({ success: false, message: 'Chatbot request is invalid.', data: { code: 'CHATBOT_INVALID_INPUT' } });

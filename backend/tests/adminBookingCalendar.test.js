@@ -1,3 +1,4 @@
+const { fullPermissions } = require('../src/modules/staff/services/adminPolicy');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
@@ -302,7 +303,7 @@ test('pre-baseline dates succeed through the calendar API and preserve historica
     getCalendar: createAdminBookingCalendarService({ getCalendarSnapshot: async () => result }),
   });
   const app = express();
-  app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth: (_req, _res, next) => next(), controller }));
+  app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth: (req, _res, next) => { req.adminPermissions = fullPermissions; next(); }, controller }));
   app.use(errorMiddleware);
   const url = await listen(t, app);
   const response = await fetch(url + '/api/admin/bookings/calendar?' + new URLSearchParams({ podId: POD_ID, date: history, view: 'week' }));
@@ -344,7 +345,7 @@ test('calendar validates local dates, week limits and the following midnight bef
   });
   const app = express();
   app.use('/api/admin/bookings', createAdminBookingRouter({
-    requireAdminAuth: (_req, _res, next) => next(), controller,
+    requireAdminAuth: (req, _res, next) => { req.adminPermissions = fullPermissions; next(); }, controller,
   }));
   app.use(errorMiddleware);
   const base = await listen(t, app);
@@ -399,7 +400,7 @@ test('calendar dispatches before booking ID validation and uses guard, query val
   assert.equal(blocked.status, 503);
   assert.equal(blocked.headers.get('cache-control'), 'no-store');
   const base = await listen(t, createApp(createAdminBookingRouter({
-    requireAdminAuth: (req, res, next) => req.get('x-test-calendar-admin') === 'yes' ? next()
+    requireAdminAuth: (req, res, next) => req.get('x-test-calendar-admin') === 'yes' ? (req.adminPermissions = fullPermissions, next())
       : res.status(403).json({ success: false }),
     controller,
   })));
