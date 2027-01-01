@@ -5,6 +5,25 @@ const os = require('node:os');
 const path = require('node:path');
 const { readLocalDevelopmentProfile } = require('../../scripts/read-local-development-profile.cjs');
 const { selectLan, lanEndpoints, localSubnet } = require('../../scripts/lan-development.cjs');
+const { localTlsPaths } = require('../../scripts/local-tls-paths.cjs');
+
+test('localhost TLS resolves the Windows helper installation and respects explicit paths', () => {
+  const root = path.resolve('mock-local-app-data');
+  const env = { LOCALAPPDATA: root };
+  const installed = path.join(root, 'FitPod', 'local-https');
+  const defaults = localTlsPaths({});
+  const files = new Set(['localhost.pem', 'localhost-key.pem', 'ca.pem'].map(name => path.join(installed, name)));
+  const resolve = settings => localTlsPaths(settings, file => files.has(file));
+  assert.deepEqual(Object.values(resolve(env)), [...files]);
+  assert.deepEqual(resolve({ ...env, FITPOD_LOCAL_TLS_CERT: 'custom-cert',
+    FITPOD_LOCAL_TLS_KEY: 'custom-key', FITPOD_LOCAL_TLS_CA: 'custom-ca' }),
+  { cert: 'custom-cert', key: 'custom-key', ca: 'custom-ca' });
+  files.add(defaults.cert);
+  assert.deepEqual(resolve(env), defaults);
+  files.delete(defaults.cert);
+  files.delete(path.join(installed, 'ca.pem'));
+  assert.deepEqual(resolve(env), defaults);
+});
 
 test('LAN is a process override and preserves the explicit USB profile', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fitpod-profile-'));

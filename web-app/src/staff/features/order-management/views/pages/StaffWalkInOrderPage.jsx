@@ -9,6 +9,7 @@
  * ------------------------------------------------------------------
  */
 import { Link } from 'react-router-dom';
+import { useStaffSession } from '../../../../auth/staffSessionContext.js';
 import { Check, Clock3, Search, ShoppingBag } from 'lucide-react';
 import useWalkInOrderViewModel, { ALL_CATEGORIES } from '../../viewmodels/useWalkInOrderViewModel';
 import WalkInMenuItemCard from '../components/WalkInMenuItemCard';
@@ -19,7 +20,7 @@ import { formatCurrency } from '../../../../../shared/utils/cafeFormatters';
 import CafeOrderPromotionSummary from '../../../../../shared/components/cafe/CafeOrderPromotionSummary.jsx';
 
 /** Shown after an order was submitted successfully. */
-function OrderCreatedMessage({ order, onNewOrder }) {
+function OrderCreatedMessage({ order, onNewOrder, canReadOrders }) {
   return (
     <section>
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -56,7 +57,7 @@ function OrderCreatedMessage({ order, onNewOrder }) {
           Payment is handled separately at the counter. This order confirmation does not record or verify payment.
         </p>
         <div className="mt-5 flex flex-wrap gap-2">
-          <Link to="/staff/cafe/orders" className={cafeTheme.buttonGhost}><ShoppingBag size={16} aria-hidden="true" /> View live orders</Link>
+          {canReadOrders && <Link to="/staff/cafe/orders" className={cafeTheme.buttonGhost}><ShoppingBag size={16} aria-hidden="true" /> View live orders</Link>}
         </div>
       </div>
     </section>
@@ -64,10 +65,47 @@ function OrderCreatedMessage({ order, onNewOrder }) {
 }
 
 export default function StaffWalkInOrderPage() {
+  const { session } = useStaffSession();
+  return <WalkInCounter key={session?.id} />;
+}
+
+export function WalkInRecovery({ vm }) {
+  return (
+    <section className={`${cafeTheme.card} max-w-2xl space-y-4 p-6`}>
+      <h1 className={cafeTheme.title}>Walk-in orders paused</h1>
+      <p role="alert">
+        {vm.recovery === 'retained'
+          ? 'Another submission was processed while this cart was open. This cart has been retained for review. Please check Live Orders or contact your supervisor before starting a new order.'
+          : vm.recovery === 'waiting' || vm.recovery === 'blocked'
+          ? 'Another submission could not be cleared safely. Wait for confirmation, or ask your supervisor to check the order. Do not submit it again.'
+          : vm.recovery === 'unresolved'
+          ? 'This order may already have been created. Please check Live Orders or contact your supervisor before submitting again.'
+          : 'We can’t verify the saved order status on this device. Contact your supervisor before taking another order.'}
+      </p>
+      {vm.orderLines.length > 0 && (
+        <div>
+          <p>Customer: {vm.customerName}</p>
+          <ul>{vm.orderLines.map(line => <li key={line.menuItemId}>{line.quantity} × {line.name}</li>)}</ul>
+          {vm.notes && <p>Note: {vm.notes}</p>}
+          {vm.promoCode && <p>Promotion: {vm.promoCode}</p>}
+        </div>
+      )}
+      {vm.canReadOrders ? (
+        <>
+          <p>Missing from Live Orders? Contact your supervisor. The list alone cannot confirm whether the order was saved.</p>
+          <Link to="/staff/cafe/orders" className={cafeTheme.buttonGhost}>View Live Orders</Link>
+        </>
+      ) : <p>Ask your supervisor to check the order for you.</p>}
+    </section>
+  );
+}
+
+function WalkInCounter() {
   const vm = useWalkInOrderViewModel();
 
+  if (vm.recovery !== 'ready') return <WalkInRecovery vm={vm} />;
   if (vm.createdOrder) {
-    return <OrderCreatedMessage order={vm.createdOrder} onNewOrder={vm.startNewOrder} />;
+    return <OrderCreatedMessage order={vm.createdOrder} onNewOrder={vm.startNewOrder} canReadOrders={vm.canReadOrders} />;
   }
 
   const categoryTabs = [{ id: ALL_CATEGORIES, name: 'All' }, ...vm.categories];
