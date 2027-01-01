@@ -86,7 +86,9 @@ test('production requires the restricted shared login even without booking setti
   assert.throws(() => validateRuntimeTargets({ ...env, DATABASE_NEON_BRANCH_ID: '' }));
   assert.throws(() => validateRuntimeTargets({ ...env, DATABASE_URL: url('neondb_owner', TARGETS.production.host) }));
   assert.throws(() => validateRuntimeTargets({ ...env, FITPOD_SHARED_STAFF_DATABASE_URL: env.DATABASE_URL }));
-  assert.throws(() => validateRuntimeTargets({ ...env, DATABASE_URL: env.DATABASE_URL.replace('verify-full', 'require') }));
+  assert.throws(() => validateRuntimeTargets({ ...env, DATABASE_URL: env.DATABASE_URL.replace('verify-full', 'require') }),
+    error => error.message.startsWith('DATABASE_URL must use the approved direct fitpod_db endpoint')
+      && !error.message.includes('password@') && !error.message.includes(env.DATABASE_URL));
 });
 
 test('disposable target admits only loopback test fixtures without shared credentials', () => {

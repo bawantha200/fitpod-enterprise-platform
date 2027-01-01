@@ -36,7 +36,7 @@ test('isolated protected management, role changes, real Staff setup and last Adm
   }
   const results = await request('admin/auth/login',{ body:{ email: emails.admin,password } });
   assert.equal(results.status,200);
-  const token = results.data.accessToken;
+  let token = results.data.accessToken;
   const admin = (path,options = {}) => request('admin/' + path,{ ...options,token });
   assert.equal((await request('admin/staff')).status,401);
   const staff = await request('staff/auth/login',{ body:{ email: emails.reader,password } });
@@ -123,4 +123,71 @@ test('isolated protected management, role changes, real Staff setup and last Adm
   const evidence = JSON.stringify(audit);
   for (const secret of [password,chosenPassword,setup.code,token]) assert.ok(!evidence.includes(secret));
   await assert.rejects(rollback());
+
+  // Either Admin can win the preceding suspension race.
+  await pool.query("UPDATE public.users SET account_status='ACTIVE' WHERE id=$1",[ids.admin]);
+  const relogin = await request('admin/auth/login',{body:{email:emails.admin,password}});
+  assert.equal(relogin.status,200);
+  token = relogin.data.accessToken;
+  const proposal = async name => readFile(join(__dirname,'../database/proposals/20270101_cafe_staff_operational_union' + name + '.sql'),'utf8');
+  const shared = await readFile(join(__dirname,'../database/migrations/20261220_staff_management_shared.sql'),'utf8');
+  const runtimeScope = shared.slice(shared.indexOf('CREATE FUNCTION public.fitpod_staff_runtime_write_scope()'),
+    shared.indexOf('CREATE TRIGGER fitpod_staff_runtime_write_scope BEFORE INSERT OR UPDATE ON public.users'));
+  await pool.query(runtimeScope);
+  await pool.query(`
+    CREATE ROLE fitpod_staff_runtime NOLOGIN;
+    GRANT SELECT ON public.roles,public.staff_roles,public.permissions,public.role_permissions TO fitpod_staff_runtime;
+    GRANT INSERT,DELETE ON public.staff_roles,public.role_permissions TO fitpod_staff_runtime;
+    CREATE TRIGGER fitpod_staff_runtime_write_scope BEFORE INSERT OR DELETE ON public.staff_roles
+      FOR EACH ROW EXECUTE FUNCTION public.fitpod_staff_runtime_write_scope();
+    CREATE TRIGGER fitpod_staff_runtime_write_scope BEFORE INSERT OR DELETE ON public.role_permissions
+      FOR EACH ROW EXECUTE FUNCTION public.fitpod_staff_runtime_write_scope();
+    DELETE FROM public.staff_roles WHERE role_id=(SELECT id FROM public.roles WHERE code='CAFE_STAFF');
+    UPDATE public.staff_profiles SET role_id=NULL WHERE role_id=(SELECT id FROM public.roles WHERE code='CAFE_STAFF');
+    INSERT INTO public.permissions(code,module,display_name,description,is_operationally_assignable)
+      VALUES ('inventory.stock.adjust','inventory','Adjust stock','Controlled adjustment',true);
+    INSERT INTO public.role_permissions(role_id,permission_id)
+      SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+      WHERE r.code='INVENTORY_OPERATOR' AND p.code IN ('inventory.stock.adjust','operations.inventory_reports.export',
+        'cafe.orders.read','cafe.orders.prepare','cafe.orders.mark_ready','cafe.orders.complete');`);
+  await pool.query(await proposal(''));
+  const available = (await admin('roles')).data;
+  const union = available.find(item => item.code === 'CAFE_STAFF');
+  const inventory = available.find(item => item.code === 'INVENTORY_OPERATOR');
+  assert.equal(union.assignable,true);
+  assert.equal(union.protected,true);
+  assert.equal((await admin('roles/' + union.id)).data.permissions.length,28);
+
+  const inventoryDetail = (await admin('roles/' + inventory.id)).data;
+  const editableGrants = inventoryDetail.permissions.filter(code => code !== 'inventory.stock.adjust');
+  const saveInventory = permissions => admin('roles/' + inventory.id,{ method:'PATCH',body:{
+    name:inventoryDetail.name,description:'Updated independently',version:inventoryDetail.version,permissions,
+  } });
+  assert.equal((await saveInventory(editableGrants.filter(code => code !== 'inventory.movements.read'))).status,409);
+  const revisedInventory = await saveInventory(editableGrants.filter(code => code !== 'inventory.alerts.acknowledge'));
+  assert.equal(revisedInventory.status,200);
+  assert.ok(revisedInventory.data.permissions.includes('inventory.stock.adjust'));
+  const profile = (await admin('staff/' + initial.id)).data;
+  const assignment = await admin('staff/' + initial.id + '/roles',{method:'PUT',body:{version:profile.version,roleIds:[union.id]}});
+  assert.equal(assignment.status,200);
+  assert.ok(assignment.data.permissions.includes('inventory.stock.adjust'));
+  assert.equal(assignment.data.permissions.some(code => code.startsWith('admin.')),false);
+
+  const restricted = await pool.connect();
+  try {
+    await restricted.query('SET ROLE fitpod_staff_runtime');
+    await assert.rejects(restricted.query('DELETE FROM public.role_permissions WHERE role_id=$1',[union.id]),{code:'42501'});
+    await assert.rejects(restricted.query('INSERT INTO public.staff_roles(staff_profile_id,role_id) VALUES ($1,$2)',
+      [profile.profileId,protectedRole.id]),{code:'42501'});
+    assert.equal((await restricted.query('DELETE FROM public.staff_roles WHERE staff_profile_id=$1 AND role_id=$2',
+      [profile.profileId,union.id])).rowCount,1);
+  } finally {
+    await restricted.query('RESET ROLE');
+    restricted.release();
+  }
+  assert.equal((await admin('roles/' + inventory.id,{method:'PATCH',body:{
+    name:inventoryDetail.name,description:'Restored',version:revisedInventory.data.version,permissions:editableGrants,
+  }})).status,200);
+  await pool.query(await proposal('_rollback'));
+  assert.equal((await admin('roles')).data.find(item => item.code === 'CAFE_STAFF').assignable,false);
 });

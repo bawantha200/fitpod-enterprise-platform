@@ -55,17 +55,13 @@ function validateRuntimeTargets(env, { local = false, requireRestricted = false 
     return target;
   }
   if (env.NODE_ENV === 'production') {
-    validateEndpoint(env.DATABASE_URL, runtimeRoles.DATABASE_URL, target);
+    validateConfiguredEndpoint('DATABASE_URL', runtimeRoles.DATABASE_URL);
     if (env.DATABASE_NEON_BRANCH_ID !== target.branch) throw new Error('Production database branch mismatch.');
     if (staff) validateEndpoint(staff, 'fitpod_staff_app', target);
   } else if (staff) validateEndpoint(staff, 'fitpod_staff_app', target, { staff: true });
   if (restricted || target === TARGETS.qualification) {
     for (const [key, role] of Object.entries(runtimeRoles)) {
-      try {
-        validateEndpoint(env[key], role, target);
-      } catch (error) {
-        throw new Error(`${key} (${role}): ${error.message}`);
-      }
+      if (key !== 'DATABASE_URL' || env.NODE_ENV !== 'production') validateConfiguredEndpoint(key, role);
     }
     if (env.DATABASE_NEON_BRANCH_ID !== target.branch || env.FITPOD_BOOKING_PUBLICATION_BRANCH !== target.branch) {
       throw new Error('Restricted database branch settings do not match the approved target.');
@@ -77,6 +73,14 @@ function validateRuntimeTargets(env, { local = false, requireRestricted = false 
     throw new Error('Mixed database targets are forbidden.');
   }
   return target;
+
+  function validateConfiguredEndpoint(key, role) {
+    try {
+      validateEndpoint(env[key], role, target);
+    } catch {
+      throw new Error(`${key} must use the approved direct fitpod_db endpoint as ${role}, with a password, sslmode=verify-full and channel_binding=require.`);
+    }
+  }
 }
 
 module.exports = { TARGETS, runtimeRoles, approvedSharedDatabaseTarget, validateEndpoint, validateRuntimeTargets };

@@ -6,6 +6,8 @@ const { test, before, after } = require('node:test');
 const { createOperationalStaffRouter } = require('../src/modules/staff/routes/operationalStaffRoutes');
 const validators = require('../src/modules/cafe/validators/cafeOrderValidators');
 const validateRequest = require('../src/shared/http/validateRequest');
+const orderService = require('../src/modules/cafe/services/cafeOrderService');
+const orderController = require('../src/modules/cafe/controllers/cafeOrderController');
 
 const ORDER_ID = 'ca11a000-0000-4000-8000-000000000001';
 const permissionsByToken = new Map();
@@ -94,6 +96,35 @@ before(async () => {
     origin,
     cafeOrderOperations: { controller, validators, validateRequest },
   }));
+  app.use('/api/candidate-staff', createOperationalStaffRouter({
+    pool, origin, cafeOrderOperations: { controller: orderController, validators, validateRequest },
+  }));
+});
+
+test('fulfillment can read and advance orders without receiving checkout or payment data', async t => {
+  const operator = tokenFor('inventory-operator', ['cafe.orders.read', 'cafe.orders.prepare']);
+  const cashier = tokenFor('cashier', ['cafe.orders.read', 'operations.cafe_reports.read', 'cafe.orders.create_walk_in']);
+  const order = {
+    id: ORDER_ID, status: 'preparing', items: [{ menuItemId: ORDER_ID, name: 'Tea', quantity: 2, unitPrice: 80 }],
+    statusHistory: [], total: 160, paymentReference: 'fixture-payment', paymentStatus: 'PAID',
+    promotion: { discountAmount: 10 },
+  };
+  t.mock.method(orderService, 'listStaffOrders', async () => [order]);
+  t.mock.method(orderService, 'getStaffOrder', async () => order);
+  t.mock.method(orderService, 'updateStaffStatus', async () => order);
+  const base = '/api/candidate-staff/cafe/orders';
+  for (const [path, options] of [[base, {}], [base + '/' + ORDER_ID, {}],
+    [base + '/' + ORDER_ID + '/status', { method: 'PATCH', body: { status: 'preparing' } }]]) {
+    const response = await request(path, { ...options, token: operator });
+    assert.equal(response.status, 200);
+    const { data } = await response.json();
+    const projected = Array.isArray(data) ? data[0] : data;
+    assert.deepEqual(projected.items, [{ menuItemId: ORDER_ID, name: 'Tea', quantity: 2 }]);
+    for (const field of ['total', 'paymentReference', 'paymentStatus', 'promotion']) assert.ok(!(field in projected));
+  }
+  const cashierResponse = await request(base + '/' + ORDER_ID, { token: cashier });
+  assert.equal((await cashierResponse.json()).data.paymentReference, 'fixture-payment');
+  assert.equal((await request(base + '/walk-in', { token: operator, method: 'POST', body: {} })).status, 403);
 });
 
 after(async () => {

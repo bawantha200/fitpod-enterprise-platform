@@ -17,7 +17,7 @@ function ProfileFields({ account }) {
 }
 
 function RoleFields({ roles, assigned = [] }) {
-  const available = roles.filter(role => role.active && !role.protected);
+  const available = roles.filter(role => role.assignable ?? (role.active && !role.protected));
   return <fieldset className="space-y-1">
     <legend className="mb-2 font-semibold">Operational roles</legend>
     {!available.length && <p className="text-sm text-adm-muted">No assignable roles.</p>}

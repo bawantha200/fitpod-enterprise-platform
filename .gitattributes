@@ -16,3 +16,14 @@ backend/database/rollbacks/20261222_staff_inventory_isolated.sql text eol=lf
 backend/database/migrations/20261230_m05_*.sql text eol=lf
 backend/database/rollbacks/20261230_m05_*.sql text eol=lf
 backend/database/checks/20261230_m05_*.sql text eol=lf
+
+# Preserve the originally reviewed CRLF bytes in the coordinated cutover package.
+backend/database/proposals/20261231_integration_inventory.sql -text
+backend/database/proposals/20261231_integration_inventory_rollback.sql -text
+backend/database/proposals/customer_password_recovery.sql -text
+backend/database/proposals/20261231_integration_customer_management.sql -text
+backend/database/proposals/20261231_integration_customer_management_rollback.sql -text
+backend/database/migrations/20261226_add_chatbot_external_ai_authorization.sql -text
+backend/database/rollbacks/20261226_add_chatbot_external_ai_authorization.sql -text
+backend/database/proposals/20270101_cafe_staff_operational_union*.sql text eol=lf
+backend/database/proposals/20270101_retire_legacy_admin.sql text eol=lf

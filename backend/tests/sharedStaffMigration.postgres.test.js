@@ -280,6 +280,35 @@ test('Admin cutover preserves shared Staff runtime isolation and restores legacy
   }
 });
 
+test('legacy ADMIN retirement preserves its identity and existing Super Admin guards', { skip: !pgBin }, async t => {
+  const pool = await fixture(t);
+  for (const step of ['portal','management','catalogue']) await run(pool,step);
+  const db = await pool.connect();
+  try {
+    const {rows:[admin]} = await db.query("SELECT id FROM public.users WHERE email=$1",[email]);
+    await db.query("SELECT set_config('fitpod.admin_super_ids',$1,false)",['{' + admin.id + '}']);
+    await db.query(await read('../database/migrations/20261229_admin_rbac.sql'));
+    const inspect = () => db.query(`SELECT id,is_active,deactivated_at,
+      pg_get_functiondef('public.staff_management_guard_anchor()'::regprocedure) AS guard
+      FROM public.roles WHERE code='ADMIN'`);
+    const {rows:[before]} = await inspect();
+    const retirement = await read('../database/proposals/20270101_retire_legacy_admin.sql');
+    await db.query(retirement);
+    const {rows:[after]} = await inspect();
+    assert.equal(after.id,before.id);
+    assert.equal(after.is_active,false);
+    assert.ok(after.deactivated_at);
+    assert.equal(after.guard,before.guard);
+    assert.equal((await db.query('SELECT public.staff_management_eligible_admin() AS eligible')).rows[0].eligible,true);
+    await assert.rejects(db.query("UPDATE public.roles SET is_active=true,deactivated_at=NULL WHERE code='ADMIN'"),{code:'23514'});
+    await assert.rejects(db.query("DELETE FROM public.roles WHERE code='ADMIN'"),{code:'23514'});
+    await assert.rejects(db.query(retirement));
+  } finally {
+    await db.query('ROLLBACK');
+    db.release();
+  }
+});
+
 test('shared guarded unused rollback preserves the legacy baseline and prevents replay', { skip: !pgBin }, async t => {
   const pool=await fixture(t);
   const baseline=await snapshot(pool);

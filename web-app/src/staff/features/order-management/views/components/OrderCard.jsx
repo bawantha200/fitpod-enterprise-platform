@@ -39,7 +39,7 @@ export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance
             <span>
               {item.quantity} × {item.name}
             </span>
-            <span className="text-[#a0a0a0]">{formatCurrency(item.unitPrice * item.quantity)}</span>
+            {item.unitPrice != null && <span className="text-[#a0a0a0]">{formatCurrency(item.unitPrice * item.quantity)}</span>}
           </li>
         ))}
       </ul>
@@ -48,10 +48,10 @@ export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance
         <p className="rounded-lg bg-[#0a0a0a] p-3 text-sm text-[#a0a0a0]">Note: {order.notes}</p>
       )}
 
-      <div className="flex items-center justify-between">
+      {order.total != null && <div className="flex items-center justify-between">
         <span className="text-sm text-[#a0a0a0]">Total</span>
         <span className="text-lg font-bold">{formatCurrency(order.total)}</span>
-      </div>
+      </div>}
 
       <div className="flex flex-wrap gap-2">
         {order.status === ORDER_STATUS.PENDING && onAccept && (
