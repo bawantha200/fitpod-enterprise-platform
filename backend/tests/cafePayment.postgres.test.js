@@ -533,4 +533,46 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
   assert.match(results.find(r=>r.status==='rejected').reason.message,/stock/i);
   assert.equal(await stockLevel(),0);
   assert.equal(await balance(),1450);
+
+  const lifecycle = migration('20270101_payment_lifecycle').replace("current_user='fitpod_fixture'", "current_user='fixture_dba'");
+  const undoLifecycle = fs.readFileSync(path.resolve(__dirname,'../database/payments/rollback_20270101_payment_lifecycle.sql'),'utf8')
+    .replace("current_user='fitpod_fixture'", "current_user='fixture_dba'");
+  const preserved = async () => (await pool.query(
+    "SELECT id,amount,created_at,paid_at,merchant_order_id,gateway_transaction_id FROM payments ORDER BY id")).rows;
+  const beforeLifecycle = await preserved();
+  await apply(lifecycle);
+  const verifyLifecycle = fs.readFileSync(path.resolve(__dirname,'../database/checks/20270101_payment_lifecycle_verify.sql'),'utf8');
+  await apply(verifyLifecycle);
+  assert.deepEqual(await preserved(),beforeLifecycle);
+  const migrated = await pool.query("SELECT count(*)::int AS n FROM payments WHERE status='CANCELLED' AND cancelled_at IS NOT NULL");
+  assert.ok(migrated.rows[0].n>=2);
+  await apply(undoLifecycle);
+  assert.deepEqual(await preserved(),beforeLifecycle);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM payments WHERE status='CANCELLED'")).rows[0].n,0);
+  await apply(lifecycle);
+
+  // Late signed success on a cancelled top-up credits exactly once.
+  const late = await topup(randomUUID());
+  await cancel(late.orderId);
+  const ledgerBefore = await balance();
+  const retried = await Promise.all([1,2].map(()=>wallet.markTopupPaid({orderId:late.orderId,paymentId:'late-credit'})));
+  assert.equal(retried.filter(r=>r.credited).length,1);
+  assert.equal(await balance(),ledgerBefore+15);
+  await cancel(late.orderId);
+  const lateRow = (await pool.query('SELECT status,cancelled_at FROM payments WHERE merchant_order_id=$1',[late.orderId])).rows[0];
+  assert.equal(lateRow.status,'SUCCESS');
+  assert.ok(lateRow.cancelled_at);
+
+  const disputed = await topup(randomUUID());
+  await booking.query("SELECT public.record_payhere_payment_review($1,'TOPUP',15,'CHARGEBACK')",[disputed.orderId]);
+  await assert.rejects(wallet.markTopupPaid({orderId:disputed.orderId,paymentId:'out-of-order'}),{code:'23514'});
+  assert.equal(await balance(),ledgerBefore+15);
+  assert.equal((await wallet.findTopupByOrderId(disputed.orderId)).paymentOutcome,'PENDING');
+  await assert.rejects(runtime.query("SELECT public.record_payhere_payment_review($1,'TOPUP',15,'CHARGEBACK')",[disputed.orderId]),{code:'42501'});
+
+  await assert.rejects(pool.query("UPDATE payments SET status='EXPIRED',payment_expires_at=now()-interval '1 minute' WHERE merchant_order_id=$1",[disputed.orderId]),{code:'23514'});
+  const expiry = (await pool.query(`INSERT INTO payments(customer_id,payment_type,payment_gateway,amount,status,payment_expires_at)
+    VALUES ($1,'TOPUP','WALLET',15,'PENDING',now()-interval '1 minute') RETURNING id`,[profile])).rows[0].id;
+  assert.equal((await pool.query("UPDATE payments SET status='EXPIRED' WHERE id=$1 RETURNING status",[expiry])).rows[0].status,'EXPIRED');
+  await assert.rejects(apply(undoLifecycle),/cannot be represented/);
 });

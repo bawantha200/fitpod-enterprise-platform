@@ -46,7 +46,7 @@ export function reservationQuery(filters, sort, page, pageSize, now) {
   const params = { sort: sort.field, direction: sort.direction, page, pageSize };
   if (q) params.q = q;
   if (range.start) Object.assign(params, { dateType: filters.dateType, from: range.start, to: range.end });
-  for (const key of ['status', 'bookingType', 'paymentStatus', 'paymentMethod']) {
+  for (const key of ['status', 'bookingType', 'paymentStatus', 'paymentMethod', 'paymentOutcome']) {
     if (filters[key] !== 'all') params[key] = filters[key];
   }
   return { params };

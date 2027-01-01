@@ -10,6 +10,7 @@
 import OrderStatusBadge from '../../../../../shared/components/cafe/OrderStatusBadge';
 import { cafeTheme } from '../../../../../shared/constants/cafeTheme';
 import { FORWARD_STEPS, ORDER_SOURCE_LABELS, ORDER_STATUS } from '../../../../../shared/models/cafe/cafeOrder';
+import { paymentLabel } from '../../../../../shared/models/paymentStatus.js';
 import { formatCurrency, formatTimeAgo } from '../../../../../shared/utils/cafeFormatters';
 
 export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance, canAdvance, onViewDetails }) {
@@ -21,7 +22,7 @@ export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance
         <div>
           <h2 className="text-lg font-bold">Order #{order.orderNumber}</h2>
           {order.paymentStatus && <div className="break-all text-xs">
-          <p>{order.paymentMethod === 'online' ? 'PayHere' : 'Wallet'} · {order.paymentStatus}</p>
+          <p>{order.paymentMethod === 'online' ? 'PayHere' : 'Wallet'} · {paymentLabel(order.paymentStatus)}</p>
           <p>{order.paymentReference || 'No transaction reference'}</p>
         </div>}
           <p className={cafeTheme.muted}>

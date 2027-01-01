@@ -27,3 +27,5 @@ backend/database/migrations/20261226_add_chatbot_external_ai_authorization.sql -
 backend/database/rollbacks/20261226_add_chatbot_external_ai_authorization.sql -text
 backend/database/proposals/20270101_cafe_staff_operational_union*.sql text eol=lf
 backend/database/proposals/20270101_retire_legacy_admin.sql text eol=lf
+backend/migrations/20270101_payment_lifecycle.sql text eol=lf
+backend/database/payments/rollback_20270101_payment_lifecycle.sql text eol=lf

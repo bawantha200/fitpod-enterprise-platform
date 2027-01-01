@@ -46,7 +46,9 @@ export const startBookingPayHerePayment = async (bookingId, onCheckoutReady, onC
         return { status: 'pending', orderId: order.orderId };
       }
     }
-    if (paymentStatus === 'FAILED') return { status: 'failed', orderId: order.orderId };
+    if (['FAILED', 'CANCELLED', 'EXPIRED'].includes(paymentStatus)) {
+      return { status: paymentStatus.toLowerCase(), orderId: order.orderId };
+    }
 
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }

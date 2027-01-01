@@ -23,7 +23,7 @@ async function verify(key, attempt, polls) {
     const row = await paymentRequest('/wallet/topups/' + id);
     if (!validOrder(row?.orderId) || (attempt.orderId && row.orderId !== attempt.orderId) ||
         row.amount !== attempt.amount || key !== await storageKey()) return pending;
-    if (['paid','failed','cancelled'].includes(row.status)) {
+    if (['paid','failed','cancelled','expired'].includes(row.status)) {
       const saved = JSON.parse(await AsyncStorage.getItem(key));
       if (saved?.requestKey === attempt.requestKey) await AsyncStorage.removeItem(key);
       return { status: row.status === 'paid' ? 'success' : row.status, orderId: row.orderId,

@@ -106,6 +106,8 @@ const STATUS_OUT = {
   PENDING: 'pending',
   SUCCESS: 'paid',
   FAILED: 'failed',
+  CANCELLED: 'cancelled',
+  EXPIRED: 'expired',
 };
 
 const toTopup = (row) =>
@@ -115,7 +117,9 @@ const toTopup = (row) =>
     userId: row.user_id, // customer_profiles join eken enne
     amount: Number(row.amount), // NUMERIC string widiyata enawa
     currency: 'LKR', // payments table eke currency column ekak naha
-    status: (row.cancelled_at ?? row.topup_cancelled_at) && row.status === 'FAILED' ? 'cancelled' : STATUS_OUT[row.status] || String(row.status).toLowerCase(),
+    status: (row.cancelled_at ?? row.topup_cancelled_at) && row.status === 'FAILED' ? 'cancelled' : STATUS_OUT[row.status] ?? 'unknown',
+    paymentOutcome: (row.cancelled_at ?? row.topup_cancelled_at) && row.status === 'FAILED'
+      ? 'CANCELLED' : require('../services/paymentLifecycle').canonicalStatus(row.status),
     paymentId: row.gateway_transaction_id,
     paidAt: row.paid_at,
     createdAt: row.created_at,
@@ -294,7 +298,9 @@ const markTopupPaid = async ({ orderId, paymentId }) => {
           SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
         WHERE merchant_order_id = $1
           AND payment_type = 'TOPUP'
-          AND status = 'PENDING'
+          AND payment_gateway = 'PAYHERE'
+          AND (status = 'PENDING' OR (status IN ('FAILED','CANCELLED')
+            AND to_regprocedure('public.cancel_payhere_booking_payment(uuid)') IS NOT NULL))
         RETURNING id, customer_id, amount`,
       [orderId, paymentId || null]
     );

@@ -1,4 +1,5 @@
 import { MINUTE, addDays, dateKey, localTimestamp, timestamp } from './bookingDates.js';
+import { paymentStatuses as canonicalPayments, paymentDisplay } from '../../../../shared/models/paymentStatus.js';
 
 export const bookingStatuses = {
   PENDING: { label: 'Pending', tone: 'amber' },
@@ -9,10 +10,9 @@ export const bookingStatuses = {
 };
 
 export const paymentStatuses = {
-  PENDING: { label: 'Pending', tone: 'amber' },
-  COMPLETED: { label: 'Paid', tone: 'lime' },
-  PARTIAL: { label: 'Partial', tone: 'yellow' },
-  FAILED: { label: 'Failed', tone: 'red' },
+  ...canonicalPayments,
+  COMPLETED: canonicalPayments.SUCCESS,
+  PARTIAL: paymentDisplay('PARTIAL'),
 };
 
 export const bookingTypes = { SOLO: 'Individual', SHARED: 'Group' };
@@ -113,7 +113,7 @@ export function createMockSchedule(now) {
       : localTimestamp(addDays(today, Math.min(day - 2, -1)), '08:34:26') + (id % 60) * MINUTE;
     const status = held || partial ? 'PENDING' : expired ? 'EXPIRED' : cancelled ? 'CANCELLED'
       : sessionEnd <= now ? 'COMPLETED' : 'CONFIRMED';
-    const paymentStatus = paid ? 'COMPLETED' : partial ? 'PARTIAL' : expired ? 'FAILED' : 'PENDING';
+    const paymentStatus = paid ? 'COMPLETED' : partial ? 'PARTIAL' : 'PENDING';
     const reference = `FP-M${id}`;
     const participants = group ? [0, 1, 2].map((index) => {
       const participant = customers[(customerIndex + index) % customers.length];
@@ -141,6 +141,7 @@ export function createMockSchedule(now) {
       totalAmount,
       status,
       paymentStatus,
+      paymentOutcomes: paid || partial ? ['SUCCESS'] : held ? ['PENDING'] : [],
       paymentMethod: paid || partial || expired ? (id % 2 ? 'WALLET' : 'PAYHERE') : null,
       paidAt: paid ? iso(createdAt + 32_000) : null,
       holdExpiresAt: held ? iso(holdEnd)

@@ -101,9 +101,9 @@ async function start() {
     console.log('Cutover spool initialized');
     return;
   }
-  if (flags.length || process.env.NODE_ENV !== 'production' || process.env.PAYHERE_SANDBOX !== 'false' ||
+  if (flags.length || process.env.NODE_ENV !== 'production' || !['true','false'].includes(process.env.PAYHERE_SANDBOX) ||
       !process.env.PAYHERE_MERCHANT_ID || !process.env.PAYHERE_MERCHANT_SECRET || !process.env.PAYHERE_WEB_MERCHANT_SECRET) {
-    throw new Error('Explicit live PayHere cutover settings are required');
+    throw new Error('Explicit PayHere environment and credentials are required');
   }
   const port = Number(PORT);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid intake port');

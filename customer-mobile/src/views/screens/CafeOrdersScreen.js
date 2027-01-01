@@ -1,3 +1,4 @@
+import { paymentLabel } from '../../features/payments/paymentStatus';
 import CafeCancellation from './CafeCancellation';
 /**
  * CafeOrdersScreen.js  (View)
@@ -43,7 +44,7 @@ const OrderListCard = ({ order, onOpen }) => {
       </View>
       <Text className="text-[#A0A0A0] text-xs mt-3" numberOfLines={2}>
         {itemsText}
-        {order.paymentStatus ? ' · ' + (PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Payment') + ' · ' + order.paymentStatus : ''}
+        {order.paymentStatus ? ' · ' + (PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Payment') + ' · ' + paymentLabel(order.paymentStatus) : ''}
       </Text>
       <View className="flex-row items-center justify-between mt-3">
         <Text className="text-[#777777] text-[11px]">Pickup · {formatPickup(order.pickupAt)}</Text>

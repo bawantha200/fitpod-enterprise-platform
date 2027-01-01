@@ -11,7 +11,7 @@ const SORT_COLUMNS = Object.freeze({
 });
 
 function buildReservationsQuery({
-  podId, q, dateType, from, to, status, bookingType, paymentStatus, paymentMethod,
+  podId, q, dateType, from, to, status, bookingType, paymentStatus, paymentMethod, paymentOutcome,
   sort, direction, page, pageSize,
 }) {
   const values = [];
@@ -30,6 +30,8 @@ function buildReservationsQuery({
   if (status) filters.push(`b.status = ${bind(status)}`);
   if (bookingType) filters.push(`b.booking_type = ${bind(bookingType)}`);
   if (paymentStatus) filters.push(`b.payment_status = ${bind(paymentStatus)}`);
+  if (paymentOutcome) filters.push(`EXISTS (SELECT FROM payments attempt WHERE attempt.booking_id=b.id
+    AND attempt.payment_type='BOOKING' AND attempt.status=${bind(paymentOutcome)})`);
   if (paymentMethod) filters.push(`verified_payment.payment_method = ${bind(paymentMethod)}`);
 
   const text = `
@@ -60,6 +62,8 @@ function buildReservationsQuery({
           'totalAmount', b.total_amount::text,
           'status', b.status,
           'paymentStatus', b.payment_status,
+          'paymentOutcomes', COALESCE((SELECT array_agg(DISTINCT attempt.status::text ORDER BY attempt.status::text)
+            FROM payments attempt WHERE attempt.booking_id=b.id AND attempt.payment_type='BOOKING'), ARRAY[]::text[]),
           'paymentMethod', ${paymentMethod ? 'page.payment_method' : 'verified_payment.payment_method'}
         ) ORDER BY page.sort_value ${order}, page.id ${order})
         FROM page

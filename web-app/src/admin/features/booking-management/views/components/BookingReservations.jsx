@@ -64,7 +64,12 @@ function ReservationRow({ booking, selected, onSelect }) {
       </td>
       <td className={cellClass + ' whitespace-nowrap tabular-nums'}>{formatMoney(booking.totalAmount)}</td>
       <td className={cellClass}><StatusPill tone={status.tone}>{status.label}</StatusPill></td>
-      <td className={cellClass}><StatusPill tone={payment.tone}>{payment.label}</StatusPill></td>
+      <td className={cellClass}>
+        <StatusPill tone={payment.tone}>{payment.label}</StatusPill>
+        {booking.paymentOutcomes?.length > 0 && <div className="mt-1 text-xs text-adm-muted">
+          Attempts: {booking.paymentOutcomes.map(value => statusDisplay(paymentStatuses, value).label).join(', ')}
+        </div>}
+      </td>
       <td className={cellClass}>
         <button
           type="button"
