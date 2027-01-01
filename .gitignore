@@ -1,12 +1,35 @@
 node_modules/
-.env
 dist/
 .expo/
-customer-mobile/android/
+.vercel/
+coverage/
+/customer-mobile/android/
+/customer-mobile/ios/
+/customer-mobile/local.properties
+/.vscode/settings.json
 AI_CONTEXT.md
+
+# Local environment files and private credentials. Keep the setup templates in Git.
+.env
+.env.*
+*.env
+*.env.bak
+*.env.backup
+!.env.example
+!.env.*.example
+/customer-mobile/credentials.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
 
 # Local browser captures and disposable benchmark reruns
 /web-app/artifacts/
+/web-app/playwright-report/
+/web-app/test-results/
+/verification/customer-ui/
 /qualification/m026/dense.json
 /qualification/m026/sparse.json
 /qualification/m026/repeat[12].json
@@ -14,3 +37,4 @@ AI_CONTEXT.md
 # Per-developer localhost TLS
 /.local-https/
 /backend/.local-sandbox/
+/backend/receipts.sqlite*
