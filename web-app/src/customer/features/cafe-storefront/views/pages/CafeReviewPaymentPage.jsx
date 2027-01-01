@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import CafePaymentCards from '../components/CafePaymentCards';
 import useCafeFunds from '../../viewmodels/useCafeFunds';
 import BackLink from '../components/BackLink';
+import CafeCheckoutRecovery from '../components/CafeCheckoutRecovery';
 import useCafeReviewPaymentViewModel from '../../viewmodels/useCafeReviewPaymentViewModel';
 import { CAFE_ORDER_PATHS } from '../../constants/cafeCustomerConfig';
 import { PAYMENT_METHOD_LABELS } from '../../../../../shared/models/cafe/cafeOrder.js';
@@ -20,6 +21,10 @@ function DetailRow({ label, value, valueClass = '' }) {
 }
 
 export default function CafeReviewPaymentPage() {
+  return <CafeCheckoutRecovery><CafeReviewPaymentContent /></CafeCheckoutRecovery>;
+}
+
+function CafeReviewPaymentContent() {
   const navigate = useNavigate();
   const funds = useCafeFunds();
   const vm = useCafeReviewPaymentViewModel(funds);

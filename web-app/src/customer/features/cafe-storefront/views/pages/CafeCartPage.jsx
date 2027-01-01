@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, ChevronRight } from 'lucide-react';
 import BackLink from '../components/BackLink';
+import CafeCheckoutRecovery from '../components/CafeCheckoutRecovery';
 import ItemImage from '../components/ItemImage';
 import CafePaymentCards from '../components/CafePaymentCards';
 import useCafeFunds from '../../viewmodels/useCafeFunds';
@@ -25,6 +26,10 @@ import { formatPickup } from '../../../../../shared/utils/cafeTime.js';
 import { formatCurrency } from '../../../../../shared/utils/cafeFormatters.js';
 
 export default function CafeCartPage() {
+  return <CafeCheckoutRecovery><CafeCartContent /></CafeCheckoutRecovery>;
+}
+
+function CafeCartContent() {
   const navigate = useNavigate();
   const vm = useCafeCheckoutViewModel();
   const { cart } = vm;

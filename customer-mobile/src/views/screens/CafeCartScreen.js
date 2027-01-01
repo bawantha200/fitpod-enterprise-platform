@@ -21,6 +21,7 @@ import useWalletViewModel from '../../viewmodels/useWalletViewModel';
 import PickupPickerModal from '../components/CafePickupPickerModal';
 import QuantityStepper from '../components/CafeQuantityStepper';
 import ScreenHeader from '../components/CafeScreenHeader';
+import CafeCartAvailability from '../components/CafeCartAvailability';
 import useCafeCheckoutViewModel from '../../viewmodels/useCafeCheckoutViewModel';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
 import { MAX_QUANTITY_PER_ITEM } from '../../models/cafeCart';
@@ -179,4 +180,6 @@ const CafeCartScreen = ({ navigation }) => {
   );
 };
 
-export default CafeCartScreen;
+export default function CafeCartRoute(props) {
+  return <CafeCartAvailability navigation={props.navigation}><CafeCartScreen {...props} /></CafeCartAvailability>;
+}
