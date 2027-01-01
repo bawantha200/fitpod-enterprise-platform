@@ -22,6 +22,27 @@ const notification = (secret, orderId) => {
   };
 };
 
+test('the Sandbox pause blocks new wallet handoffs before database access and can be reversed', async (t) => {
+  const prior = process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED;
+  process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED = 'true';
+  t.after(() => {
+    if (prior === undefined) delete process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED;
+    else process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED = prior;
+  });
+  t.mock.method(payhere, 'getConfig', () => ({ sandbox: true }));
+  const query = t.mock.method(pool, 'query', async () => { throw new Error('Unexpected database access'); });
+  for (const platform of ['web', 'mobile']) {
+    await assert.rejects(walletController.createTopup(
+      { user: { id: 'customer-user' }, body: { amount: 500, platform, requestKey: crypto.randomUUID() } },
+      {}, error => { throw error; }
+    ), { statusCode: 503, code: 'PAYHERE_CHECKOUT_PAUSED' });
+  }
+  assert.equal(query.mock.callCount(), 0);
+  assert.doesNotThrow(() => payhere.requireCheckoutOpen({ sandbox: false }));
+  process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED = 'false';
+  assert.doesNotThrow(() => payhere.requireCheckoutOpen({ sandbox: true }));
+});
+
 test('web and mobile wallet top-ups select their own merchant secret and format LKR amounts', async (t) => {
   const originalGenerateHash = payhere.generateCheckoutHash;
   const hashInputs = [];
@@ -142,8 +163,10 @@ test('PayHere checkout uses canonical email and rejects missing email before ins
   assert.equal(queries.at(-1), 'COMMIT');
 });
 
-test('PayHere notifications verify web and mobile orders with the matching secret', (t) => {
+test('PayHere notifications verify and process wallet credits while Sandbox checkout is paused', async (t) => {
   const previous = {
+    PAYHERE_SANDBOX: process.env.PAYHERE_SANDBOX,
+    PAYHERE_SANDBOX_CHECKOUT_PAUSED: process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED,
     PAYHERE_MERCHANT_ID: process.env.PAYHERE_MERCHANT_ID,
     PAYHERE_MERCHANT_SECRET: process.env.PAYHERE_MERCHANT_SECRET,
     PAYHERE_WEB_MERCHANT_SECRET: process.env.PAYHERE_WEB_MERCHANT_SECRET,
@@ -154,6 +177,8 @@ test('PayHere notifications verify web and mobile orders with the matching secre
       else process.env[key] = value;
     }
   });
+  process.env.PAYHERE_SANDBOX = 'true';
+  process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED = 'true';
   process.env.PAYHERE_MERCHANT_ID = 'merchant-test';
   process.env.PAYHERE_MERCHANT_SECRET = 'mobile-test-secret';
   process.env.PAYHERE_WEB_MERCHANT_SECRET = 'web-test-secret';
@@ -162,6 +187,20 @@ test('PayHere notifications verify web and mobile orders with the matching secre
   assert.equal(payhere.verifyNotification(notification('mobile-test-secret', 'WB-TEST-ORDER')), false);
   assert.equal(payhere.verifyNotification(notification('mobile-test-secret', 'WT-TEST-ORDER')), true);
   assert.equal(payhere.verifyNotification(notification('web-test-secret', 'WT-TEST-ORDER')), false);
+  t.mock.method(pool, 'query', async () => ({ rowCount: 0 }));
+  t.mock.method(walletRepository, 'findTopupByOrderId', async orderId => ({ orderId, amount: 500, currency: 'LKR' }));
+  const markPaid = t.mock.method(walletRepository, 'markTopupPaid', async () => ({}));
+  const handler = walletController.createPayhereNotify(() => { throw new Error('Unexpected booking callback'); });
+  const res = {
+    status(code) { this.statusCode = code; return this; },
+    send() { return this; },
+  };
+  await handler({ body: notification('mobile-test-secret', 'WB-TEST-ORDER') }, res, error => { throw error; });
+  assert.equal(res.statusCode, 400);
+  await handler({ body: { ...notification('web-test-secret', 'WB-TEST-ORDER'), payment_id: 'wallet-fixture' } },
+    res, error => { throw error; });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(markPaid.mock.calls.map(call => call.arguments[0]), [{ orderId: 'WB-TEST-ORDER', paymentId: 'wallet-fixture' }]);
 });
 
 test('configured PayHere notify URL is preferred and trailing slashes are normalized', (t) => {

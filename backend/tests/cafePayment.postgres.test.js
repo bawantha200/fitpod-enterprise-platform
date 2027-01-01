@@ -202,12 +202,28 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
       body.payhere_currency+body.status_code+digest(process.env.PAYHERE_WEB_MERCHANT_SECRET));
     return repo.transaction(client=>payments.notify(client,body));
   };
-  await assert.rejects(notify({payhere_amount:'1.00'}),{statusCode:400});
-  await assert.rejects(notify({md5sig:'invalid'}),{statusCode:400});
   const cancelled = await create(randomUUID(),'online');
   const original = (await pay(cancelled.id)).checkout.orderId;
-  await notify({order_id:original, status_code:'-1'});
-  assert.equal((await read(cancelled.id)).paymentStatus,'CANCELLED');
+  const pausedOrder = await create(randomUUID(),'online');
+  const beforePause = await pool.query('SELECT count(*) FROM payments');
+  const prePauseBalance = await balance();
+  const prePauseStock = await stockLevel();
+  const previousPause = process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED;
+  process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED = 'true';
+  try {
+    await assert.rejects(pay(pausedOrder.id),{statusCode:503,code:'PAYHERE_CHECKOUT_PAUSED'});
+    assert.deepEqual((await pool.query('SELECT count(*) FROM payments')).rows,beforePause.rows);
+    assert.equal(await balance(),prePauseBalance);
+    assert.equal(await stockLevel(),prePauseStock);
+    assert.deepEqual(await pay(online.id,checkout.orderId),{state:'PENDING'});
+    await assert.rejects(notify({md5sig:'invalid'}),{statusCode:400});
+    await notify({order_id:original, status_code:'-1'});
+    assert.equal((await read(cancelled.id)).paymentStatus,'CANCELLED');
+  } finally {
+    if (previousPause === undefined) delete process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED;
+    else process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED = previousPause;
+  }
+  await assert.rejects(notify({payhere_amount:'1.00'}),{statusCode:400});
   const migration = name => fs.readFileSync(path.resolve(__dirname,'../migrations',name+'.sql'),'utf8');
   const apply = async sql => {
     const client = await pool.connect();

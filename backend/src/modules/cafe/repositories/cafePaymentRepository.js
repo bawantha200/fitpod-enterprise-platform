@@ -131,8 +131,7 @@ async function cancelCustomerOrder(client, user, id, body, verified = null) {
   else await require('./cafePromotion').finish(client, id, false);
 }
 
-function checkout(order, channel, contactPhone) {
-  const config = gateway.getConfig();
+function checkout(config, order, channel, contactPhone) {
   const merchantSecret = channel === 'web' ? config.webMerchantSecret : config.merchantSecret;
   const origin = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!config.merchantId || !merchantSecret || !/^https:\/\/[\w.-]+(:\d+)?$/.test(origin)) {
@@ -182,12 +181,14 @@ async function initiate(client, user, id, body) {
   if (body.action !== 'pay' || !['web','mobile'].includes(body.channel)) fail('Invalid checkout request.', 400);
   if (order.expired) fail('Choose a future pickup time.', 409, 'PICKUP_EXPIRED');
   if (Number(order.total_amount) <= 0 || !['wallet','online'].includes(order.payment_method)) fail('Invalid checkout.');
+  const online = order.payment_method === 'online';
+  const config = online ? gateway.getConfig() : null;
+  if (online) gateway.requireCheckoutOpen(config);
   const stock = await materials(client, id);
   if (!stock) fail('An item is out of stock. Refresh the menu.', 409, 'STOCK_UNAVAILABLE');
-  const online = order.payment_method === 'online';
   order.payment_reference = (online ? (body.channel === 'web' ? 'CW-' : 'CM-') : 'CF-') + randomUUID().replaceAll('-', '');
   await require('./cafePromotion').validate(client,id);
-  const payment = online ? checkout(order, body.channel, body.contactPhone) : null;
+  const payment = online ? checkout(config, order, body.channel, body.contactPhone) : null;
   const attempt = await client.query(
     `INSERT INTO public.cafe_checkout_payments(customer_id,cafe_order_id,booking_id,payment_type,
        amount,payment_gateway,merchant_order_id,status,created_at)

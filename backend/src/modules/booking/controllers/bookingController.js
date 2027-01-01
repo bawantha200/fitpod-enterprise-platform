@@ -134,6 +134,7 @@ const createPayherePayment = async (req, res, next) => {
     const userId = req.user.id;
     const { bookingId } = req.params;
     const config = payhere.getConfig();
+    payhere.requireCheckoutOpen(config);
     if (!config.merchantId || !config.merchantSecret || !config.notifyUrl) {
       const error = new Error('PayHere is not configured on the backend.'); error.statusCode = 503; throw error;
     }

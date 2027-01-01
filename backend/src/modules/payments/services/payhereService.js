@@ -19,6 +19,14 @@ const getConfig = () => {
   };
 };
 
+function requireCheckoutOpen(config) {
+  if (config.sandbox && process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED === 'true') {
+    throw Object.assign(new Error('PayHere Sandbox checkout is temporarily paused.'), {
+      statusCode: 503, code: 'PAYHERE_CHECKOUT_PAUSED',
+    });
+  }
+}
+
 function requireSandboxCallback(config) {
   const url = typeof config.notifyUrl === 'string' ? URL.parse(config.notifyUrl) : null;
   if (config.sandbox !== true || url?.protocol !== 'https:' || url.username || url.password ||
@@ -98,6 +106,7 @@ const verifyNotification = (body = {}) => {
 module.exports = {
   SANDBOX_NOTIFY_PATH,
   getConfig,
+  requireCheckoutOpen,
   requireSandboxCallback,
   requireSandboxPhone,
   generateOrderId,
