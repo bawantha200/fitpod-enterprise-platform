@@ -1,9 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
-    "deploymentEnabled": {
-      "release/fitpod-payment-lifecycle": false
-    }
+    "deploymentEnabled": false
   },
   "rewrites": [
     {
