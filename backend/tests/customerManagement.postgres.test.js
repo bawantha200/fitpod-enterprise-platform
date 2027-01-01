@@ -158,7 +158,6 @@ test('Admin customer management on disposable PostgreSQL', { skip: !pgBin }, asy
   const origin = 'https://admin.test';
   const env = {
     ADMIN_SESSION_ORIGIN: origin,
-    FITPOD_CUSTOMER_ADMIN_READ: ids.admin,
     FITPOD_CUSTOMER_ADMIN_WRITE: ids.admin,
   };
   app.use('/api/admin/users', createCustomerManagementRoutes(runtime, env));
@@ -239,6 +238,8 @@ test('Admin customer management on disposable PostgreSQL', { skip: !pgBin }, asy
   assert.equal((await request('', { bearer: sign(ids.reader) })).status, 403);
   assert.equal((await request('', { bearer: sign(ids.admin, 'ADMIN') })).status, 403);
   assert.deepEqual(await get('/stats'), { total: 4, active: 2, suspended: 1, deactivated: 1 });
+  assert.equal((await request('', { base: '/readonly' })).status, 200);
+  assert.equal((await request('', { from: 'https://other.invalid' })).status, 403);
   for (const method of ['google', 'password', 'both', 'unknown'])
     assert.equal((await get('?method=' + method)).total, 1);
   for (const search of ['maya perera', emails.customer, ids.customer])
