@@ -1,4 +1,5 @@
 const repository = require('../repositories/cafeOrderRepository');
+const { canonicalStatus } = require('../../payments/services/paymentLifecycle');
 
 const ORDER_STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'completed', 'rejected', 'cancelled'];
 const API_ORDER_TYPES = Object.freeze({ WALK_IN: 'walk_in', PRE_ORDER: 'mobile' });
@@ -36,6 +37,7 @@ function orderDto(row) {
     cardRefundStatus: row.cardRefundStatus ?? null,
     cardCancellationAvailable: row.cardCancellationAvailable === true,
     paymentStatus: row.payment_status ?? null,
+    paymentOutcome: ['PAID','REFUNDED'].includes(row.payment_status) ? 'SUCCESS' : canonicalStatus(row.payment_status),
     paymentReference: row.payment_reference ?? null,
     paidAt: row.paid_at ?? null,
     refundedAt: row.refunded_at ?? null,

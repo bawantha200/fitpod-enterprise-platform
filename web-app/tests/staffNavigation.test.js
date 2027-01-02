@@ -78,7 +78,7 @@ test('Staff navigation hides empty groups for Café-only, Inventory-only, combin
   assert.deepEqual(groups(codesFor('cafe')), [['cafe', 7]]);
   assert.deepEqual(groups(codesFor('inventory')), [['inventory', 8]]);
   assert.deepEqual(groups([...codesFor('cafe'), ...codesFor('inventory')]), [['cafe', 7], ['inventory', 8]]);
-  assert.deepEqual(groups(['cafe.orders.read', 'inventory.purchases.read']), [['cafe', 4], ['inventory', 1]]);
+  assert.deepEqual(groups(['cafe.orders.read', 'inventory.purchases.read']), [['cafe', 3], ['inventory', 1]]);
   assert.deepEqual(groups(['CAFE_STAFF', 'ADMIN']), []);
   assert.deepEqual(groups([]), []);
 });
@@ -99,6 +99,8 @@ test('unified Staff routing binds all canonical feature layouts behind permissio
   assert.match(routes, /\/cafe-portal\/staff\/walk-in/);
   assert.doesNotMatch(routes, /CafePlaceholderPage|\/viewmodels\/InventoryProvider['"]/);
   const login = readFileSync(new URL('../src/staff/auth/StaffLoginPage.jsx', import.meta.url), 'utf8');
-  assert.match(login, /autoComplete="current-password"/);
+  const loginControls = readFileSync(new URL('../src/shared/components/PortalLogin.jsx', import.meta.url), 'utf8');
+  assert.match(login, /<PortalLoginPassword id="staff-password"/);
+  assert.match(loginControls, /autoComplete="current-password"/);
   assert.doesNotMatch(login, /enterPreview|staff-preview-scenario|Preview permissions/);
 });

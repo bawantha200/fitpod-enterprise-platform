@@ -423,7 +423,8 @@ const getPayhereBookingPayment = async ({ orderId, userId }) => {
   const row = result.rows[0];
   if (!row) return null;
   const booking = row.status === 'SUCCESS' ? await getBookingForUser(row.booking_id, userId) : null;
-  return { status: row.status === 'SUCCESS' ? 'paid' : row.status === 'FAILED' ? 'failed' : 'pending', booking };
+  const paymentOutcome = require('../../payments/services/paymentLifecycle').canonicalStatus(row.status);
+  return { status: paymentOutcome === 'SUCCESS' ? 'paid' : paymentOutcome?.toLowerCase() ?? 'unknown', paymentOutcome, booking };
 };
 
 const getBookingForUser = async (bookingId, userId) => {

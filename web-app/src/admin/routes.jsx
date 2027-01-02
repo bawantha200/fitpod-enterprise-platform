@@ -27,6 +27,7 @@ import AdminCategoriesPage from './features/cafe-management/views/pages/AdminCat
 import AdminOrdersPage from './features/order-management/views/pages/AdminOrdersPage';
 import AdminReportsPage from './features/reports/views/pages/AdminReportsPage';
 import ChatbotManagementPage from './features/chatbot/views/ChatbotManagementPage';
+import AdminProfilePage from './features/profile/AdminProfilePage';
 
 export function getAdminRoutes() {
   return (
@@ -39,6 +40,7 @@ export function getAdminRoutes() {
           <Route element={<AdminLayout />}>
             <Route index element={<AdminWorkspaceEntry />} />
             <Route path="dashboard" element={<GymDashboardPage />} />
+            <Route path="profile" element={<AdminProfilePage />} />
             <Route path="pods" element={<PodManagementPage />} />
             <Route path="pricing" element={<BookingPricesPage />} />
             <Route path="booking-rules" element={<BookingRulesPage />} />

@@ -4,6 +4,7 @@ const pool = require('../../../shared/db/bookingPools').getBookingPool();
 const { hashPasscode, encryptPasscode } = require('../access/passcodeCrypto');
 const { requireSandboxPhone } = require('../../payments/services/payhereService');
 const { lockContact } = require('./bookingContact');
+const { payhereOutcome, canApplyPayhereOutcome } = require('../../payments/services/paymentLifecycle');
 
 const createCheckoutOrder = async ({ bookingId, userId, orderId, simpleLan, web = false, phone }, { identityPool } = {}) => {
   const client = await pool.connect();
@@ -135,15 +136,16 @@ async function retainLateCapture(client, orderId, amount) {
 }
 
 const processNotification = async ({ orderId, amount, currency, statusCode, paymentId, expected }) => {
-  if (Number(statusCode) === 2 && (!expected || !paymentId)) return { outcome: 'verification_conflict' };
-  if (![2, 0, -1, -2].includes(Number(statusCode))) return { outcome: 'verification_conflict' };
+  const outcome = payhereOutcome(statusCode);
+  if (!outcome) return { outcome: 'invalid_outcome' };
+  if (outcome === 'SUCCESS' && (!expected || !paymentId)) return { outcome: 'verification_conflict' };
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await coordinateRecovery(client);
     // Serialize with reservation creation before checking the held slot.
     let slotAvailable = true;
-    if (expected) {
+    if (outcome === 'SUCCESS') {
       const pod = await client.query(`SELECT pods.status, pods.deleted_at
         FROM bookings JOIN pods ON pods.id = bookings.pod_id
         WHERE bookings.id = $1 FOR UPDATE OF pods`, [expected.booking_id]);
@@ -184,13 +186,16 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
       await client.query('ROLLBACK');
       return { outcome: 'amount_mismatch' };
     }
-    if (expected && (expected.id !== payment.payment_id || expected.booking_id !== payment.booking_id ||
-        expected.customer_id !== payment.customer_id || Number(expected.amount) !== Number(payment.amount) ||
-        (payment.gateway_transaction_id && payment.gateway_transaction_id !== paymentId))) {
+    if (payment.gateway_transaction_id && paymentId && payment.gateway_transaction_id !== paymentId) {
       await client.query('ROLLBACK');
       return { outcome: 'verification_conflict' };
     }
-    if (expected) {
+    if (outcome === 'SUCCESS' && (expected.id !== payment.payment_id || expected.booking_id !== payment.booking_id ||
+        expected.customer_id !== payment.customer_id || Number(expected.amount) !== Number(payment.amount))) {
+      await client.query('ROLLBACK');
+      return { outcome: 'verification_conflict' };
+    }
+    if (outcome === 'SUCCESS') {
       const reused = await client.query(
         'SELECT 1 FROM payments WHERE gateway_transaction_id = $1 AND id <> $2 LIMIT 1',
         [paymentId, payment.payment_id]
@@ -209,31 +214,55 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
         slotAvailable = overlap.rows.length === 0;
       }
     }
-    if (expected && ['CANCELLED', 'EXPIRED'].includes(payment.payment_status)) {
+    if (outcome === 'SUCCESS' && ['CANCELLED', 'EXPIRED'].includes(payment.payment_status)) {
       const retained = await retainLateCapture(client, orderId, amount);
       await client.query(retained ? 'COMMIT' : 'ROLLBACK');
       return { outcome: retained ? 'late_payment_reconciliation_required' : 'verification_unavailable' };
     }
-    if (expected && payment.payment_status === 'SUCCESS' && payment.gateway_transaction_id !== paymentId) {
+    if (outcome === 'SUCCESS' && payment.payment_status === 'SUCCESS' && payment.gateway_transaction_id !== paymentId) {
       await client.query('ROLLBACK');
       return { outcome: 'verification_conflict' };
     }
-    if (expected && !['PENDING', 'FAILED', 'SUCCESS'].includes(payment.payment_status)) {
+    if (outcome === 'SUCCESS' && !['PENDING', 'FAILED', 'SUCCESS'].includes(payment.payment_status)) {
       await client.query('ROLLBACK');
       return { outcome: 'verification_conflict' };
     }
-    const lateSuccessAfterFailure = payment.payment_status === 'FAILED' && Number(statusCode) === 2;
-    if (payment.payment_status !== 'PENDING' && !lateSuccessAfterFailure) {
+    if (outcome === 'CHARGEBACK') {
+      const { rows: [schema] } = await client.query(
+        "SELECT to_regprocedure('public.record_payhere_payment_review(text,text,numeric,text)') IS NOT NULL AS ready"
+      );
+      if (!schema?.ready) {
+        await client.query('ROLLBACK');
+        return { outcome: 'verification_unavailable' };
+      }
+      const { rows: [review] } = await client.query(
+        "SELECT public.record_payhere_payment_review($1,'BOOKING',$2,'CHARGEBACK') AS retained",
+        [orderId, amount]
+      );
+      if (review?.retained !== true) {
+        await client.query('ROLLBACK');
+        return { outcome: 'verification_unavailable' };
+      }
       await client.query('COMMIT');
-      return { outcome: 'already_processed' };
+      return { outcome: 'chargeback_review_required' };
+    }
+    const lateSuccessAfterFailure = payment.payment_status === 'FAILED' && outcome === 'SUCCESS';
+    if (!canApplyPayhereOutcome(payment.payment_status, outcome)) {
+      await client.query('COMMIT');
+      return { outcome: outcome === 'PENDING' ? 'pending' : 'already_processed' };
     }
 
-    if (Number(statusCode) === 0) {
-      await client.query('COMMIT');
-      return { outcome: 'pending' };
+    if (outcome === 'CANCELLED') {
+      const { rows: [schema] } = await client.query(
+        "SELECT to_regprocedure('public.cancel_payhere_booking_payment(uuid)') IS NOT NULL AS ready"
+      );
+      if (schema?.ready) {
+        await client.query('SELECT public.cancel_payhere_booking_payment($1)', [payment.payment_id]);
+        await client.query('COMMIT');
+        return { outcome: 'cancelled' };
+      }
     }
-
-    if (Number(statusCode) !== 2) {
+    if (outcome === 'FAILED' || outcome === 'CANCELLED') {
       await client.query(
         `UPDATE payments
             SET status = 'FAILED'
@@ -259,7 +288,7 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
       await client.query(
         `UPDATE payments
             SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
-          WHERE id = $1 AND status IN ('PENDING', 'FAILED')`,
+          WHERE id = $1 AND status IN ('PENDING', 'FAILED', 'CANCELLED')`,
         [payment.payment_id, paymentId || null]
       );
       if (payment.booking_status === 'PENDING' && payment.hold_expired) {
@@ -289,7 +318,7 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
       await client.query(
         `UPDATE payments
             SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
-          WHERE id = $1 AND status IN ('PENDING', 'FAILED')`,
+          WHERE id = $1 AND status IN ('PENDING', 'FAILED', 'CANCELLED')`,
         [payment.payment_id, paymentId || null]
       );
       await client.query(
@@ -305,7 +334,7 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
     await client.query(
       `UPDATE payments
           SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
-        WHERE id = $1 AND status IN ('PENDING', 'FAILED')`,
+        WHERE id = $1 AND status IN ('PENDING', 'FAILED', 'CANCELLED')`,
       [payment.payment_id, paymentId || null]
     );
 

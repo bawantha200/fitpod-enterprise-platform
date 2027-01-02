@@ -31,7 +31,7 @@ export function buildReport({ materials, purchases, wastage, movements }, type, 
     const rows = filtered.map((m) => ({
       code: m.code, name: m.name, category: m.category,
       stock: `${fmtNum(m.stock)} ${m.unit}`, min: `${fmtNum(m.minStock)} ${m.unit}`,
-      value: Math.round(m.stock * m.unitCost), status: STATE_LABEL[stockState(m)],
+      value: Number((m.stock * m.unitCost).toFixed(2)), status: STATE_LABEL[stockState(m)],
     }));
     return {
       charts: activityCharts(type, filtered),
@@ -40,7 +40,7 @@ export function buildReport({ materials, purchases, wastage, movements }, type, 
         { key: 'stock', header: 'In stock' }, { key: 'min', header: 'Minimum' }, { key: 'value', header: 'Stock value (LKR)' },
         { key: 'status', header: 'Status' },
       ],
-      rows, total: { label: 'Total stock value', value: rows.reduce((s, r) => s + r.value, 0) },
+      rows, total: { label: 'Total stock value', value: Number(rows.reduce((s, r) => s + r.value, 0).toFixed(2)) },
     };
   }
   if (type === 'purchases') {
@@ -58,14 +58,14 @@ export function buildReport({ materials, purchases, wastage, movements }, type, 
         { key: 'ref', header: 'Reference' }, { key: 'date', header: 'Date' }, { key: 'supplier', header: 'Supplier' },
         { key: 'invoice', header: 'Invoice' }, { key: 'items', header: 'Items' }, { key: 'total', header: 'Total (LKR)' },
       ],
-      rows, total: { label: 'Total purchased', value: rows.reduce((s, r) => s + r.total, 0) },
+      rows, total: { label: 'Total purchased', value: Number(rows.reduce((s, r) => s + r.total, 0).toFixed(2)) },
     };
   }
   if (type === 'wastage') {
     const filtered = wastage.filter((w) => included(w) && matches(w.materialId));
     const rows = filtered.map((w) => ({
       id: w.id, date: fmtDateFull(w.date), material: name(w.materialId), qty: `${fmtNum(w.qty)} ${unit(w.materialId)}`,
-      reason: w.reason, note: w.note || '—', cost: Math.round(w.cost),
+      reason: w.reason, note: w.note || '—', cost: w.cost == null ? null : Number(w.cost.toFixed(2)),
     }));
     return {
       charts: activityCharts(type, filtered.map(w => ({...w, material:name(w.materialId)}))),
@@ -73,7 +73,7 @@ export function buildReport({ materials, purchases, wastage, movements }, type, 
         { key: 'id', header: 'Reference' }, { key: 'date', header: 'Date' }, { key: 'material', header: 'Material' },
         { key: 'qty', header: 'Quantity' }, { key: 'reason', header: 'Reason' }, { key: 'note', header: 'Note' }, { key: 'cost', header: 'Cost (LKR)' },
       ],
-      rows, total: { label: 'Total wastage cost', value: rows.reduce((s, r) => s + r.cost, 0) },
+      rows, total: { label: 'Total wastage cost', value: Number(rows.reduce((s, r) => s + r.cost, 0).toFixed(2)) },
     };
   }
   if (type === 'movements') {

@@ -2,8 +2,6 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
-  Camera,
-  User,
   MapPin,
   Phone,
   Mail,
@@ -45,6 +43,13 @@ const ContactUsPage = () => {
   });
 
   const [openFaq, setOpenFaq] = useState(null);
+  const [submitUnavailable, setSubmitUnavailable] = useState(false);
+  const phone = content?.contactDetails?.phoneValue?.trim();
+  const email = content?.contactDetails?.emailValue?.trim();
+  const phoneHref = /^\+?[\d ()-]{7,22}$/.test(phone ?? '') && phone.replace(/\D/g, '').length >= 7
+    ? 'tel:' + phone.replace(/[^+\d]/g, '') : null;
+  const emailHref = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email ?? '')
+    ? 'mailto:' + encodeURIComponent(email).replace('%40', '@') : null;
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -58,7 +63,7 @@ const ContactUsPage = () => {
   const handleSubmit = (event) => {
     event.preventDefault();
 
-    // Contact form backend integration will be added later.
+    setSubmitUnavailable(true);
   };
 
   return (
@@ -189,6 +194,9 @@ const ContactUsPage = () => {
                   {content?.formContent?.submitLabel || 'Send Message'}
                   <ArrowUpRight size={16} />
                 </button>
+                {submitUnavailable && <p role="alert" className="text-sm text-amber-200">
+                  Online messages are unavailable. {emailHref || phoneHref ? 'Use the contact details on this page.' : 'Please try again later.'}
+                </p>}
               </form>
 
               <p className="text-sm leading-5 text-[#A0A0A0]">
@@ -215,7 +223,7 @@ const ContactUsPage = () => {
 
                 <div className="flex items-center gap-3 text-base text-white">
                   <Phone size={17} className="text-[#A0A0A0]" />
-                  {content?.contactDetails?.phoneValue || '[Phone number]'}
+                  {phoneHref ? <a className="underline hover:text-[#B6FF00]" href={phoneHref}>{phone}</a> : phone || 'Unavailable'}
                 </div>
               </div>
 
@@ -226,7 +234,7 @@ const ContactUsPage = () => {
 
                 <div className="flex items-center gap-3 text-base text-white">
                   <Mail size={17} className="text-[#A0A0A0]" />
-                  {content?.contactDetails?.emailValue || '[Email address]'}
+                  {emailHref ? <a className="wrap-anywhere underline hover:text-[#B6FF00]" href={emailHref}>{email}</a> : email || 'Unavailable'}
                 </div>
               </div>
 
@@ -249,25 +257,6 @@ const ContactUsPage = () => {
                 </div>
               </div>
 
-              <div className="flex items-center gap-5 pt-2">
-                <a
-                  href="#"
-                  className="inline-flex items-center gap-2 text-sm text-[#D8D8D8] transition-colors hover:text-[#B6FF00]"
-                >
-                  <Camera size={17} />
-                  Camera
-                  <ArrowUpRight size={13} />
-                </a>
-
-                <a
-                  href="#"
-                  className="inline-flex items-center gap-2 text-sm text-[#D8D8D8] transition-colors hover:text-[#B6FF00]"
-                >
-                  <User size={17} />
-                  User
-                  <ArrowUpRight size={13} />
-                </a>
-              </div>
             </div>
 
           </div>

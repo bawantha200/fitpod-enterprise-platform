@@ -46,7 +46,7 @@ const ProfileScreen = () => {
       await signOut();
       setLogoutVisible(false);
     } catch (error) {
-      setLogoutError(error?.message || 'Unable to log out. Please check your connection and try again.');
+      setLogoutError(error?.message || 'Unable to sign out. Please check your connection and try again.');
     } finally {
       setLoggingOut(false);
     }
@@ -346,9 +346,9 @@ const ProfileScreen = () => {
             <View className="w-14 h-14 rounded-2xl bg-[#252D17] items-center justify-center self-center mb-5">
               <MaterialCommunityIcons name="logout" size={26} color="#C6F135" />
             </View>
-            <Text className="text-white text-xl font-bold text-center">Are you sure?</Text>
+            <Text className="text-white text-xl font-bold text-center">Sign Out</Text>
             <Text className="text-gray-400 text-sm text-center mt-3 leading-5">
-              Are you sure you want to log out of your FitPod account?
+              Are you sure you want to sign out of your FitPod account?
             </Text>
             {!!logoutError && (
               <Text accessibilityRole="alert" className="text-[#FF7777] text-sm text-center mt-4">
@@ -371,7 +371,7 @@ const ProfileScreen = () => {
                 className="flex-1 rounded-xl bg-[#C6F135] py-3.5 items-center"
               >
                 <Text className="text-[#090909] font-bold">
-                  {loggingOut ? 'Logging out…' : 'Yes, Logout'}
+                  {loggingOut ? 'Signing out…' : 'Sign Out'}
                 </Text>
               </TouchableOpacity>
             </View>

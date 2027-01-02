@@ -13,20 +13,40 @@ async function chrome(origin, password, portal, { waitForWallet = true } = {}) {
     ['--headless','--disable-background-networking','--no-first-run','--remote-debugging-pipe','--user-data-dir='+dir,'about:blank'],
     {stdio:['ignore','ignore','ignore','pipe','pipe']});
   const pending=new Map();
+  let transportError;
+  function disconnect(error) {
+    transportError ??= error;
+    for (const request of pending.values()) request.fail(transportError);
+    pending.clear();
+  }
+  const exited=new Promise(resolveExit=>child.once('close',resolveExit));
+  child.on('error',disconnect);
+  for (const pipe of [child.stdio[3],child.stdio[4]]) {
+    pipe.on('error',disconnect);
+  }
+  child.once('exit',()=>disconnect(new Error('Chrome exited before replying')));
   let line='',id=0;
   child.stdio[4].setEncoding('utf8').on('data',chunk=>{
     const parts=(line+chunk).split('\0');
     line=parts.pop();
     for(const part of parts){
       const message=JSON.parse(part);
-      pending.get(message.id)?.(message.result);
+      if (message.error) pending.get(message.id)?.fail(new Error('Chrome rejected the debugger command'));
+      else pending.get(message.id)?.done(message.result);
       pending.delete(message.id);
     }
   });
   const command=(method,params={},sessionId)=>new Promise((done,fail)=>{
-    const timer=setTimeout(()=>fail(new Error('Browser timeout '+method)),45000);
-    pending.set(++id,value=>{clearTimeout(timer);done(value);});
-    child.stdio[3].write(JSON.stringify({id,method,params,sessionId})+'\0');
+    if (transportError) return fail(transportError);
+    const requestId=++id;
+    function finish(callback,value) {
+      clearTimeout(timer);
+      pending.delete(requestId);
+      callback(value);
+    }
+    const timer=setTimeout(()=>finish(fail,new Error('Browser timeout '+method)),45000);
+    pending.set(requestId,{done:value=>finish(done,value),fail:error=>finish(fail,error)});
+    child.stdio[3].write(JSON.stringify({id:requestId,method,params,sessionId})+'\0');
   });
   try {
     const {targetId}=await command('Target.createTarget',{url:'about:blank'});
@@ -51,7 +71,8 @@ async function chrome(origin, password, portal, { waitForWallet = true } = {}) {
     }
   } finally {
     await command('Browser.close').catch(()=>{});
-    if(child.exitCode===null) await once(child,'exit');
+    if (transportError && child.exitCode === null && child.signalCode === null) child.kill();
+    await exited;
     await fs.rm(dir,{recursive:true,force:true,maxRetries:5});
   }
 }

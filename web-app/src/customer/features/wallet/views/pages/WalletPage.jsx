@@ -1,3 +1,4 @@
+import { paymentLabel } from '../../../../../shared/models/paymentStatus.js';
 import { CafeRefundDetail } from '../../../cafe-storefront/views/pages/CafeCancellation';
 import AddMoney from './AddMoney';
 import { validOrder } from '../../models/topup';
@@ -73,7 +74,7 @@ const WalletPage = () => {
           {details?.id && <details className="mb-4 rounded-2xl border border-white/10 p-4 text-sm break-all">
             <summary className="cursor-pointer text-[#B6FF00]">Wallet details</summary>
             <p>Wallet ID: {details.id}</p><p>Currency: LKR</p>
-            {details.status && <p>Status: {details.status}</p>}
+            {details.status && <p>Status: {paymentLabel(details.status)}</p>}
             {details.updatedAt && <p>Updated: {formatDate(details.updatedAt)} (Colombo)</p>}
           </details>}
           {validId(bookingId) && <div className="my-4 rounded-2xl border border-white/10 bg-[#151515] p-4 text-sm">
@@ -130,7 +131,7 @@ const WalletPage = () => {
                 <select aria-label="Payment method" className="h-10 min-w-0 rounded-lg bg-[#151515] px-3 text-xs" value={method} onChange={event => { setMethod(event.target.value); setPage(1); }}>
                   <option value="all">All methods</option><option value="WALLET">Wallet</option><option value="PAYHERE">PayHere</option>
                 </select>
-                <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }} aria-label="Filter by status" className="h-10 min-w-0 rounded-lg border border-white/10 bg-[#151515] px-3 text-xs text-white/75"><option value="all">All statuses</option><option value="success">Successful</option><option value="pending">Pending</option><option value="failed">Failed</option><option value="cancelled">Cancelled</option><option value="refunded">Refund credited</option></select>
+                <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }} aria-label="Filter by status" className="h-10 min-w-0 rounded-lg border border-white/10 bg-[#151515] px-3 text-xs text-white/75"><option value="all">All statuses</option><option value="success">Successful</option><option value="pending">Pending</option><option value="failed">Failed</option><option value="cancelled">Cancelled</option><option value="expired">Expired</option><option value="refunded">Refund credited</option></select>
                 <input aria-label="From date" type="date" value={fromDate} onChange={(event) => { setFromDate(event.target.value); setPage(1); }} className="h-10 min-w-0 rounded-lg border border-white/10 bg-[#151515] px-3 text-xs text-white/75" />
                 <input aria-label="To date" type="date" value={toDate} onChange={(event) => { setToDate(event.target.value); setPage(1); }} className="h-10 min-w-0 rounded-lg border border-white/10 bg-[#151515] px-3 text-xs text-white/75" />
               </div>
@@ -163,13 +164,13 @@ const WalletPage = () => {
                     <span className="text-right">
                       <strong className={credit ? 'text-sm tabular-nums text-[#B6FF00]' : 'text-sm tabular-nums'}>{sign}{formatPrice(transaction.amount)}</strong>
                       <span className="mt-1 flex items-center justify-end gap-1 text-xs capitalize text-white/70">
-                        {transaction.status}<ChevronDown size={14} className={expanded ? 'rotate-180' : ''} />
+                        {paymentLabel(transaction.status)}<ChevronDown size={14} className={expanded ? 'rotate-180' : ''} />
                       </span>
                     </span>
                   </button>
                   {expanded && <dl className="mt-3 grid gap-3 rounded-xl bg-white/[0.04] p-4 text-xs sm:grid-cols-2">
                     {[
-                      ['Type', kind], ['Status', transaction.status],
+                      ['Type', kind], ['Status', paymentLabel(transaction.status)],
                       ['Reference', transaction.refund ? transaction.id : transaction.referenceId || transaction.id],
                       ['Transaction', transaction.id], ['Payment reference', transaction.paymentReference || transaction.referenceId],
                       ['Method', transaction.method], ['Booking', transaction.bookingId || (transaction.refund && !transaction.cafeOrderId && transaction.referenceId)],

@@ -1,7 +1,7 @@
 import { HISTORY_LIMIT } from '../models/activity';
 import apiClient from '../../../../shared/services/api/apiClient';
 
-export const getWallet = () => apiClient.get('/wallet');
+export const getWallet = signal => apiClient.get('/wallet', { signal });
 export const listWalletTransactions = () => apiClient.get('/wallet/transactions?limit=' + HISTORY_LIMIT);
 export const getWalletTopup = (orderId, signal, timeout) =>
   apiClient.get('/wallet/topups/' + encodeURIComponent(orderId), { signal, timeout });

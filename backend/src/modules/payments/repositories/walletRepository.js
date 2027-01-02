@@ -115,6 +115,8 @@ const STATUS_OUT = {
   PENDING: 'pending',
   SUCCESS: 'paid',
   FAILED: 'failed',
+  CANCELLED: 'cancelled',
+  EXPIRED: 'expired',
 };
 
 const toTopup = (row) =>
@@ -125,7 +127,9 @@ const toTopup = (row) =>
     userId: row.user_id, // customer_profiles join eken enne
     amount: Number(row.amount), // NUMERIC string widiyata enawa
     currency: 'LKR', // payments table eke currency column ekak naha
-    status: (row.cancelled_at ?? row.topup_cancelled_at) && row.status === 'FAILED' ? 'cancelled' : STATUS_OUT[row.status] || String(row.status).toLowerCase(),
+    status: (row.cancelled_at ?? row.topup_cancelled_at) && row.status === 'FAILED' ? 'cancelled' : STATUS_OUT[row.status] ?? 'unknown',
+    paymentOutcome: (row.cancelled_at ?? row.topup_cancelled_at) && row.status === 'FAILED'
+      ? 'CANCELLED' : require('../services/paymentLifecycle').canonicalStatus(row.status),
     paymentId: row.gateway_transaction_id,
     paidAt: row.paid_at,
     createdAt: row.created_at,
@@ -211,17 +215,31 @@ const findTopupByOrderId = async (orderId) => {
   return toTopup(result.rows[0]) || null;
 };
 
-const getBalance = async (userId) => {
+const readBalance = async (userId) => {
   const result = await pool.query(
-    `SELECT w.balance
+    `SELECT w.balance::text AS balance
        FROM wallets w
        JOIN customer_profiles cp ON cp.id = w.customer_id
       WHERE cp.user_id = $1`,
     [userId]
   );
 
-  const value = result.rows[0]?.balance;
+  return result.rows[0]?.balance;
+};
+
+const getBalance = async (userId) => {
+  const value = await readBalance(userId);
   return value != null && Number.isFinite(Number(value)) ? Number(value) : null;
+};
+
+const getBalanceDecimal = async (userId) => {
+  const value = await readBalance(userId);
+  if (value === undefined) return '0.00';
+  if (typeof value !== 'string' || !/^\d+(?:\.\d{1,2})?$/.test(value)) {
+    throw new Error('Wallet balance is invalid.');
+  }
+  const [whole, fraction = ''] = value.split('.');
+  return `${whole.replace(/^0+(?=\d)/, '')}.${fraction.padEnd(2, '0')}`;
 };
 
 const getTransactions = async (userId, limit = 20) => {
@@ -343,6 +361,7 @@ const markTopupPaid = async ({ orderId, paymentId, amount: reportedAmount, curre
           SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
         WHERE merchant_order_id = $1
           AND payment_type = 'TOPUP'
+          AND payment_gateway = 'PAYHERE'
           AND status = 'PENDING'
         RETURNING id, customer_id, amount`,
       [orderId, paymentId]
@@ -414,6 +433,7 @@ module.exports = {
   findTopupByRequest,
   findTopupByOrderId,
   getBalance,
+  getBalanceDecimal,
   getTransactions,
   retainCapture,
   review,

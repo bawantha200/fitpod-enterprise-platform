@@ -69,7 +69,7 @@ function Information({ vm, row }) {
         ['Payment method', b.payment_method], ['Payment status', paymentLabel(b.payment_status)],
         ['Total amount', <span className="lime">{money(b.total_amount)}</span>],
         ['Your share', group && b.viewer_share != null ? money(b.viewer_share) : null],
-        ['Your payment', group && b.viewer_payment_status ? paymentLabel(b.viewer_payment_status) : null],
+        ['Your payment attempt', b.viewer_payment_status ? paymentLabel(b.viewer_payment_status) : null],
         ['Payment date', stamp(b.payment_date)], ['Reference ID', b.transaction_id],
       ]} />
       {b.payment_status === 'COMPLETED' && b.viewer_payment_status === 'SUCCESS' &&

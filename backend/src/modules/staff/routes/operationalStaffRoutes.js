@@ -2,6 +2,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { createStaffPortalService } = require('../services/staffPortalService');
 const { isUuid } = require('../services/sessionVerification');
+const { maximumBytes } = require('../services/operationalStaffPassword');
 
 const cookie = '__Host-fitpod-operational-staff';
 const cookieOptions = { httpOnly: true, secure: true, sameSite: 'strict', path: '/' };
@@ -36,15 +37,15 @@ const statusPermission = Object.freeze({
   completed: 'cafe.orders.complete',
 });
 
-function createOperationalStaffRouter({ pool, origin, setup, shared = false, cafeOrderOperations, saveInventory, readSamples, readInventory }) {
+function createOperationalStaffRouter({ pool, origin, setup, shared = false, cafeOrderOperations, saveInventory, readSamples, readInventory, checkCompromised, authorizePasswordWrite }) {
   const parsed = new URL(origin);
   if (origin !== parsed.origin || (shared ? parsed.protocol !== 'https:'
     : process.env.NODE_ENV === 'production' || parsed.hostname !== 'localhost')) {
     throw new Error('Operational Staff origin is not permitted.');
   }
   const router = express.Router();
-  const service = createStaffPortalService(pool, { shared });
-  const error = (res, status) => res.status(status).json({ message: messages[status] });
+  const service = createStaffPortalService(pool, { shared, checkCompromised });
+  const error = (res, status, message = messages[status]) => res.status(status).json({ message });
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
     if (req.get('host') !== parsed.host || req.get('x-fitpod-operational-staff') !== 'v1'
@@ -62,7 +63,7 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
     const token = tokenFromRequest(req);
     if (authenticated && !token) return error(res, 401);
     try {
-      const result = await work(req, token);
+      const result = await work(req, token, res);
       if (res.locals.cafeOrdersUnavailable && Array.isArray(result.data?.permissions)) {
         result.data.permissions = result.data.permissions.filter(code => !code.startsWith('cafe.orders.'));
       }
@@ -71,7 +72,7 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
         res.clearCookie(cookie, cookieOptions);
         return res.sendStatus(204);
       }
-      return result.status === 200 ? res.json({ data: result.data }) : error(res, result.status);
+      return result.status === 200 ? res.json({ data: result.data }) : error(res, result.status, result.message);
     } catch {
       return error(res, 503);
     }
@@ -165,6 +166,16 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
   router.post('/auth/refresh', handle((_req, token) => service.identity(token)));
   router.post('/auth/activity', handle((_req, token) => service.activity(token)));
   router.post('/auth/logout', handle((_req, token) => service.logout(token), { authenticated: false }));
+  const passwordGate = !shared ? [] : [authorizePasswordWrite ?? ((_req, res) => error(res, 503))];
+  router.post('/auth/password', rateLimit({ windowMs: 60_000, limit: 10, handler: (_req, res) => error(res, 429) }), ...passwordGate, json,
+    handle((req, token) => {
+      const body = req.body;
+      if (!hasFields(body, 'currentPassword', 'newPassword', 'confirmation')
+        || typeof body.currentPassword !== 'string' || !body.currentPassword || Buffer.byteLength(body.currentPassword) > maximumBytes) {
+        return { status: 400 };
+      }
+      return service.changePassword(token, body);
+    }));
   if (saveInventory) {
     router.post('/inventory/entries/:action', express.json({ limit:'12kb', inflate:false }),
       handle(async (req, token) => {
@@ -178,9 +189,24 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
   // projection and never falls back to m05_demo.
   const inventoryReader = readInventory || readSamples;
   if (inventoryReader) {
-    router.get('/inventory/samples/:page', handle(async (req, token) => {
+    router.get('/inventory/reports/export', handle(async (_req, token) => {
       const access = await service.identity(token);
       if (access.status !== 200) return access;
+      const { permissions } = access.data;
+      if (!['read','export'].every(key => permissions.includes('operations.inventory_reports.' + key))) {
+        return { status: 403 };
+      }
+      return { status: 200, data: { allowExport: true } };
+    }));
+    router.get('/inventory/samples/:page', handle(async (req, token, res) => {
+      const access = await service.identity(token);
+      if (access.status !== 200) return access;
+      if (req.params.page === 'cafe-orders') {
+        if (res.locals.cafeOrdersUnavailable) return {status:503};
+        const offset = req.query.offset ?? '0';
+        if (typeof offset !== 'string' || !/^\d{1,9}$/.test(offset)) return {status:400};
+        return inventoryReader(req.params.page, access.data.permissions, Number(offset));
+      }
       return inventoryReader(req.params.page, access.data.permissions);
     }));
   }

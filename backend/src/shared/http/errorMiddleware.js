@@ -7,6 +7,7 @@ const publicFailures = {
   BOOKING_PRICE_UNAVAILABLE: 'Pricing is unavailable for this time. Try another time or contact support.',
   DATABASE_UNAVAILABLE: 'Database temporarily unavailable. Please try again.',
   PAYHERE_UNAVAILABLE: 'PayHere is temporarily unavailable. Please try again later.',
+  PAYHERE_CHECKOUT_PAUSED: 'PayHere Sandbox checkout is temporarily paused.',
 };
 
 const errorMiddleware = (err, req, res, next) => {

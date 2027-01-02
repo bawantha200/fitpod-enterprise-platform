@@ -3,7 +3,7 @@ const { databasePoolOptions } = require('../shared/db/databasePoolOptions');
 const { attachPoolErrorHandler } = require('../shared/db/databaseLifecycle');
 const { createOperationalStaffRouter } = require('../modules/staff/index');
 const { createStaffManagementRoutes } = require('../modules/staff/index');
-const { approvedSharedDatabaseTarget, validateEndpoint, TARGETS } = require('./sharedDatabaseTarget');
+const { approvedSharedDatabaseTarget, isQualificationTarget, validateEndpoint } = require('./sharedDatabaseTarget');
 const manifest = require('../../database/checks/shared-staff-migration-manifest.json');
 
 function auditedRuntimeOptions(value, target = approvedSharedDatabaseTarget()) {
@@ -62,11 +62,11 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
   const adminOrigin = managementEnabled ? httpsOrigin(env.FITPOD_SHARED_STAFF_ADMIN_ORIGIN) : staffOrigin;
   const target = approvedSharedDatabaseTarget(env);
   const pool = createPool({ ...auditedRuntimeOptions(env.FITPOD_SHARED_STAFF_DATABASE_URL, target),
-    ...((target === TARGETS.qualification || env.NODE_ENV === 'production') && {
+    ...((isQualificationTarget(target) || env.NODE_ENV === 'production') && {
       Client: require('../shared/db/boundClient').BoundClient, enableChannelBinding: true,
     }),
     max: 5, query_timeout: 5500 });
-  if (target === TARGETS.qualification) {
+  if (isQualificationTarget(target)) {
     app.locals.verifyQualificationStaff = async () => {
       const { rows: [state] } = await pool.query(`SELECT current_database() AS database,
         current_setting('neon.branch_id',true) AS branch, session_user='fitpod_staff_app'
@@ -145,6 +145,7 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
     : null;
   app.use('/api/staff', gate('staff-api', state => state.staff_api ? undefined : 'staff-api-disabled'), createOperationalStaffRouter({
     pool, origin: staffOrigin, shared: true, setup: management?.setup, cafeOrderOperations, saveInventory, readSamples, readInventory,
+    authorizePasswordWrite: authorizeWrite,
   }));
   if (management) {
     const readGate = gate('management-read', state => state.management_reads ? undefined : 'management-reads-disabled');

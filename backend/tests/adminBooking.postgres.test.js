@@ -382,6 +382,20 @@ test('Admin reporting executes on PostgreSQL using an isolated temporary cluster
     assert.deepEqual(await service.listReservations({}), { items: [], page: 1, pageSize: 10, filteredTotal: 0 });
   });
 
+  await t.test('an empty dashboard fills both Colombo reporting periods with zeroes', async () => {
+    const { asOf, ...report } = await service.getGymDashboard({ from: '2026-12-12', to: '2026-12-13' });
+    assert.ok(Number.isFinite(Date.parse(asOf)));
+    assert.deepEqual(report, {
+      from: '2026-12-12', to: '2026-12-13', previousFrom: '2026-12-10', previousTo: '2026-12-11',
+      statuses: {},
+      series: ['12', '13'].map((day, index) => ({
+        day: '2026-12-' + day, previousDay: '2026-12-' + (10 + index),
+        current: 0, previous: 0, completed: 0, previousCompleted: 0,
+      })),
+    });
+    assert.deepEqual(await service.listGymDashboardRecent({ from: report.from, to: report.to }), []);
+  });
+
   await seed(client);
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   try {
@@ -779,13 +793,14 @@ test('Admin reporting executes on PostgreSQL using an isolated temporary cluster
       id === bookingId(10) && paymentMethod === null && participantCount === null));
   });
 
-  await t.test('the normal app exposes all six reports only to an authenticated Admin browser session', async t => {
+  await t.test('the normal app exposes the reporting routes only to an authenticated Admin browser session', async t => {
     const { base, reporting, adminSession, cafeSession, sharedHeaders, customerToken } = await startReportingApp(t, client);
     const bearer = token => ({ Authorization: 'Bearer ' + token });
     const adminHeaders = bearer(adminSession.accessToken);
     const range = 'dateType=createdAt&from=2026-12-12&to=2026-12-12';
+    const dashboardRange = 'from=2026-12-12&to=2026-12-12';
     const suffixes = ['', '/summary', `/${bookingId(1)}`, `/calendar?podId=${pod(1)}&date=2099-12-12`,
-      `/export/preview?${range}`, `/export.csv?${range}`];
+      `/export/preview?${range}`, `/export.csv?${range}`, `/dashboard?${dashboardRange}`, `/dashboard/recent?${dashboardRange}`];
     const report = (suffix, headers = {}, method = 'GET') => fetch(`${base}/admin/bookings${suffix}`, { headers, method });
     assert.ok(adminSession.sessionRef && adminSession.cookie);
     const activity = async () => (await client.query(
@@ -829,6 +844,29 @@ test('Admin reporting executes on PostgreSQL using an isolated temporary cluster
     const details = await successfulJson(suffixes[2]);
     compareSnapshot(details, await service.getDetails(bookingId(1)));
     assert.doesNotMatch(JSON.stringify(details), /fixture-private|gateway-\d|passcode_ciphertext/i);
+    const started = performance.now();
+    const dashboard = await successfulJson(suffixes[6]);
+    t.diagnostic(`Dashboard HTTP round trip, seeded fixture: ${(performance.now() - started).toFixed(1)} ms`);
+    const day = dashboard.series[0];
+    assert.equal(day.current, 2);
+    assert.equal(day.previousDay, '2026-12-11');
+    assert.equal(Object.values(dashboard.statuses).reduce((sum, value) => sum + value, 0), day.current);
+    const recent = await successfulJson(suffixes[7]);
+    assert.deepEqual(recent.map(item => item.id), [bookingId(7), bookingId(5)]);
+    assert.deepEqual(Object.keys(recent[0]).sort(), ['customerName', 'id', 'podName', 'sessionStart', 'status']);
+    const filtered = await successfulJson(suffixes[7] + '&status=' + recent[0].status);
+    assert.deepEqual(filtered, recent.filter(item => item.status === recent[0].status));
+    const { gymDashboardQuery } = require('../src/modules/booking-reporting/repositories/gymDashboardQuery');
+    const plan = await client.query('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + gymDashboardQuery, ['2026-12-12', '2026-12-12']);
+    t.diagnostic(`Dashboard SQL execution, seeded fixture: ${plan.rows[0]['QUERY PLAN'][0]['Execution Time']} ms`);
+    if (process.env.FITPOD_VERIFY_GYM_INTEGRATED === '1') {
+      const webRoot = path.resolve(__dirname, '../../web-app');
+      const { stdout } = await exec(process.execPath, ['tests/adminSession.browser.mjs', '--gym-dashboard-integrated'], {
+        cwd: webRoot, timeout: 60_000, windowsHide: true,
+        env: { ...process.env, FITPOD_GYM_FIXTURE_BASE: base, FITPOD_GYM_FIXTURE_TOKEN: adminSession.accessToken },
+      });
+      t.diagnostic(stdout.trim());
+    }
     const calendar = await successfulJson(suffixes[3]);
     assert.equal(calendar.date, '2099-12-12');
     assert.equal(calendar.pod.id, pod(1));
@@ -845,7 +883,9 @@ test('Admin reporting executes on PostgreSQL using an isolated temporary cluster
     assert.deepEqual(Buffer.from(await csvResponse.arrayBuffer()), Buffer.from(exported.csv));
     assert.deepEqual(await activity(), beforeReports);
 
-    for (const suffix of ['?pageSize=11', '/summary?podId=invalid', '/invalid-id', '/calendar', '/export/preview', '/export.csv']) {
+    for (const suffix of ['?pageSize=11', '/summary?podId=invalid', '/invalid-id', '/calendar', '/export/preview', '/export.csv',
+      '/dashboard', '/dashboard?from=2026-01-01&to=2026-04-01', '/dashboard?from=2026-02-29&to=2026-03-01',
+      `/dashboard/recent?${dashboardRange}&status=PAID`, `/dashboard?${dashboardRange}&includePayments=true`]) {
       const response = await report(suffix, adminHeaders);
       assert.equal(response.status, 400, suffix);
       const body = await response.json();
@@ -898,6 +938,13 @@ test('Admin reporting executes on PostgreSQL using an isolated temporary cluster
       FROM generate_series($3::int, $4::int) n`, [customer(1), pod(1), start, end]);
 
     await insert(1, 10_000);
+    const { gymDashboardQuery } = require('../src/modules/booking-reporting/repositories/gymDashboardQuery');
+    const plan = await client.query('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + gymDashboardQuery, ['2034-10-04', '2035-01-01']);
+    t.diagnostic(`Dashboard SQL execution, 90 days with 10,000 fixture bookings: ${plan.rows[0]['QUERY PLAN'][0]['Execution Time']} ms`);
+    const largeDashboard = await service.getGymDashboard({ from: '2034-10-04', to: '2035-01-01' });
+    assert.equal(largeDashboard.series.length, 90);
+    assert.equal(largeDashboard.series.at(-1).current, 10_000);
+    assert.deepEqual(largeDashboard.statuses, { PENDING: 10_000 });
     const acceptedPreview = await service.previewExport(bulk);
     assert.equal(acceptedPreview.matchingCount, 10_000);
     assert.equal(acceptedPreview.exportable, true);

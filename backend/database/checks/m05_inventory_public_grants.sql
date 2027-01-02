@@ -1,3 +1,4 @@
+-- Historical read model. For live entries see 20261230_m05_runtime.sql.
 -- Prepared, commented privilege proposal. Review and execute separately from
 -- the migration. No role membership, ownership, write, sequence or grant
 -- privilege is changed here.
@@ -10,7 +11,7 @@
 -- GRANT USAGE ON SCHEMA public TO fitpod_shared_runtime;
 -- GRANT SELECT (id,name,unit,current_quantity,minimum_quantity,is_active)
 --   ON public.raw_materials TO fitpod_shared_runtime;
--- GRANT SELECT (material_id,legacy_id,source_category,source_unit_cost)
+-- GRANT SELECT (material_id,legacy_id,source_category,source_unit_cost,source_supplier)
 --   ON public.inventory_material_map TO fitpod_shared_runtime;
 -- GRANT SELECT (id,name,category_id,category,description,selling_price,image_url,is_available,deleted_at,created_at,updated_at)
 --   ON public.cafe_items TO fitpod_shared_runtime;

@@ -50,7 +50,7 @@ export function sameRevision(current, ...responses) {
 export function errorText(error) {
   return ({
     400: 'Check the dates, periods and dependent scheduled changes before reviewing again.',
-    401: 'Your Admin session expired. Sign in to continue.',
+    401: 'Your Admin session expired. Log in to continue.',
     403: 'Your account cannot access gym booking settings.',
     404: 'This change is no longer available. Refresh the settings.',
     409: 'The configuration changed or conflicts with this draft. Refresh and review before continuing.',

@@ -1,5 +1,6 @@
 import { message, useDemoPass } from '../../features/booking/useDemoPass';
 import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
+import { paymentLabel } from '../../features/payments/paymentStatus';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -73,7 +74,7 @@ function GroupStatus({ bookingId, navigation }) {
       <Section title="Group Booking" icon={Clock3}>
         <DetailRow label="Organizer" value={booking.organizer_name} />
         <DetailRow label="Current booking status" value={booking.is_expired ? 'EXPIRED' : booking.status} />
-        <DetailRow label="Current payment status" value={booking.payment_status} />
+        <DetailRow label="Current payment status" value={paymentLabel(booking.payment_status)} />
         <DetailRow label="Payment progress" value={booking.participants.filter(p => p.status === 'PAID').length + ' of ' + booking.participants.filter(p => ['PAID','ACCEPTED','PENDING'].includes(p.status)).length + ' paid'} />
         {booking.group_paid != null && <DetailRow label="Total paid" value={formatShare(booking.group_paid)} />}
         {booking.group_remaining != null && <DetailRow label="Remaining" value={formatShare(booking.group_remaining)} />}
@@ -282,13 +283,13 @@ const BookingDetails = ({ navigation, route }) => {
 
             <Section title="Payment Information" icon={Clock3}>
               {booking.payment_method ? <DetailRow label="Payment method" value={booking.payment_method} /> : null}
-              <DetailRow label="Payment status" value={booking.payment_status === 'COMPLETED' ? 'Paid' : booking.payment_status} />
+              <DetailRow label="Payment status" value={paymentLabel(booking.payment_status)} />
               <DetailRow label="Total amount" value={booking.total_amount == null ? "Unavailable" : `LKR ${Number(booking.total_amount).toLocaleString('en-LK')}`} valueColor={GREEN} />
               {booking.booking_type === 'SHARED' && booking.viewer_share != null && (
                 <DetailRow label="Your share" value={formatShare(booking.viewer_share)} />
               )}
-              {booking.booking_type === 'SHARED' && booking.viewer_payment_status && (
-                <DetailRow label="Your payment" value={booking.viewer_payment_status === 'SUCCESS' ? 'Paid' : booking.viewer_payment_status} />
+              {booking.viewer_payment_status && (
+                <DetailRow label="Your payment attempt" value={paymentLabel(booking.viewer_payment_status)} />
               )}
               {booking.payment_date ? <DetailRow label="Payment date" value={formatDateTime(booking.payment_date)} /> : null}
               {booking.transaction_id ? <DetailRow label="Reference ID" value={booking.transaction_id} selectable /> : null}

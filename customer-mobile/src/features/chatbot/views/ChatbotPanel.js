@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { MessageCircle, Minus, Plus, Send, X } from 'lucide-react-native';
+import { Check, MessageCircle, Minus, Plus, Send, X } from 'lucide-react-native';
 import useChatbotViewModel from '../viewmodels/useChatbotViewModel';
 import { formatSupportContact, MAX_QUESTION_LENGTH } from '../models/chatbotModel';
 
@@ -21,8 +21,36 @@ const BACKGROUND = '#090909';
 const SURFACE = '#171717';
 const BORDER = '#303030';
 const MUTED = '#A0A0A0';
+const PRIVACY_NOTICE = 'FitPod Assistant uses AI to answer general questions using approved information. Supported topics may be processed by an external AI provider. Please do not share passwords, payment details, booking identifiers, or personal information.';
 
 const timeLabel = (timestamp) => new Date(timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+const AgeConfirmation = ({ loading, error, onConfirm, onCancel }) => {
+  const [checked, setChecked] = useState(false);
+  return (
+    <View accessibilityRole="summary" style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 15 }}>
+      <View style={{ width: 46, height: 46, borderRadius: 15, backgroundColor: '#181D0E', borderWidth: 1, borderColor: '#52651E', alignItems: 'center', justifyContent: 'center' }}>
+        <MessageCircle size={22} color={GREEN} />
+      </View>
+      <Text accessibilityRole="header" style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '800' }}>Age Confirmation</Text>
+      <Text style={{ color: '#C8C8C8', fontSize: 14, lineHeight: 20 }}>You must be 18 years of age or older to use the FitPod AI Assistant.</Text>
+      <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked }} onPress={() => setChecked((value) => !value)} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 11 }}>
+        <View style={{ width: 22, height: 22, borderRadius: 5, borderWidth: 1, borderColor: checked ? GREEN : '#777777', backgroundColor: checked ? GREEN : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+          {checked && <Check size={15} color={BACKGROUND} strokeWidth={3} />}
+        </View>
+        <Text style={{ flex: 1, color: '#F0F0F0', fontSize: 14, lineHeight: 20 }}>I confirm that I am 18 years of age or older.</Text>
+      </TouchableOpacity>
+      {!!error && <Text accessibilityRole="alert" style={{ color: '#FFD5CF', fontSize: 13 }}>{error}</Text>}
+      <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: !checked || loading }} disabled={!checked || loading} onPress={onConfirm}
+        style={{ minHeight: 48, borderRadius: 14, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: !checked || loading ? '#46511D' : GREEN }}>
+        <Text style={{ color: !checked || loading ? '#AAB77A' : BACKGROUND, fontWeight: '800' }}>{loading ? 'Confirming…' : 'Confirm & Continue'}</Text>
+      </TouchableOpacity>
+      <TouchableOpacity accessibilityRole="button" disabled={loading} onPress={onCancel} style={{ minHeight: 46, borderRadius: 13, borderWidth: 1, borderColor: BORDER, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: '#E6E6E6', fontWeight: '700' }}>Cancel</Text>
+      </TouchableOpacity>
+    </View>
+  );
+};
 
 const ChatbotPanel = ({ visible, settings, authenticated, onClose }) => {
   const model = useChatbotViewModel(settings, authenticated);
@@ -33,13 +61,17 @@ const ChatbotPanel = ({ visible, settings, authenticated, onClose }) => {
     if (visible) requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
   }, [visible, model.messages.length, model.isLoading, model.error]);
 
-  const close = () => {
+  const minimize = () => {
     Keyboard.dismiss();
     onClose();
   };
+  const close = () => {
+    model.resetConversation();
+    minimize();
+  };
 
   return (
-    <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={close}>
+    <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={minimize}>
       <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: BACKGROUND }} accessibilityViewIsModal>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: BORDER, backgroundColor: SURFACE }}>
@@ -50,10 +82,10 @@ const ChatbotPanel = ({ visible, settings, authenticated, onClose }) => {
               <Text accessibilityRole="header" numberOfLines={1} style={{ color: '#FFFFFF', fontSize: 17, fontWeight: '800' }}>{settings.displayName}</Text>
               <Text numberOfLines={1} style={{ color: MUTED, fontSize: 12, marginTop: 3 }}>{settings.subtitle}</Text>
             </View>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Start a new conversation" onPress={model.resetConversation} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }}>
+            {model.ageConfirmed && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Start a new conversation" onPress={model.resetConversation} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }}>
               <Plus size={21} color={GREEN} />
-            </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Minimize chat" onPress={close} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }}>
+            </TouchableOpacity>}
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Minimize chat" onPress={minimize} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }}>
               <Minus size={22} color="#FFFFFF" />
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close chat" onPress={close} style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }}>
@@ -61,6 +93,12 @@ const ChatbotPanel = ({ visible, settings, authenticated, onClose }) => {
             </TouchableOpacity>
           </View>
 
+          <Text accessibilityRole="text" style={{ color: '#D0D0D0', backgroundColor: '#111311', borderBottomWidth: 1, borderBottomColor: BORDER, paddingHorizontal: 16, paddingVertical: 10, fontSize: 11, lineHeight: 16 }}>
+            {PRIVACY_NOTICE}
+          </Text>
+
+          {!model.ageConfirmed ? <AgeConfirmation loading={model.isConfirmingAge} error={model.ageError}
+            onConfirm={model.confirmAge} onCancel={() => { Keyboard.dismiss(); model.clearAgeConfirmation(); onClose(); }} /> : <>
           <ScrollView
             ref={scrollRef}
             style={{ flex: 1 }}
@@ -147,6 +185,7 @@ const ChatbotPanel = ({ visible, settings, authenticated, onClose }) => {
             </View>
             <Text style={{ alignSelf: 'flex-end', color: '#777777', fontSize: 10, marginTop: 5 }}>{model.question.length}/{MAX_QUESTION_LENGTH}</Text>
           </View>
+          </>}
         </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>

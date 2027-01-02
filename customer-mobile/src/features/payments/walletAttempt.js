@@ -25,7 +25,7 @@ async function verify(key, attempt, polls) {
         row.amount !== attempt.amount || key !== await storageKey()) return pending;
     if (row.status === 'paid' && (!row.transactionId || row.creditConfirmed !== true || row.verification !== 'credited'))
       return { ...pending,orderId:row.orderId };
-    if (['paid','failed','cancelled'].includes(row.status)) {
+    if (['paid','failed','cancelled','expired'].includes(row.status)) {
       const saved = JSON.parse(await AsyncStorage.getItem(key));
       if (saved?.requestKey === attempt.requestKey) await AsyncStorage.removeItem(key);
       return { status: row.status === 'paid' ? 'success' : row.status, orderId: row.orderId,

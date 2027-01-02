@@ -37,13 +37,15 @@ async function customerTopup(userId, lookup) {
   else if (p.status === 'SUCCESS') verification = 'awaiting_credit';
   else if (p.status === 'CANCELLED' || (p.status === 'FAILED' && p.cancelled)) verification = 'cancelled';
   else if (p.status === 'FAILED') verification = 'failed';
+  else if (p.status === 'EXPIRED') verification = 'expired';
   else if (p.status !== 'PENDING') verification = 'review';
   const creditConfirmed = verification === 'credited';
+  const recordedStatus = p.status === 'FAILED' && p.cancelled ? 'CANCELLED' : p.status;
   return {
     paymentId:p.id, orderId:p.merchant_order_id, paymentReference:p.gateway_transaction_id,
     amount:Number(p.amount), currency:'LKR', method:'PAYHERE',
-    status:creditConfirmed ? 'paid' : ['failed','cancelled'].includes(verification) ? verification : 'pending',
-    recordedStatus:p.status === 'FAILED' && p.cancelled ? 'CANCELLED' : p.status,
+    status:creditConfirmed ? 'paid' : ['failed','cancelled','expired'].includes(verification) ? verification : 'pending',
+    recordedStatus, paymentOutcome:require('../services/paymentLifecycle').canonicalStatus(recordedStatus),
     verification, reviewAvailable:p.review != null, creditConfirmed,
     transactionId:linked ? p.transaction_id : null, createdAt:p.created_at, paidAt:p.paid_at,
     cancelledAt:p.cancelled, newBalance:creditConfirmed && p.balance != null ? Number(p.balance) : null,

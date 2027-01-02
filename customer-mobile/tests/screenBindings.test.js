@@ -51,7 +51,7 @@ test('Home renders while pods load and shows the selected pod once after loading
   assert.equal(alert.mock.calls[0]?.arguments[0], 'Screen Not Available');
 });
 
-test('Registration Log In link uses the navigator passed to the screen', () => {
+test('Registration Sign In link uses the navigator passed to the screen', () => {
   const { default: RegistrationScreen } = load('views/screens/RegistrationScreen.js', {
     ...common,
     '../../services/api/apiClient': {},
@@ -60,7 +60,7 @@ test('Registration Log In link uses the navigator passed to the screen', () => {
   });
   const destinations = [];
   const tree = RegistrationScreen({ navigation: { navigate: (screen) => destinations.push(screen) } });
-  const link = find(tree, (node) => node.type === 'TouchableOpacity' && words(node) === 'Log In');
+  const link = find(tree, (node) => node.type === 'TouchableOpacity' && words(node) === 'Sign In');
   link.props.onPress();
   assert.deepEqual(destinations, ['Login']);
 });

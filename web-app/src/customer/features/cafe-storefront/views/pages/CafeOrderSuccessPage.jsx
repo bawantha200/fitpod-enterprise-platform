@@ -1,3 +1,4 @@
+import { paymentLabel } from '../../../../../shared/models/paymentStatus.js';
 import { PAYMENT_METHOD_LABELS } from '../../../../../shared/models/cafe/cafeOrder.js';
 /**
  * CafeOrderSuccessPage.jsx  (View)
@@ -70,7 +71,7 @@ export default function CafeOrderSuccessPage() {
           <ReceiptRow label="Order" value={formatOrderCode(order)} />
           {order.items.map(item => <ReceiptRow key={item.menuItemId} label={item.quantity + ' x ' + item.name} value={formatCurrency(item.unitPrice) + ' each'} />)}
           <ReceiptRow label="Subtotal" value={Number.isFinite(order.subtotal) ? formatCurrency(order.subtotal) : 'Unavailable'} />
-          <ReceiptRow label="Payment status" value={order.paymentStatus} />
+          <ReceiptRow label="Payment status" value={paymentLabel(order.paymentStatus)} />
           {Number.isFinite(order.discount) && <ReceiptRow label="Discount" value={formatCurrency(order.discount)} />}
           <ReceiptRow label="Payment method" value={PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Not selected'} />
           <ReceiptRow label="Reference" value={order.paymentReference} valueClass="break-all" />

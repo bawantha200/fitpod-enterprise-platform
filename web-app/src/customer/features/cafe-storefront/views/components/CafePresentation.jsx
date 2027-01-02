@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, ClipboardList, Image as ImageIcon, Search, Shopp
 import { Link, useNavigate } from 'react-router-dom';
 import { createInitialCafeContent } from '../../../../../shared/models/website-content/websiteContentContract.js';
 import { useWebsiteContent } from '../../../website/viewmodels/WebsiteContentProvider';
+import useCustomerSession from '../../../../auth/useCustomerSession';
 import { customerLoginPath } from '../../../../auth/returnPath';
 import useCafeCart from '../../viewmodels/useCafeCart';
 import useCafeMenuViewModel from '../../viewmodels/useCafeMenuViewModel';
@@ -29,7 +30,8 @@ function PublicCafePresentation() {
   const menu = useCafeMenuViewModel();
   const cart = useCafeCart();
   const [detailsItem, setDetailsItem] = useState(null);
-  const orderHref = authenticated ? CAFE_ORDER_PATHS.menu : customerLoginPath(CAFE_ORDER_PATHS.menu);
+  const customer = useCustomerSession();
+  const orderHref = customer.status === 'authenticated' ? CAFE_ORDER_PATHS.menu : customerLoginPath(CAFE_ORDER_PATHS.menu);
   const hero = marketing.hero;
   const introduction = marketing.menuIntroduction;
   const experience = marketing.cafeExperience;
@@ -88,11 +90,11 @@ function PublicCafePresentation() {
       {publicMode && <section className="px-5 py-16 sm:px-8 sm:py-24 lg:px-12" aria-labelledby="cafe-experience-title">
         <div className="mx-auto grid max-w-[1264px] items-center gap-10 md:grid-cols-[1.1fr_0.9fr] md:gap-14 lg:gap-20">
           <div className="group overflow-hidden rounded-[1.5rem] border border-white/10 bg-[#171917] shadow-[0_20px_60px_rgba(0,0,0,0.35)]"><MarketingImage src={experience.image} alt={experience.imageAlt} className="aspect-[4/3] transition duration-500 group-hover:scale-[1.03] motion-reduce:transition-none sm:aspect-[5/4]" /></div>
-          <div><p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#b6ff00]">{experience.eyebrow}</p><h2 id="cafe-experience-title" className="mt-4 max-w-lg text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">{experience.headingLine1}<br />{experience.headingLine2}</h2><p className="mt-5 max-w-xl text-sm leading-7 text-white/60 sm:text-base">{experience.paragraphOne}</p><p className="mt-4 max-w-xl text-sm leading-7 text-white/60 sm:text-base">{experience.paragraphTwo}</p><Link to={orderHref} className="mt-7 inline-flex items-center gap-2 rounded-full border border-white/20 px-5 py-3 text-sm font-semibold hover:border-[#b6ff00] hover:text-[#b6ff00] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b6ff00]">{experience.ctaLabel} <ArrowRight size={16} aria-hidden="true" /></Link></div>
+          <div><p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#b6ff00]">{experience.eyebrow}</p><h2 id="cafe-experience-title" className="mt-4 max-w-lg text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">{experience.headingLine1}<br />{experience.headingLine2}</h2><p className="mt-5 max-w-xl text-sm leading-7 text-white/60 sm:text-base">{experience.paragraphOne}</p><p className="mt-4 max-w-xl text-sm leading-7 text-white/60 sm:text-base">{experience.paragraphTwo}</p><a href="#cafe-menu" className="mt-7 inline-flex items-center gap-2 rounded-full border border-white/20 px-5 py-3 text-sm font-semibold hover:border-[#b6ff00] hover:text-[#b6ff00] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b6ff00]">{experience.ctaLabel} <ArrowRight size={16} aria-hidden="true" /></a></div>
         </div>
       </section>}
 
-      {publicMode && <section className="bg-[#26351a] px-5 py-14 sm:px-8 sm:py-20 lg:px-12"><div className="mx-auto flex max-w-[1264px] flex-wrap items-center justify-between gap-7"><div><p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#b6ff00]">{closing.eyebrow}</p><h2 className="mt-3 max-w-2xl text-4xl font-extrabold uppercase leading-tight sm:text-5xl">{closing.headingLine1}<br />{closing.headingLine2}</h2></div><Link to={orderHref} className="inline-flex items-center gap-2 rounded-full bg-[#b6ff00] px-6 py-3.5 text-sm font-extrabold text-black hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">{closing.buttonLabel}<ArrowRight size={17} aria-hidden="true" /></Link></div></section>}
+      {publicMode && <section className="bg-[#26351a] px-5 py-14 sm:px-8 sm:py-20 lg:px-12"><div className="mx-auto flex max-w-[1264px] flex-wrap items-center justify-between gap-7"><div><p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#b6ff00]">{closing.eyebrow}</p><h2 className="mt-3 max-w-2xl text-4xl font-extrabold uppercase leading-tight sm:text-5xl">{closing.headingLine1}<br />{closing.headingLine2}</h2></div><a href="#cafe-menu" className="inline-flex items-center gap-2 rounded-full bg-[#b6ff00] px-6 py-3.5 text-sm font-extrabold text-black hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">{closing.buttonLabel}<ArrowRight size={17} aria-hidden="true" /></a></div></section>}
       {authenticated && cart.itemCount > 0 && <CartSummaryBar itemCount={cart.itemCount} total={cart.total} onView={() => navigate(CAFE_ORDER_PATHS.cart)} />}
       {detailsItem && <ItemDetailsDialog item={detailsItem} categoryName={menu.categoryNames[detailsItem.categoryId]} onClose={() => setDetailsItem(null)} />}
     </main>

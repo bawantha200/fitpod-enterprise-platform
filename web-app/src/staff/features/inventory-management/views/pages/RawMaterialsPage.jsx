@@ -1,3 +1,4 @@
+import StockEntry from '../components/StockEntry';
 import useInventorySave from '../../viewmodels/useInventorySave';
 import { useState } from 'react';
 import { Eye, Pencil, Plus, Power, Tags } from 'lucide-react';
@@ -189,6 +190,7 @@ export default function RawMaterialsPage() {
       key: 'actions', header: '', align: 'right',
       render: (m) => (
         <div className="flex justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
+          {m.active && can('purchases.record') && <IconButton label={'Restock ' + m.name} icon={Plus} onClick={() => setDialog({type:'restock',material:m})} />}
           <IconButton label={`View ${m.name}`} icon={Eye} onClick={() => setDialog({ type: 'view', material: m })} />
           <IconButton label={`Edit ${m.name}`} icon={Pencil} disabled={!can('materials.update')} onClick={() => setDialog({ type: 'edit', material: m })} />
           <IconButton label={m.active ? `Deactivate ${m.name}` : `Reactivate ${m.name}`} icon={Power} disabled={!available || !can('materials.update')} tone={m.active ? 'danger' : 'quiet'} onClick={() => setDialog({ type: 'status', material: m })} />
@@ -218,6 +220,7 @@ export default function RawMaterialsPage() {
         <Table columns={columns} rows={rows} empty={available ? 'No raw materials match your filters.' : 'Raw material data is unavailable.'} onRowClick={(m) => setDialog({ type: 'view', material: m })} />
       </Card>
 
+      {dialog?.type === 'restock' && <StockEntry material={dialog.material} onClose={() => setDialog(null)} />}
       {dialog?.type === 'add' && <MaterialForm onClose={() => setDialog(null)} />}
       {dialog?.type === 'edit' && <MaterialForm material={dialog.material} onClose={() => setDialog(null)} />}
       {dialog?.type === 'meta' && <CategoriesUnits onClose={() => setDialog(null)} />}

@@ -88,6 +88,7 @@ async function historyPage(userId, query = {}) {
     transactions: rows.slice(0,size).map(r => ({
       id:r.id, type:r.posted ? (r.credit ? 'credit' : 'debit') : r.method === 'WALLET' ? 'attempt' : 'card',
       kind:r.kind, posted:r.posted, method:r.method, status:r.status,
+      paymentOutcome: require('../services/paymentLifecycle').canonicalStatus(r.status.toUpperCase()),
       title:r.title || 'Wallet transaction', amount:Number(r.amount), referenceId:r.reference,
       paymentReference:r.gateway, bookingId:r.booking, cafeOrderId:r.cafe, createdAt:r.occurred, paidAt:r.posted_at,
     })),

@@ -95,7 +95,7 @@ Command (from `backend/`):
 ```powershell
 $savedDatabaseUrl = [Environment]::GetEnvironmentVariable('DATABASE_URL', 'Process')
 try {
-  $env:DATABASE_URL = 'postgresql://fitpod_test:fitpod_test@127.0.0.1:5432/fitpod_test'
+  $env:DATABASE_URL = 'postgresql://fitpod_test:synthetic-fixture-password@127.0.0.1:5432/fitpod_test'
   node --test test/cafeApi.test.js test/cafeOrdersApi.test.js test/cafeReportsApi.test.js test/operationalCafeOrders.test.cjs test/cafeStaffRbacMigration.test.cjs test/cafeDatabasePreflight.test.cjs test/cafeSchemaCompatibility.test.js
   $testExit = $LASTEXITCODE
   exit $testExit

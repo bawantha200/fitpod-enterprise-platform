@@ -7,7 +7,7 @@
     "test:track-b": "node --require ./test/trackBIsolation.cjs ./test/trackB.test.cjs",
     "test:track-b42": "node --require ./test/trackBIsolation.cjs ./test/trackB42.test.cjs",
     "start:track-b42": "node ./qualification/google/serve.cjs",
-    "dev": "node scripts/start-development.cjs",
+    "dev": "node --import ./scripts/local-admin-password-rotation-preload.mjs scripts/start-development.cjs",
     "dev:usb": "node scripts/start-development.cjs --usb",
     "dev:lan": "node scripts/start-development.cjs --lan",
     "dev:lan:secure": "node scripts/start-development.cjs --lan-secure",

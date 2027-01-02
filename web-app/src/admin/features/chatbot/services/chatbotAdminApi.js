@@ -8,6 +8,23 @@ const unwrap = (response) => {
   return payload.data;
 };
 
+export function mapExternalAiAuthorization(item) {
+  const approvedVersion = item?.external_ai_approved_version;
+  const publishedVersion = item?.published_version;
+  const authorized = approvedVersion !== null && approvedVersion !== undefined
+    && Number(approvedVersion) === Number(publishedVersion)
+    && item?.external_ai_eligibility === 'eligible';
+  return {
+    authorized,
+    hasStoredAuthorization: approvedVersion !== null && approvedVersion !== undefined,
+    approvedVersion: approvedVersion ?? null,
+    approvedBy: item?.external_ai_approved_by ?? null,
+    approvedAt: item?.external_ai_approved_at ?? null,
+    eligibility: item?.external_ai_eligibility || 'unpublished',
+    canAuthorize: !authorized && item?.external_ai_eligibility === 'eligible',
+  };
+}
+
 export function createChatbotAdminApi(request) {
   const send = async (path, method = 'GET', data, params, signal) => {
     try { return unwrap(await request({ path, method, data, params, signal })); }
@@ -15,7 +32,7 @@ export function createChatbotAdminApi(request) {
       const error = new Error(cause?.status === 409
         ? 'This item changed since it was loaded. Reload it before trying again.'
         : cause?.status === 403 ? 'Your Admin account cannot manage chatbot settings.'
-          : cause?.status === 401 ? 'Your Admin session expired. Sign in again.'
+          : cause?.status === 401 ? 'Your Admin session expired. Log in again.'
             : cause?.status === 400 ? 'Review the chatbot fields and correct the invalid values.'
               : 'Chatbot management is temporarily unavailable. Try again.', { cause });
       error.status = cause?.status;
@@ -39,6 +56,10 @@ export function createChatbotAdminApi(request) {
     approveKnowledge: (id, expectedVersion) => send(`/chatbot/knowledge/${encodeURIComponent(id)}/approve`, 'POST', { expectedVersion }),
     publishKnowledge: (id, expectedVersion) => send(`/chatbot/knowledge/${encodeURIComponent(id)}/publish`, 'POST', { expectedVersion }),
     setKnowledgeActive: (id, isActive, expectedVersion) => send(`/chatbot/knowledge/${encodeURIComponent(id)}/status`, 'PATCH', { isActive, expectedVersion }),
+    authorizeExternalAi: (id, expectedVersion) => send(`/chatbot/knowledge/${encodeURIComponent(id)}/external-ai/authorize`,
+      'POST', { expectedVersion, confirmedPublicNonConfidential: true }),
+    revokeExternalAi: (id, expectedVersion) => send(`/chatbot/knowledge/${encodeURIComponent(id)}/external-ai/revoke`,
+      'POST', { expectedVersion }),
     testQuestion: (value) => send('/chatbot/test', 'POST', value),
   };
 }

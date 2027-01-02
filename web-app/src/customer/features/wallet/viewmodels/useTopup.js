@@ -114,7 +114,8 @@ export default function useTopup(loadWallet) {
     } else {
       setNotice({ type: 'error', orderId: id, text: result.status === 'cancelled'
         ? 'FitPod confirmed cancellation of this top-up.'
-        : 'FitPod reports that this top-up failed.' });
+        : result.status === 'expired' ? 'FitPod confirmed that this top-up expired.'
+          : 'FitPod reports that this top-up failed.' });
     }
     loadWallet();
   }, [key, loadWallet]);

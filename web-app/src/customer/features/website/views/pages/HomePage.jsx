@@ -10,9 +10,11 @@ import {
   Clock,
 } from 'lucide-react';
 
+import BookingAction from '../../../../layout/BookingAction';
 import Header from '../../../../layout/Header';
 import Footer from '../../../../layout/Footer';
 import { useWebsiteContent } from '../../viewmodels/WebsiteContentProvider';
+import { homeHeroBackground } from '../../models/homeHeroBackground';
 
 const features = [
   {
@@ -119,10 +121,7 @@ const HomePage = () => {
       <section
         id="home"
         className="relative flex min-h-[700px] w-full items-center bg-cover bg-center pt-[88px] md:min-h-[780px]"
-        style={{
-          backgroundImage:
-            `url('${content?.hero?.backgroundImage || 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=2000&q=85'}')`,
-        }}
+        style={{ backgroundImage: homeHeroBackground(content) }}
       >
         <div className="absolute inset-0 bg-gradient-to-r from-black/95 via-black/70 to-black/20" />
 
@@ -144,9 +143,9 @@ const HomePage = () => {
             </p>
 
             <div className="flex flex-wrap gap-4">
-              <a href="/login" className={buttonPrimary}>
+              <BookingAction className={buttonPrimary}>
                 {content?.hero?.primaryCtaLabel || 'Book Your Pod'} <ArrowUpRight size={18} />
-              </a>
+              </BookingAction>
 
               <a href="#about" className={buttonOutline}>
                 {content?.hero?.secondaryCtaLabel || 'Explore FitPod'} <ArrowRight size={18} />
@@ -311,7 +310,7 @@ const HomePage = () => {
               })}
             </ul>
 
-            <a href="/login" className={buttonOutline}>
+            <a href="/our-pod" className={buttonOutline}>
               {content?.ourPod?.ctaLabel || 'Explore Our Pod'} <ArrowUpRight size={17} />
             </a>
           </div>
@@ -368,9 +367,9 @@ const HomePage = () => {
           {content?.closingCta?.headingLine2 || 'FITNESS PERSONAL?'}
         </h2>
 
-        <a href="/login" className={buttonPrimary}>
+        <BookingAction className={buttonPrimary}>
                 {content?.closingCta?.buttonLabel || 'Book Your First Session'} <ArrowUpRight size={18} />
-        </a>
+        </BookingAction>
       </section>
 
       {/* SHARED FOOTER */}

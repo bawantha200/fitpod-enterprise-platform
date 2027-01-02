@@ -4,6 +4,7 @@ const { createStaffAuthorizationDeadline, responseFinished } = require('../servi
 const { apiResponse } = require('../../../shared/http/apiResponse');
 const { BROWSER_AUDIENCE, BROWSER_PROTOCOL } = require('../config/adminSessionProtocol');
 const { matchesRole, technicalPermissions, fullPermissions } = require('../services/adminPolicy');
+const { matchesCafeCredential } = require('../services/cafeCredentialBinding');
 
 function deny(res, status, code, message) {
   res.set('Cache-Control', 'no-store');
@@ -47,6 +48,9 @@ function createStaffAuthorization(audience, role) {
         if (identity !== null) {
           assertStaffIdentity(identity, session.userId);
           if (identity.role === session.role && matchesRole(role, identity.role)) {
+            if (identity.role === 'CAFE_STAFF' && !matchesCafeCredential(signingKey, session, identity.password_hash)) {
+              return deny(res, 401, 'STAFF_AUTH_INVALID', 'Invalid staff credentials');
+            }
             if (identity.role === 'ADMIN') permissions = fullPermissions;
             if (['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(identity.role)) {
               stage = 'grants';

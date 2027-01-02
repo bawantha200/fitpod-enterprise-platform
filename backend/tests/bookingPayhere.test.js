@@ -6,9 +6,9 @@ const bookingPayhereService = require('../src/modules/booking/services/bookingPa
 const payhereService = require('../src/modules/payments/services/payhereService');
 const crypto = require('crypto');
 
-function ephemeral(t, name) {
+function ephemeral(t, name, value = crypto.randomBytes(32).toString('hex')) {
   const prior = process.env[name];
-  process.env[name] = crypto.randomBytes(32).toString('hex');
+  process.env[name] = value;
   t.after(() => {
     if (prior === undefined) delete process.env[name];
     else process.env[name] = prior;
@@ -16,6 +16,29 @@ function ephemeral(t, name) {
 }
 
 const bookingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+test('paused Sandbox booking checkout never creates or resumes an attempt on either channel', async (t) => {
+  const prior = process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED;
+  process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED = 'true';
+  t.after(() => {
+    if (prior === undefined) delete process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED;
+    else process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED = prior;
+  });
+  for (const channel of ['web', 'native']) {
+    await assert.rejects(bookingPayhereService.createCheckout({
+      bookingId, userId: 'customer-user-id', channel,
+      getPayhereNotifyUrl: () => { throw new Error('Unexpected notify setup'); },
+    }, {
+      repository: { createCheckoutOrder: () => { throw new Error('Unexpected checkout write'); } },
+      payhereService: { getConfig: () => ({ sandbox: true }) },
+    }), { statusCode: 503, code: 'PAYHERE_CHECKOUT_PAUSED' });
+  }
+  const status = await bookingPayhereService.getCheckoutStatus(
+    { bookingId, userId: 'customer-user-id', orderId: 'BK-existing' },
+    { repository: { getCheckoutStatus: async () => ({ order_id: 'BK-existing', payment_status: 'PENDING' }) } }
+  );
+  assert.equal(status.status, 'PENDING');
+});
 
 test('direct PayHere checkout uses the booking amount, ID, merchant and callback URL', async () => {
   const previousBaseUrl = process.env.PUBLIC_BASE_URL;
@@ -171,7 +194,7 @@ test('successful direct PayHere notification completes only its booking and crea
   }
 });
 
-test('failed or cancelled direct PayHere notifications never mark a booking paid', async () => {
+test('unsuccessful and chargeback PayHere notifications use separate paths without confirming a booking', async () => {
   const originalConnect = pool.connect;
   const statements = [];
   pool.connect = async () => ({
@@ -187,13 +210,20 @@ test('failed or cancelled direct PayHere notifications never mark a booking paid
           hold_expires_at: new Date(Date.now() + 900000),
         }] };
       }
+      if (normalized.includes('to_regprocedure')) return { rows: [{ ready: true }] };
+      if (normalized.includes('record_payhere_payment_review')) return { rows: [{ retained: true }] };
       return { rowCount: 1, rows: [] };
     },
     release: () => {},
   });
 
   try {
-    for (const statusCode of ['-1', '-2']) {
+    for (const [statusCode, outcome, statement] of [
+      ['0','pending','COMMIT'],
+      ['-1','cancelled','cancel_payhere_booking_payment'],
+      ['-2','failed',"SET status = 'FAILED'"],
+      ['-3','chargeback_review_required','record_payhere_payment_review'],
+    ]) {
       statements.length = 0;
       const result = await bookingPayhereRepository.processNotification({
         orderId: `BK-TEST-ORDER-${statusCode}`,
@@ -202,9 +232,9 @@ test('failed or cancelled direct PayHere notifications never mark a booking paid
         statusCode,
         paymentId: `ph-status-${statusCode}`,
       });
-      assert.deepEqual(result, { outcome: 'failed' });
-      assert.ok(statements.some(({ sql }) => sql.includes("SET status = 'FAILED'")));
-      assert.ok(!statements.some(({ sql }) => sql.includes("SET payment_status = 'COMPLETED'")));
+      assert.deepEqual(result, { outcome });
+      assert.ok(statements.some(({ sql }) => sql.includes(statement)));
+      assert.ok(!statements.some(({ sql }) => sql.includes("SET status = 'CONFIRMED'") || sql.includes("SET status = 'SUCCESS'")));
       assert.ok(!statements.some(({ sql }) => sql.startsWith('INSERT INTO booking_passcodes')));
     }
   } finally {
@@ -255,6 +285,49 @@ test('late PayHere success is recorded for reconciliation without reviving an ex
   }
 });
 
+test('verified captures after cancellation or expiry are retained without confirming the booking', async (t) => {
+  let paymentStatus;
+  const statements = [];
+  t.mock.method(pool, 'connect', async () => ({
+    async query(sql) {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      statements.push(normalized);
+      if (normalized.startsWith('SELECT pods.status')) return { rowCount: 1, rows: [{ status: 'AVAILABLE' }] };
+      if (normalized.startsWith('SELECT p.id AS payment_id')) return { rows: [{
+        payment_id: 'closed-payment', booking_id: bookingId, customer_id: 'customer', amount: '4321.50',
+        payment_status: paymentStatus, booking_status: 'CANCELLED',
+      }] };
+      if (normalized.includes('to_regprocedure')) return { rows: [{ ready: true }] };
+      if (normalized.includes('record_payhere_payment_review')) return { rows: [{ retained: true }] };
+      return { rows: [] };
+    },
+    release() {},
+  }));
+  for (paymentStatus of ['CANCELLED', 'EXPIRED']) {
+    statements.length = 0;
+    const result = await bookingPayhereRepository.processNotification({
+      orderId: 'BK-CLOSED', amount: '4321.50', currency: 'LKR', statusCode: '2', paymentId: 'receipt-closed',
+      expected: { id: 'closed-payment', booking_id: bookingId, customer_id: 'customer', amount: '4321.50' },
+    });
+    assert.deepEqual(result, { outcome: 'late_payment_reconciliation_required' });
+    assert.ok(statements.some(sql => sql.includes('record_payhere_payment_review') && sql.includes('LATE_SUCCESS')));
+    assert.ok(statements.every(sql => !/^(UPDATE|INSERT) /.test(sql)));
+    assert.equal(statements.at(-1), 'COMMIT');
+  }
+});
+
+test('a signed chargeback reaches durable review without invoking capture Retrieval', async () => {
+  const notification = { orderId: 'BK-DISPUTED', amount: '4321.50', currency: 'LKR', statusCode: '-3', paymentId: 'receipt-disputed' };
+  const result = await bookingPayhereService.processSignedNotification(notification, {
+    lookup: () => assert.fail('Chargeback is a review event, not a capture'),
+    repository: { processNotification: body => {
+      assert.equal(body, notification);
+      return { outcome: 'chargeback_review_required' };
+    } },
+  });
+  assert.deepEqual(result, { outcome: 'chargeback_review_required' });
+});
+
 test('invalid PayHere notification signatures are rejected before repository updates', async () => {
   let repositoryCalled = false;
   const result = await bookingPayhereService.processNotification(
@@ -268,7 +341,9 @@ test('invalid PayHere notification signatures are rejected before repository upd
   assert.equal(repositoryCalled, false);
 });
 
-test('valid BK notification signatures use the mobile merchant secret and reach booking processing', async (t) => {
+test('valid BK notification signatures reach booking processing while Sandbox checkout is paused', async (t) => {
+  ephemeral(t, 'PAYHERE_SANDBOX', 'true');
+  ephemeral(t, 'PAYHERE_SANDBOX_CHECKOUT_PAUSED', 'true');
   ephemeral(t, 'PAYHERE_MERCHANT_ID');
   ephemeral(t, 'PAYHERE_MERCHANT_SECRET');
   ephemeral(t, 'PAYHERE_WEB_MERCHANT_SECRET');

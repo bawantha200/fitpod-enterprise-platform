@@ -10,6 +10,7 @@
 import OrderStatusBadge from '../../../../../shared/components/cafe/OrderStatusBadge';
 import { cafeTheme } from '../../../../../shared/constants/cafeTheme';
 import { FORWARD_STEPS, ORDER_SOURCE_LABELS, ORDER_STATUS } from '../../../../../shared/models/cafe/cafeOrder';
+import { paymentLabel } from '../../../../../shared/models/paymentStatus.js';
 import { formatCurrency, formatTimeAgo } from '../../../../../shared/utils/cafeFormatters';
 
 export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance, canAdvance, onViewDetails }) {
@@ -21,7 +22,7 @@ export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance
         <div>
           <h2 className="text-lg font-bold">Order #{order.orderNumber}</h2>
           {order.paymentStatus && <div className="break-all text-xs">
-          <p>{order.paymentMethod === 'online' ? 'PayHere' : 'Wallet'} · {order.paymentStatus}</p>
+          <p>{order.paymentMethod === 'online' ? 'PayHere' : 'Wallet'} · {paymentLabel(order.paymentStatus)}</p>
           <p>{order.paymentReference || 'No transaction reference'}</p>
         </div>}
           <p className={cafeTheme.muted}>
@@ -39,7 +40,7 @@ export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance
             <span>
               {item.quantity} × {item.name}
             </span>
-            <span className="text-[#a0a0a0]">{formatCurrency(item.unitPrice * item.quantity)}</span>
+            {item.unitPrice != null && <span className="text-[#a0a0a0]">{formatCurrency(item.unitPrice * item.quantity)}</span>}
           </li>
         ))}
       </ul>
@@ -48,10 +49,10 @@ export default function OrderCard({ order, isBusy, onAccept, onReject, onAdvance
         <p className="rounded-lg bg-[#0a0a0a] p-3 text-sm text-[#a0a0a0]">Note: {order.notes}</p>
       )}
 
-      <div className="flex items-center justify-between">
+      {order.total != null && <div className="flex items-center justify-between">
         <span className="text-sm text-[#a0a0a0]">Total</span>
         <span className="text-lg font-bold">{formatCurrency(order.total)}</span>
-      </div>
+      </div>}
 
       <div className="flex flex-wrap gap-2">
         {order.status === ORDER_STATUS.PENDING && onAccept && (

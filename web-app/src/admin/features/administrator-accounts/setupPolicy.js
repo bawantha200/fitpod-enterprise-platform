@@ -1,3 +1,5 @@
+export const ADMIN_PASSWORD_MINIMUM = 8;
+
 export const setupReasons = ['Staff onboarding', 'Operational coverage'];
 
 export function validateAdministratorDraft(draft) {
@@ -12,7 +14,7 @@ export function validateAdministratorDraft(draft) {
 }
 
 export function validSetupPassword(password, confirmation) {
-  return password === confirmation && [...password.trim()].length >= 15
+  return password === confirmation && [...password.trim()].length >= ADMIN_PASSWORD_MINIMUM
     && new TextEncoder().encode(password).length <= 72
     && !/[\p{Cc}\p{Cf}]/u.test(password) && !/^(.+?)\1+$/su.test(password);
 }

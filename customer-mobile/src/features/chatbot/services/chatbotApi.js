@@ -30,6 +30,9 @@ export function createChatbotApi(client = apiClient) {
       return payload.data;
     } catch (error) {
       if (error instanceof ChatbotApiError) throw error;
+      if (error?.response?.data?.data?.code === 'CHATBOT_AGE_CONFIRMATION_REQUIRED') {
+        throw new ChatbotApiError('age_confirmation_required', 'Please confirm that you are 18 or older to continue using chat.', 403);
+      }
       const status = error?.response?.status;
       const [kind, message] = friendlyError(status);
       throw new ChatbotApiError(kind, message, status || null);
@@ -45,15 +48,35 @@ export function createChatbotApi(client = apiClient) {
       }));
       return mapPublicSettings(data);
     },
-    async sendMessage({ question, history = [], authenticated = false, signal } = {}) {
-      const data = await request(() => client.post('/chatbot/messages', { question, history }, {
+    async startAgeSession({ authenticated = false, signal } = {}) {
+      return request(() => client.post('/chatbot/age-confirmation/sessions', {}, {
+        signal, skipAuth: !authenticated,
+        sessionRequiredMessage: authenticated ? 'Please sign in again to use chat.' : undefined,
+      }));
+    },
+    async confirmAgeSession({ sessionId, authenticated = false, signal } = {}) {
+      return request(() => client.post(`/chatbot/age-confirmation/sessions/${encodeURIComponent(sessionId)}/confirm`, { confirmed: true }, {
+        signal, skipAuth: !authenticated,
+        sessionRequiredMessage: authenticated ? 'Please sign in again to use chat.' : undefined,
+      }));
+    },
+    async revokeAgeSession({ sessionId } = {}) {
+      return request(() => client.delete(`/chatbot/age-confirmation/sessions/${encodeURIComponent(sessionId)}`, {
+        // Revocation is capability-based and only deletes the supplied temporary session.
+        skipAuth: true,
+      }));
+    },
+    async sendMessage({ question, history = [], ageSessionId, authenticated = false, signal } = {}) {
+      const data = await request(() => client.post('/chatbot/messages', { question, history, ageSessionId }, {
         signal,
         timeout: 12000,
         skipAuth: !authenticated,
         sessionRequiredMessage: authenticated ? 'Please sign in again to use chat.' : undefined,
       }));
       if (typeof data.answer !== 'string' || !data.answer.trim()
-        || !['answered', 'fallback', 'safe_fallback', 'sign_in_required', 'insufficient_knowledge', 'conflicting_knowledge', 'provider_unavailable'].includes(data.outcome)) {
+        || !['answered', 'fallback', 'safe_fallback', 'sign_in_required', 'wallet_unavailable',
+          'unsupported_or_ambiguous_intent', 'insufficient_knowledge', 'conflicting_knowledge',
+          'external_knowledge_not_authorized', 'provider_unavailable'].includes(data.outcome)) {
         throw new ChatbotApiError('response', 'Chat returned an unexpected response.');
       }
       return { answer: data.answer, outcome: data.outcome };

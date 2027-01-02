@@ -123,3 +123,18 @@ Use private synthetic sign-in. Check quote and Wallet validation, interrupt the 
 ## PayHere preparation for Phase 12.6C
 
 Obtain explicit approval for Sandbox OAuth, Retrieval, dedicated public callback setup, named Booking checkout attempts and their matching refunds. The two unused Wallet approvals are separate. Resolve the earlier HTTP 403 with PayHere Support, confirm the Sandbox Business App has Retrieval and Refund access, and require the SANDBOX token scope. Confirm localhost Web and exact USB package registrations and the corresponding checkout secrets privately. Match BW Web and BK native references to the correct integration. Keep the existing port 5000 tunnel separate. Prove that the dedicated listener routes signed callbacks only to the isolated target. Verify one matching merchant, order, gateway ID, LKR amount and authoritative capture before accepting confirmation. Record opening and closing balances, payment, passcode, refund obligation, submission claim, provider reference, final Retrieval evidence and revocation. Stop on uncertain submission and reconcile the same payment. The normal Booking refund worker remains unwired and test-only. An approved external execution profile and operational owner are prerequisites.
+
+## Merge checkpoint for Wallet late captures
+
+The incoming main lifecycle tests expect a late successful capture on a cancelled Wallet top-up to credit the Wallet automatically. The proposed merge preserves the Rojitha policy of durably recording the verified capture for authorized review before any credit. The development-branch merge carries this behavior provisionally. Final application acceptance and deployment require explicit project-owner approval of the policy.
+
+With the lifecycle review schema installed, the review routine retains one LATE_SUCCESS event for the original payment. The Admin payment evidence view ties the event and timestamp to the existing merchant order reference and amount. Authorized Admin readers can look up the payment using that reference. Reconciliation rereads gateway evidence for the same order. Duplicate notifications do not add another review entry or ledger credit. The customer status remains unresolved while that review is open. No automatic refund, gateway resubmission or Wallet credit follows from the review event.
+
+## Known Admin SQL dependency
+
+The Admin customer-management PostgreSQL test still fails when it attempts to load the original approved proposals:
+
+- `backend/database/proposals/20270101_super_admin_customer_password_reset.sql`
+- `backend/database/proposals/20270101_super_admin_customer_password_reset.rollback.sql`
+
+The Admin owner must supply both proposals so that authorized reset, access denial, audit and rollback can be verified on disposable PostgreSQL. The development-branch merge can be reviewed with this known failure. Full regression acceptance and production deployment remain pending.

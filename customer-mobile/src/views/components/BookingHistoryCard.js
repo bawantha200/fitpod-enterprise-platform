@@ -4,19 +4,18 @@ import { CalendarDays, ChevronRight } from 'lucide-react-native';
 import { formatCompactDuration, formatHistoryDate, formatHistoryTime, formatSessionRange } from '../../utils/bookingHistory';
 import Text from './AppText';
 import { formatShare, GroupHoldCountdown } from './GroupInvitationUI';
+import { paymentDisplay } from '../../features/payments/paymentStatus';
 
 const BOOKING_STATUS = {
   CONFIRMED: ['Confirmed', '#B6FF00'], COMPLETED: ['Completed', '#4ADE80'],
   PENDING: ['Pending', '#FB923C'], CANCELLED: ['Cancelled', '#F87171'], EXPIRED: ['Expired', '#F87171'],
 };
-const PAYMENT_STATUS = {
-  COMPLETED: ['Paid', '#B6FF00'], PENDING: ['Pending', '#FB923C'],
-  PARTIAL: ['Partially Paid', '#FACC15'], FAILED: ['Failed', '#F87171'],
-};
+const paymentColors = { lime: '#B6FF00', amber: '#FB923C', yellow: '#FACC15', red: '#F87171', grey: '#A0A0A0' };
 
 const BookingHistoryCard = memo(({ booking, onOpen, offset }) => {
   const [status, statusColor] = BOOKING_STATUS[booking.status] || [booking.status || 'Status unavailable', '#A0A0A0'];
-  const [payment, paymentColor] = PAYMENT_STATUS[booking.payment_status] || [booking.payment_status || 'Payment unavailable', '#A0A0A0'];
+  const { label: payment, tone } = paymentDisplay(booking.viewer_payment_status ?? booking.payment_status);
+  const paymentColor = paymentColors[tone] ?? paymentColors.grey;
   const type = booking.booking_type === 'SOLO' ? 'Individual' : booking.booking_type === 'SHARED' ? 'Group Booking' : 'Type unavailable';
   const progress = booking.status === 'PENDING' ? booking.group_progress : null;
   const location = booking.pod_location?.trim() || 'Location unavailable';

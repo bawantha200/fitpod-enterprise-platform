@@ -1,3 +1,4 @@
+import { paymentLabel } from '../../../../../shared/models/paymentStatus.js';
 import CafeCancellation from './CafeCancellation';
 /**
  * CafeOrderTrackingPage.jsx  (View)
@@ -52,7 +53,7 @@ export default function CafeOrderTrackingPage() {
             <p className="text-[10px] font-extrabold tracking-wider text-[#b6ff00]">ORDER {formatOrderCode(order)}</p>
             <CafeCancellation order={order} reload={vm.reload} />
             {order.paymentStatus && <div className="my-4 break-words rounded-xl bg-[#171717] p-4 text-sm">
-              <strong>{order.paidAt && ['PAID','REFUNDED'].includes(order.paymentStatus) ? 'Payment receipt' : 'Payment'} · {order.paymentStatus}</strong>
+              <strong>{order.paidAt && ['PAID','REFUNDED'].includes(order.paymentStatus) ? 'Payment receipt' : 'Payment'} · {paymentLabel(order.paymentStatus)}</strong>
               <p>{PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Payment'} · {formatCurrency(order.total)}</p>
               <p className="break-all">{order.paymentReference}</p>
               {order.paidAt && <p>Paid {new Date(order.paidAt).toLocaleString('en-GB', { timeZone:'Asia/Colombo' })}</p>}

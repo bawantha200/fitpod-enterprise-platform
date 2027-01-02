@@ -13,8 +13,10 @@ import {
 } from 'react-router-dom';
 import { getAppRouteElements } from './routeElements';
 import { restore, snapshot, subscribe } from '../shared/services/auth/customerSession';
+import { requestedCustomerReturnPath } from '../customer/auth/returnPath';
 
 function CustomerSessionGate({ guestOnly, children }) {
+  const { search } = useLocation();
   const session = useSyncExternalStore(subscribe, snapshot, snapshot);
   if (session.status === 'initializing') {
     return <main className="grid min-h-dvh place-items-center bg-[#050605] p-6 text-center text-white">
@@ -24,7 +26,7 @@ function CustomerSessionGate({ guestOnly, children }) {
       </div> : <p role="status">Checking your session…</p>}
     </main>;
   }
-  if (guestOnly && session.status === 'authenticated') return <Navigate replace to="/customer/home" />;
+  if (guestOnly && session.status === 'authenticated') return <Navigate replace to={requestedCustomerReturnPath(search)} />;
   // A storage event changes the session without changing the URL. Discard
   // the previous customer's mounted pages and re-run their route guards.
   return <Fragment key={session.user?.id ?? 'guest'}>{children}</Fragment>;
@@ -39,6 +41,18 @@ useLayoutEffect(() => {
 
   if (import.meta.env.MODE === 'customer-test') {
     document.title = 'FitPod · Neon test';
+  } else {
+    const path = pathname.toLowerCase().replace(/\/$/, '');
+    const authTitles = {
+      '/login': 'Sign In',
+      '/customer/login': 'Sign In',
+      '/register': 'Sign Up',
+      '/forgot-password': 'Forgot Password',
+      '/reset-password': 'Reset Password',
+      '/admin/login': 'Admin Login',
+      '/staff/login': 'Staff Login',
+    };
+    document.title = Object.hasOwn(authTitles, path) ? `${authTitles[path]} | FitPod` : 'FitPod';
   }
 }, [pathname]);
 
@@ -57,7 +71,7 @@ const routes = (
 
 if (
   guestOnly ||
-  /^\/(customer|profile|friends|wallet|cafe-order|contact)(?:\/|$)/i.test(pathname)
+  /^\/(customer|profile|friends|wallet|cafe-order)(?:\/|$)/i.test(pathname)
 ) {
   return (
     <CustomerSessionGate guestOnly={guestOnly}>

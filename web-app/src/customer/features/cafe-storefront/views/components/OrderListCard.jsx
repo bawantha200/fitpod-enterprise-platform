@@ -1,3 +1,4 @@
+import { paymentLabel } from '../../../../../shared/models/paymentStatus.js';
 import { PAYMENT_METHOD_LABELS } from '../../../../../shared/models/cafe/cafeOrder.js';
 /**
  * OrderListCard.jsx  (View component)
@@ -26,7 +27,7 @@ export default function OrderListCard({ order, onOpen }) {
         </span>
       </div>
       <p className="mt-3 line-clamp-2 text-xs text-[#a0a0a0]">{itemsText}</p>
-      {order.paymentStatus && <p className="text-xs mt-2">{PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Payment'} · {order.paymentStatus}</p>}
+      {order.paymentStatus && <p className="text-xs mt-2">{PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Payment'} · {paymentLabel(order.paymentStatus)}</p>}
       <div className="mt-3 flex items-center justify-between">
         <span className="text-[11px] text-[#777777]">Pickup · {formatPickup(order.pickupAt)}</span>
         <span className="text-sm font-bold text-[#b6ff00]">{formatCurrency(order.total)}</span>

@@ -22,7 +22,7 @@ export function cancellationInfo(order) {
     return { message:'Order Cancelled. ' + detail };
   }
   if (order.status !== 'pending' || !(order.total > 0) || (!card && order.paymentMethod !== 'wallet') ||
-      !['PENDING','PAID','FAILED','CANCELLED'].includes(order.paymentStatus)) return {};
+      !['PENDING','PAID','FAILED','CANCELLED','EXPIRED'].includes(order.paymentStatus)) return {};
   if (order.paymentStatus === 'PENDING' && order.paymentReference) {
     return { message:'Payment verification in progress. Check payment status before cancelling.' };
   }

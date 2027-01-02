@@ -1,15 +1,12 @@
-import cafeOrders from '../../order-management/services/cafeStaffOrderApi.js';
+import { staffRequest } from '../../../auth/staffApi.js';
 
 export async function loadCafeOrders(signal) {
   const orders = new Map();
   for (let offset = 0; ; offset += 200) {
-    const batch = await cafeOrders.listStaffOrders({
-      bucket: 'history', status: 'completed', limit: 200, offset,
-    }, signal);
+    const batch = await staffRequest('/inventory/samples/cafe-orders?offset=' + offset, {signal});
+    if (!Array.isArray(batch)) throw new Error('Invalid completed order list');
     for (const order of batch) {
-      if (order.status !== 'completed') continue;
-      const completedAt = order.statusHistory.findLast(entry => entry.status === 'completed')?.at ?? null;
-      orders.set(order.id, { ...order, completedAt });
+      if (order.status === 'completed') orders.set(order.id, order);
     }
     if (batch.length < 200) break;
   }

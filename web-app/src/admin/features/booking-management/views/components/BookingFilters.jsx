@@ -14,7 +14,10 @@ const selects = [
   ['dateRange', 'Date range', ranges],
   ['status', 'Booking status', options(bookingStatuses, 'All statuses')],
   ['bookingType', 'Booking type', options(bookingTypes, 'All types')],
-  ['paymentStatus', 'Payment status', options(paymentStatuses, 'All payment statuses')],
+  ['paymentStatus', 'Booking payment status', options(Object.fromEntries(
+    ['PENDING', 'PARTIAL', 'COMPLETED', 'FAILED'].map(status => [status, paymentStatuses[status]])), 'All payment statuses')],
+  ['paymentOutcome', 'Payment attempt outcome', options(Object.fromEntries(
+    ['PENDING', 'SUCCESS', 'FAILED', 'CANCELLED', 'EXPIRED'].map(status => [status, paymentStatuses[status]])), 'All attempt outcomes')],
   ['paymentMethod', 'Payment method', [['all', 'All methods'], ['WALLET', paymentMethods.WALLET], ['PAYHERE', paymentMethods.PAYHERE]]],
 ];
 

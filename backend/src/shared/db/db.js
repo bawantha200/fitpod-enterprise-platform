@@ -4,7 +4,7 @@ const { attachPoolErrorHandler } = require('./databaseLifecycle');
 
 const production = process.env.NODE_ENV === 'production';
 const restricted = production || Boolean(process.env.FITPOD_BOOKING_DATABASE_URL || process.env.FITPOD_BOOKING_PUBLISHER_DATABASE_URL);
-const qualification = process.env.FITPOD_SHARED_DATABASE_TARGET === 'qualification';
+const qualification = ['qualification', 'release-qualification'].includes(process.env.FITPOD_SHARED_DATABASE_TARGET);
 const pool = new Pool({
   ...databasePoolOptions(process.env.DATABASE_URL),
   ...(restricted && { Client: require('./boundClient').BoundClient, enableChannelBinding: true }),

@@ -1,4 +1,5 @@
 const payhere = require('../../payments/index');
+const { payhereOutcome } = require('../../payments/services/paymentLifecycle');
 const bookingPayhereRepository = require('../repositories/bookingPayhereRepository');
 
 const createCheckout = async (
@@ -13,6 +14,7 @@ const createCheckout = async (
   const web = channel === 'web';
   if (simpleLan && web) throw Object.assign(new Error("Use mobile checkout on Simple LAN."), { statusCode: 400 });
   const config = payhereService.getConfig();
+  payhere.requireCheckoutOpen(config);
   const publicBaseUrl = String(process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const notifyUrl = simpleLan ? payhere.requireSandboxCallback({
     sandbox: config.sandbox,
@@ -149,15 +151,14 @@ const processNotification = async (
 
 function processSignedNotification(notification, dependencies = {}) {
   const { repository = bookingPayhereRepository } = dependencies;
-  if (String(notification.statusCode) === '2') {
+  const outcome = payhereOutcome(notification.statusCode);
+  if (!outcome) return { outcome: 'invalid_outcome' };
+  if (outcome === 'SUCCESS') {
     if (typeof notification.amount !== 'string' || typeof notification.paymentId !== 'string' ||
         !notification.paymentId) {
       return { outcome: 'verification_conflict' };
     }
     return reconcileCapture(notification.orderId, notification, dependencies);
-  }
-  if (!['0', '-1', '-2'].includes(String(notification.statusCode))) {
-    return { outcome: 'verification_conflict' };
   }
   return repository.processNotification(notification);
 }

@@ -104,9 +104,10 @@ const createTopup = async (req, res, next) => {
         .json({ success: false, message: 'Invalid top-up amount.' });
     }
 
+    const config = payhere.getConfig();
+    payhere.requireCheckoutOpen(config);
     const user = await getUser(req);
     requireCanonicalPaymentEmail(user.email);
-    const config = payhere.getConfig();
     const isWeb = req.body?.platform === 'web';
     const simpleLan = res.locals?.simpleLan === true;
     let notifyUrl = config.notifyUrl;
@@ -231,7 +232,9 @@ const createPayhereNotify = (processBookingNotification) => async function payhe
       return res.status(400).send('Invalid signature');
     }
 
-    const statusCode = Number(body.status_code);
+    const { payhereOutcome } = require('../services/paymentLifecycle');
+    const outcome = payhereOutcome(body.status_code);
+    if (!outcome) return res.status(400).send('Unknown payment outcome');
     const bookingPayment = await pool.query(
       `SELECT 1 FROM payments
         WHERE merchant_order_id = $1 AND payment_type = 'BOOKING' AND payment_gateway = 'PAYHERE'`,
@@ -242,8 +245,7 @@ const createPayhereNotify = (processBookingNotification) => async function payhe
         orderId: body.order_id,
         amount: body.payhere_amount,
         currency: body.payhere_currency,
-        // Preserve the Wallet callback's no-op for unrecognized statuses.
-        statusCode: [2, -1, -2, -3].includes(statusCode) ? statusCode : 0,
+        statusCode: body.status_code,
         paymentId: body.payment_id,
       });
       if (result.outcome === 'amount_mismatch') return res.status(400).send('Amount mismatch');
@@ -260,8 +262,7 @@ const createPayhereNotify = (processBookingNotification) => async function payhe
     }
 
     const settlement = require('../services/walletSettlement');
-    if (!['2','0','-1','-2','-3'].includes(body.status_code)) return res.status(400).send('Invalid status');
-    if (statusCode === 2) {
+    if (outcome === 'SUCCESS') {
       const result = await settlement.reconcile(body.order_id, body);
       if (result === 'mismatch') return res.status(400).send('Amount mismatch');
       if (result === 'settled' || result === 'review') return res.status(200).send('OK');
@@ -270,12 +271,12 @@ const createPayhereNotify = (processBookingNotification) => async function payhe
     if (!settlement.amountMatches(body.payhere_amount, topup.amount) || body.payhere_currency !== 'LKR') {
       return res.status(400).send('Amount mismatch');
     }
-    if (statusCode === -3) {
+    if (outcome === 'CHARGEBACK') {
       const result = await walletRepository.review(topup, 'CHARGEBACK');
       if (result !== 'review') return res.status(503).send('Review unavailable');
-    } else if (statusCode === -1 || statusCode === -2) {
+    } else if (outcome === 'CANCELLED' || outcome === 'FAILED') {
       await walletRepository.markTopupStatus({
-        orderId: topup.orderId, status: statusCode === -1 ? 'cancelled' : 'failed',
+        orderId: topup.orderId, status: outcome.toLowerCase(),
       });
     }
     // statusCode 0 = pending -> do nothing yet

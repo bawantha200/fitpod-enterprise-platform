@@ -907,3 +907,171 @@ test('Protected Administrator approval requires independent live authority and e
   }
   await assert.rejects(owner(db=>db.query(localSql('admin_dual_approval_rollback'))),/Approval records exist/);
 });
+
+
+// Existing role/migration fixture; no production credentials or external breach API.
+test('only Super Admin can reset operational Staff credentials; reset revokes sessions and setup is single-use', { skip: !pgBin }, async t => {
+  const { pool, ids, emails, password, migrate } = await fixture(t);
+  const app = express();
+  const server = app.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = 'http://localhost:' + server.address().port;
+  app.locals.staffAuthorization = createStaffAuthorizationConfig(pool, { STAFF_JWT_SIGNING_KEY: randomBytes(32).toString('base64url') });
+  const next = (_req,_res,forward) => forward();
+  app.use('/api',createStaffAuthRouter(next,next));
+  const management = createStaffManagementRoutes({pool,origin,checkCompromised:async()=>false});
+  app.use('/api/admin',management.admin);
+  const { createOperationalStaffRouter } = require('../src/modules/staff/routes/operationalStaffRoutes');
+  app.use('/api/staff',createOperationalStaffRouter({pool,origin,setup:management.setup}));
+  async function request(path, { token, cookie, body, from=origin } = {}) {
+    const response = await fetch(origin + '/api/' + path,{method:body?'POST':'GET',
+      headers:{origin:from,'X-FitPod-Operational-Staff':'v1',
+        ...(body && {'Content-Type':'application/json'}),...(token && {authorization:'Bearer '+token}),
+        ...(cookie && {cookie})},body:body&&JSON.stringify(body)});
+    const data = response.headers.get('content-type')?.includes('json') ? (await response.json()).data : null;
+    return {status:response.status,data,cookie:response.headers.get('set-cookie')?.split(';',1)[0]};
+  }
+  const loginAdmin = async name => (await request('admin/auth/login',{body:{email:emails[name],password}})).data.accessToken;
+  const legacy = await loginAdmin('admin');
+  const path = 'admin/staff/' + ids.editor;
+  const initial = (await request(path,{token:legacy})).data;
+  const input = {version:initial.version,reason:'Credential recovery'};
+  assert.equal((await request(path+'/password-reset',{token:legacy,body:input})).status,403);
+  await migrate([ids.admin,ids.second],[ids.system]);
+  const token = await loginAdmin('admin');
+  const system = await loginAdmin('system');
+  const detail = (await request(path,{token})).data;
+  assert.ok(detail && !detail.protected && !detail.setupPending);
+  const body = {...input,version:detail.version};
+  const staffLogin = value => request('staff/auth/login',{body:{email:emails.editor,password:value}});
+  const prior = await staffLogin(password);
+  assert.equal(prior.status,200);
+  assert.equal((await request(path+'/password-reset',{body})).status,401);
+  assert.equal((await request(path+'/password-reset',{token:system,body})).status,403);
+  assert.equal((await request(path+'/password-reset',{token,body,from:'https://other.invalid'})).status,403);
+  assert.equal((await request(path+'/password-reset',{token,body:{...body,reason:'unapproved'}})).status,400);
+  assert.equal((await request(path+'/password-reset',{token,body:{...body,version:'stale'}})).status,409);
+  assert.equal((await request('admin/staff/'+ids.system+'/password-reset',{token,body})).status,403);
+  const results = await Promise.all([request(path+'/password-reset',{token,body}),request(path+'/password-reset',{token,body})]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  const issued = results.find(r=>r.status===200).data;
+  assert.match(issued.code,/^[\w-]{43}$/);
+  assert.equal((await staffLogin(password)).status,401);
+  assert.equal((await request('staff/auth/me',{cookie:prior.cookie})).status,401);
+  const after = (await request(path,{token})).data;
+  assert.equal(after.setupPending,true);
+  assert.deepEqual(after.roles,detail.roles);
+  assert.deepEqual(after.permissions,detail.permissions);
+  const { rows: audit } = await pool.query("SELECT actor_id,target_id,after_values FROM public.staff_management_audit WHERE action='staff.password_reset_issued'");
+  assert.equal(audit.length,1);
+  assert.equal(audit[0].actor_id,ids.admin);
+  assert.equal(audit[0].target_id,ids.editor);
+  assert.ok(!JSON.stringify(audit).includes(issued.code));
+  const newPassword = randomBytes(18).toString('base64url');
+  const setup = {code:issued.code,password:newPassword,confirmation:newPassword};
+  assert.deepEqual((await Promise.all([request('staff/auth/setup',{body:setup}),request('staff/auth/setup',{body:setup})]))
+    .map(r=>r.status).sort(),[204,400]);
+  assert.equal((await staffLogin(newPassword)).status,200);
+  assert.equal((await staffLogin(password)).status,401);
+});
+
+test('Super Admin self-password change is own-account only, revokes every session and preserves audit on rollback', { skip: !pgBin }, async t => {
+  const { pool, ids, emails, password, migrate } = await fixture(t);
+  await migrate([ids.admin, ids.second], [ids.system]);
+  const writer = await installSystemSetup(pool, { creatorMembership: true });
+  const localSql = name => sql(name).replace("current_database()<>'fitpod_db'", "current_database()<>'postgres'");
+  const owner = async (branch, work) => {
+    const db = await pool.connect();
+    try {
+      await db.query('SET SESSION AUTHORIZATION neondb_owner');
+      await db.query("SELECT set_config('neon.branch_id',$1,false)", [branch]);
+      return await work(db);
+    } finally {
+      await db.query('ROLLBACK; RESET SESSION AUTHORIZATION; RESET neon.branch_id');
+      db.release();
+    }
+  };
+  await owner('br-late-frost-aowmpi1h', async db => {
+    await db.query(localSql('proposals/admin_system_lifecycle.sql'));
+    await db.query(localSql('proposals/admin_dual_approval.sql'));
+    await assert.rejects(db.query(localSql('production/admin/90_admin_self_password.sql')), /Wrong production target/);
+  });
+  await owner('br-green-sunset-ao1gag58', db => db.query(localSql('production/admin/90_admin_self_password.sql')));
+
+  const app = express(), server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const host = 'localhost:' + server.address().port, origin = 'https://' + host;
+  const auth = createStaffAuthorizationConfig(pool, { STAFF_JWT_SIGNING_KEY: randomBytes(32).toString('base64url') });
+  const persistent = createAdminPersistentSessions(pool, auth, {
+    ADMIN_PERSISTENT_SESSIONS_ENABLED:'true', ADMIN_SESSION_ORIGIN:origin, ADMIN_PERSISTENT_SESSION_PROTOCOL:BROWSER_PROTOCOL,
+  });
+  app.locals.staffAuthorization = auth;
+  app.locals.adminPersistentSessions = persistent;
+  mountAdministratorAccounts(app, pool, { pool: writer, origin, lifecycle: true, approvals: true });
+
+  const token = async id => (await persistent.service.login({ userId: id }, null, true)).data.accessToken;
+  const first = await token(ids.admin), second = await token(ids.second), system = await token(ids.system);
+  const families = await issueFamilies(pool, ids.admin);
+  const { sid: firstSid } = jwt.decode(first);
+  const root = '/api/admin/administrator-accounts';
+  const nextPassword = 'T7!Qw4#n';
+  const body = { currentPassword: password, newPassword: nextPassword, confirmation: nextPassword };
+  async function call(path, bearer, data, requestOrigin = origin) {
+    const response = await fetch('http://' + host + root + path, {
+      method: data ? 'POST' : 'GET', headers: { origin: requestOrigin, 'Content-Type': 'application/json',
+        ...(bearer && { authorization: 'Bearer ' + bearer }) }, body: data ? JSON.stringify(data) : undefined,
+    });
+    return { status: response.status, data: response.headers.get('content-type')?.includes('application/json') ? (await response.json()).data : null };
+  }
+  assert.deepEqual(await call('/self/password-capability', first), { status: 200, data: { enabled: true } });
+  assert.ok([401,403].includes((await call('/self/password', null, body)).status));
+  assert.equal((await call('/self/password', system, body)).status, 403);
+  assert.equal((await call('/self/password', first, body, 'https://wrong.example.invalid')).status, 403);
+  assert.equal((await call('/self/password', first, { ...body, newPassword:'Abcd!23', confirmation:'Abcd!23' })).status, 400);
+  assert.equal((await call('/self/password', first, { ...body, currentPassword:'incorrect' })).status, 400);
+  assert.equal((await call('/self/password', first, { ...body, target:ids.second })).status, 400);
+
+  const hashes = async () => (await pool.query('SELECT id,password_hash FROM public.users ORDER BY id')).rows;
+  const before = await hashes();
+  const bcrypt = require('bcryptjs');
+  const oldHash = before.find(row => row.id === ids.admin).password_hash;
+  const proposed = await bcrypt.hash('Fixture-concurrent-password!', 10);
+  const intent = { operation: 'change-own-password', verifierDigest: createHash('sha256').update(proposed).digest('hex') };
+  const { rows: [{ proof }] } = await writer.query('SELECT public.fitpod_admin_setup_authorize($1,$2,$3,$4) AS proof', [ids.admin,firstSid,oldHash,intent]);
+  assert.ok(proof);
+  const apply = (actor, sid, verifier) => writer.query('SELECT public.fitpod_admin_change_own_password($1,$2,$3,$4) AS changed', [actor,sid,proof,verifier]);
+  assert.equal((await apply(ids.second,firstSid,proposed)).rows[0].changed, false);
+  assert.equal((await apply(ids.admin,firstSid,await bcrypt.hash('Fixture-wrong-replacement!',10))).rows[0].changed, false);
+  assert.deepEqual(await hashes(), before);
+  assert.equal((await call('/self/password', first, body)).status, 204);
+  assert.equal((await apply(ids.admin,firstSid,proposed)).rows[0].changed, false);
+
+  const after = await hashes();
+  assert.deepEqual(after.filter(row => row.id !== ids.admin), before.filter(row => row.id !== ids.admin));
+  assert.equal(await bcrypt.compare(nextPassword, after.find(row => row.id === ids.admin).password_hash), true);
+  assert.equal(await bcrypt.compare(password, after.find(row => row.id === ids.admin).password_hash), false);
+  for (const family of families) {
+    assert.equal(await family.service.authorize(family.userId,family.sid,family.exp), null);
+    assert.equal((await family.service.refresh(family.cookie)).error, 'STAFF_SESSION_INVALID');
+  }
+  assert.ok([401,403].includes((await call('/self/password-capability', first)).status));
+  assert.equal((await call('/self/password-capability', second)).status, 200);
+
+  const login = require('../src/modules/staff/services/staffLoginService').createStaffLoginService();
+  const credentials = value => login({ email:emails.admin, password:value }, { audience:'fitpod-admin', role:'SUPER_ADMIN' }, auth,
+    principal => persistent.service.login(principal, null, true));
+  assert.equal(await credentials(password), null);
+  const fresh = await credentials(nextPassword);
+  assert.ok(fresh?.data?.accessToken);
+  const audit = await call('/' + ids.admin + '/audit?action=admin.password_changed', fresh.data.accessToken);
+  assert.equal(audit.status, 200);
+  assert.equal(audit.data.items.length, 1);
+  assert.equal(audit.data.items[0].actorId, ids.admin);
+  assert.ok(!JSON.stringify(audit).includes(nextPassword));
+  await owner('br-green-sunset-ao1gag58', db => db.query(localSql('production/admin/rollback/90_admin_self_password.sql')));
+  assert.equal((await call('/self/password-capability', fresh.data.accessToken)).data.enabled, false);
+  assert.deepEqual(await hashes(), after);
+  assert.equal((await call('/' + ids.admin + '/audit?action=admin.password_changed', fresh.data.accessToken)).data.items.length, 1);
+});

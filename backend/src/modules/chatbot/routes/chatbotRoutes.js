@@ -33,11 +33,14 @@ const publicSettings = (settings) => ({
   })(),
 });
 
-const createChatbotRouter = ({ service, customerAuth, rateLimiter, logger = console } = {}) => {
+const createChatbotRouter = ({ service, customerAuth, rateLimiter, ageConfirmationService, logger = console } = {}) => {
   if (!service || typeof service.getSettings !== 'function' || typeof service.answerQuestion !== 'function') {
     throw new TypeError('A chatbot service is required.');
   }
   if (typeof customerAuth !== 'function') throw new TypeError('Customer authentication middleware is required.');
+  if (!ageConfirmationService || typeof ageConfirmationService.requireConfirmed !== 'function') {
+    throw new TypeError('A temporary age confirmation service is required.');
+  }
   const router = express.Router();
   const parseChatJson = express.json({ limit: '8kb', inflate: false, strict: true });
 
@@ -50,6 +53,16 @@ const createChatbotRouter = ({ service, customerAuth, rateLimiter, logger = cons
       const customer = typeof req.user?.id === 'string';
       const trustedIp = req.socket?.remoteAddress || 'unknown';
       rateLimiter?.consume({ key: customer ? `customer:${req.user.id}` : `guest:${trustedIp}`, customer });
+      return next();
+    } catch (_error) {
+      return res.status(429).json({ success: false, message: 'Chat request limit exceeded.', data: { code: 'CHATBOT_RATE_LIMITED' } });
+    }
+  };
+  const sessionLimiter = (req, res, next) => {
+    try {
+      const customer = typeof req.user?.id === 'string';
+      const key = customer ? `customer:${req.user.id}` : `guest:${req.socket?.remoteAddress || 'unknown'}`;
+      rateLimiter?.consumeSettings({ key });
       return next();
     } catch (_error) {
       return res.status(429).json({ success: false, message: 'Chat request limit exceeded.', data: { code: 'CHATBOT_RATE_LIMITED' } });
@@ -73,15 +86,54 @@ const createChatbotRouter = ({ service, customerAuth, rateLimiter, logger = cons
     }
   });
 
+  router.post('/age-confirmation/sessions', parseChatJson, optionalCustomerAuthentication, sessionLimiter, (req, res) => {
+    if (!req.is('application/json') || !req.body || typeof req.body !== 'object'
+      || Array.isArray(req.body) || Object.keys(req.body).length !== 0) {
+      return res.status(400).json({ success: false, message: 'The age confirmation request is invalid.',
+        data: { code: 'CHATBOT_INVALID_REQUEST' } });
+    }
+    try {
+      const session = ageConfirmationService.create({ customerId: req.user?.id || null });
+      return res.status(201).json({ success: true, message: 'Temporary chatbot session created.', data: session });
+    } catch (_error) {
+      return res.status(503).json({ success: false, message: 'Chat is temporarily unavailable.',
+        data: { code: 'CHATBOT_UNAVAILABLE' } });
+    }
+  });
+
+  router.post('/age-confirmation/sessions/:sessionId/confirm', parseChatJson, optionalCustomerAuthentication, sessionLimiter, (req, res) => {
+    if (!req.is('application/json') || !req.body || typeof req.body !== 'object' || Array.isArray(req.body)
+      || Object.keys(req.body).length !== 1 || req.body.confirmed !== true) {
+      return res.status(400).json({ success: false, message: 'The age confirmation request is invalid.',
+        data: { code: 'CHATBOT_INVALID_REQUEST' } });
+    }
+    try {
+      const result = ageConfirmationService.confirm({ sessionId: req.params.sessionId,
+        customerId: req.user?.id || null, confirmed: req.body.confirmed });
+      return res.json({ success: true, message: 'Age confirmation recorded for this temporary session.', data: result });
+    } catch (error) {
+      return res.status(error?.statusCode === 403 ? 403 : 503).json({ success: false,
+        message: error?.statusCode === 403 ? 'A current age confirmation is required.' : 'Chat is temporarily unavailable.',
+        data: { code: error?.code === 'CHATBOT_AGE_CONFIRMATION_REQUIRED'
+          ? error.code : 'CHATBOT_UNAVAILABLE' } });
+    }
+  });
+
+  router.delete('/age-confirmation/sessions/:sessionId', (req, res) => {
+    ageConfirmationService.revoke({ sessionId: req.params.sessionId });
+    return res.json({ success: true, message: 'Temporary chatbot session cleared.', data: { revoked: true } });
+  });
+
   router.post('/messages', parseChatJson, optionalCustomerAuthentication, requestLimiter, async (req, res) => {
     try {
       if (!req.is('application/json')) {
         return res.status(415).json({ success: false, message: 'A JSON request is required.', data: { code: 'CHATBOT_INVALID_REQUEST' } });
       }
       if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)
-        || Object.keys(req.body).some((key) => key !== 'question' && key !== 'history')) {
+        || Object.keys(req.body).some((key) => key !== 'question' && key !== 'history' && key !== 'ageSessionId')) {
         return res.status(400).json({ success: false, message: 'The chatbot request is invalid.', data: { code: 'CHATBOT_INVALID_REQUEST' } });
       }
+      ageConfirmationService.requireConfirmed({ sessionId: req.body?.ageSessionId, customerId: req.user?.id || null });
       const result = await service.answerQuestion({ question: req.body?.question, history: req.body?.history,
         customerId: req.user?.id || null });
       return res.json({ success: true, message: 'Chat response created.', data: result });

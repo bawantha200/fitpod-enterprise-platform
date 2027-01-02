@@ -8,12 +8,12 @@ function errorFromResponse(error) {
 
 function paymentEvidence(order) {
   const status = order.paymentStatus;
-  if (!['PENDING','FAILED','PAID','REFUNDED','CANCELLED'].includes(status)) return {};
+  if (!['PENDING','FAILED','PAID','REFUNDED','CANCELLED','EXPIRED'].includes(status)) return {};
   const reference = /^C[FWM]-[0-9a-f]{32}$/.test(order.paymentReference) ? order.paymentReference : null;
   if (['PAID','REFUNDED'].includes(status) && (!reference || !Number.isFinite(Date.parse(order.paidAt)))) return {};
   if (status === 'REFUNDED' && !Number.isFinite(Date.parse(order.refundedAt))) return {};
   return {
-    paymentStatus: status, paymentReference: reference,
+    paymentStatus: status, paymentOutcome: ['PAID','REFUNDED'].includes(status) ? 'SUCCESS' : status, paymentReference: reference,
     paidAt: order.paidAt ?? null, refundedAt: order.refundedAt ?? null,
   };
 }

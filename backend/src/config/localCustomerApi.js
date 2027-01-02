@@ -57,6 +57,7 @@ function createCustomerApi(app, { lan = false, simpleLan = false, simpleSubnet, 
   mobile.post([
     '/api/auth/register', '/api/auth/login', '/api/auth/logout',
     '/api/auth/google', '/api/auth/google/link', '/api/auth/google/nonce',
+    '/api/chatbot/age-confirmation/sessions', '/api/chatbot/age-confirmation/sessions/:sessionId/confirm',
     '/api/chatbot/messages',
     '/api/cafe/orders', '/api/cafe/orders/:id/payment', '/api/cafe/orders/:id/cancel', '/api/wallet/topups', '/api/bookings',
     '/api/bookings/:id/access', '/api/bookings/:id/pay-wallet', '/api/bookings/:id/cancel',
@@ -67,7 +68,7 @@ function createCustomerApi(app, { lan = false, simpleLan = false, simpleSubnet, 
     '/api/group-bookings/:id/cancel', '/api/friends/request/:id',
   ], app);
   mobile.put(['/api/friends/:id/accept', '/api/friends/:id/reject'], app);
-  mobile.delete(['/api/friends/:id/cancel', '/api/friends/:id/remove'], app);
+  mobile.delete(['/api/chatbot/age-confirmation/sessions/:sessionId', '/api/friends/:id/cancel', '/api/friends/:id/remove'], app);
   mobile.use((_req, res) => res.sendStatus(404));
   return mobile;
 }

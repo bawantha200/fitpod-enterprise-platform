@@ -1,3 +1,4 @@
+import { paymentLabel } from '../../features/payments/paymentStatus';
 import CafeCancellation from './CafeCancellation';
 /**
  * CafeOrderTrackingScreen.js  (View)
@@ -69,7 +70,7 @@ const CafeOrderTrackingScreen = ({ navigation, route }) => {
 
             <CafeCancellation order={order} reload={vm.reload} />
             {order.paymentStatus && <View className="mb-4 p-4 rounded-xl bg-[#171717]">
-              <Text className="text-white font-bold">{order.paidAt && ['PAID','REFUNDED'].includes(order.paymentStatus) ? 'Payment receipt' : 'Payment'} · {order.paymentStatus}</Text>
+              <Text className="text-white font-bold">{order.paidAt && ['PAID','REFUNDED'].includes(order.paymentStatus) ? 'Payment receipt' : 'Payment'} · {paymentLabel(order.paymentStatus)}</Text>
               <Text className="text-white">{PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Payment'} · {formatPrice(order.total)}</Text>
               <Text className="text-white">{order.paymentReference}</Text>
               {order.paidAt && <Text className="text-white">Paid {new Date(order.paidAt).toLocaleString('en-GB', {timeZone:'Asia/Colombo'})}</Text>}

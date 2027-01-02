@@ -44,7 +44,7 @@ const useReviewPaymentViewModel = ({ navigation, route }) => {
         Alert.alert('Top-up unavailable', 'Check your account and try again.');
         return;
       }
-      if (result.status === 'failed' || result.status === 'cancelled') {
+      if (['failed', 'cancelled', 'expired'].includes(result.status)) {
         setPendingOrder(null);
         Alert.alert('Top-up ' + result.status, 'FitPod verified this payment status.');
         return;

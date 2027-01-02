@@ -100,6 +100,10 @@ test('shared schema forward, least privilege, compatibility, locking and activat
     const result = await run(pool,step);
     t.diagnostic(step + ' forward ' + result.durationMs + ' ms');
   }
+  const registerExport = await read('../database/migrations/20261230_m05_export.sql');
+  await pool.query(registerExport);
+  await pool.query(await read('../database/rollbacks/20261230_m05_export.sql'));
+  await pool.query(registerExport);
   const {rows:grants}=await pool.query('SELECT r.code AS role,p.code FROM public.role_permissions rp'
     +' JOIN public.roles r ON r.id=rp.role_id JOIN public.permissions p ON p.id=rp.permission_id');
   const defaults=require('../src/modules/staff/services/staffManagementPolicy').catalogue
@@ -148,7 +152,7 @@ test('shared schema forward, least privilege, compatibility, locking and activat
     const {rows:[gate]}=await restricted.query('SELECT expanded_writers FROM public.fitpod_staff_activation WHERE singleton');
     return gate.expanded_writers ? next() : res.sendStatus(503);
   };
-  const manager=createStaffManagementRoutes({pool:restricted,origin,shared:true,authorizeWrite:allowWrites});
+  const manager=createStaffManagementRoutes({pool:restricted,origin,shared:true,authorizeWrite:allowWrites,checkCompromised:async () => false});
   app.use('/api/admin',manager.admin);
   // The order validators import the repository transitively. Keep it on the fixture.
   const databaseModule=require.resolve('../src/shared/db/db');
@@ -179,11 +183,12 @@ test('shared schema forward, least privilege, compatibility, locking and activat
   const orderPolicy=catalogue.data.filter(item=>orderCodes.includes(item.code));
   assert.equal(orderPolicy.length,2);
   assert.ok(orderPolicy.every(item=>item.assignable && item.classification==='implemented'));
-  // The optional inventory export proposal is outside the three core Staff migrations.
+  // Export is assignable only after registration and confers no default grant.
   const exportCode = 'operations.inventory_reports.export';
-  assert.equal(catalogue.data.find(item => item.code === exportCode).assignable, false);
+  assert.equal(catalogue.data.find(item => item.code === exportCode).assignable, true);
+  assert.equal(grants.some(row => row.code === exportCode), false);
   const expected=require('../src/modules/staff/services/staffManagementPolicy').catalogue
-    .filter(item=>item.assignable && item.code !== exportCode);
+    .filter(item=>item.assignable);
   const registered=(await pool.query('SELECT code,module FROM public.permissions WHERE is_active AND is_operationally_assignable ORDER BY code')).rows;
   assert.deepEqual(registered,expected.map(({code,module})=>({code,module})).sort((a,b)=>a.code<b.code?-1:1));
   assert.deepEqual(catalogue.data.filter(item=>item.assignable).map(item=>item.code).sort(),registered.map(item=>item.code));
@@ -269,6 +274,35 @@ test('Admin cutover preserves shared Staff runtime isolation and restores legacy
     await db.query("UPDATE public.staff_management_admin_guard SET admin_cutover_at=clock_timestamp()-interval '15 minutes'");
     await db.query(await read('../database/rollbacks/20261229_admin_rbac.sql'));
     assert.equal((await restricted.query('SELECT public.staff_management_eligible_admin() AS ok')).rows[0].ok,true);
+  } finally {
+    await db.query('ROLLBACK');
+    db.release();
+  }
+});
+
+test('legacy ADMIN retirement preserves its identity and existing Super Admin guards', { skip: !pgBin }, async t => {
+  const pool = await fixture(t);
+  for (const step of ['portal','management','catalogue']) await run(pool,step);
+  const db = await pool.connect();
+  try {
+    const {rows:[admin]} = await db.query("SELECT id FROM public.users WHERE email=$1",[email]);
+    await db.query("SELECT set_config('fitpod.admin_super_ids',$1,false)",['{' + admin.id + '}']);
+    await db.query(await read('../database/migrations/20261229_admin_rbac.sql'));
+    const inspect = () => db.query(`SELECT id,is_active,deactivated_at,
+      pg_get_functiondef('public.staff_management_guard_anchor()'::regprocedure) AS guard
+      FROM public.roles WHERE code='ADMIN'`);
+    const {rows:[before]} = await inspect();
+    const retirement = await read('../database/proposals/20270101_retire_legacy_admin.sql');
+    await db.query(retirement);
+    const {rows:[after]} = await inspect();
+    assert.equal(after.id,before.id);
+    assert.equal(after.is_active,false);
+    assert.ok(after.deactivated_at);
+    assert.equal(after.guard,before.guard);
+    assert.equal((await db.query('SELECT public.staff_management_eligible_admin() AS eligible')).rows[0].eligible,true);
+    await assert.rejects(db.query("UPDATE public.roles SET is_active=true,deactivated_at=NULL WHERE code='ADMIN'"),{code:'23514'});
+    await assert.rejects(db.query("DELETE FROM public.roles WHERE code='ADMIN'"),{code:'23514'});
+    await assert.rejects(db.query(retirement));
   } finally {
     await db.query('ROLLBACK');
     db.release();

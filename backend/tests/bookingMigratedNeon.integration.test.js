@@ -226,7 +226,7 @@ if (evidenceFile) {
     for (const bad of [{role:'neondb_owner'},{role:'fitpod_booking_v4'},{until:'2000-01-01'},
       {stage:'additive'},{stage:'versioned'},{branch:'primary'}]) assert.throws(()=>requireApproval({...a,...bad},env));
     assert.throws(()=>requireApproval(a,{...env,FITPOD_M026_LEGACY_OWNER_BRANCH:branch}));
-    const config = readDatabaseUrls({DATABASE_URL:'postgres://a:b@ep-other.neon.tech/test?sslmode=verify-full',
+    const config = readDatabaseUrls({DATABASE_URL:'postgres://a:synthetic-fixture-password@ep-other.neon.tech/test?sslmode=verify-full',
       TEST_DATABASE_URL:'postgres://fixture_reader:local@'+endpoint+'/'+database+'?sslmode=verify-full&channel_binding=require',
       DATABASE_NEON_BRANCH_ID:'br-other',TEST_DATABASE_NEON_BRANCH_ID:branch});
     verifyTarget(config,a.role);

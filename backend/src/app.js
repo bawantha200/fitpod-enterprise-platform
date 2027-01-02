@@ -19,7 +19,7 @@ const { requireAdminSession } = require('./modules/staff/middleware/requireAdmin
 const { createAdminMonitoringRouter } = require('./modules/staff/routes/adminMonitoringRoutes');
 const { mountAdministratorAccounts } = require('./modules/staff/routes/administratorAccountsRoutes');
 const { createDirectSocialComposition } = require("./modules/customer-identity/index");
-const { createWalletRouter } = require("./modules/payments/index");
+const { createWalletRouter, getOwnWalletBalance } = require("./modules/payments/index");
 const { processVerifiedBookingNotification } = require("./modules/booking");
 const { bookingRouter: bookingRoutes, createAdminBookingPricingRouter, createAdminBookingRulesRouter, createAdminPodRouter, createPodBookingConfigurationRouter } = require("./modules/booking/index");
 const { cafeRouter: cafeRoutes } = require("./modules/cafe/index");
@@ -37,8 +37,7 @@ const { friendRouter: friendRoutes } = require("./modules/customer-identity/inde
 const { groupBookingRouter: groupBookingRoutes } = require("./modules/booking/index");
 const { podRouter: podRoutes } = require("./modules/booking/index");
 const { handleDirectSocialBodyError } = require("./modules/customer-identity/index");
-const { saveWastage } = require('./modules/inventory/repositories/saveWastage');
-const { savePurchase } = require('./modules/inventory/repositories/savePurchase');
+const { saveLiveInventory } = require('./modules/inventory/repositories/saveLiveInventory');
 const { liveInventory } = require('./modules/inventory/repositories/liveInventory');
 const {
   createAdminWebsiteContentRouter,
@@ -46,6 +45,7 @@ const {
   bannerRouter: bannerRoutes,
 } = require("./modules/website-content/index");
 const { createChatbotModule } = require("./modules/chatbot");
+const { readChatbotInferenceConfig } = require("./modules/chatbot/config/chatbotInferenceConfig");
 const websiteContentRepository = require("./modules/website-content/repositories/websiteContentRepository");
 
 const notFoundMiddleware = require("./shared/http/notFoundMiddleware");
@@ -133,13 +133,13 @@ const generalLimiter = rateLimit({
 
 // Staff login has a dedicated limiter and parser. Protected staff routes use the general limiter.
 app.use("/api", createStaffAuthRouter(logRequest, generalLimiter, app.locals.adminPersistentSessions));
+app.use('/api/admin/users', logRequest, generalLimiter,
+  require('./modules/staff/routes/customerManagementRoutes').createCustomerManagementRoutes(pool));
 try {
   app.locals.sharedStaffPortalMounted = mountSharedStaffPortal(app, process.env, undefined, {
     cafeOrderOperations,
-    saveInventory: (action, body, staff) => action === 'wastage'
-      ? saveWastage(pool, body, staff)
-      : savePurchase(pool, action, body, staff),
-    readInventory: (page, permissions) => liveInventory(pool, page, permissions),
+    saveInventory: (action, body, staff) => saveLiveInventory(pool, action, body, staff),
+    readInventory: (page, permissions, offset) => liveInventory(pool, page, permissions, offset),
   }) === true;
 } catch {
   app.locals.sharedStaffPortalMounted = false;
@@ -157,7 +157,8 @@ app.use("/api/admin/website-contents", (req, res, next) => {
 });
 app.use("/api/admin/website-contents", express.json({ limit: "256kb" }));
 // Keep the chatbot's bounded body parser ahead of the global 10 MiB parser.
-const chatbotModule = createChatbotModule({ db: pool, websiteContentRepository, allowLiveInference: false, requireAdmin: requireAdminAuth });
+const chatbotModule = createChatbotModule({ db: pool, websiteContentRepository,
+  walletBalanceService: { getOwnWalletBalance }, ...readChatbotInferenceConfig(), requireAdmin: requireAdminAuth });
 app.use("/api/chatbot", chatbotModule.router);
 app.use('/api/admin/chatbot', chatbotModule.adminRouter);
 app.use(express.json({ limit: "10mb" }));
@@ -216,9 +217,15 @@ app.use('/api/admin/payments', createAdminPaymentRouter(pool));
 const adminWriterPool = process.env.NODE_ENV !== 'test' && process.env.FITPOD_ADMIN_SETUP_DATABASE_URL
   ? require('./shared/db/adminWriterPool').createAdminWriterPool()
   : null;
-if (adminWriterPool) app.locals.closeAdminWriterPool = () => adminWriterPool.end();
+const adminPasswordWriterPool = process.env.FITPOD_ADMIN_PASSWORD_DATABASE_URL
+  ? require('./shared/db/adminWriterPool').createLocalAdminPasswordWriterPool()
+  : null;
+if (adminWriterPool || adminPasswordWriterPool) app.locals.closeAdminWriterPool = () =>
+  Promise.all([adminWriterPool?.end(), adminPasswordWriterPool?.end()]);
 mountAdministratorAccounts(app, pool, adminWriterPool && {
   pool: adminWriterPool, origin: process.env.ADMIN_SESSION_ORIGIN, lifecycle: true, approvals: true,
+}, adminPasswordWriterPool && {
+  pool: adminPasswordWriterPool, origin: process.env.ADMIN_SESSION_ORIGIN,
 });
 app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth }));
 app.use('/api/admin/booking-pricing', createAdminBookingPricingRouter({ verifiedAdminMiddleware: requireAdminAuth }));

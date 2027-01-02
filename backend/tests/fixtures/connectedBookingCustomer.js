@@ -58,12 +58,23 @@ module.exports = async function connectedBookingCustomer(t, { owner, pool, conne
     }
   }
   const identityPool = { connect: () => openRole('fitpod_shared_runtime') };
+  const sharedPool = require('../../src/shared/db/db');
+  // pg.Pool.query uses the callback form of connect. The fixture's async
+  // connect mock cannot service that callback, so scope both entry points.
+  const sharedConnect = t.mock.method(sharedPool, 'connect', identityPool.connect);
+  const sharedRead = t.mock.method(sharedPool, 'query', async (...args) => {
+    const db = await identityPool.connect();
+    try { return await db.query(...args); } finally { db.release(); }
+  });
   const connector = t.mock.method(pool, 'connect', () => openRole(
     scopes.getStore() ? 'fitpod_shared_runtime' : 'fitpod_booking_v4'));
   const reader = t.mock.method(pool, 'query', async (...args) => {
     const db = await pool.connect();
     try { return await db.query(...args); } finally { db.release(); }
   });
+  // Read the public pod catalogue using the fixture's existing scoped Booking grant.
+  const podRepository = require('../../src/modules/booking/repositories/podRepository');
+  const podRead = t.mock.method(podRepository, 'getAllPods', podRepository.createPodRepository(pool).getAllPods);
   const repository = require('../../src/modules/booking/repositories/bookingRepository');
   const createHold = repository.createBookingHold;
   const holdHook = t.mock.method(repository, 'createBookingHold',
@@ -77,6 +88,7 @@ module.exports = async function connectedBookingCustomer(t, { owner, pool, conne
   } finally { restricted.release(); }
   const app = express();
   const responseLog = [];
+  let loginRequests = 0;
   let capture;
   const lookup = t.mock.method(require('../../src/modules/payments/services/walletSettlement'), 'lookup',
     async order => capture?.order_id === order ? capture : null);
@@ -90,6 +102,7 @@ module.exports = async function connectedBookingCustomer(t, { owner, pool, conne
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'");
     if (req.path.startsWith('/api/')) {
       const path = req.path;
+      if (req.method === 'POST' && path === '/api/auth/login') loginRequests += 1;
       res.on('finish', () => responseLog.push([req.method, path, res.statusCode]));
       if (req.method === 'GET' && /^\/api\/bookings\/[a-f0-9-]{36}$/.test(path)) {
         const respond = res.json.bind(res);
@@ -181,14 +194,37 @@ module.exports = async function connectedBookingCustomer(t, { owner, pool, conne
       async function login(account) {
         await run("location.assign('/login')");
         await until("Boolean(document.querySelector('#login-password'))");
-        await run(`(() => {
+        assert.equal(await run(`(() => {
           const values = ${JSON.stringify([account.email, password])};
           for (const [i, selector] of ['#login-email','#login-password'].entries()) {
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(document.querySelector(selector), values[i]);
           }
-          document.querySelector('form').requestSubmit();
-        })()`);
-        await until("Boolean(localStorage.getItem('fitpod_token')) && !location.pathname.includes('/login')");
+          const form = document.querySelector('#login-password').form;
+          const button = form.querySelector('button[type="submit"]');
+          if (!form.checkValidity() || button.disabled) return false;
+          button.click();
+          return true;
+        })()`), true, 'Connected login form must be valid and enabled');
+        try {
+          await until("Boolean(localStorage.getItem('fitpod_token')) && !location.pathname.includes('/login')");
+        } catch (error) {
+          const loginState = await run(`(() => {
+            const alert = document.querySelector('[role="alert"]')?.textContent || '';
+            const form = document.querySelector('#login-password')?.form;
+            return {
+              loginPage: location.pathname === '/login',
+              sessionPresent: Boolean(localStorage.getItem('fitpod_token')),
+              validForm: form?.checkValidity() ?? false,
+              rejected: Boolean(alert),
+              networkFailure: alert.includes('Cannot reach'),
+              apiAttempts: performance.getEntriesByType('resource')
+                .filter(entry => new URL(entry.name).pathname.endsWith('/api/auth/login'))
+                .map(entry => ({ sameOrigin: new URL(entry.name).origin === location.origin,
+                  responseStatus: entry.responseStatus ?? null })),
+            };
+          })()`);
+          throw new Error('Connected login failed ' + JSON.stringify({ ...loginState, loginRequests }), { cause: error });
+        }
       }
       try {
         await resize(1440);
@@ -309,14 +345,18 @@ module.exports = async function connectedBookingCustomer(t, { owner, pool, conne
     assert(responseLog.some(([,path,status]) => path.startsWith('/api/') && status===401));
     console.log('connected Booking Wallet walkthrough passed');
   } finally {
-    server.close();
+    const stopped = new Promise((done, fail) => server.close(error => error ? fail(error) : done()));
     server.closeAllConnections();
+    await stopped;
     await Promise.all(closing);
     holdHook.mock.restore();
+    podRead.mock.restore();
     checkoutHook.mock.restore();
     lookup.mock.restore();
     reader.mock.restore();
     connector.mock.restore();
+    sharedRead.mock.restore();
+    sharedConnect.mock.restore();
     for (const [key,value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

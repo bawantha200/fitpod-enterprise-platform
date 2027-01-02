@@ -7,6 +7,7 @@ import {
   Eye,
 } from 'lucide-react';
 
+import BookingAction from '../../../../layout/BookingAction';
 import Header from '../../../../layout/Header';
 import Footer from '../../../../layout/Footer';
 import { useWebsiteContent } from '../../viewmodels/WebsiteContentProvider';
@@ -313,13 +314,12 @@ const AboutUsPage = () => {
             {content?.closingCta?.description || 'Your fitness journey deserves a space of its own. Make your next move with FitPod.'}
           </p>
 
-          <a
-            href="/login"
+          <BookingAction
             className={`${buttonPrimary} mt-10`}
           >
             {content?.closingCta?.buttonLabel || 'Book Your Pod'}
             <ArrowUpRight size={18} />
-          </a>
+          </BookingAction>
         </section>
 
       </main>

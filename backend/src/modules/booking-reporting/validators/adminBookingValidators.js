@@ -35,6 +35,7 @@ const reservationsQueryValidators = [
   choice('status', ['PENDING', 'CONFIRMED', 'COMPLETED', 'CANCELLED', 'EXPIRED']),
   choice('bookingType', ['SOLO', 'SHARED']),
   choice('paymentStatus', ['PENDING', 'PARTIAL', 'COMPLETED', 'FAILED']),
+  choice('paymentOutcome', ['PENDING', 'SUCCESS', 'FAILED', 'CANCELLED', 'EXPIRED']),
   choice('paymentMethod', ['WALLET', 'PAYHERE']),
   choice('sort', ['createdAt', 'sessionStart', 'totalAmount']),
   choice('direction', ['asc', 'desc']),
@@ -68,6 +69,20 @@ const exportQueryValidators = checkExact([
   }),
 ], { locations: ['query'], message: 'Only dateType, from, and to are supported for booking exports.' });
 
+const dashboardRange = () => [
+  calendarDate('from', true).custom(from => from >= '2000-01-01'),
+  calendarDate('to', true).custom((to, { req }) => {
+    const from = req.query.from;
+    if (!isCalendarDate(from)) return true;
+    return to >= from && to <= '9998-12-31' && (Date.parse(to) - Date.parse(from)) / 86_400_000 < 90;
+  }).withMessage('Choose a reporting period of up to 90 calendar days.'),
+];
+const dashboardQueryValidators = checkExact(dashboardRange(), { locations: ['query'] });
+const dashboardRecentQueryValidators = checkExact([
+  ...dashboardRange(), choice('status', ['PENDING', 'CONFIRMED', 'COMPLETED', 'CANCELLED', 'EXPIRED']),
+], { locations: ['query'] });
+
 module.exports = {
   summaryQueryValidators, reservationsQueryValidators, bookingDetailsValidators, calendarQueryValidators, exportQueryValidators,
+  dashboardQueryValidators, dashboardRecentQueryValidators,
 };

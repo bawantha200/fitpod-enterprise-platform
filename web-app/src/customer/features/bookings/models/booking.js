@@ -1,8 +1,7 @@
 export const validId = id => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 
 export const typeLabel = type => ({ SOLO: 'Individual', SHARED: 'Group Booking' })[type] || 'Type unavailable';
-export const paymentLabel = status => ({ COMPLETED: 'Paid', SUCCESS: 'Paid', PARTIAL: 'Partially Paid' })[status]
-  || label(status);
+export { paymentLabel } from '../../../../shared/models/paymentStatus.js';
 export const label = value => value ? value[0].toUpperCase() + value.slice(1).toLowerCase().replaceAll('_', ' ') : 'Unavailable';
 export const money = amount => amount != null && String(amount).trim() && Number.isFinite(Number(amount))
   ? 'LKR ' + Number(amount).toLocaleString('en-LK', { maximumFractionDigits: 2 }) : '—';

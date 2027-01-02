@@ -35,6 +35,7 @@ const payhereNotify = async (req, res, next) => {
     if (financialMaintenanceEnabled()) return await holdPayhereNotification(req.body || {}, res, ['BOOKING']);
     const result = await bookingPayhereService.processNotification(req.body || {});
     if (result.outcome === 'invalid_signature') return res.status(400).send('Invalid signature');
+    if (result.outcome === 'invalid_outcome') return res.status(400).send('Unknown payment outcome');
     if (result.outcome === 'unknown_order') return res.status(404).send('Unknown booking order');
     if (result.outcome === 'amount_mismatch') return res.status(400).send('Amount mismatch');
     if (result.outcome === 'verification_unavailable') return res.status(503).send('Verification unresolved');

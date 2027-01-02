@@ -202,12 +202,28 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
       body.payhere_currency+body.status_code+digest(process.env.PAYHERE_WEB_MERCHANT_SECRET));
     return repo.transaction(client=>payments.notify(client,body));
   };
-  await assert.rejects(notify({payhere_amount:'1.00'}),{statusCode:400});
-  await assert.rejects(notify({md5sig:'invalid'}),{statusCode:400});
   const cancelled = await create(randomUUID(),'online');
   const original = (await pay(cancelled.id)).checkout.orderId;
-  await notify({order_id:original, status_code:'-1'});
-  assert.equal((await read(cancelled.id)).paymentStatus,'CANCELLED');
+  const pausedOrder = await create(randomUUID(),'online');
+  const beforePause = await pool.query('SELECT count(*) FROM payments');
+  const prePauseBalance = await balance();
+  const prePauseStock = await stockLevel();
+  const previousPause = process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED;
+  process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED = 'true';
+  try {
+    await assert.rejects(pay(pausedOrder.id),{statusCode:503,code:'PAYHERE_CHECKOUT_PAUSED'});
+    assert.deepEqual((await pool.query('SELECT count(*) FROM payments')).rows,beforePause.rows);
+    assert.equal(await balance(),prePauseBalance);
+    assert.equal(await stockLevel(),prePauseStock);
+    assert.deepEqual(await pay(online.id,checkout.orderId),{state:'PENDING'});
+    await assert.rejects(notify({md5sig:'invalid'}),{statusCode:400});
+    await notify({order_id:original, status_code:'-1'});
+    assert.equal((await read(cancelled.id)).paymentStatus,'CANCELLED');
+  } finally {
+    if (previousPause === undefined) delete process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED;
+    else process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED = previousPause;
+  }
+  await assert.rejects(notify({payhere_amount:'1.00'}),{statusCode:400});
   const migration = name => fs.readFileSync(path.resolve(__dirname,'../migrations',name+'.sql'),'utf8');
   const apply = async sql => {
     const client = await pool.connect();
@@ -355,10 +371,14 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
   assert.equal((await read(cancelled.id)).paymentStatus,'PENDING');
   await Promise.all([notify(),notify()]);
   assert.equal((await read(online.id)).paymentStatus,'PAID');
+  const paidStock = await stockLevel();
   for (const status of ['accepted','preparing','ready','completed']) {
     await service.updateStaffStatus(online.id,status,user);
     assert.equal((await read(online.id)).status,status);
+    assert.equal(await stockLevel(),paidStock);
   }
+  await assert.rejects(service.updateStaffStatus(online.id,'completed',user),{statusCode:409});
+  assert.equal(await stockLevel(),paidStock);
   assert.equal(await balance(),750);
   await notify({order_id:retry,payment_id:'late'});
   await notify({order_id:retry,payment_id:'late'});
@@ -516,4 +536,70 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
   assert.equal(await balance(),beforeCredit+15);
   assert.equal((await topup(successKey)).status,'paid');
   assert.equal((await historyPage(user,{kind:'topup',search:success.orderId})).transactions.length,1);
+
+  // Two competing paid orders each need four units across two menu items.
+  const secondItem = randomUUID();
+  await pool.query("INSERT INTO cafe_items SELECT $1,id,'Second drink',50,true,null FROM cafe_categories",[secondItem]);
+  await pool.query('INSERT INTO recipe_items SELECT $1,id,2 FROM raw_materials',[secondItem]);
+  await pool.query('UPDATE raw_materials SET current_quantity=4,is_active=true');
+  await pool.query('UPDATE wallets SET balance=2000 WHERE customer_id=$1',[profile]);
+  const batch = () => service.createCustomerOrder(user,{checkoutKey:randomUUID(),paymentMethod:'wallet',
+    items:[{menuItemId:item,quantity:2},{menuItemId:secondItem,quantity:1}]});
+  const orders = await Promise.all([batch(),batch()]);
+  const results = await Promise.allSettled(orders.map(o=>pay(o.id)));
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.match(results.find(r=>r.status==='rejected').reason.message,/stock/i);
+  assert.equal(await stockLevel(),0);
+  assert.equal(await balance(),1450);
+
+  const lifecycle = migration('20270101_payment_lifecycle').replace("current_user='fitpod_fixture'", "current_user='fixture_dba'");
+  const undoLifecycle = fs.readFileSync(path.resolve(__dirname,'../database/payments/rollback_20270101_payment_lifecycle.sql'),'utf8')
+    .replace("current_user='fitpod_fixture'", "current_user='fixture_dba'");
+  const preserved = async () => (await pool.query(
+    "SELECT id,amount,created_at,paid_at,merchant_order_id,gateway_transaction_id FROM payments ORDER BY id")).rows;
+  const beforeLifecycle = await preserved();
+  await apply(lifecycle);
+  const verifyLifecycle = fs.readFileSync(path.resolve(__dirname,'../database/checks/20270101_payment_lifecycle_verify.sql'),'utf8');
+  await apply(verifyLifecycle);
+  assert.deepEqual(await preserved(),beforeLifecycle);
+  const migrated = await pool.query("SELECT count(*)::int AS n FROM payments WHERE status='CANCELLED' AND cancelled_at IS NOT NULL");
+  assert.ok(migrated.rows[0].n>=2);
+  await apply(undoLifecycle);
+  assert.deepEqual(await preserved(),beforeLifecycle);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM payments WHERE status='CANCELLED'")).rows[0].n,0);
+  await apply(lifecycle);
+
+  // Verified late top-up gets one durable review and does not credit the Wallet.
+  const late = await topup(randomUUID());
+  await cancel(late.orderId);
+  const ledgerBefore = await balance();
+  const settlement = require('../src/modules/payments/services/walletSettlement');
+  const retrieval = t.mock.method(settlement, 'lookup', async orderId => ({
+    order_id: orderId, payment_id: 'late-credit', status: 'RECEIVED', amount: '15.00', currency: 'LKR',
+  }));
+  const retried = await Promise.all([1,2].map(() => settlement.reconcile(late.orderId)));
+  assert.deepEqual(retried, ['review', 'review']);
+  retrieval.mock.restore();
+  assert.equal(await balance(),ledgerBefore);
+  const lateRow = (await pool.query("SELECT status,cancelled_at," +
+    " (SELECT count(*)::int FROM payhere_payment_review WHERE payment_id=p.id AND event='LATE_SUCCESS') AS reviews" +
+    " FROM payments p WHERE merchant_order_id=$1",[late.orderId])).rows[0];
+  assert.equal(lateRow.status,'CANCELLED');
+  assert.ok(lateRow.cancelled_at);
+  assert.equal(lateRow.reviews,1);
+
+  const disputed = await topup(randomUUID());
+  await booking.query("SELECT public.record_payhere_payment_review($1,'TOPUP',15,'CHARGEBACK')",[disputed.orderId]);
+  const disputedTarget = await wallet.findTopupByOrderId(disputed.orderId);
+  await assert.rejects(wallet.markTopupPaid({orderId:disputed.orderId,paymentId:'out-of-order',
+    expected:disputedTarget,amount:'15.00',currency:'LKR'}),{code:'23514'});
+  assert.equal(await balance(),ledgerBefore);
+  assert.equal((await wallet.findTopupByOrderId(disputed.orderId)).paymentOutcome,'PENDING');
+  await assert.rejects(runtime.query("SELECT public.record_payhere_payment_review($1,'TOPUP',15,'CHARGEBACK')",[disputed.orderId]),{code:'42501'});
+
+  await assert.rejects(pool.query("UPDATE payments SET status='EXPIRED',payment_expires_at=now()-interval '1 minute' WHERE merchant_order_id=$1",[disputed.orderId]),{code:'23514'});
+  const expiry = (await pool.query(`INSERT INTO payments(customer_id,payment_type,payment_gateway,amount,status,payment_expires_at)
+    VALUES ($1,'TOPUP','WALLET',15,'PENDING',now()-interval '1 minute') RETURNING id`,[profile])).rows[0].id;
+  assert.equal((await pool.query("UPDATE payments SET status='EXPIRED' WHERE id=$1 RETURNING status",[expiry])).rows[0].status,'EXPIRED');
+  await assert.rejects(apply(undoLifecycle),/cannot be represented/);
 });

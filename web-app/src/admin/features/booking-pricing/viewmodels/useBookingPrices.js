@@ -108,7 +108,7 @@ export default function useBookingPrices() {
     }).catch((error) => {
       if (active && error?.kind !== 'cancelled') {
         setPodLoadStatus('error');
-        setPodLoadError(error?.status === 401 ? 'Your Admin session has expired. Sign in again to continue.' : 'Could not load pods for booking pricing.');
+        setPodLoadError(error?.status === 401 ? 'Your Admin session has expired. Log in again to continue.' : 'Could not load pods for booking pricing.');
       }
     });
     return () => { active = false; };

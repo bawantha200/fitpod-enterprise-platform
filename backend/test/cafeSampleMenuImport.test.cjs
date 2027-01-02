@@ -339,7 +339,7 @@ test('apply requires the explicit command-line flag and valid development target
 test('production preview rejects a local test fixture before any database connection', () => {
   // This test calls only the target validator; it never constructs a Pool or connects.
   const environment = {
-    DATABASE_URL: 'postgresql://dummy:dummy@localhost:5432/cafe_test?sslmode=verify-full',
+    DATABASE_URL: 'postgresql://dummy:synthetic-fixture-password@localhost:5432/cafe_test?sslmode=verify-full',
     DATABASE_NEON_BRANCH_ID: 'br-local-test-fixture',
   };
   assert.throws(() => validateProductionPreviewTarget(environment), /Production target identity was rejected/);

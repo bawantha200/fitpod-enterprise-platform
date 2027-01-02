@@ -69,13 +69,13 @@ export default function OrderDetailsPanel({ order, onClose, isLoading = false, e
               <span>
                 {item.quantity} × {item.name}
               </span>
-              <span>{formatCurrency(item.unitPrice * item.quantity)}</span>
+              {item.unitPrice != null && <span>{formatCurrency(item.unitPrice * item.quantity)}</span>}
             </li>
           ))}
-          <li className="flex justify-between p-3 text-sm font-bold">
+          {order.total != null && <li className="flex justify-between p-3 text-sm font-bold">
             <span>Total</span>
             <span>{formatCurrency(order.total)}</span>
-          </li>
+          </li>}
         </ul>
 
         {order.legacy && <p>Legacy order · payment unverified</p>}

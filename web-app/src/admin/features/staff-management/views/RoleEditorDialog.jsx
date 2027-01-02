@@ -26,9 +26,11 @@ export default function RoleEditorDialog({ role, catalogue, onClose, onSave }) {
   const cancelButton = useRef(null);
   const restoreEditorFocus = useRef(false);
   const changedGrants = !sameGrants(permissions, role?.permissions ?? []);
+  const retainedAdjustment = role?.permissions.includes('inventory.stock.adjust') === true;
   const dirty = changedGrants || draft.name !== (role?.name ?? '') ||
     draft.description !== (role?.description ?? '') || Boolean(draft.code);
   const blockedGrants = changedGrants && permissions.some(code =>
+    !(retainedAdjustment && code === 'inventory.stock.adjust') &&
     !catalogue.some(item => item.code === code && isAssignable(item)));
 
   useEffect(() => {
@@ -88,7 +90,9 @@ export default function RoleEditorDialog({ role, catalogue, onClose, onSave }) {
       await onSave({
         name: draft.name.trim(), description: draft.description.trim(),
         ...(!role ? { code: draft.code, permissions } : {
-          version: role.version, ...(changedGrants && { permissions }),
+          version: role.version, ...(changedGrants && {
+            permissions: permissions.filter(code => code !== 'inventory.stock.adjust'),
+          }),
         }),
       });
     } catch (failure) {

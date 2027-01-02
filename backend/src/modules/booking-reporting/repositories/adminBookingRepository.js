@@ -3,6 +3,7 @@ const { bookingDetailsQuery } = require('./adminBookingDetailsQuery');
 const { bookingCalendarQuery } = require('./adminBookingCalendarQuery');
 const { bookingDatePredicates } = require('./adminBookingDateRange');
 const { buildBookingExportQuery } = require('./adminBookingExportQuery');
+const { gymDashboardQuery, gymDashboardRecentQuery } = require('./gymDashboardQuery');
 
 const SORT_COLUMNS = Object.freeze({
   createdAt: 'created_at',
@@ -11,7 +12,7 @@ const SORT_COLUMNS = Object.freeze({
 });
 
 function buildReservationsQuery({
-  podId, q, dateType, from, to, status, bookingType, paymentStatus, paymentMethod,
+  podId, q, dateType, from, to, status, bookingType, paymentStatus, paymentMethod, paymentOutcome,
   sort, direction, page, pageSize,
 }) {
   const values = [];
@@ -30,6 +31,8 @@ function buildReservationsQuery({
   if (status) filters.push(`b.status = ${bind(status)}`);
   if (bookingType) filters.push(`b.booking_type = ${bind(bookingType)}`);
   if (paymentStatus) filters.push(`b.payment_status = ${bind(paymentStatus)}`);
+  if (paymentOutcome) filters.push(`EXISTS (SELECT FROM payments attempt WHERE attempt.booking_id=b.id
+    AND attempt.payment_type='BOOKING' AND attempt.status=${bind(paymentOutcome)})`);
   if (paymentMethod) filters.push(`verified_payment.payment_method = ${bind(paymentMethod)}`);
 
   const text = `
@@ -60,6 +63,8 @@ function buildReservationsQuery({
           'totalAmount', b.total_amount::text,
           'status', b.status,
           'paymentStatus', b.payment_status,
+          'paymentOutcomes', COALESCE((SELECT array_agg(DISTINCT attempt.status::text ORDER BY attempt.status::text)
+            FROM payments attempt WHERE attempt.booking_id=b.id AND attempt.payment_type='BOOKING'), ARRAY[]::text[]),
           'paymentMethod', ${paymentMethod ? 'page.payment_method' : 'verified_payment.payment_method'}
         ) ORDER BY page.sort_value ${order}, page.id ${order})
         FROM page
@@ -78,6 +83,14 @@ function createAdminBookingRepository(executor, calendarExecutor) {
   executor ??= require('../../../shared/db/db');
   calendarExecutor ??= injected ?? require('../../../shared/db/bookingPools').getBookingPool();
   return {
+    async getGymDashboard({ from, to }) {
+      const { rows } = await executor.query(gymDashboardQuery, [from, to]);
+      return rows[0].dashboard;
+    },
+    async listGymDashboardRecent(filters) {
+      const { rows } = await executor.query(gymDashboardRecentQuery(filters));
+      return rows;
+    },
     async getSummary({ podId }) {
       // statement_timestamp() is fixed for the entire statement, including empty aggregates.
       const { rows: [summary] } = await executor.query(

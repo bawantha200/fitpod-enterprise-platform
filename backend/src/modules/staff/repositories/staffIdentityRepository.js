@@ -18,7 +18,8 @@ const STAFF_ELIGIBILITY = `
     AND u.deleted_at IS NULL AND ${portalRole}`;
 
 const FIND_ELIGIBLE_STAFF = `
-  SELECT u.id, u.user_type, r.name AS role${STAFF_JOINS}
+  SELECT u.id, u.user_type, r.name AS role,
+    CASE WHEN r.name = 'CAFE_STAFF' THEN u.password_hash END AS password_hash${STAFF_JOINS}
   WHERE u.id = $1::uuid${STAFF_ELIGIBILITY}`;
 
 const FIND_STAFF_CREDENTIALS = `

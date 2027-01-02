@@ -3,7 +3,7 @@ import { bookingStatuses, bookingTypes, lookup, paymentMethods, paymentStatuses,
 
 export const defaultFilters = {
   search: '', dateType: 'createdAt', dateRange: 'all', startDate: '', endDate: '',
-  status: 'all', bookingType: 'all', paymentStatus: 'all', paymentMethod: 'all',
+  status: 'all', bookingType: 'all', paymentStatus: 'all', paymentMethod: 'all', paymentOutcome: 'all',
 };
 export const defaultSort = { field: 'createdAt', direction: 'desc' };
 export const pageSizes = [10, 25, 50];
@@ -49,7 +49,8 @@ export function filterBookings(bookings, filters, range) {
       const date = dateKey(booking[filters.dateType]);
       if (!date || date < range.start || date > range.end) return false;
     }
-    return exactFields.every((field) => filters[field] === 'all' || booking[field] === filters[field]);
+    return (!filters.paymentOutcome || filters.paymentOutcome === 'all' || booking.paymentOutcomes?.includes(filters.paymentOutcome))
+      && exactFields.every((field) => filters[field] === 'all' || booking[field] === filters[field]);
   });
 }
 

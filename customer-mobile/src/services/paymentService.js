@@ -21,7 +21,7 @@ export const checkTopup = async (orderId, attempts = 1) => {
       return { status: 'success', orderId, newBalance: topup.newBalance, ...(topup.amount && { amount: topup.amount }) };
     }
 
-    if (topup?.status === 'failed' || topup?.status === 'cancelled') {
+    if (['failed', 'cancelled', 'expired'].includes(topup?.status)) {
       return { status: topup.status, orderId };
     }
     if (i + 1 < attempts) await wait(POLL_INTERVAL_MS);
@@ -37,7 +37,7 @@ const waitUntilBookingPaid = async (orderId) => {
   for (let i = 0; i < POLL_MAX_TRIES; i += 1) {
     const payment = await paymentRequest(`/bookings/payhere/${orderId}`);
     if (payment.status === 'paid') return { status: 'success', orderId, booking: payment.booking };
-    if (payment.status === 'failed') throw new Error('Booking payment was not completed.');
+    if (['failed', 'cancelled', 'expired'].includes(payment.status)) return { status: payment.status, orderId };
     await wait(POLL_INTERVAL_MS);
   }
   return { status: 'pending', orderId };
@@ -46,7 +46,7 @@ const waitUntilBookingPaid = async (orderId) => {
 const startPayHereBookingPayment = async ({ bookingId }) => {
   const order = await paymentRequest(`/bookings/${bookingId}/payhere`, { method: 'POST', data: {} });
   const outcome = await openPayHere(order);
-  if (outcome.type === 'dismissed') return { status: 'cancelled', orderId: order.orderId };
+  if (outcome.type === 'dismissed') return { status: 'pending', orderId: order.orderId };
   if (outcome.type === 'error') throw new Error('PayHere could not complete checkout. Check your booking status.');
   return waitUntilBookingPaid(order.orderId);
 };

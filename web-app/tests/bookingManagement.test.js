@@ -37,9 +37,12 @@ test('booking status and payment status keep independent labels and tones', () =
   });
   assert.deepEqual(mapped(paymentStatuses), {
     PENDING: { label: 'Pending', tone: 'amber' },
+    SUCCESS: { label: 'Paid', tone: 'lime' },
     COMPLETED: { label: 'Paid', tone: 'lime' },
-    PARTIAL: { label: 'Partial', tone: 'yellow' },
+    PARTIAL: { label: 'Partially paid', tone: 'yellow' },
     FAILED: { label: 'Failed', tone: 'red' },
+    CANCELLED: { label: 'Cancelled', tone: 'grey' },
+    EXPIRED: { label: 'Expired', tone: 'grey' },
   });
   assert.equal(lookup(bookingTypes, 'SOLO'), 'Individual');
   assert.equal(lookup(bookingTypes, 'SHARED'), 'Group');

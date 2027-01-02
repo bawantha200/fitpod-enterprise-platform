@@ -4,7 +4,7 @@ const { Pool } = require('pg');
 const { databasePoolOptions } = require('./databasePoolOptions');
 const sharedPool = require('./db');
 const { attachPoolErrorHandler } = require('./databaseLifecycle');
-const { approvedSharedDatabaseTarget, validateEndpoint, validateRuntimeTargets, TARGETS } = require('../../config/sharedDatabaseTarget');
+const { approvedSharedDatabaseTarget, isQualificationTarget, validateEndpoint, validateRuntimeTargets } = require('../../config/sharedDatabaseTarget');
 const pools = new Map();
 // Qualification inherited the production-only publication trigger.
 const qualificationGuardHash = 'f90a9cb091ed54e188f4b6d1a4aa4ce1f802dd9c286de517b6d706c0921f2d4e';
@@ -87,7 +87,7 @@ async function verifyBookingPoolIsolation() {
           AND NOT EXISTS (SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) WHERE grantee=0))
       AND has_column_privilege('public.booking_settings','configuration_version','UPDATE')
       AND has_column_privilege('public.booking_configuration_revisions','event_type','INSERT')
-      AS ready`, [target === TARGETS.qualification ? qualificationGuardHash : null]);
+      AS ready`, [isQualificationTarget(target) ? qualificationGuardHash : null]);
     if (gate?.ready !== true) throw Object.assign(new Error('Booking publication guard verification failed'), {
       code: 'BOOKING_PUBLICATION_GUARD_MISMATCH',
       runtimeRole: 'fitpod_booking_publisher',
@@ -111,7 +111,7 @@ async function verifyBookingPoolIsolation() {
     throw Object.assign(error, { runtimeRole: 'fitpod_shared_runtime' });
   });
   if (shared?.safe !== true) throw new Error('Shared runtime cannot own or write protected booking objects');
-  if (target === TARGETS.qualification) {
+  if (isQualificationTarget(target)) {
     const client = await booking.connect();
     try {
       await client.query('BEGIN');
@@ -119,7 +119,7 @@ async function verifyBookingPoolIsolation() {
       const { rows: [retirement] } = await client.query(`SELECT ${retirementAvailable} AS available`);
       if (retirement?.available !== true) throw new Error('Qualification historical retirement function is unavailable.');
       const { rows: [historical] } = await client.query('SELECT count(DISTINCT id)::int AS count FROM public.m026_retired_ids() AS retired(id)');
-      if (historical?.count !== 18) throw new Error('Qualification historical retirement count is incorrect.');
+      if (historical?.count !== target.retiredBookings) throw new Error('Qualification historical retirement count is incorrect.');
       await readiness(client);
       const { rows: [issuer] } = await client.query(`SELECT p.prosecdef AND p.proconfig @> ARRAY['search_path=pg_catalog']
         AND p.proowner=(SELECT relowner FROM pg_class WHERE oid='public.bookings'::regclass)

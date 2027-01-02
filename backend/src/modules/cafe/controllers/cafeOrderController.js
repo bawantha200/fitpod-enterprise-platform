@@ -11,6 +11,11 @@ const send = (handler, statusCode = 200, payment = false) => async (req, res, ne
     const data = await handler(req);
     return res.status(statusCode).json({ success: true, data });
   } catch (error) {
+    if (payment && error.code === 'PAYHERE_CHECKOUT_PAUSED' && error.statusCode === 503) {
+      return res.status(503).json({
+        success: false, data: { code: error.code }, message: error.message,
+      });
+    }
     if (payment) {
       const code = paymentFailures.has(error.cafeCode) ? error.cafeCode : null;
       if (process.env.NODE_ENV !== 'production' &&
@@ -36,6 +41,18 @@ const send = (handler, statusCode = 200, payment = false) => async (req, res, ne
 const payments = require('../repositories/cafePaymentRepository');
 const { transaction } = require('../repositories/cafeOrderRepository');
 
+function staffOrder(req, order) {
+  const permissions = req.user.permissions ?? [];
+  if (permissions.includes('operations.cafe_reports.read') || permissions.includes('cafe.orders.create_walk_in')) return order;
+  const { id, orderNumber, source, customerName, pickupAt, notes, status, rejectionReason, createdAt, updatedAt } = order;
+  return {
+    id, orderNumber, source, customerName, pickupAt, notes, status, rejectionReason, createdAt, updatedAt,
+    financialDetails: false,
+    items: order.items.map(({ menuItemId, name, quantity }) => ({ menuItemId, name, quantity })),
+    statusHistory: order.statusHistory.map(({ status, at, note }) => ({ status, at, note })),
+  };
+}
+
 module.exports = {
   cancel: send(async req => {
     const { orderId } = req.params;
@@ -56,15 +73,16 @@ module.exports = {
   }), 201),
   listCustomerOrders: send((req) => service.listCustomerOrders(req.user.id)),
   getCustomerOrder: send((req) => service.getCustomerOrder(req.user.id, req.params.orderId)),
-  listStaffOrders: send((req) => service.listStaffOrders({
+  listStaffOrders: send(async (req) => (await service.listStaffOrders({
     bucket: req.query.bucket || 'incoming',
     status: req.query.status,
     limit: req.query.limit === undefined ? undefined : Number(req.query.limit),
     offset: req.query.offset === undefined ? undefined : Number(req.query.offset),
-  })),
-  getStaffOrder: send((req) => service.getStaffOrder(req.params.orderId)),
+  })).map(order => staffOrder(req, order))),
+  getStaffOrder: send(async (req) => staffOrder(req, await service.getStaffOrder(req.params.orderId))),
   createWalkInOrder: send((req) => service.createWalkInOrder(req.user.id, req.body), 201),
-  updateStaffStatus: send((req) => service.updateStaffStatus(req.params.orderId, req.body.status, req.user.id, req.body.note || '')),
+  updateStaffStatus: send(async (req) => staffOrder(req,
+    await service.updateStaffStatus(req.params.orderId, req.body.status, req.user.id, req.body.note || ''))),
   listAdminOrders: send((req) => service.listAdminOrders({
     status: req.query.status,
     orderType: req.query.orderType,

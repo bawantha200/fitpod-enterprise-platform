@@ -24,6 +24,6 @@ export function reconcile(row, id, orderId, booking) {
   if (row?.bookingId !== id || row.orderId !== orderId) return 'pending';
   if (row.status === 'SUCCESS' && row.bookingPaymentStatus === 'COMPLETED'
       && row.bookingStatus === 'CONFIRMED' && booking.state === 'paid') return 'paid';
-  if (row.status === 'FAILED' && booking.state !== 'pending') return 'failed';
+  if (['FAILED', 'CANCELLED', 'EXPIRED'].includes(row.status) && booking.state !== 'pending') return row.status.toLowerCase();
   return 'pending';
 }

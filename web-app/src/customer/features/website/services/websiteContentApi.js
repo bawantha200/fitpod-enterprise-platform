@@ -37,30 +37,54 @@ export const parsePublishedWebsiteContents = (response) => {
 
 export const createWebsiteContentApi = (client = apiClient) => {
   let publishedContentsRequest;
+  let inFlight;
   let lastKnownGoodContents;
   let expiresAt = 0;
   const revalidationWindowMs = 30_000;
+  const logoListeners = new Set();
+  const getPublishedLogo = () => lastKnownGoodContents?.['shared-header']?.sections.brand.logoReference ?? null;
 
-  return {
-    getPublishedContents({ force = false } = {}) {
-      const now = Date.now();
-      if (!force && publishedContentsRequest && now < expiresAt) return publishedContentsRequest;
-      if (!force && publishedContentsRequest && expiresAt === 0) return publishedContentsRequest;
-      publishedContentsRequest = client.get('/website-contents')
-        .then(parsePublishedWebsiteContents)
-        .then((contents) => {
-          if (Object.keys(contents).length) lastKnownGoodContents = contents;
-          expiresAt = Date.now() + revalidationWindowMs;
-          return Object.keys(contents).length ? contents : (lastKnownGoodContents || {});
-        })
-        .catch(() => {
+  function getPublishedContents({ force = false } = {}) {
+    if (inFlight) return inFlight;
+    if (!force && publishedContentsRequest && Date.now() < expiresAt) return publishedContentsRequest;
+    // This is a public read. Do not send the customer bearer from the shared client.
+    const request = client.get('/website-contents', { headers: { Authorization: false } })
+      .then(parsePublishedWebsiteContents)
+      .then((contents) => {
+        if (inFlight !== request) return inFlight ?? (lastKnownGoodContents || {});
+        const previousLogo = getPublishedLogo();
+        if (Object.keys(contents).length) lastKnownGoodContents = contents;
+        expiresAt = Date.now() + revalidationWindowMs;
+        if (getPublishedLogo() !== previousLogo) logoListeners.forEach(listener => listener());
+        return lastKnownGoodContents || {};
+      })
+      .catch(() => {
+        if (inFlight === request) {
           publishedContentsRequest = null;
           expiresAt = 0;
-          return lastKnownGoodContents || {};
-        });
-      return publishedContentsRequest;
+        }
+        return lastKnownGoodContents || {};
+      })
+      .finally(() => {
+        if (inFlight === request) inFlight = null;
+      });
+    inFlight = publishedContentsRequest = request;
+    return request;
+  }
+
+  return {
+    getPublishedContents,
+    refreshPublishedContents: () => getPublishedContents({ force: true }),
+    invalidatePublishedContents() {
+      // A read started before a confirmed publish cannot replace the new snapshot.
+      inFlight = null;
+      return getPublishedContents({ force: true });
     },
-    refreshPublishedContents() { return this.getPublishedContents({ force: true }); },
+    getPublishedLogo,
+    subscribeToPublishedLogo(listener) {
+      logoListeners.add(listener);
+      return () => logoListeners.delete(listener);
+    },
   };
 };
 

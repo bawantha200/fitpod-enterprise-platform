@@ -1,5 +1,6 @@
 const { validateEmail } = require('../../../shared/validation/commonValidators');
 const { isUuid } = require('./sessionVerification');
+const { passwordIssue } = require('./operationalStaffPassword');
 const proposal = require('../../../../database/catalogues/staff-rbac.phase-02.proposed.json');
 
 class ManagementError extends Error {
@@ -15,13 +16,16 @@ const catalogue = proposal.permissions.map(item => {
   }
   seen.add(item.code);
   const implemented = ['operations.inventory_reports.read', 'operations.inventory_reports.export', 'operations.cafe_reports.read',
-    'inventory.stock.read', 'inventory.recipes.read', 'inventory.recipes.create',
+    'inventory.stock.read', 'inventory.recipes.read', 'inventory.recipes.create', 'inventory.recipes.update',
+    'inventory.movements.read', 'inventory.alerts.read', 'inventory.materials.read', 'inventory.materials.create',
+    'inventory.materials.update', 'inventory.purchases.read', 'inventory.purchases.record',
+    'inventory.waste.read', 'inventory.waste.record',
     'cafe.menu.read', 'cafe.categories.read', 'cafe.menu.set_availability',
     'cafe.orders.read', 'cafe.orders.create_walk_in', 'cafe.orders.accept', 'cafe.orders.reject',
     'cafe.orders.prepare', 'cafe.orders.mark_ready', 'cafe.orders.complete'].includes(item.code);
   const assignable = item.classification === 'operational' && item.is_operationally_assignable === true
     && item.grant_policy === 'standard' && !item.code.startsWith('admin.');
-  const classification = item.classification === 'protected_admin' ? 'protected'
+  const classification = item.code === 'inventory.stock.adjust' ? 'implemented' : item.classification === 'protected_admin' ? 'protected'
     : item.classification === 'retired' ? 'retired'
       : assignable ? (implemented ? 'implemented' : 'reserved') : 'policy_pending';
   return { code: item.code, name: item.display_name, description: item.description,
@@ -31,6 +35,10 @@ const catalogue = proposal.permissions.map(item => {
 
 const operationalCodes = new Set(catalogue.filter(item => item.assignable).map(item => item.code));
 const isOperational = code => !code.startsWith('admin.') && operationalCodes.has(code);
+
+// Only explicitly assigned controlled actions can pass through the session.
+// Keep permissionCodes and the standard role editor restricted to standard grants.
+const isSessionPermission = code => isOperational(code) || code === 'inventory.stock.adjust';
 
 function bodyWith(body, keys) {
   if (!body || Array.isArray(body) || typeof body !== 'object'
@@ -85,11 +93,9 @@ function setupFields(body) {
   bodyWith(body, ['code','password','confirmation']);
   if (typeof body.code !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(body.code)) reject(400, 'Invalid or expired setup code.');
   const password = body.password;
-  if (typeof password !== 'string' || [...password.trim()].length < 15 || Buffer.byteLength(password) > 72
-    || /^(.+?)\1+$/su.test(password) || /[\p{Cc}\p{Cf}]/u.test(password) || password !== body.confirmation) {
-    reject(400, 'Use matching passwords with at least 15 characters and at most 72 UTF-8 bytes.');
-  }
+  const issue = passwordIssue(password, body.confirmation);
+  if (issue) reject(400, issue);
   return { code: body.code, password };
 }
 
-module.exports = { ManagementError, reject, catalogue, isOperational, bodyWith, text, profileFields, createAccountFields, roleIds, permissionCodes, setupFields };
+module.exports = { ManagementError, reject, catalogue, isOperational, isSessionPermission, bodyWith, text, profileFields, createAccountFields, roleIds, permissionCodes, setupFields };
