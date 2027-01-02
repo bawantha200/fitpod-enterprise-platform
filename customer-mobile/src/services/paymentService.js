@@ -16,12 +16,13 @@ export const checkTopup = async (orderId, attempts = 1) => {
       return { status: 'pending', orderId };
     }
 
-    if (topup?.status === 'paid' && Number.isFinite(topup.newBalance)) {
+    if (topup?.orderId === orderId && topup.status === 'paid' && topup.creditConfirmed === true &&
+        topup.verification === 'credited' && topup.transactionId && Number.isFinite(topup.newBalance)) {
       return { status: 'success', orderId, newBalance: topup.newBalance, ...(topup.amount && { amount: topup.amount }) };
     }
 
     if (topup?.status === 'failed' || topup?.status === 'cancelled') {
-      return { status: 'failed', orderId };
+      return { status: topup.status, orderId };
     }
     if (i + 1 < attempts) await wait(POLL_INTERVAL_MS);
   }

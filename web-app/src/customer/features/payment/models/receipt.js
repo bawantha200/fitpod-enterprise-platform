@@ -1,11 +1,15 @@
-import { validId } from '../../bookings/models/booking.js';
+import { validId, validCardRefund } from '../../bookings/models/booking.js';
 import { cents } from './checkout.js';
 
 const text = value => typeof value === 'string' && value.trim() ? value.trim() : null;
 const instant = value => text(value) && /T.*(Z|[+-]\d\d:\d\d)$/.test(value)
   && Number.isFinite(Date.parse(value)) ? value : null;
 
-function confirmedRefund(refund, amount) {
+function confirmedRefund(refund, amount, method) {
+  if (method === 'PAYHERE' && validCardRefund(refund) && cents(refund.amount) === amount) {
+    return { reference: text(refund.id), status: refund.status, amount, card: true,
+      credited: instant(refund.refunded_at) };
+  }
   const credited = instant(refund?.credited_at);
   if (!credited || !text(refund.id) || refund.destination !== 'FITPOD_WALLET'
     || refund.currency !== 'LKR' || cents(refund.amount) !== amount) return null;
@@ -26,7 +30,7 @@ export function receiptBooking(row, id) {
     id, group, cancelled, amount, method: row.payment_method,
     reference: text(row.transaction_id), paid: instant(row.payment_date),
     pod: text(row.pod_name), start: instant(row.start_time), end: instant(row.end_time),
-    refund: cancelled ? confirmedRefund(row.paid_refund, amount) : null,
+    refund: cancelled ? confirmedRefund(row.paid_refund, amount, row.payment_method) : null,
   };
 }
 

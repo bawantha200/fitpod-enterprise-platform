@@ -142,6 +142,8 @@ dialog.cp-card::backdrop { background: #000b }
 .cp-money :is(a,p,button,h2 svg) { color: black }
 .cp-money strong { font-size: clamp(24px,2.5vw,38px); letter-spacing: -.05em }
 .cp-card.cp-money a { justify-self: start; background: black; color: white; padding: 10px 14px; border-radius: 8px }
+/* Leave room for a classic scrollbar at a 320px viewport. */
+body:has(.portal-wallet) { min-width: 0 }
 .portal-wallet :is(input,select) { min-width: 0; max-width: 100% }
 @media (min-width: 1024px) {
   .cp-wide.compact > nav span { display: none }

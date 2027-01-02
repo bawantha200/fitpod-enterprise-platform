@@ -1,7 +1,7 @@
 import DigitalPass from './DigitalPass';
 import { Link } from 'react-router-dom';
 import { CalendarDays, Clock3, Users, Wallet, X } from 'lucide-react';
-import { countdown, label, money, paymentLabel, typeLabel, validReceipt } from '../models/booking';
+import { countdown, label, money, paymentLabel, typeLabel, validReceipt, validCardRefund, isCardRefund } from '../models/booking';
 import { formatCompactDuration, formatHistoryDate, formatHistoryTime, formatSessionRange } from '../models/bookingHistory';
 import { useBookingDetails } from '../viewmodels/useBookings';
 import BookingDialog from './BookingDialog';
@@ -30,11 +30,11 @@ function Cancellation({ vm }) {
       <p>Booking total · {money(b.total_amount)}</p>
       {action?.paid && <>
         <strong className="lime">Expected refund · {money(action.refund.amount)}</strong>
-        <p>Refund destination · FitPod Wallet</p>
+        <p>Refund destination · {isCardRefund(action.refund) ? 'Original payment method' : 'FitPod Wallet'}</p>
         <div className="bk-policy">
           <strong>What happens next</strong>
-          <p>Cancellation revokes the access pass immediately. Your original payment goes to your FitPod Wallet, including payments made by card.</p>
-          {b.booking_type === 'SHARED' && <p>This cancels the entire group booking. Each payer receives their own contribution in their Wallet. The amount above is your refund.</p>}
+          <p>Cancellation revokes the access pass immediately. {isCardRefund(action.refund) ? 'Your refund will be returned to your original payment method. Processing times may vary depending on PayHere and your bank.' : 'Your eligible payment is credited to your FitPod Wallet.'}</p>
+          {b.booking_type === 'SHARED' && <p>This cancels the entire group booking. Each payer receives their eligible contribution through their original payment method. The amount above is your refund.</p>}
         </div>
       </>}
       {action && !action.paid && <p>This will release your unpaid hold.</p>}
@@ -78,6 +78,11 @@ function Information({ vm, row }) {
         <Link className="bk-keep lime" to={'/customer/bookings/' + b.id + '/payment'}>Review payment</Link>}
       {row?.payhere_order_id && b.status === 'PENDING' && <p>A PayHere payment is being verified.</p>}
     </section>
+    {b.status === 'CANCELLED' && validCardRefund(refund) && <section>
+      <h3><Wallet />{label(refund.status)}</h3>
+      <Fields rows={[[ 'Refund amount', money(refund.amount)], ['Refund destination', 'Original payment method']]} />
+      {refund.status === 'REFUND_FAILED' && <p>Contact support about this refund.</p>}
+    </section>}
     {b.status === 'CANCELLED' && validReceipt(refund) && <section>
       <h3><Wallet />Refund completed</h3>
       <Fields rows={[['Refund amount', money(refund.amount)], ['Refund destination','FitPod Wallet'],

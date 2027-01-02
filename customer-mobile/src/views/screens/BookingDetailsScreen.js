@@ -1,4 +1,5 @@
-import { getAccessPassStatus } from '../../utils/accessPassStatus';
+import { message, useDemoPass } from '../../features/booking/useDemoPass';
+import { useAuthSession } from '../../viewmodels/AuthSessionProvider';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -94,21 +95,39 @@ function GroupStatus({ bookingId, navigation }) {
   );
 }
 
-const BookingDetailsScreen = ({ navigation, route }) => {
+function InlinePass({ bookingId, ...card }) {
+  const { pass, state, active, toggle, retry } = useDemoPass(bookingId, { includeHistory: false });
+  return <>
+    <AccessPassCard {...card} bookingId={bookingId} demoOnly
+      statusLabel={state || 'CHECKING'} passStatus={state}
+      passcode={active ? pass.passcode : undefined}
+      passcodeVisible={Boolean(active && pass.passcode)}
+      canRevealPasscode={active === true} onTogglePasscode={active ? toggle : undefined}
+      unavailableMessage={state ? message(state) : 'Checking access…'} />
+    {['ACCESS_FAILED', 'REFRESH'].includes(state) &&
+      <TouchableOpacity accessibilityRole="button" onPress={retry} className="p-3">
+        <Text className="text-center text-white">Refresh access</Text>
+      </TouchableOpacity>}
+  </>;
+}
+
+function BookingDetailsScreen(props) {
+  const { status, user } = useAuthSession();
+  if (status !== 'authenticated' || !user?.id) return null;
+  return <BookingDetails key={user.id + ':' + props.route.params?.bookingId} {...props} />;
+}
+
+const BookingDetails = ({ navigation, route }) => {
   const { bookingId } = route.params || {};
   const focused = useIsFocused();
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [passcodeVisible, setPasscodeVisible] = useState(false);
+  const [foreground, setForeground] = useState(AppState.currentState);
   const [now, setNow] = useState(Date.now());
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
   const [requestStartedAt, setRequestStartedAt] = useState(undefined);
   const refreshVersion = useRef(0);
-
-  useEffect(() => {
-    setPasscodeVisible(false);
-  }, [bookingId]);
 
   const loadBooking = useCallback(async () => {
     if (!bookingId) {
@@ -124,7 +143,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
       const response = await apiClient.get(`/bookings/${encodeURIComponent(bookingId)}`);
       if (version !== refreshVersion.current) return;
       const details = response.data?.data || null;
-      setBooking(details);
+      setBooking(details && { ...details, access_passcode: null });
       setRequestStartedAt(startedAt);
       if (details?.server_now) {
         const receivedAt = Date.now();
@@ -144,25 +163,28 @@ const BookingDetailsScreen = ({ navigation, route }) => {
   }, [bookingId]);
 
   useFocusEffect(useCallback(() => {
-    loadBooking();
+    setForeground(AppState.currentState);
+    if (AppState.currentState === 'active') loadBooking();
     const subscription = AppState.addEventListener('change', (state) => {
+      setForeground(state);
       if (state === 'active') loadBooking();
-      else setLoading(true);
+      else { refreshVersion.current += 1; setLoading(true); }
     });
-    return () => subscription.remove();
+    return () => { refreshVersion.current += 1; subscription.remove(); };
   }, [loadBooking]));
 
   const cancelPaidBooking = useCallback(async () => {
     const response = await apiClient.post(`/bookings/${encodeURIComponent(bookingId)}/cancel-paid`);
     const cancelled = response.data?.data;
     if (cancelled?.status !== 'CANCELLED' || cancelled.booking_id !== bookingId
-      || cancelled.refund_processing !== 'CREDITED'
-      || cancelled.refund?.destination !== 'FITPOD_WALLET'
+      || !((cancelled.refund_processing === 'CREDITED' && cancelled.refund?.destination === 'FITPOD_WALLET')
+        || (cancelled.refund?.destination === 'ORIGINAL_PAYMENT_METHOD'
+          && cancelled.refund_processing === cancelled.refund.status
+          && ['REFUND_REQUESTED', 'REFUND_PENDING', 'REFUND_PROCESSING', 'REFUND_PROCESSED', 'REFUND_FAILED'].includes(cancelled.refund.status)))
       || !cancelled.refund?.id || !cancelled.refund?.amount) {
       throw new Error('Invalid cancellation response.');
     }
     refreshVersion.current += 1;
-    setPasscodeVisible(false);
     setBooking((current) => current?.id === bookingId ? {
       ...current,
       status: cancelled.status,
@@ -192,9 +214,6 @@ const BookingDetailsScreen = ({ navigation, route }) => {
     : booking?.booking_type === 'SHARED'
       ? 'Group'
       : booking?.booking_type || '—';
-  const accessPassStatus = getAccessPassStatus(booking, now + serverClockOffsetMs);
-  const passExpired = accessPassStatus === 'EXPIRED';
-  const passIsActive = accessPassStatus === 'ACTIVE';
   const bookingDisplayStatus = booking?.status === 'COMPLETED' && booking?.payment_status !== 'COMPLETED'
     ? 'PENDING'
     : booking?.payment_status === 'COMPLETED' && (
@@ -226,16 +245,11 @@ const BookingDetailsScreen = ({ navigation, route }) => {
         {booking?.id === bookingId && booking ? (
           <>
             <View className="mt-1 mb-4">
-              <AccessPassCard
+              {focused && foreground === 'active' && !loading && !error && <InlinePass
+                key={booking.status}
                 podName={booking.pod_name || 'FitPod Private Fitness Pod'}
                 guestName="FitPod member"
                 bookingId={booking.id}
-                statusLabel={accessPassStatus}
-                passStatus={accessPassStatus}
-                passcode={booking.access_passcode}
-                passcodeVisible={passcodeVisible}
-                onTogglePasscode={passIsActive ? () => setPasscodeVisible((visible) => !visible) : undefined}
-                canRevealPasscode={passIsActive}
                 validOn={booking.start_time ? formatDate(booking.start_time) : '—'}
                 accessTime={booking.start_time && booking.end_time
                   ? `${formatTime(booking.start_time)} – ${formatTime(booking.end_time)}`
@@ -243,12 +257,8 @@ const BookingDetailsScreen = ({ navigation, route }) => {
                 duration={duration}
                 validFrom={booking.passcode_valid_from ? formatDateTime(booking.passcode_valid_from) : null}
                 validUntil={booking.passcode_valid_until ? formatDateTime(booking.passcode_valid_until) : null}
-                demoOnly={booking.passcode_mode === 'DEMO_ONLY'}
-                showQrPlaceholder={passIsActive}
-                unavailableMessage={passExpired
-                  ? 'This access pass has expired.'
-                  : 'Access pass is not available here. Open demo access to check eligibility.'}
-              />
+                showQrPlaceholder={false}
+              />}
               <TouchableOpacity accessibilityRole="button" className="mt-3 rounded-2xl bg-[#B6FF00] p-4"
                 onPress={() => navigation.navigate('AccessPass', { bookingId: booking.id })}>
                 <Text className="text-center font-bold text-black">Open demo access & history</Text>
@@ -287,7 +297,14 @@ const BookingDetailsScreen = ({ navigation, route }) => {
                 <Text className="text-center font-bold text-[#B6FF00]">View payment receipt</Text>
               </TouchableOpacity>}
             </Section>
-            {booking.paid_refund && (
+            {booking.paid_refund?.destination === 'ORIGINAL_PAYMENT_METHOD' && (
+              <Section title="Card refund" icon={Wallet}>
+                <DetailRow label="Refund status" value={booking.paid_refund.status?.replaceAll('_', ' ')} />
+                <DetailRow label="Refund amount" value={`LKR ${Number(booking.paid_refund.amount).toFixed(2)}`} />
+                <DetailRow label="Refund destination" value="Original payment method" />
+              </Section>
+            )}
+            {booking.paid_refund?.destination === 'FITPOD_WALLET' && (
               <Section title="Refund completed" icon={Wallet}>
                 <DetailRow label="Refund status" value="Credited to FitPod Wallet" valueColor={GREEN} />
                 <DetailRow label="Refund amount" value={`${booking.paid_refund.currency} ${Number(booking.paid_refund.amount).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} valueColor={GREEN} />
@@ -313,7 +330,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
                 onCancel={cancelPaidBooking} onRefresh={loadBooking} />
             )}
             {booking.booking_type === 'SHARED' && (
-              <GroupStatus key={booking.id} bookingId={booking.id} navigation={navigation} />
+              <GroupStatus key={'group:' + booking.id} bookingId={booking.id} navigation={navigation} />
             )}
           </>
         ) : null}

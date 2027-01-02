@@ -7,6 +7,9 @@ const {
 } = require('../../payments/index');
 const { toCents, toDecimal } = require('../../../shared/money/groupBookingMoney');
 
+const cardRefund = require('../repositories/bookingCardRefundRepository');
+const CARD_CANCELLATION_REASON = 'Paid booking cancelled by customer; card refund requested.';
+
 const DEVELOPMENT = 'ISOLATED_DEVELOPMENT';
 const CANCELLATION_REASON = 'Paid booking cancelled by customer; FitPod Wallet refund issued.';
 const CONFIRMED_AT = `(SELECT bp.created_at FROM booking_passcodes bp WHERE bp.booking_id = b.id)`;
@@ -127,11 +130,13 @@ async function getPaidCancellationPreview(bookingId, customerId, runtime) {
     const { rows: [clock] } = await client.query(selectBooking, [bookingId]);
     if (!clock.before_deadline) return null;
     const viewerPayment = funding.find((p) => p.customerId === customerId);
+    const isCard = viewerPayment.originalPaymentMethod === 'PAYHERE';
+    if (isCard && !await cardRefund.available(client, true)) return null;
     return {
       deadline: booking.deadline,
       server_now: clock.server_now,
-      expected_refund: { amount: viewerPayment.amount, currency: viewerPayment.currency, destination: 'FITPOD_WALLET' },
-      refund_processing: 'WALLET_CREDIT_ON_CONFIRM',
+      expected_refund: { amount: viewerPayment.amount, currency: viewerPayment.currency, destination: isCard ? cardRefund.destination : 'FITPOD_WALLET' },
+      refund_processing: isCard ? 'CARD_REFUND_ON_CONFIRM' : 'WALLET_CREDIT_ON_CONFIRM',
     };
   } catch (error) {
     if (error.statusCode === 409) return null;
@@ -146,7 +151,7 @@ async function getPaidCancellationPreview(bookingId, customerId, runtime) {
 async function getPaidBookingRefund(bookingId, customerId, runtime) {
   if (!isEnabled(runtime) || !bookingId || !customerId) return null;
   const evidence = await findPaidBookingRefund(runtime.executor, bookingId, customerId);
-  return evidence ? publicRefundReceipt(evidence) : null;
+  return evidence ? publicRefundReceipt(evidence) : cardRefund.read(runtime.executor, bookingId, customerId);
 }
 
 async function cancelPaidBooking(bookingId, userId, runtime) {
@@ -174,30 +179,43 @@ async function cancelPaidBooking(bookingId, userId, runtime) {
 
     let cancelledAt = booking.cancelled_at;
     const alreadyCancelled = booking.status === 'CANCELLED' && booking.payment_status === 'COMPLETED'
-      && booking.cancellation_reason === CANCELLATION_REASON && Boolean(cancelledAt);
+      && [CANCELLATION_REASON, CARD_CANCELLATION_REASON].includes(booking.cancellation_reason) && Boolean(cancelledAt);
     let refunds;
     if (!alreadyCancelled) {
       if (!isPaidConfirmed(booking)) throw requestError(409, 'Only a confirmed, paid booking can be cancelled.');
       if (!booking.before_deadline) throw requestError(409, 'The booking cancellation deadline has passed.');
       await client.query('SELECT booking_id FROM booking_passcodes WHERE booking_id = $1 FOR UPDATE', [bookingId]);
       const funding = await loadFunding(client, booking);
+      const card = funding.find(entry => entry.originalPaymentMethod === 'PAYHERE');
+      if (card && !await cardRefund.available(client, true)) {
+        throw requestError(503, 'Original payment method refunds are currently unavailable.');
+      }
       const { rows: [cancelled] } = await client.query(`
         WITH decision AS MATERIALIZED (SELECT clock_timestamp() AS cancelled_at)
         UPDATE bookings b SET status = 'CANCELLED', cancelled_at = decision.cancelled_at,
           cancellation_reason = $3, updated_at = decision.cancelled_at
         FROM decision WHERE b.id = $1 AND b.customer_id = $2 AND b.deleted_at IS NULL
           AND b.status = 'CONFIRMED' AND b.payment_status = 'COMPLETED' AND decision.cancelled_at < ${DEADLINE}
-        RETURNING b.cancelled_at`, [bookingId, customerId, CANCELLATION_REASON]);
+        RETURNING b.cancelled_at`, [bookingId, customerId, card ? CARD_CANCELLATION_REASON : CANCELLATION_REASON]);
       if (!cancelled) throw requestError(409, 'The booking cancellation deadline has passed.');
       cancelledAt = cancelled.cancelled_at;
       await client.query("UPDATE booking_passcodes SET status = 'REVOKED' WHERE booking_id = $1 AND status <> 'REVOKED'", [bookingId]);
-      refunds = await creditCancelledBookingPayments({ client, bookingId, funding });
+      await require('../access/isolatedIntegration').cancelled(client, bookingId);
+      refunds = card ? [{ ...await cardRefund.request(client, bookingId, card), customer_id: card.customerId }]
+        : await creditCancelledBookingPayments({ client, bookingId, funding });
     } else {
-      refunds = await getBookingCancellationRefunds(client, bookingId, booking);
+      if (booking.cancellation_reason === CARD_CANCELLATION_REASON) {
+        const saved = await cardRefund.read(client, bookingId, customerId);
+        if (!saved) throw fundingConflict();
+        refunds = [{ ...saved, customer_id: customerId }];
+      } else {
+        refunds = await getBookingCancellationRefunds(client, bookingId, booking);
+      }
     }
     const refund = refunds.find((entry) => entry.customer_id === customerId || entry.customerId === customerId)
       || await findPaidBookingRefund(client, bookingId, customerId);
     if (!refund) throw fundingConflict();
+    if (!refund.id) throw fundingConflict();
     const receipt = publicRefundReceipt(refund);
     await client.query('COMMIT');
     return {
@@ -206,7 +224,7 @@ async function cancelPaidBooking(bookingId, userId, runtime) {
       payment_status: 'COMPLETED',
       cancelled_at: cancelledAt,
       already_cancelled: alreadyCancelled,
-      refund_processing: 'CREDITED',
+      refund_processing: receipt.destination === cardRefund.destination ? receipt.status : 'CREDITED',
       refund: receipt,
     };
   } catch (error) {

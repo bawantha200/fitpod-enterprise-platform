@@ -57,6 +57,7 @@ export function combine(booking, listing, balance) {
 export function eligibility(snapshot, now) {
   if (snapshot.state !== 'hold') return snapshot.state;
   if (!(snapshot.deadline > now)) return 'expired';
+  if (snapshot.inactive) return 'inactive';
   if (!Number.isSafeInteger(snapshot.balance)) return 'balance';
   return snapshot.balance < snapshot.amount ? 'short' : 'ready';
 }

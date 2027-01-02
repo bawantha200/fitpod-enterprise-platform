@@ -2,7 +2,6 @@ const {coordinateRecovery} = require('./bookingReadiness');
 const pool = require('../../../shared/db/bookingPools').getBookingPool();
 const wallet = require('../../payments/index');
 const { toCents, toDecimal, splitGroupTotal } = require('../../../shared/money/groupBookingMoney');
-const { randomInt } = require('node:crypto');
 const { encryptPasscode, hashPasscode } = require('../access/passcodeCrypto');
 
 const conflict = (message) => Object.assign(new Error(message), { statusCode: 409 });
@@ -267,7 +266,7 @@ const commitGroupPayments = async (client, { booking, shares, charges, deadline,
         [byCustomer.get(share.customerId).id, toDecimal(share.amountCents)]);
       if (paid.rowCount !== 1) throw conflict('A participant payment status could not be recorded.');
     }
-    const passcode = String(randomInt(100000, 1000000));
+    const passcode = require('../access/isolatedIntegration').groupPasscode(client);
     const encrypted = encryptPasscode(passcode);
     const pass = await client.query(
       `INSERT INTO booking_passcodes
@@ -285,6 +284,7 @@ const commitGroupPayments = async (client, { booking, shares, charges, deadline,
     const settled = await client.query("UPDATE group_booking_workflows SET phase = 'SETTLED', confirmed_by = $2 WHERE booking_id = $1",
       [bookingId, organizerApproval || null]);
     if (settled.rowCount !== 1) throw conflict('The group settlement could not be recorded.');
+    await require('../access/isolatedIntegration').confirmed(client, bookingId);
     return { bookingId, payments };
 };
 

@@ -13,7 +13,7 @@ import { Check } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 
-import { paymentRequest } from '../../features/payments/paymentRequest';
+import { useTopupDetails, PaymentFields } from '../components/TopupDetails';
 
 const BACKGROUND = '#000000';
 
@@ -26,22 +26,8 @@ const formatNumber = (value) =>
 
 const PaymentSuccessScreen = ({ navigation, route }) => {
   const orderId = route?.params?.orderId;
-  const [receipt, setReceipt] = React.useState(null);
-  useFocusEffect(React.useCallback(() => {
-    let active = true;
-    setReceipt(null);
-    if (!/^WT-\d{6}-[A-F0-9]{6}$/.test(orderId)) {
-      setReceipt(false);
-      return;
-    }
-    paymentRequest('/wallet/topups/' + orderId).then(row => {
-      if (!active) return;
-      setReceipt(row?.orderId === orderId && row.status === 'paid' && Number.isFinite(row.amount) && row.amount > 0
-        ? { orderId, amount: row.amount, paidAt: row.paidAt, paymentReference: row.paymentReference,
-          newBalance: Number.isFinite(row.newBalance) ? row.newBalance : null } : false);
-    }).catch(() => { if (active) setReceipt(false); });
-    return () => { active = false; };
-  }, [orderId]));
+  const details = useTopupDetails(orderId);
+  const receipt = details.result?.receipt;
   const { amount, newBalance } = receipt || {};
 
   const goToWallet = React.useCallback(() => {
@@ -99,7 +85,7 @@ const PaymentSuccessScreen = ({ navigation, route }) => {
         }}
         showsVerticalScrollIndicator={false}
       >
-        {!receipt ? <Text className="text-white">{receipt === null ? 'Checking receipt...' : 'Receipt unavailable. Check Wallet history.'}</Text> : <>
+        {receipt && <>
         {/* Success Badge */}
         <View className="mb-7 h-[92px] w-[92px] items-center justify-center rounded-full bg-[#B6FF00]/15">
           <View className="h-[68px] w-[68px] items-center justify-center rounded-full bg-[#B6FF00]">
@@ -168,6 +154,7 @@ const PaymentSuccessScreen = ({ navigation, route }) => {
           </View>
         </View>
         </>}
+        <PaymentFields {...details}/>
       </ScrollView>
 
       {/* Footer */}
