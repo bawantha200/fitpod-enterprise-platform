@@ -23,7 +23,7 @@ const knownFailures = {
 export function classifyPageSettingsUploadError(error) {
   const { status, kind, websiteContent } = error ?? {};
   const code = websiteContent?.code;
-  if (status === 401 || kind === 'unauthorized') return { status: 'error', message: 'Sign in again before uploading.' };
+  if (status === 401 || kind === 'unauthorized') return { status: 'error', message: 'Log in again before uploading.' };
   if (status === 403 || kind === 'forbidden') return { status: 'error', message: 'Your account cannot upload website images.' };
   if (code === 'VERSION_CONFLICT') return { status: 'conflict', message: 'The database draft changed. Refresh and review it before uploading.' };
   if (Object.hasOwn(knownFailures, code)) return { status: 'error', message: knownFailures[code] };
