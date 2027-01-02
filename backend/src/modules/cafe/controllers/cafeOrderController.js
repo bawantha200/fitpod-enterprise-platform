@@ -11,6 +11,11 @@ const send = (handler, statusCode = 200, payment = false) => async (req, res, ne
     const data = await handler(req);
     return res.status(statusCode).json({ success: true, data });
   } catch (error) {
+    if (payment && error.code === 'PAYHERE_CHECKOUT_PAUSED' && error.statusCode === 503) {
+      return res.status(503).json({
+        success: false, data: { code: error.code }, message: error.message,
+      });
+    }
     if (payment) {
       const code = paymentFailures.has(error.cafeCode) ? error.cafeCode : null;
       if (process.env.NODE_ENV !== 'production' &&

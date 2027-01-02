@@ -99,9 +99,10 @@ const createTopup = async (req, res, next) => {
         .json({ success: false, message: 'Invalid top-up amount.' });
     }
 
+    const config = payhere.getConfig();
+    payhere.requireCheckoutOpen(config);
     const user = await getUser(req);
     requireCanonicalPaymentEmail(user.email);
-    const config = payhere.getConfig();
     const isWeb = req.body?.platform === 'web';
     const simpleLan = res.locals?.simpleLan === true;
     let notifyUrl = config.notifyUrl;

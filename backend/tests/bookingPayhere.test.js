@@ -6,9 +6,9 @@ const bookingPayhereService = require('../src/modules/booking/services/bookingPa
 const payhereService = require('../src/modules/payments/services/payhereService');
 const crypto = require('crypto');
 
-function ephemeral(t, name) {
+function ephemeral(t, name, value = crypto.randomBytes(32).toString('hex')) {
   const prior = process.env[name];
-  process.env[name] = crypto.randomBytes(32).toString('hex');
+  process.env[name] = value;
   t.after(() => {
     if (prior === undefined) delete process.env[name];
     else process.env[name] = prior;
@@ -16,6 +16,29 @@ function ephemeral(t, name) {
 }
 
 const bookingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+test('paused Sandbox booking checkout never creates or resumes an attempt on either channel', async (t) => {
+  const prior = process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED;
+  process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED = 'true';
+  t.after(() => {
+    if (prior === undefined) delete process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED;
+    else process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED = prior;
+  });
+  for (const channel of ['web', 'native']) {
+    await assert.rejects(bookingPayhereService.createCheckout({
+      bookingId, userId: 'customer-user-id', channel,
+      getPayhereNotifyUrl: () => { throw new Error('Unexpected notify setup'); },
+    }, {
+      repository: { createCheckoutOrder: () => { throw new Error('Unexpected checkout write'); } },
+      payhereService: { getConfig: () => ({ sandbox: true }) },
+    }), { statusCode: 503, code: 'PAYHERE_CHECKOUT_PAUSED' });
+  }
+  const status = await bookingPayhereService.getCheckoutStatus(
+    { bookingId, userId: 'customer-user-id', orderId: 'BK-existing' },
+    { repository: { getCheckoutStatus: async () => ({ order_id: 'BK-existing', payment_status: 'PENDING' }) } }
+  );
+  assert.equal(status.status, 'PENDING');
+});
 
 test('direct PayHere checkout uses the booking amount, ID, merchant and callback URL', async () => {
   const previousBaseUrl = process.env.PUBLIC_BASE_URL;
@@ -268,7 +291,9 @@ test('invalid PayHere notification signatures are rejected before repository upd
   assert.equal(repositoryCalled, false);
 });
 
-test('valid BK notification signatures use the mobile merchant secret and reach booking processing', async (t) => {
+test('valid BK notification signatures reach booking processing while Sandbox checkout is paused', async (t) => {
+  ephemeral(t, 'PAYHERE_SANDBOX', 'true');
+  ephemeral(t, 'PAYHERE_SANDBOX_CHECKOUT_PAUSED', 'true');
   ephemeral(t, 'PAYHERE_MERCHANT_ID');
   ephemeral(t, 'PAYHERE_MERCHANT_SECRET');
   ephemeral(t, 'PAYHERE_WEB_MERCHANT_SECRET');

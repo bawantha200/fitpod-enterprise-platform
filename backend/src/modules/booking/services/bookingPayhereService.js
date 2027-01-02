@@ -13,6 +13,7 @@ const createCheckout = async (
   const web = channel === 'web';
   if (simpleLan && web) throw Object.assign(new Error("Use mobile checkout on Simple LAN."), { statusCode: 400 });
   const config = payhereService.getConfig();
+  payhere.requireCheckoutOpen(config);
   const publicBaseUrl = String(process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const notifyUrl = simpleLan ? payhere.requireSandboxCallback({
     sandbox: config.sandbox,
