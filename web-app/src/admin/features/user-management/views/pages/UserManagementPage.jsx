@@ -1,466 +1,316 @@
-
-import AdminDialog from '../../../../../shared/components/Dialog';
-import AdminScrollRegion from '../../../../components/AdminScrollRegion';
-import useUserManagement from '../../viewmodels/useUserManagement';
-import { roleAccess } from '../../models/userManagementModel';
+﻿import Dialog from '../../../../../shared/components/Dialog';
 import StatusPill from '../../../../components/StatusPill';
+import useUserManagement from '../../viewmodels/useUserManagement';
+import { initial, methods, statuses, actions, date, verification } from '../../models/userManagementModel';
 
-export default function UserManagementPage() {
-  const {
-    paginatedCustomers,
-    filteredCustomers,
-    selectedCustomer,
-
-    search,
-    statusFilter,
-    roleFilter,
-    currentPage,
-    totalPages,
-    startIndex,
-
-    roleOptions,
-    showInviteModal,
-
-    updateSearch,
-    updateStatusFilter,
-    updateRoleFilter,
-
-    selectCustomer,
-    toggleCustomerStatus,
-    updateCustomerRole,
-
-    setCurrentPage,
-    setShowInviteModal,
-  } = useUserManagement();
-
-  const activeCount = filteredCustomers.length;
-
-  return (
-    <div className="min-h-full space-y-5 text-white">
-
-      {/* Page Heading */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">
-            People behind the progress.
-          </h1>
-
-          <p className="text-xs text-adm-muted">
-            Manage customers, account access and operational roles.
-            {' '}{activeCount} customers displayed.
-          </p>
-        </div>
-
-        <button
-          onClick={() => setShowInviteModal(true)}
-          className="w-full rounded-lg border border-adm-line bg-adm-chip px-4 py-3 text-sm font-semibold hover:bg-adm-line sm:w-auto"
-        >
-          + Invite staff member
+const control =
+  'rounded-lg border border-adm-line bg-adm-chip px-3 py-2.5 text-sm text-white focus-visible:outline-adm-lime disabled:opacity-50';
+const button = control + ' hover:border-adm-lime';
+const panel = 'rounded-xl border border-adm-line bg-adm-card p-4';
+function Feedback({ resource, retry }) {
+  if (resource.error)
+    return (
+      <div role="alert" className="space-x-3 p-3">
+        {resource.error}{' '}
+        <button className={button} onClick={retry}>
+          Retry
         </button>
       </div>
-
-      {/* Search and Filters */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
-
-        <div className="min-w-0 sm:col-span-2 md:col-span-1">
-          <label className="mb-2 block text-xs text-adm-muted">
-            Search
-          </label>
-
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => updateSearch(e.target.value)}
-            placeholder="Search name, email or phone"
-            className="w-full rounded-lg border border-adm-line bg-adm-chip px-3 py-3 text-sm text-white outline-none focus:border-adm-lime"
-          />
+    );
+  if (!resource.data)
+    return (
+      <p role="status" className="p-3 text-adm-muted">
+        Loading…
+      </p>
+    );
+  return null;
+}
+function CustomerDialog({ model: m }) {
+  const u = m.detail.data;
+  const close = () => m.select(null);
+  return (
+    <Dialog labelledBy="customer-title" onDismiss={close} dismissible={!m.pending}>
+      <div className={panel + ' space-y-4 text-sm text-white'}>
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="customer-title" className="text-lg font-bold">
+            {m.target ? actions[m.target] + ' account?' : 'Customer details'}
+          </h2>
+          <button className={button} disabled={m.pending} onClick={close} data-dialog-focus>
+            Close
+          </button>
         </div>
-
-        <div>
-          <label className="mb-2 block text-xs text-adm-muted">
-            Filter by status
-          </label>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => updateStatusFilter(e.target.value)}
-            className="w-full rounded-lg border border-adm-line bg-adm-chip px-3 py-3 text-sm text-white outline-none"
-          >
-            <option value="All">All account statuses</option>
-            <option value="Active">Active</option>
-            <option value="Deactivated">Deactivated</option>
-          </select>
-        </div>
-
-        <div>
-          <label className="mb-2 block text-xs text-adm-muted">
-            Filter by role
-          </label>
-
-          <select
-            value={roleFilter}
-            onChange={(e) => updateRoleFilter(e.target.value)}
-            className="w-full rounded-lg border border-adm-line bg-adm-chip px-3 py-3 text-sm text-white outline-none"
-          >
-            <option value="All">All roles</option>
-
-            {roleOptions.map((role) => (
-              <option key={role} value={role}>
-                {role}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Main Content */}
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(280px,0.8fr)]">
-
-        {/* Left Section */}
-        <div className="min-w-0 space-y-4">
-
-          {/* Customer Directory */}
-          <div className="rounded-xl border border-adm-line bg-adm-card p-4">
-
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-semibold">
-                Customer directory
-              </h2>
-
-              <span className="text-xs text-adm-muted">
-                {filteredCustomers.length} customers
-              </span>
-            </div>
-
-            <AdminScrollRegion label="Customer directory table">
-
-              <table className="w-full min-w-[650px] text-left text-xs">
-
-                <thead className="bg-adm-chip text-adm-muted">
-                  <tr>
-                    <th className="rounded-l-lg px-3 py-3">Customer</th>
-                    <th className="px-3 py-3">Contact</th>
-                    <th className="px-3 py-3">Registered</th>
-                    <th className="px-3 py-3">Status</th>
-                    <th className="rounded-r-lg px-3 py-3">Action</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {paginatedCustomers.map((customer) => (
-                    <tr
-                      key={customer.id}
-                      className={`border-b border-adm-line ${
-                        selectedCustomer?.id === customer.id
-                          ? 'bg-adm-chip/60'
-                          : ''
-                      }`}
-                    >
-                      <td className="px-3 py-4">
-                        <p className="font-semibold text-white">
-                          {customer.name}
-                        </p>
-                        <p className="mt-1 text-adm-muted">
-                          {customer.role}
-                        </p>
-                      </td>
-
-                      <td className="px-3 py-4 text-adm-muted">
-                        <p>{customer.email}</p>
-                        <p className="mt-1">{customer.phone}</p>
-                      </td>
-
-                      <td className="px-3 py-4 text-adm-muted">
-                        {customer.registered}
-                      </td>
-
-                      <td className="px-3 py-4">
-                        <StatusPill
-                          tone={
-                            customer.status === 'Active'
-                              ? 'green'
-                              : 'red'
-                          }
-                        >
-                          {customer.status}
-                        </StatusPill>
-                      </td>
-
-                      <td className="px-3 py-4">
-                        <button
-                          onClick={() => selectCustomer(customer.id)}
-                          className="font-medium text-adm-lime hover:underline"
-                        >
-                          View profile ↗
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-
-                  {paginatedCustomers.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan="5"
-                        className="py-8 text-center text-adm-muted"
-                      >
-                        No customers found.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-
-              </table>
-            </AdminScrollRegion>
-
-            {/* Pagination */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-
-              <p className="text-xs text-adm-muted">
-                Showing {filteredCustomers.length === 0 ? 0 : startIndex + 1}
-                {'–'}
-                {Math.min(startIndex + paginatedCustomers.length, filteredCustomers.length)}
-                {' '}of {filteredCustomers.length} customers
-              </p>
-
-              <div className="flex items-center gap-2">
-
-                <button
-                  disabled={currentPage === 1}
-                  onClick={() => setCurrentPage(currentPage - 1)}
-                  className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs disabled:opacity-40"
-                >
-                  Previous
-                </button>
-
-                <span className="rounded-lg bg-adm-lime px-3 py-2 text-xs font-bold text-black">
-                  {currentPage}
-                </span>
-
-                <button
-                  disabled={currentPage >= totalPages}
-                  onClick={() => setCurrentPage(currentPage + 1)}
-                  className="rounded-lg border border-adm-line bg-adm-chip px-3 py-2 text-xs disabled:opacity-40"
-                >
-                  Next
-                </button>
-
-              </div>
-            </div>
-          </div>
-
-          {/* Role Access */}
-          <div className="rounded-xl border border-adm-line bg-adm-card p-4">
-
-            <h2 className="mb-4 text-base font-semibold">
-              Role access
-            </h2>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              {roleAccess.map((item) => (
-                <div key={item.role}>
-                  <h3 className="text-sm font-semibold">
-                    {item.role}
-                  </h3>
-
-                  <p className="mt-1 text-xs text-adm-muted">
-                    {item.description}
-                  </p>
+        <Feedback resource={m.detail} retry={m.retry} />
+        {u && !m.target && (
+          <>
+            <dl className="grid grid-cols-[auto_1fr] gap-2">
+              {Object.entries({
+                'User ID': u.id,
+                'Full name': u.name,
+                Email: u.email,
+                Phone: u.phone,
+                'Date of birth': u.birthday,
+                Age: u.age,
+                Type: u.type,
+                Status: statuses[u.status],
+                Verification: verification(u.verification),
+                'Sign-in': methods[u.method],
+                Registered: date(u.registered),
+                Updated: date(u.updated),
+              }).map(([key, value]) => (
+                <div key={key} className="contents">
+                  <dt className="text-adm-muted">{key}</dt>
+                  <dd className="break-all">{value ?? 'Unavailable'}</dd>
                 </div>
               ))}
-            </div>
-          </div>
-
-        </div>
-
-        {/* Right Section - Customer Profile */}
-        <div className="min-w-0 rounded-xl border border-adm-line bg-adm-card p-4">
-
-          <div className="mb-5 flex items-center justify-between">
-            <h2 className="text-base font-semibold">
-              Customer profile
-            </h2>
-
-            <span className="text-xs text-adm-muted">
-              Selected
-            </span>
-          </div>
-
-          {selectedCustomer ? (
-            <>
-              {/* Customer Details */}
-              <div className="mb-5 flex items-center gap-3">
-
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#20301A] text-lg font-bold text-adm-lime">
-                  {selectedCustomer.name
-                    .split(' ')
-                    .map((word) => word[0])
-                    .join('')}
-                </div>
-
-                <div>
-                  <h3 className="font-semibold">
-                    {selectedCustomer.name}
-                  </h3>
-
-                  <div className="mt-1">
-                    <StatusPill
-                      tone={
-                        selectedCustomer.status === 'Active'
-                          ? 'green'
-                          : 'red'
-                      }
-                    >
-                      {selectedCustomer.status}
-                    </StatusPill>
-                  </div>
-                </div>
+            </dl>
+            {u.canManage && u.status !== 'DEACTIVATED' && (
+              <div className="flex flex-wrap gap-2">
+                {[u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE', 'DEACTIVATED'].map((status) => (
+                  <button key={status} className={button} onClick={() => m.setTarget(status)}>
+                    <span className={status === 'DEACTIVATED' ? 'text-adm-red' : 'text-adm-lime'}>
+                      {actions[status]} account
+                    </span>
+                  </button>
+                ))}
               </div>
-
-              {/* Profile Information */}
-              <div className="space-y-4 text-xs">
-
-                <div className="flex justify-between gap-3">
-                  <span className="text-adm-muted">Customer ID</span>
-                  <span>{selectedCustomer.id}</span>
-                </div>
-
-                <div className="flex justify-between gap-3">
-                  <span className="text-adm-muted">Total bookings</span>
-                  <span>{selectedCustomer.bookings}</span>
-                </div>
-
-                <div className="flex justify-between gap-3">
-                  <span className="text-adm-muted">Wallet balance</span>
-                  <span>
-                    LKR {selectedCustomer.wallet.toLocaleString()}
-                  </span>
-                </div>
-
-                <div>
-                  <label className="mb-2 block text-adm-muted">
-                    Assigned role
-                  </label>
-
-                  <select
-                    value={selectedCustomer.role}
-                    onChange={(e) =>
-                      updateCustomerRole(
-                        selectedCustomer.id,
-                        e.target.value
-                      )
-                    }
-                    className="w-full rounded-lg border border-adm-line bg-adm-chip px-3 py-3 text-white outline-none"
-                  >
-                    {roleOptions.map((role) => (
-                      <option key={role} value={role}>
-                        {role}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="border-t border-adm-line pt-4">
-
-                  <h3 className="mb-3 font-semibold">
-                    Booking history
-                  </h3>
-
-                  <div className="space-y-3">
-                    {selectedCustomer.history.map((booking) => (
-                      <div
-                        key={booking.id}
-                        className="flex flex-wrap justify-between gap-2 text-adm-muted"
-                      >
-                        <span>
-                          {booking.id} · {booking.date}
-                        </span>
-
-                        <span>{booking.status}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <button
-                  onClick={() =>
-                    alert('Full booking history will be connected later.')
-                  }
-                  className="w-full rounded-lg border border-adm-line bg-adm-chip px-4 py-3 font-semibold text-white hover:bg-adm-line"
-                >
-                  View full booking history
-                </button>
-
-                <button
-                  onClick={() =>
-                    toggleCustomerStatus(selectedCustomer.id)
-                  }
-                  className={`w-full rounded-lg px-4 py-3 font-semibold ${
-                    selectedCustomer.status === 'Active'
-                      ? 'bg-[#341C20] text-[#FF646B] hover:bg-[#482329]'
-                      : 'bg-[#20301A] text-adm-green hover:bg-[#2b4022]'
-                  }`}
-                >
-                  {selectedCustomer.status === 'Active'
-                    ? 'Deactivate account'
-                    : 'Activate account'}
-                </button>
-
-                <div className="rounded-lg bg-adm-chip p-3 text-xs text-adm-muted">
-                  <p className="mb-1 font-semibold">
-                    Account changes are audited
-                  </p>
-
-                  Deactivation blocks new bookings but does not erase
-                  payment history.
-                </div>
-
-              </div>
-            </>
-          ) : (
-            <p className="text-sm text-adm-muted">
-              Select a customer to view their profile.
+            )}
+          </>
+        )}
+        {u && m.target && (
+          <form onSubmit={m.submit} className="space-y-4">
+            <p className="break-words">
+              {u.name} · {u.email}
             </p>
-          )}
-        </div>
-      </div>
-
-      {/* Invite Staff Modal */}
-      {showInviteModal && (
-        <AdminDialog labelledBy="invite-staff-title" onDismiss={() => setShowInviteModal(false)}>
-
-          <div className="w-full max-w-md rounded-xl border border-adm-line bg-adm-card p-6">
-
-            <div className="mb-5 flex items-center justify-between">
-              <h2 id="invite-staff-title" className="text-lg font-semibold">
-                Invite staff member
-              </h2>
-
+            <p role="status">
+              {m.target === 'ACTIVE'
+                ? 'The customer must sign in again.'
+                : (m.target === 'DEACTIVATED' ? 'This is permanent in User Management. ' : '') +
+                  'Access will stop and sessions will be revoked. Existing bookings and payments stay unchanged.'}
+            </p>
+            {m.target !== 'ACTIVE' && (
+              <label className="block">
+                Reason
+                <select
+                  name="reason"
+                  required
+                  defaultValue=""
+                  disabled={m.pending}
+                  className={control + ' mt-2 w-full'}
+                >
+                  <option value="">Choose a reason</option>
+                  {u.reasons.map((r) => (
+                    <option key={r}>{r}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {m.error && <p role="alert">{m.error}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
               <button
-                onClick={() => setShowInviteModal(false)}
+                ref={(el) => {
+                  if (el) el.focus();
+                }}
                 type="button"
-                aria-label="Close staff invitation"
-                className="size-11 shrink-0 rounded-lg text-xl text-adm-muted hover:text-white focus-visible:outline-2 focus-visible:outline-adm-lime"
+                className={button}
+                disabled={m.pending}
+                onClick={close}
               >
-                ×
+                Cancel
+              </button>
+              <button
+                className={
+                  'rounded-lg px-4 py-2 font-semibold text-black disabled:opacity-50 ' +
+                  (m.target === 'ACTIVE' ? 'bg-adm-lime' : 'bg-adm-red')
+                }
+                disabled={m.pending}
+              >
+                {m.pending ? 'Saving…' : 'Confirm ' + actions[m.target].toLowerCase()}
               </button>
             </div>
-
-            <p className="mb-5 text-sm text-adm-muted">
-              Staff invitation functionality will be connected to the
-              backend later.
-            </p>
-
-            <button
-              onClick={() => setShowInviteModal(false)}
-              className="w-full rounded-lg bg-adm-lime px-4 py-3 font-semibold text-black"
-            >
-              Close
-            </button>
-
-          </div>
-        </AdminDialog>
+          </form>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+export default function UserManagementPage() {
+  const m = useUserManagement();
+  const { filters: f, update, stats, list, retry } = m;
+  const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / f.limit));
+  return (
+    <div className="min-h-full min-w-0 space-y-5 text-white">
+      <header>
+        <h1 className="text-2xl font-bold">People behind the progress.</h1>
+        <p className="text-xs text-adm-muted">
+          Customer accounts only · Totals include all non-deleted customers.
+        </p>
+      </header>
+      {m.notice && (
+        <p role="status" className="text-adm-lime">
+          {m.notice}
+        </p>
       )}
-
+      <Feedback resource={stats} retry={retry} />
+      {stats.data && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {['Total', 'Active', 'Suspended', 'Deactivated'].map((label, i) => (
+            <div key={label} className={panel}>
+              <p className="text-xs text-adm-muted">{label} users</p>
+              <strong
+                className={
+                  'mt-2 block text-2xl ' +
+                  ['text-white', 'text-adm-lime', 'text-adm-orange', 'text-adm-red'][i]
+                }
+              >
+                {stats.data[label.toLowerCase()]}
+              </strong>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="grid grid-cols-2 items-end gap-3 text-xs text-adm-muted md:grid-cols-4">
+        <label className="col-span-2">
+          Search
+          <input
+            className={control + ' mt-2 w-full'}
+            type="search"
+            maxLength={150}
+            placeholder="Name, email or user ID"
+            value={f.search}
+            onChange={(e) => update({ search: e.target.value })}
+          />
+        </label>
+        {Object.entries({
+          status: ['Account status', { '': 'All statuses', ...statuses }],
+          type: ['User type', { '': 'All permitted', CUSTOMER: 'Customer' }],
+          method: ['Authentication', { '': 'All methods', ...methods }],
+          sort: ['Sort by', { registered: 'Registration', name: 'Name', email: 'Email', status: 'Status' }],
+          direction: ['Order', { desc: 'Descending', asc: 'Ascending' }],
+        }).map(([key, [label, options]]) => (
+          <label key={key}>
+            {label}
+            <select
+              className={control + ' mt-2 w-full'}
+              value={f[key]}
+              onChange={(e) => update({ [key]: e.target.value })}
+            >
+              {Object.entries(options).map(([value, title]) => (
+                <option key={value} value={value}>
+                  {title}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <button className={button} onClick={() => update(initial)}>
+          Clear filters
+        </button>
+      </div>
+      <section className={panel + ' min-w-0 text-sm'}>
+        <Feedback resource={list} retry={retry} />
+        {list.data && (
+          <>
+            <h2 className="mb-3 font-semibold">Customers · {list.data.total}</h2>
+            {!list.data.items.length ? (
+              <p>No customers found.</p>
+            ) : (
+              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Customer results">
+                <table className="w-full text-left">
+                  <thead className="hidden text-xs text-adm-muted lg:table-header-group">
+                    <tr>
+                      {[
+                        'Customer',
+                        'Type',
+                        'Authentication',
+                        'Email verification',
+                        'Status',
+                        'Registered',
+                        'Actions',
+                      ].map((h) => (
+                        <th key={h} className="px-2 py-3">
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="block lg:table-row-group">
+                    {list.data.items.map((u) => (
+                      <tr key={u.id} className="block border-t border-adm-line py-3 lg:table-row">
+                        <td className="flex items-center gap-2 py-3 lg:px-2">
+                          <span
+                            aria-hidden
+                            className="grid size-10 shrink-0 place-items-center rounded-full bg-adm-chip font-bold text-adm-lime"
+                          >
+                            {u.name
+                              .trim()
+                              .split(/\s+/)
+                              .slice(0, 2)
+                              .map((n) => n[0])
+                              .join('')
+                              .toUpperCase()}
+                          </span>
+                          <div className="break-all">
+                            <strong>{u.name}</strong>
+                            <p className="text-xs text-adm-muted">{u.email}</p>
+                          </div>
+                        </td>
+                        {Object.entries({
+                          Type: 'Customer',
+                          Authentication: methods[u.method],
+                          Verification: verification(u.verification),
+                          Status: (
+                            <StatusPill
+                              tone={
+                                u.status === 'ACTIVE' ? 'green' : u.status === 'SUSPENDED' ? 'amber' : 'red'
+                              }
+                            >
+                              {statuses[u.status]}
+                            </StatusPill>
+                          ),
+                          Registered: date(u.registered),
+                        }).map(([label, value]) => (
+                          <td
+                            key={label}
+                            className="flex flex-wrap justify-between gap-1 py-1 lg:table-cell lg:px-2"
+                          >
+                            <span className="text-adm-muted lg:hidden">{label}</span>
+                            {value}
+                          </td>
+                        ))}
+                        <td className="block py-2 lg:table-cell">
+                          <button
+                            onClick={() => m.select(u.id)}
+                            className={button + ' w-full'}
+                            aria-label={'View details for ' + u.name}
+                          >
+                            View details
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <button className={button} disabled={f.page === 1} onClick={() => update({ page: f.page - 1 })}>
+                Previous
+              </button>
+              <span>
+                Page {f.page} of {pages}
+              </span>
+              <button
+                className={button}
+                disabled={f.page >= Math.min(pages, 10000)}
+                onClick={() => update({ page: f.page + 1 })}
+              >
+                Next
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+      {m.id && <CustomerDialog model={m} />}
     </div>
   );
 }
