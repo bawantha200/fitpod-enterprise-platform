@@ -1,0 +1,63 @@
+@media (prefers-color-scheme: light) {
+  .portal-account {
+    --color-adm-side: #f5f7f2;
+    --color-adm-card: #fff;
+    --color-adm-chip: #e9ede4;
+    --color-adm-line: #d5decd;
+    --color-adm-muted: #4f594a;
+    --color-adm-lime: #416500;
+    --color-adm-red: #a52525;
+    color: #182015;
+    color-scheme: light;
+  }
+  .portal-account:not(dialog, .portal-profile) {
+    background-color: var(--color-adm-card);
+    border-radius: 1rem;
+  }
+  .portal-profile > h1 {
+    color: white;
+  }
+  .portal-account button:hover:not(:disabled) {
+    color: #182015;
+  }
+  .portal-account button.bg-adm-lime {
+    color: white;
+  }
+  .portal-account button.bg-adm-lime:hover:not(:disabled) {
+    color: white;
+  }
+}
+.portal-density {
+  --portal-sidebar-width: 248px;
+  --portal-sidebar-collapsed-width: 72px;
+  --portal-header-height: 68px;
+  --portal-logo-size: 48px;
+  --portal-content-padding: 12px;
+  --portal-nav-height: 2.75rem;
+  --portal-nav-icon: 1rem;
+  --portal-nav-font: 0.8125rem;
+  --portal-dropdown-width: 17.5rem;
+  --portal-action-height: 2.5rem;
+  --portal-card-padding: 1.5rem;
+  --portal-avatar-size: 4rem;
+  --portal-button-height: 2.5rem;
+}
+
+.portal-density-staff {
+  --portal-nav-height: 3rem;
+  --portal-nav-icon: 1.25rem;
+  --portal-nav-font: 0.9375rem;
+  --portal-dropdown-width: 18.75rem;
+  --portal-action-height: 3rem;
+  --portal-card-padding: 1.75rem;
+  --portal-avatar-size: 4.5rem;
+  --portal-button-height: 3rem;
+}
+
+@media (min-width: 40rem) {
+  .portal-density { --portal-content-padding: 16px; }
+}
+
+@media (min-width: 48rem) {
+  .portal-density { --portal-content-padding: 24px; }
+}

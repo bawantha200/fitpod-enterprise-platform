@@ -49,7 +49,7 @@ export default function usePodBookingRules(section, scopedPublication, onPublish
     }).catch(requestError => {
       if (active && requestError?.kind !== 'cancelled') {
         setPodLoadStatus('error');
-        setPodLoadError(requestError?.status === 401 ? 'Your Admin session has expired. Sign in again to continue.' : 'Could not load pods for booking configuration.');
+        setPodLoadError(requestError?.status === 401 ? 'Your Admin session has expired. Log in again to continue.' : 'Could not load pods for booking configuration.');
       }
     });
     return () => { active = false; };

@@ -4,7 +4,7 @@ import { createAdminPodApi } from '../services/podService.js';
 
 const emptyForm = () => ({ name: '', location: '', description: '', capacity: '1', equipment: [], equipmentDraft: '', image_url: '' });
 const getErrorMessage = (error) => error?.kind === 'forbidden' ? 'Your account is not authorized to manage pods.'
-  : error?.kind === 'unauthorized' ? 'Your Admin session has expired. Sign in again to continue.'
+  : error?.kind === 'unauthorized' ? 'Your Admin session has expired. Log in again to continue.'
     : error?.status === 409 ? (error.message || 'This pod cannot be changed while protected booking records exist.')
       : error?.message || 'Unable to load pods.';
 const filterPods = (pods, query, status) => pods.filter((pod) => {

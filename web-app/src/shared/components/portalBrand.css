@@ -1,0 +1,65 @@
+.portal-brand-logo {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: var(--portal-logo-size, 48px);
+  block-size: var(--portal-logo-size, 48px);
+  flex: none;
+  border: 1px solid var(--color-adm-lime);
+  border-radius: 50%;
+  overflow: hidden;
+  background: #090909;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-adm-lime) 15%, transparent);
+}
+
+.portal-brand-logo > img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.portal-brand-fallback {
+  display: grid;
+  grid-auto-flow: column;
+  place-content: center;
+  color: #f5f5f5;
+  font-size: 1.25rem;
+  font-weight: 850;
+}
+
+.portal-brand-wordmark {
+  color: white;
+  font-size: 1.5625rem;
+  font-weight: 850;
+  line-height: .98;
+  letter-spacing: -.075em;
+  white-space: nowrap;
+}
+
+.portal-brand-fallback > span,
+.portal-brand-wordmark > span {
+  color: var(--color-adm-lime);
+}
+
+@media (prefers-color-scheme: light) {
+  .portal-brand-logo {
+    background: #f5f5f5;
+  }
+
+  .portal-brand-fallback {
+    color: #171717;
+  }
+
+  .portal-brand-wordmark {
+    padding: .18em .23em;
+    border-radius: .3rem;
+    background: #f5f5f5;
+    color: #171717;
+  }
+
+  .portal-brand-wordmark > span {
+    color: #426500;
+  }
+}

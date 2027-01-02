@@ -11,14 +11,14 @@ function SessionNotice({ snapshot, session }) {
   const checking = snapshot.status === 'signing-in';
   const recoverable = snapshot.status === 'recoverable';
   const restoring = ['initializing', 'restoring', 'refreshing'].includes(snapshot.status);
-  const title = forbidden ? 'Access denied' : failed ? 'Server sign-out could not be confirmed'
+  const title = forbidden ? 'Access denied' : failed ? 'Server logout could not be confirmed'
     : recoverable ? 'Admin session temporarily unavailable' : restoring ? 'Checking your Admin session…'
       : checking ? 'Verifying your Admin identity…' : 'Signing out…';
   const message = forbidden ? 'This session no longer has access to the Admin Portal.'
-    : failed ? 'Retry server sign-out, or sign out locally. Local sign-out does not revoke the session on the server.'
+    : failed ? 'Retry server logout, or log out locally. Logging out locally does not revoke the session on the server.'
       : recoverable && snapshot.error.kind === 'coordination' ? 'Enable browser storage and use a browser with Web Locks, then retry.'
         : recoverable && snapshot.error.kind === 'configuration' ? 'The Admin session protocol configuration is unavailable.'
-      : recoverable ? 'Try restoring this session again, or return to sign in.' : null;
+      : recoverable ? 'Try restoring this session again, or go back to login.' : null;
 
   return (
     <main className="grid min-h-dvh place-items-center bg-black px-4 text-white">
@@ -33,18 +33,18 @@ function SessionNotice({ snapshot, session }) {
         </div>
         {failed && (
           <div className="mt-6 flex flex-wrap gap-3">
-            <button type="button" className={action + ' bg-adm-lime text-black'} onClick={session.logout}>Retry server sign-out</button>
-            <button type="button" className={action + ' border border-adm-line'} onClick={session.signOutLocally}>Sign out locally</button>
+            <button type="button" className={action + ' bg-adm-lime text-black'} onClick={session.logout}>Retry server logout</button>
+            <button type="button" className={action + ' border border-adm-line'} onClick={session.signOutLocally}>Log Out Locally</button>
           </div>
         )}
         {recoverable && (
           <div className="mt-6 flex flex-wrap gap-3">
             <button type="button" className={action + ' bg-adm-lime text-black'} onClick={session.retry}>Retry session</button>
             {!['coordination', 'configuration'].includes(snapshot.error.kind) &&
-              <button type="button" className={action + ' border border-adm-line'} onClick={session.returnToSignIn}>Return to sign in</button>}
+              <button type="button" className={action + ' border border-adm-line'} onClick={session.returnToSignIn}>Back to Login</button>}
           </div>
         )}
-        {forbidden && <button type="button" className={action + ' mt-6 bg-adm-lime text-black'} onClick={session.signOutLocally}>Return to sign in</button>}
+        {forbidden && <button type="button" className={action + ' mt-6 bg-adm-lime text-black'} onClick={session.signOutLocally}>Back to Login</button>}
       </div>
     </main>
   );
