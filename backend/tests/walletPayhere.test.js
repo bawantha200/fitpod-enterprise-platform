@@ -115,7 +115,7 @@ test('PayHere checkout uses canonical email and rejects missing email before ins
   t.mock.method(pool, 'connect', async () => ({
     async query(sql) {
       queries.push(sql);
-      if (sql.includes('SELECT u.email FROM customer_profiles')) return { rows: [{ email }] };
+      if (sql.includes('SELECT u.email, u.name FROM customer_profiles')) return { rows: [{ email, name: 'Customer' }] };
       if (sql.includes('FROM bookings b')) return { rows: [{ id: 'booking', customer_id: 'customer',
         total_amount: '500.00', booking_status: 'PENDING', payment_status: 'PENDING', name: 'Customer' }] };
       return { rows: [] };
@@ -131,13 +131,15 @@ test('PayHere checkout uses canonical email and rejects missing email before ins
   assert.equal(queries.length, 5);
   assert.match(queries[1], /WITH runtime AS/);
   assert.match(queries[2], /FROM bookings b/);
-  assert.doesNotMatch(queries[2], /u\.email|FOR SHARE OF u/);
-  assert.match(queries[3], /SELECT u\.email FROM customer_profiles[\s\S]+FOR SHARE OF u/);
+  assert.doesNotMatch(queries[2], /JOIN users|u\.email|u\.name|FOR SHARE OF u/);
+  assert.match(queries[3], /SELECT u\.email, u\.name FROM customer_profiles[\s\S]+FOR SHARE OF u/);
   assert.equal(queries[4], 'ROLLBACK');
   assert.ok(!queries.some(sql => sql.includes('INSERT INTO payments')));
   queries.length = 0;
   email = 'customer@example.invalid';
-  assert.equal((await bookingPayhereRepository.createCheckoutOrder(order)).email, email);
+  const checkout = await bookingPayhereRepository.createCheckoutOrder(order);
+  assert.equal(checkout.email, email);
+  assert.equal(checkout.firstName, 'Customer');
   assert.ok(queries.some(sql => sql.includes('INSERT INTO payments')));
   assert.equal(queries.at(-1), 'COMMIT');
 });

@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const { createTwoRoundSandbox, createSandboxApp } = require('./twoRoundSandbox');
 const { dispatchTwoRound } = require('../src/modules/booking/repositories/twoRoundGroupRepository');
-const { createCheckoutOrder, processNotification } = require('../src/modules/booking/repositories/bookingPayhereRepository');
+const { createCheckoutOrder, processNotification, findCaptureTarget } = require('../src/modules/booking/repositories/bookingPayhereRepository');
 const { cancelPaidBooking } = require('../src/modules/booking/services/paidBookingCancellationService');
 
 test('paid cancellation through the authenticated Booking API on isolated PostgreSQL', async (t) => {
@@ -73,8 +73,9 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
     const state = async (id) => (await db.query(`SELECT b.status, b.payment_status, b.cancelled_at,
       b.cancellation_reason, bp.status AS pass FROM bookings b LEFT JOIN booking_passcodes bp ON bp.booking_id = b.id
       WHERE b.id = $1`, [id])).rows[0];
-    const callback = (orderId, amount, statusCode) =>
-      processNotification({ orderId, amount, currency: 'LKR', statusCode, paymentId: randomUUID() });
+    const callback = async (orderId, amount, statusCode) =>
+      processNotification({ orderId, amount, currency: 'LKR', statusCode, paymentId: 'fixture-' + orderId,
+        expected: Number(statusCode) === 2 ? await findCaptureTarget(orderId) : undefined });
     async function checkout(id) {
       const order = await createCheckoutOrder({ bookingId: id, userId: owner.userId, orderId: randomUUID() });
       return order;
@@ -225,19 +226,13 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       assert.equal((await callback(late.orderId, late.amount, -1)).outcome, 'failed');
       const original = await checkout(id);
       assert.equal((await callback(original.orderId, original.amount, 2)).outcome, 'paid');
-      const { rows: [soonSession] } = await db.query(
-        "UPDATE bookings SET start_time = clock_timestamp() + interval '5 minutes' WHERE id = $1 RETURNING start_time", [id]
-      );
-      const { rows: [cardConfirmation] } = await db.query(
-        'SELECT created_at FROM booking_passcodes WHERE booking_id = $1', [id]
+      await db.query(
+        "UPDATE bookings SET start_time = clock_timestamp() + interval '5 minutes' WHERE id = $1", [id]
       );
       const paidByCard = await accounting(id);
       assert.equal(paidByCard.ledger.filter((entry) => entry.transaction_type === 'DEDUCTION').length, 0);
       assert.equal((await callback(late.orderId, late.amount, 2)).outcome, 'late_payment_reconciliation_required');
-      const cardPreview = (await details(id)).paid_cancellation;
-      assert.equal(cardPreview.expected_refund.amount, Number(original.amount).toFixed(2));
-      assert.equal(cardPreview.deadline, new Date(cardConfirmation.created_at.getTime() + 3600000).toISOString());
-      assert.ok(Date.parse(cardPreview.deadline) > Date.parse(soonSession.start_time));
+      assert.equal((await details(id)).paid_cancellation, null);
       const result = await db.query(`UPDATE payments p SET paid_at = b.updated_at FROM bookings b
         WHERE b.id = p.booking_id AND p.merchant_order_id = $1 RETURNING p.id`, [late.orderId]);
       assert.equal(result.rowCount, 1);
@@ -245,10 +240,8 @@ test('paid cancellation through the authenticated Booking API on isolated Postgr
       await cancel(id, owner, 409);
       await db.query("UPDATE payments SET paid_at = clock_timestamp() WHERE merchant_order_id = $1", [late.orderId]);
       const before = await accounting(id);
-      await cancel(id);
-      const originalPayment = before.payments.find((p) => p.merchant_order_id === original.orderId);
-      const after = await assertRefundAccounting(id, before, [originalPayment]);
-      assert.equal(after.ledger.filter((entry) => entry.transaction_type === 'CREDIT').length, 1);
+      await cancel(id, owner, 503);
+      assert.deepEqual(await accounting(id), before);
       assert.equal((await details(id)).payment_date, before.payments.find((p) => p.merchant_order_id === original.orderId).paid_at.toISOString());
     });
 

@@ -70,9 +70,8 @@ test('shows the wallet refund destination and counts down across focus changes',
   tree = ui.render();
   assert.match(words(tree), /Cancel Booking\?.*Group Booking.*Sunday 6 December.*1:31 PM.*Booking total · LKR 100.01/);
   assert.match(words(tree), /Expected refund · LKR 72.63.*Refund destination · FitPod Wallet/);
-  assert.match(words(tree), /Each member who paid receives their own original contribution/);
-  assert.match(words(tree), /Your original paid amount is credited to your FitPod Wallet/);
-  assert.match(words(tree), /receipt appears in this booking and Wallet transaction history/);
+  assert.match(words(tree), /Each payer receives their eligible contribution through their original payment method/);
+  assert.match(words(tree), /Your eligible payment is credited to your FitPod Wallet/);
   assert.ok(button(tree, 'Keep Booking'));
   ui.props.focused = false;
   tree = ui.render();
@@ -89,6 +88,17 @@ test('shows the wallet refund destination and counts down across focus changes',
   assert.equal(ui.props.onCancel.mock.callCount(), 0);
   ui.props.preview = null;
   assert.equal(button(ui.render(), 'Confirm Cancellation').props.disabled, true);
+});
+
+test('shows the original payment method for a card cancellation preview', (t) => {
+  const ui = renderCancellation(t);
+  ui.props.preview = { ...ui.props.preview, refund_processing: 'CARD_REFUND_ON_CONFIRM',
+    expected_refund: { ...ui.props.preview.expected_refund, destination: 'ORIGINAL_PAYMENT_METHOD' } };
+  button(ui.render(), 'Cancel Booking').props.onPress();
+  const copy = words(ui.render());
+  assert.match(copy, /Refund destination · Original payment method/);
+  assert.match(copy, /Processing times may vary depending on PayHere and your bank/);
+  assert.doesNotMatch(copy, /credited to your FitPod Wallet/);
 });
 
 test('blocks duplicate confirms immediately and closes the modal after cancellation', async (t) => {

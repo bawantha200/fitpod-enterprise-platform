@@ -40,7 +40,7 @@ test('reference, booking, status and inclusive local dates filter the available 
 test('unexpected payment and activity properties are discarded', () => {
   const [entry] = activity([{ ...row, passcode: 'fixture', extra: {} }]);
   assert.deepEqual(entry, rows[0]);
-  const paid = { orderId: 'one', status: 'paid', amount: 50, extra: {}, passcode: 'fixture' };
+  const paid = { creditConfirmed:true, verification:'credited', transactionId:'ledger', orderId: 'one', status: 'paid', amount: 50, extra: {}, passcode: 'fixture' };
   assert.deepEqual(verifiedTopup(paid, 'one'), { orderId: 'one', status: 'paid', amount: 50, newBalance: null });
   assert.equal(verifiedTopup(paid, 'two'), null);
   assert.equal(verifiedTopup({ ...paid, amount: null }, 'one'), null);

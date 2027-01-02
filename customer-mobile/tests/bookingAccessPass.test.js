@@ -13,14 +13,22 @@ function detailsFor(overrides = {}) {
     id: bookingId, booking_type: 'SHARED', status: 'CONFIRMED', payment_status: 'COMPLETED',
     is_organizer: false, viewer_payment_status: 'SUCCESS', viewer_share: '500.00',
     start_time: starts, end_time: ends, server_now: new Date(now).toISOString(),
-    access_passcode: passcode, access_passcode_status: 'ACTIVE', passcode_mode: 'DEMO_ONLY',
+    access_passcode: null, access_passcode_status: 'ACTIVE', passcode_mode: 'DEMO_ONLY',
     passcode_valid_from: starts, passcode_valid_until: ends,
     ...overrides,
   };
 }
 
-const clientFor = (details) => ({
+const clientFor = (details, state = 'ACTIVE') => ({
   async get(url) {
+    if (url === '/bookings/'+bookingId+'/access/status' || url === '/bookings/'+bookingId+'/access') {
+      return {data:{data:{
+        demo:true, provider:'MOCK', bookingId, state, now:Date.now(),
+        start:Date.parse(details.passcode_valid_from), end:Date.parse(details.passcode_valid_until),
+        credentialAvailable:state==='ACTIVE',
+        ...(state==='ACTIVE' && url.endsWith('/access') ? {passcode} : {}),
+      }}};
+    }
     if (url === `/group-bookings/${bookingId}` && details.booking_type === 'SHARED') {
       return { data: { data: {
         ...details,
@@ -48,14 +56,15 @@ test('an authorized participant retains the inline pass when the response omits 
 });
 
 test('an unpaid or ineligible participant cannot reveal the inline pass', async () => {
-  for (const overrides of [
-    { viewer_payment_status: null, access_passcode: null, access_passcode_status: null },
-    { status: 'PENDING', payment_status: 'PENDING' },
-    { status: 'CANCELLED' },
+  for (const [overrides,status] of [
+    [{ viewer_payment_status: null, access_passcode: null, access_passcode_status: null },'ACCESS_DENIED'],
+    [{ status: 'PENDING', payment_status: 'PENDING' },'PAYMENT_PENDING'],
+    [{ status: 'CANCELLED' },'CANCELLED'],
+    [{ access_passcode_status:'EXPIRED' },'EXPIRED'],
+    [{},'PREPARING'], [{},'REVOKED'],
   ]) {
-    await assertAccessPassRendered(clientFor(detailsFor(overrides)), bookingId, null);
+    await assertAccessPassRendered(clientFor(detailsFor(overrides),status), bookingId, null, {status});
   }
-  await assertAccessPassRendered(clientFor(detailsFor({ access_passcode_status: 'EXPIRED' })), bookingId, null, { status: 'EXPIRED' });
 });
 
 test('Individual Booking retains exactly one Access Pass card above the booking information', async () => {
@@ -64,5 +73,5 @@ test('Individual Booking retains exactly one Access Pass card above the booking 
 });
 
 test('future pass cannot be revealed', async () => {
-  await assertAccessPassRendered(clientFor(detailsFor({ passcode_valid_from: new Date(Date.now()+60000).toISOString() })), bookingId, null);
+  await assertAccessPassRendered(clientFor(detailsFor({ passcode_valid_from: new Date(Date.now()+60000).toISOString() }), 'NOT_YET'), bookingId, null, {status:'NOT_YET'});
 });

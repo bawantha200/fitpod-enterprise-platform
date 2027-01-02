@@ -8,7 +8,7 @@ const order = { orderId: id, sandbox: true, checkoutUrl: 'https://sandbox.payher
   currency: 'LKR', amount: '2000.00', extra: 'excluded' };
 const origin = 'https://localhost:5173';
 const response = (status, orderId = id) => ({ data: { success: true, data: {
-  status, orderId, amount: 2000, newBalance: null, extra: 'excluded',
+  status, orderId, creditConfirmed:status==='paid', verification:'credited', transactionId:'ledger', amount: 2000, newBalance: null, extra: 'excluded',
 } } });
 const run = read => verifyOrder(id, read, new AbortController().signal, async () => {});
 

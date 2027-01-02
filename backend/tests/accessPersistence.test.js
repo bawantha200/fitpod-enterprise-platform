@@ -1,0 +1,44 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const path = require('node:path');
+const storage = require('../scripts/access-demo/storage.cjs');
+const {createProvider}=require('../src/modules/booking/access/smartLockProvider');
+
+test('encrypted isolated provider restart, reconciliation and removal',t=>{
+  process.env.NODE_ENV='test';
+  process.env.FITPOD_ACCESS_MOCK_ENABLED='true';
+  const folder=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mock-pass-'));
+  const file=path.join(folder,'state');
+  t.after(()=>{fs.unlinkSync(file);fs.rmdirSync(folder);});
+  const secret=crypto.randomBytes(32).toString('hex');
+  let now=10;
+  const open=()=>createProvider({provider:'mock',isolated:true,clock:()=>now,relockMs:20,
+    capabilities:{numeric:true,digits:6,confirmation:true,scheduled:true,revocable:true},storage:storage(file,secret)});
+  const code='0'+crypto.randomInt(10000,100000);
+  const req={booking:'mock:one',device:'mock:original',generation:1,start:20,end:200,operationKey:crypto.randomUUID()};
+  const first=open();
+  first.failNext('after');
+  assert.equal(first.createTemporaryPasscode({...req,code}).state,'UNKNOWN');
+  const second=open();
+  assert.equal(second.getProvisioningStatus(req).state,'PROVISIONED');
+  assert.equal(second.createTemporaryPasscode({...req,code}).state,'PROVISIONED');
+  const press=(digits)=>open().keypad({...req,code:digits,eventId:'mock:'+crypto.randomUUID()}).granted;
+  assert.equal(press(code),false);
+  now=20;
+  assert.equal(press('1'+code.slice(1)),false);
+  assert.equal(press(code),true);
+  assert.equal(open().isLocked(req.device),false);
+  now=41;
+  assert.equal(open().isLocked(req.device),true);
+  const revoke={...req,operationKey:crypto.randomUUID()};
+  assert.equal(open().revokeTemporaryPasscode({...revoke,device:'mock:new'}).state,'CONFLICT');
+  const third=open();
+  third.failNext('after');
+  assert.equal(third.revokeTemporaryPasscode(revoke).state,'UNKNOWN');
+  assert.equal(open().getRevocationStatus(revoke).state,'REVOKED');
+  assert.equal(press(code),false);
+  assert.throws(()=>storage(file,crypto.randomBytes(32).toString('hex')).load());
+});

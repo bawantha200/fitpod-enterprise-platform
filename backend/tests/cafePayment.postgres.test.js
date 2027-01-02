@@ -223,7 +223,8 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
     GRANT SELECT ON payments,customer_profiles TO fitpod_booking_v4;
     GRANT SELECT ON payments TO fitpod_shared_runtime;
     GRANT SELECT, INSERT(customer_id,balance), UPDATE(balance,updated_at) ON wallets TO fitpod_booking_v4;
-    GRANT INSERT(wallet_id,payment_id,amount,transaction_type,reference_id,description)
+    GRANT SELECT(wallet_id,payment_id,amount,transaction_type),
+      INSERT(wallet_id,payment_id,amount,transaction_type,reference_id,description)
       ON wallet_transactions TO fitpod_booking_v4;
     GRANT INSERT,
       UPDATE(status,paid_at,gateway_transaction_id) ON payments TO fitpod_booking_v4;
@@ -327,7 +328,7 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
   await Promise.all([cancel(nextId),cancel(nextId)]);
   await wallet.markTopupStatus({orderId:nextId,status:'failed'});
   assert.equal((await wallet.findTopupByOrderId(nextId)).status,'cancelled');
-  assert.equal((await wallet.markTopupPaid({orderId:nextId,paymentId:'late-test'})).credited,false);
+  assert.equal((await wallet.markTopupPaid({orderId:nextId,paymentId:'late-test',expected:await wallet.findTopupByOrderId(nextId),amount:'15.00',currency:'LKR'})).credited,false);
   const failure = await topup(randomUUID());
   await wallet.markTopupStatus({orderId:failure.orderId,status:'failed'});
   assert.equal((await wallet.findTopupByOrderId(failure.orderId)).status,'failed');
@@ -507,7 +508,8 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
   const successKey = randomUUID();
   const success = await topup(successKey);
   const beforeCredit = await balance();
-  const settlements = await Promise.all([1,2].map(()=>wallet.markTopupPaid({
+  const expected = await wallet.findTopupByOrderId(success.orderId);
+  const settlements = await Promise.all([1,2].map(()=>wallet.markTopupPaid({expected,amount:'15.00',currency:'LKR',
     orderId:success.orderId,paymentId:'fixture-credit'})));
   assert.equal(settlements.filter(r=>r.credited).length,1);
   await cancel(success.orderId);

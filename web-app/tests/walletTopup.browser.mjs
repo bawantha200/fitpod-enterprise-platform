@@ -34,7 +34,7 @@ const app = await preview({
           checkoutUrl: 'https://sandbox.payhere.lk/pay/checkout' };
       } else if (path === '/wallet/topups/' + orderId) {
         reads++;
-        data = { orderId, status: mode, amount: 2000, newBalance: null };
+        data = { orderId, creditConfirmed:mode==='paid', verification:'credited', transactionId:'ledger', status: mode, amount: 2000, newBalance: null };
       } else return res.writeHead(404).end();
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ success: true, data }));

@@ -73,7 +73,8 @@ const app = await preview({
         checkoutUrl: 'https://sandbox.payhere.lk/pay/checkout' };
       else if (path === '/wallet/topups/' + orderId) {
         balance = 2500;
-        data = { orderId, status: 'paid', amount: 2000, newBalance: balance };
+        data = { orderId, status: 'paid', amount: 2000, newBalance: balance,
+          creditConfirmed: true, verification: 'credited', transactionId: 'synthetic-topup-credit' };
       } else if (path === '/bookings/' + id + '/pay-wallet' && req.method === 'POST') {
         posts++;
         assert.equal(Number(req.headers['content-length'] || 0), 0);

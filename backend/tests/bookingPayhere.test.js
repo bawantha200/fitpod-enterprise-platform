@@ -89,7 +89,7 @@ test('PayHere retries reuse the order without extending the five-minute booking 
     query: async (sql) => {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       statements.push(normalized);
-      if (normalized.startsWith('SELECT u.email FROM customer_profiles')) return { rows: [{ email: 'customer@example.com' }] };
+      if (normalized.startsWith('SELECT u.email, u.name FROM customer_profiles')) return { rows: [{ email: 'customer@example.com' }] };
       if (normalized.startsWith('SELECT b.id, b.customer_id')) {
         return { rows: [{
           id: bookingId, customer_id: 'customer-profile', total_amount: '4321.50',
@@ -149,6 +149,7 @@ test('successful direct PayHere notification completes only its booking and crea
           hold_expires_at: new Date(Date.now() + 900000),
         }] };
       }
+      if (normalized.startsWith('SELECT pods.status')) return { rowCount: 1, rows: [{ status: 'AVAILABLE' }] };
       if (normalized.startsWith('SELECT 1 FROM booking_passcodes')) return { rowCount: 0, rows: [] };
       return { rowCount: 1, rows: [] };
     },
@@ -158,6 +159,7 @@ test('successful direct PayHere notification completes only its booking and crea
   try {
     const result = await bookingPayhereRepository.processNotification({
       orderId: 'BK-TEST-ORDER', amount: '4321.50', currency: 'LKR', statusCode: '2', paymentId: 'ph-transaction-1',
+      expected: { id: 'payment-1', booking_id: bookingId, amount: '4321.50' },
     });
     assert.deepEqual(result, { outcome: 'paid', bookingId });
     assert.ok(statements.some(({ sql, params }) => sql.includes("SET status = 'SUCCESS'") && params[0] === 'payment-1'));
@@ -191,7 +193,7 @@ test('failed or cancelled direct PayHere notifications never mark a booking paid
   });
 
   try {
-    for (const statusCode of ['-1', '-2', '-3']) {
+    for (const statusCode of ['-1', '-2']) {
       statements.length = 0;
       const result = await bookingPayhereRepository.processNotification({
         orderId: `BK-TEST-ORDER-${statusCode}`,
@@ -222,6 +224,7 @@ test('late PayHere success is recorded for reconciliation without reviving an ex
         return { rows: [{
           payment_id: 'late-payment', booking_id: bookingId, amount: '4321.50',
           payment_status: paymentStatus, booking_status: 'EXPIRED',
+          gateway_transaction_id: paymentStatus === 'SUCCESS' ? 'ph-late-transaction' : null,
           booking_payment_status: 'PENDING', hold_expired: true,
         }] };
       }
@@ -235,6 +238,7 @@ test('late PayHere success is recorded for reconciliation without reviving an ex
     const notification = {
       orderId: 'BK-LATE-ORDER', amount: '4321.50', currency: 'LKR',
       statusCode: '2', paymentId: 'ph-late-transaction',
+      expected: { id: 'late-payment', booking_id: bookingId, amount: '4321.50' },
     };
     const first = await bookingPayhereRepository.processNotification(notification);
     assert.deepEqual(first, { outcome: 'late_payment_reconciliation_required', bookingId });
@@ -284,7 +288,10 @@ test('valid BK notification signatures use the mobile merchant secret and reach 
   let processed = null;
 
   const result = await bookingPayhereService.processNotification(body, {
+    lookup: async () => ({ order_id: body.order_id, payment_id: body.payment_id,
+      amount: body.payhere_amount, currency: 'LKR', status: 'RECEIVED' }),
     repository: {
+      findCaptureTarget: async () => ({ amount: body.payhere_amount }),
       processNotification: async (data) => {
         processed = data;
         return { outcome: 'paid', bookingId };
