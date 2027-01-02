@@ -11,6 +11,7 @@ function dbFixture() {
     async query(sql, params) {
       calls.push({ sql, params });
       assert.doesNotMatch(sql, /m05_demo/);
+      if (sql.includes('has_column_privilege')) return { rows: [{ supplier: false, lookups: false }] };
       if (sql.includes('FROM public.raw_materials')) return { rows: [{ id: 'uuid-1', name: 'Flour', category: 'Dry', unit: 'g', active: true, stock: 10, minStock: 2 }] };
       if (sql.includes('FROM public.cafe_items')) return { rows: [{ id: 'cafe-1', name: 'Cafe recipe', categoryId: 'category-1', category: 'Cafe', categoryName: 'Cafe', isAvailable: false }] };
       if (sql.includes('FROM public.recipe_items')) return { rows: [{ itemId: 'cafe-1', materialId: 'uuid-1', qty: 1 }] };

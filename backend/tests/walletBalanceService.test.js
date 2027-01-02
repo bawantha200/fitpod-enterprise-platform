@@ -63,7 +63,13 @@ test('invalid identity, invalid balance and database failures never become zero'
 });
 
 test('existing Wallet API keeps its response contract and numeric balance behavior', async (t) => {
-  t.mock.method(pool, 'query', async () => ({ rows: [{ id: CUSTOMER_ID, name: 'Synthetic Customer', email: 'synthetic@example.test' }] }));
+  const walletId = '123e4567-e89b-42d3-a456-426614174001';
+  const updatedAt = new Date('2026-12-25T12:00:00Z');
+  t.mock.method(pool, 'query', async (sql) => ({
+    rows: sql.includes('FROM wallets w')
+      ? [{ id: walletId, updated_at: updatedAt, status: 'ACTIVE' }]
+      : [{ id: CUSTOMER_ID, name: 'Synthetic Customer', email: 'synthetic@example.test' }],
+  }));
   t.mock.method(walletRepository, 'getBalance', async (userId) => {
     assert.equal(userId, CUSTOMER_ID);
     return 2500;
@@ -75,7 +81,10 @@ test('existing Wallet API keeps its response contract and numeric balance behavi
   await walletController.getWallet({ user: { id: CUSTOMER_ID } }, res, (error) => { nextError = error; });
 
   assert.equal(nextError, undefined);
-  assert.deepEqual(response, { success: true, data: { balance: 2500, currency: 'LKR' } });
+  const { requestKey, ...wallet } = response.data;
+  assert.equal(response.success, true);
+  assert.match(requestKey, /^[a-f0-9-]{36}$/i);
+  assert.deepEqual(wallet, { balance: 2500, walletId, updatedAt, status: 'ACTIVE', currency: 'LKR' });
 });
 
 test('chatbot age gate and verified customer identity scope wallet balance requests', async (t) => {

@@ -13,12 +13,12 @@ test('the installed nodemon entry point works through Node without a command she
 });
 
 test('test startup rejects conflicting shared acceptance before connecting', () => {
-  const result = spawnSync(process.execPath, [join(__dirname, '../scripts/start-nodemon.cjs')], {
-    env: { ...process.env, FITPOD_LOCAL_CUSTOMER_TEST: 'true', FITPOD_LOCAL_SHARED_ACCEPTANCE: 'true' },
+  const result = spawnSync(process.execPath, [join(__dirname, '../scripts/start-development.cjs')], {
+    env: { ...process.env, FITPOD_SHARED_DATABASE_TARGET: 'qualification', FITPOD_LOCAL_SHARED_ACCEPTANCE: 'true' },
     encoding: 'utf8',
   });
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /cannot run with shared acceptance/);
+  assert.match(result.stderr, /Remove FITPOD_LOCAL_SHARED_ACCEPTANCE/);
 });
 
 test('reuse only a healthy test listener and fail closed on unexpected responses', async t => {

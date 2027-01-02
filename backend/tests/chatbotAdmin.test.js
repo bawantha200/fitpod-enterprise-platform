@@ -108,9 +108,10 @@ test('category deactivation revokes linked external AI approvals in the same SQL
   assert.deepEqual(query[1], ['Synthetic', false, actorId, categoryId, 1]);
 });
 
-test('Admin external AI authorization routes use verified identity and preserve stale conflicts', async (t) => {
+test('Admin external AI authorization routes require publish permission and preserve stale conflicts', async (t) => {
   const app = express();
   const calls = [];
+  let canPublish = false;
   const service = {
     authorizeExternalAi: async (id, input, idFromSession) => { calls.push(['authorize', id, input, idFromSession]); return { row_version: 8 }; },
     revokeExternalAi: async (id, input, idFromSession) => { calls.push(['revoke', id, input, idFromSession]);
@@ -119,6 +120,7 @@ test('Admin external AI authorization routes use verified identity and preserve 
   const requireAdmin = (req, res, next) => {
     if (req.get('authorization') !== 'Bearer synthetic-admin') return res.status(401).json({ success: false });
     req.user = { id: actorId, role: 'ADMIN' };
+    req.adminPermissions = new Set(canPublish ? ['admin.chatbot.publish'] : ['admin.chatbot.update']);
     return next();
   };
   app.use('/admin/chatbot', createAdminChatbotRouter({ service, requireAdmin }));
@@ -129,6 +131,9 @@ test('Admin external AI authorization routes use verified identity and preserve 
   const body = { expectedVersion: 7, confirmedPublicNonConfidential: true, actorId: 'client-actor', authorized: true };
   assert.equal((await fetch(`${root}/authorize`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status, 401);
   const headers = { authorization: 'Bearer synthetic-admin', 'content-type': 'application/json' };
+  assert.equal((await fetch(`${root}/authorize`, { method: 'POST', headers, body: JSON.stringify(body) })).status, 403);
+  assert.equal(calls.length, 0);
+  canPublish = true;
   const authorized = await fetch(`${root}/authorize`, { method: 'POST', headers, body: JSON.stringify(body) });
   assert.equal(authorized.status, 200);
   assert.deepEqual(calls[0], ['authorize', categoryId, body, actorId]);
@@ -299,6 +304,7 @@ test('Admin synthetic test route requires verified Admin identity and cannot use
   const requireAdmin = (req, res, next) => {
     if (req.get('authorization') !== 'Bearer synthetic-admin') return res.status(401).json({ success: false });
     req.user = { id: actorId, role: 'ADMIN' };
+    req.adminPermissions = new Set(['admin.chatbot.update']);
     return next();
   };
   app.use('/admin/chatbot', createAdminChatbotRouter({ service, requireAdmin }));

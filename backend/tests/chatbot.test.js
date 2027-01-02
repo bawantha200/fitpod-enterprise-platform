@@ -980,6 +980,8 @@ test('external AI authorization migration is additive and defaults all existing 
   assert.match(migration, /external_ai_approved_version = published_version/);
   assert.match(migration, /published_access_level = 'PUBLIC'/);
   assert.doesNotMatch(migration, /DEFAULT\s+(?!NULL)/i);
-  assert.doesNotMatch(migration, /\b(?:DROP|TRUNCATE|DELETE|INSERT|UPDATE)\b/i);
+  assert.doesNotMatch(migration, /(?:^|;)\s*(?:DROP|TRUNCATE|DELETE|INSERT|UPDATE)\b/i);
+  assert.match(migration, /GRANT SELECT \(external_ai_approved_version/);
+  assert.match(migration, /UPDATE \(external_ai_approved_version/);
   assert.doesNotMatch(migration, /CREATE TABLE/i);
 });

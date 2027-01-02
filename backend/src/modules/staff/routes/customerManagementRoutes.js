@@ -10,7 +10,8 @@ function createCustomerManagementRoutes(pool, env = process.env) {
   const service = createCustomerManagement(pool);
   const readers = grants(env.FITPOD_CUSTOMER_ADMIN_READ);
   const writers = grants(env.FITPOD_CUSTOMER_ADMIN_WRITE);
-  const origin = env.FITPOD_SHARED_STAFF_ADMIN_ORIGIN;
+  const configuredOrigin = env.ADMIN_SESSION_ORIGIN || env.FITPOD_SHARED_STAFF_ADMIN_ORIGIN;
+  const origin = URL.parse(configuredOrigin || '');
   const endpoint = (work) => async (req, res, next) => {
     try {
       successResponse(res, 'OK', await work(req));
@@ -24,16 +25,17 @@ function createCustomerManagementRoutes(pool, env = process.env) {
   }, requireAdminAuth);
   router.use((req, res, next) => {
     const actor = req.user.id.toLowerCase();
-    if (!readers.has(actor) || (req.method !== 'GET' && !writers.has(actor)))
+    const canManage = writers.has(actor) && req.adminPermissions.has('admin.users.manage');
+    if (!readers.has(actor) || !req.adminPermissions.has('admin.users.read') ||
+        (req.method !== 'GET' && !canManage))
       reject(403, 'Customer management access denied.');
     if (
-      !origin?.startsWith('https://') ||
-      new URL(origin).origin !== origin ||
-      req.get('host') !== new URL(origin).host ||
-      ((req.method !== 'GET' || req.get('origin')) && req.get('origin') !== origin)
+      origin?.protocol !== 'https:' || origin.origin !== configuredOrigin ||
+      req.get('host') !== origin.host ||
+      ((req.method !== 'GET' || req.get('origin')) && req.get('origin') !== origin.origin)
     )
       reject(403, 'Invalid Admin origin.');
-    res.locals.canManage = writers.has(actor);
+    res.locals.canManage = canManage;
     next();
   });
   router.param('id', (_req, _res, next, id) => {
@@ -63,7 +65,7 @@ function createCustomerManagementRoutes(pool, env = process.env) {
   router.patch(
     '/:id/status',
     express.json({ limit: '2kb', inflate: false }),
-    endpoint((req) => service.change(req.user.id, req.params.id, req.body)),
+    endpoint((req) => service.change(req.user, req.params.id, req.body)),
   );
   // Express error middleware requires four arguments.
   router.use((error, _req, res, _next) => {
