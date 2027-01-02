@@ -1,0 +1,47 @@
+.public-account-focus:focus-visible {
+  outline: 2px solid #b6ff00;
+  outline-offset: 2px;
+}
+
+.public-account-panel {
+  position: absolute;
+  inset-inline-end: 12px;
+  top: calc(100% + 8px);
+  z-index: 5;
+  width: min(20rem, calc(100% - 24px));
+  max-height: calc(100dvh - 6.5rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  border: 1px solid #ffffff25;
+  border-radius: 16px;
+  background: #151714;
+  box-shadow: 0 18px 48px #0009;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.public-account-panel[data-open="true"] {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (min-width: 80rem) {
+  .public-account-panel {
+    inset-inline-end: 0;
+    width: 20rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .public-account-panel {
+    transform: translateY(-4px);
+    transition: opacity 140ms ease-out, transform 140ms ease-out, visibility 0s linear 140ms;
+  }
+  .public-account-panel[data-open="true"] {
+    transform: translateY(0);
+    transition-delay: 0s;
+  }
+}

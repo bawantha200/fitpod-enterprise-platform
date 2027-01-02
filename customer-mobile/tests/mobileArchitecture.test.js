@@ -95,8 +95,8 @@ test('wallet and payment requests require a session and preserve server error me
   });
   const request = load('features/payments/paymentRequest.js', { '../../services/api/apiClient': client });
   const wallet = load('services/walletService.js', { '../features/payments/paymentRequest': request });
-  await assert.rejects(wallet.getWalletBalance(), /log in to view your wallet/);
-  await assert.rejects(request.paymentRequest('/wallet/topups'), /log in before making a payment/);
+  await assert.rejects(wallet.getWalletBalance(), /sign in to view your wallet/);
+  await assert.rejects(request.paymentRequest('/wallet/topups'), /sign in before making a payment/);
   token = 'fixture';
   await assert.rejects(wallet.getWalletBalance(), /Already pending/);
 });
@@ -122,7 +122,7 @@ test('Wallet retries and SDK dismissal use one durable request and server eviden
       }
       assert.equal(url,'/wallet/topups/'+orderId);
       if (state === 'offline') throw new Error();
-      return {orderId, amount:100,status:state,newBalance:state === 'paid' ? 420 : null};
+      return {orderId, creditConfirmed:state==='paid',verification:'credited',transactionId:'ledger',amount:100,status:state,newBalance:state === 'paid' ? 420 : null};
     } },
     './payHereSdk': { openPayHere: async () => {opens++; return { type:'dismissed' };} },
   });
@@ -190,7 +190,7 @@ const holdRead = async () => ({data:{data:{
   payment_status:'PENDING', hold_expires_at:'2099-01-01', server_now:'2026-01-01',
 }}});
 
-function paymentHarness(api, pay, { method = 'PAYHERE', orderId, effects = [], appState } = {}) {
+function paymentHarness(api, pay, { method = 'PAYHERE', orderId, effects = [], appState, inactive = false } = {}) {
   const calls = [];
   const holds = holdStore();
   const bookingHold = holds.setActiveBookingHold({ id: 'hold', hold_expires_at: '2099-01-01', payHereOrderId: orderId });
@@ -211,7 +211,7 @@ function paymentHarness(api, pay, { method = 'PAYHERE', orderId, effects = [], a
     '../../services/bookingPayhereService': { startBookingPayHerePayment: pay },
     '../../services/bookingHoldService': holds,
     './bookingPaymentApi': bookingApi({ get: holdRead, ...api }),
-    '../../services/walletService': { getWalletBalance: async () => 100 },
+    '../../services/walletService': { getWalletBalance: async onStatus => { onStatus?.(inactive); return 100; } },
   }).default;
   const navigation = { goBack: () => calls.push('back'), navigate: (...args) => calls.push(args) };
   return { holds, calls, vm: hook({ navigation, route: { params: { bookingHold } } }) };
@@ -246,6 +246,18 @@ test('pending payment cannot navigate to confirmation and duplicate taps submit 
   assert.equal(confirmed.holds.getActiveBookingHold(), null);
 });
 
+test('stale Wallet is rechecked before debit while direct card checkout stays independent', async () => {
+  let debits = 0, cards = 0;
+  const api = { post: async () => { debits++; } };
+  const card = async () => { cards++; return { status: 'failed' }; };
+  await paymentHarness(api, card, { method: 'WALLET', inactive: true }).vm.handleConfirmPayment();
+  assert.equal(debits, 0);
+  assert.equal(cards, 0);
+  await paymentHarness(api, card, { inactive: true }).vm.handleConfirmPayment();
+  assert.equal(cards, 1);
+  assert.equal(debits, 0);
+});
+
 test('wallet defers to pending PayHere and requires a completed server payment', async () => {
   const posts = [];
   const api = {
@@ -263,6 +275,33 @@ test('wallet defers to pending PayHere and requires a completed server payment',
   assert.deepEqual(posts, ['/bookings/hold/pay-wallet']);
   assert.deepEqual(wallet.calls, []);
   assert.equal(wallet.holds.getActiveBookingHold().id, 'hold');
+});
+
+test('lost Wallet response recovers the same confirmed Booking with one debit request', async () => {
+  let requests = 0;
+  const api = {
+    get: async () => requests === 0 ? holdRead() : { data: { data: {
+      id: 'hold', status: 'CONFIRMED', payment_status: 'COMPLETED', payment_method: 'WALLET',
+    } } },
+    post: async () => { requests++; throw new Error('Response lost'); },
+  };
+  const app = paymentHarness(api, undefined, { method: 'WALLET' });
+  await app.vm.handleConfirmPayment();
+  assert.equal(requests, 1);
+  assert.equal(app.calls.length, 1);
+  assert.equal(app.calls[0][1].screen, 'BookingConfirmation');
+  assert.equal(app.holds.getActiveBookingHold(), null);
+});
+
+test('expired and foreign sessions cannot submit payment or display an old Booking confirmation', async () => {
+  for (const status of [401, 403, 404]) {
+    const app = paymentHarness({
+      get: async () => { throw { response: { status } }; },
+      post: async () => assert.fail('Unexpected payment'),
+    }, undefined, { method: 'WALLET' });
+    await app.vm.handleConfirmPayment();
+    assert.deepEqual(app.calls, []);
+  }
 });
 
 test('payment unmount removes the countdown, foreground subscription and ignores late checkout', async t => {

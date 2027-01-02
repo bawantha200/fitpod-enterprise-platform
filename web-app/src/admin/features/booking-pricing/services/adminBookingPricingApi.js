@@ -23,7 +23,7 @@ function debugPricingFailure(stage, error) {
 export function bookingPricingErrorMessage(error) {
   if (error?.kind === 'cancelled') return '';
   if (error?.status === 400 || error?.kind === 'input') return 'Review the rule fields and correct any invalid values.';
-  if (error?.status === 401 || error?.kind === 'unauthorized') return 'Your Admin session has expired. Sign in again to continue.';
+  if (error?.status === 401 || error?.kind === 'unauthorized') return 'Your Admin session has expired. Log in again to continue.';
   if (error?.status === 403 || error?.kind === 'forbidden') return 'Your account is not authorized to manage booking pricing.';
   if (error?.status === 404) return 'This pricing rule no longer exists. Refresh the list before continuing.';
   if (error?.status === 409) return 'The pricing rule overlaps another active rule or changed since you loaded it. Refresh and review the latest rules before trying again.';

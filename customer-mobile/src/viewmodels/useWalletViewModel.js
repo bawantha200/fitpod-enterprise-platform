@@ -11,6 +11,7 @@ const DEFAULT_AMOUNT = 2000;
 
 
 const useWalletViewModel = (navigation, returnToCafe = false, returnToBooking = false) => {
+  const [attemptOrder,setAttemptOrder] = useState(null);
   const [attemptStatus,setAttemptStatus] = useState(null);
   const [details,setDetails] = useState(null);
   const [userName, setUserName] = useState('');
@@ -35,6 +36,7 @@ const useWalletViewModel = (navigation, returnToCafe = false, returnToBooking = 
       if (!returnToBooking && !returnToCafe) {
         const last = await walletAttempt().catch(() => ({ status:'pending' }));
         setAttemptStatus(last?.status);
+        setAttemptOrder(last?.orderId);
       }
       const [walletResult, transactionResult] = await Promise.allSettled([
         apiClient.get('/wallet'),
@@ -89,7 +91,8 @@ const useWalletViewModel = (navigation, returnToCafe = false, returnToBooking = 
   const [isCustom, setIsCustom] = useState(false);
 
   const amount = Number(amountText) || 0;
-  const canContinue = amount > 0 && amount <= 1000000 && Number(amount.toFixed(2)) === amount;
+  const inactive = details?.status === 'INACTIVE';
+  const canContinue = !inactive && amount > 0 && amount <= 1000000 && Number(amount.toFixed(2)) === amount;
 
   const formatPrice = useCallback(
     (value) => !Number.isFinite(value) ? 'Unavailable' :
@@ -128,11 +131,11 @@ const useWalletViewModel = (navigation, returnToCafe = false, returnToBooking = 
   }, []);
 
   const handleContinueToPayment = useCallback(() => {
-    if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) return;
+    if (inactive || !Number.isInteger(amount) || amount < 1 || amount > 1000000) return;
 
     setIsAddMoneyVisible(false);
     navigation.navigate('ReviewPayment', { amount, balance, returnToBooking, ...(returnToCafe ? { returnToCafe: true } : {}) });
-  }, [amount, balance, navigation, returnToCafe, returnToBooking]);
+  }, [inactive, amount, balance, navigation, returnToCafe, returnToBooking]);
 
   return {
     details, userName,
@@ -143,12 +146,12 @@ const useWalletViewModel = (navigation, returnToCafe = false, returnToBooking = 
     loadError,
     loadWallet,
     formatPrice,
-    attemptStatus,
+    attemptStatus, attemptOrder,
     // "Add Money" button on the wallet screen
     handleAddMoney: openAddMoney,
     // props for <AddMoneyModal />
     addMoney: {
-      visible: isAddMoneyVisible,
+      visible: !inactive && isAddMoneyVisible,
       onClose: closeAddMoney,
       presets: PRESET_AMOUNTS,
       amountText,

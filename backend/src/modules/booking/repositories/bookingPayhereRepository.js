@@ -6,7 +6,7 @@ const { requireSandboxPhone } = require('../../payments/services/payhereService'
 const { lockContact } = require('./bookingContact');
 const { payhereOutcome, canApplyPayhereOutcome } = require('../../payments/services/paymentLifecycle');
 
-const createCheckoutOrder = async ({ bookingId, userId, orderId, simpleLan, web = false, phone }) => {
+const createCheckoutOrder = async ({ bookingId, userId, orderId, simpleLan, web = false, phone }, { identityPool } = {}) => {
   const client = await pool.connect();
   let contact;
   try {
@@ -17,18 +17,18 @@ const createCheckoutOrder = async ({ bookingId, userId, orderId, simpleLan, web 
               b.status AS booking_status, b.hold_expires_at,
               b.booking_type,
               (b.hold_expires_at IS NULL OR b.hold_expires_at <= clock_timestamp()) AS hold_expired,
-              u.name, cp.phone
+              cp.phone
          FROM bookings b
          JOIN customer_profiles cp ON cp.id = b.customer_id
-         JOIN users u ON u.id = cp.user_id
         WHERE b.id = $1 AND cp.user_id = $2 AND b.deleted_at IS NULL
         FOR UPDATE OF b`,
       [bookingId, userId]
     );
     const booking = bookingResult.rows[0];
     if (!booking) throw Object.assign(new Error('Booking not found.'), { statusCode: 404 });
-    contact = await lockContact(client, pool, booking.customer_id, userId);
+    contact = await lockContact(client, pool, booking.customer_id, userId, { includeName: true, identityPool });
     booking.email = contact.email;
+    booking.name = contact.name;
     if (web) {
       const contact = String(phone || booking.phone || '').trim().replace(/[ ()-]/g, '');
       if (!/^\+?\d{7,15}$/.test(contact) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(booking.email)) {
@@ -115,18 +115,49 @@ const getCheckoutStatus = async ({ bookingId, orderId, userId }) => {
   return result.rows[0] || null;
 };
 
-const processNotification = async ({ orderId, amount, currency, statusCode, paymentId }) => {
+async function findCaptureTarget(orderId) {
+  const { rows } = await pool.query(`SELECT p.id, p.booking_id, p.customer_id, p.amount
+    FROM payments p JOIN bookings b ON b.id = p.booking_id AND b.customer_id = p.customer_id
+    WHERE p.merchant_order_id = $1 AND p.payment_type = 'BOOKING'
+      AND p.payment_gateway = 'PAYHERE'`, [orderId]);
+  return rows.length === 1 ? rows[0] : null;
+}
+
+async function retainLateCapture(client, orderId, amount) {
+  const { rows: [schema] } = await client.query(
+    "SELECT to_regprocedure('public.record_payhere_payment_review(text,text,numeric,text)') IS NOT NULL AS ready"
+  );
+  if (!schema?.ready) return false;
+  const { rows: [review] } = await client.query(
+    "SELECT public.record_payhere_payment_review($1,'BOOKING',$2,'LATE_SUCCESS') AS retained",
+    [orderId, amount]
+  );
+  return review?.retained === true;
+}
+
+const processNotification = async ({ orderId, amount, currency, statusCode, paymentId, expected }) => {
   const outcome = payhereOutcome(statusCode);
   if (!outcome) return { outcome: 'invalid_outcome' };
+  if (outcome === 'SUCCESS' && (!expected || !paymentId)) return { outcome: 'verification_conflict' };
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await coordinateRecovery(client);
+    // Serialize with reservation creation before checking the held slot.
+    let slotAvailable = true;
+    if (outcome === 'SUCCESS') {
+      const pod = await client.query(`SELECT pods.status, pods.deleted_at
+        FROM bookings JOIN pods ON pods.id = bookings.pod_id
+        WHERE bookings.id = $1 FOR UPDATE OF pods`, [expected.booking_id]);
+      slotAvailable = pod.rowCount === 1 && (pod.rows[0]?.status === 'AVAILABLE');
+      if (slotAvailable && pod.rows[0].deleted_at) slotAvailable = false;
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('booking-payhere:' || $1, 0))", [paymentId]);
+    }
     // The inner row lock runs before the outer payment lock.
     const result = await client.query(
       `SELECT p.id AS payment_id, p.booking_id, p.amount, p.status AS payment_status,
               b.status AS booking_status, b.payment_status AS booking_payment_status,
-              b.booking_type,
+              b.booking_type, b.deleted_at, p.customer_id, p.gateway_transaction_id,
               (b.booking_type <> 'SHARED' OR (
                 EXISTS (SELECT 1 FROM booking_participants bp WHERE bp.booking_id = b.id)
                 AND NOT EXISTS (
@@ -142,7 +173,7 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
                WHERE lookup.merchant_order_id=$1 AND lookup.payment_type='BOOKING'
                 AND lookup.payment_gateway='PAYHERE' FOR UPDATE OF target) b ON b.id=p.booking_id
         WHERE p.merchant_order_id = $1 AND p.payment_type = 'BOOKING'
-          AND p.payment_gateway = 'PAYHERE'
+          AND p.payment_gateway = 'PAYHERE' AND p.customer_id = b.customer_id
         FOR UPDATE OF p`,
       [orderId]
     );
@@ -155,39 +186,105 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
       await client.query('ROLLBACK');
       return { outcome: 'amount_mismatch' };
     }
+    if (payment.gateway_transaction_id && paymentId && payment.gateway_transaction_id !== paymentId) {
+      await client.query('ROLLBACK');
+      return { outcome: 'verification_conflict' };
+    }
+    if (outcome === 'SUCCESS' && (expected.id !== payment.payment_id || expected.booking_id !== payment.booking_id ||
+        expected.customer_id !== payment.customer_id || Number(expected.amount) !== Number(payment.amount))) {
+      await client.query('ROLLBACK');
+      return { outcome: 'verification_conflict' };
+    }
+    if (outcome === 'SUCCESS') {
+      const reused = await client.query(
+        'SELECT 1 FROM payments WHERE gateway_transaction_id = $1 AND id <> $2 LIMIT 1',
+        [paymentId, payment.payment_id]
+      );
+      if (reused.rows.length) {
+        await client.query('ROLLBACK');
+        return { outcome: 'verification_conflict' };
+      }
+      if (slotAvailable) {
+        const overlap = await client.query(`SELECT 1 FROM bookings held JOIN bookings other
+          ON held.pod_id = other.pod_id AND other.id <> held.id
+          WHERE held.id = $1 AND other.deleted_at IS NULL
+            AND other.start_time < held.end_time AND other.end_time > held.start_time
+            AND other.status = 'CONFIRMED' AND other.payment_status = 'COMPLETED' LIMIT 1`,
+        [payment.booking_id]);
+        slotAvailable = overlap.rows.length === 0;
+      }
+    }
+    if (outcome === 'SUCCESS' && ['CANCELLED', 'EXPIRED'].includes(payment.payment_status)) {
+      const retained = await retainLateCapture(client, orderId, amount);
+      await client.query(retained ? 'COMMIT' : 'ROLLBACK');
+      return { outcome: retained ? 'late_payment_reconciliation_required' : 'verification_unavailable' };
+    }
+    if (outcome === 'SUCCESS' && payment.payment_status === 'SUCCESS' && payment.gateway_transaction_id !== paymentId) {
+      await client.query('ROLLBACK');
+      return { outcome: 'verification_conflict' };
+    }
+    if (outcome === 'SUCCESS' && !['PENDING', 'FAILED', 'SUCCESS'].includes(payment.payment_status)) {
+      await client.query('ROLLBACK');
+      return { outcome: 'verification_conflict' };
+    }
     if (outcome === 'CHARGEBACK') {
-      await client.query("SELECT public.record_payhere_payment_review($1,'BOOKING',$2,'CHARGEBACK')", [orderId, amount]);
+      const { rows: [schema] } = await client.query(
+        "SELECT to_regprocedure('public.record_payhere_payment_review(text,text,numeric,text)') IS NOT NULL AS ready"
+      );
+      if (!schema?.ready) {
+        await client.query('ROLLBACK');
+        return { outcome: 'verification_unavailable' };
+      }
+      const { rows: [review] } = await client.query(
+        "SELECT public.record_payhere_payment_review($1,'BOOKING',$2,'CHARGEBACK') AS retained",
+        [orderId, amount]
+      );
+      if (review?.retained !== true) {
+        await client.query('ROLLBACK');
+        return { outcome: 'verification_unavailable' };
+      }
       await client.query('COMMIT');
       return { outcome: 'chargeback_review_required' };
     }
+    const lateSuccessAfterFailure = payment.payment_status === 'FAILED' && outcome === 'SUCCESS';
     if (!canApplyPayhereOutcome(payment.payment_status, outcome)) {
       await client.query('COMMIT');
       return { outcome: outcome === 'PENDING' ? 'pending' : 'already_processed' };
     }
 
     if (outcome === 'CANCELLED') {
-      await client.query('SELECT public.cancel_payhere_booking_payment($1)', [payment.payment_id]);
-      await client.query('COMMIT');
-      return { outcome: 'cancelled' };
+      const { rows: [schema] } = await client.query(
+        "SELECT to_regprocedure('public.cancel_payhere_booking_payment(uuid)') IS NOT NULL AS ready"
+      );
+      if (schema?.ready) {
+        await client.query('SELECT public.cancel_payhere_booking_payment($1)', [payment.payment_id]);
+        await client.query('COMMIT');
+        return { outcome: 'cancelled' };
+      }
     }
-    if (outcome === 'FAILED') {
+    if (outcome === 'FAILED' || outcome === 'CANCELLED') {
       await client.query(
         `UPDATE payments
-            SET status = 'FAILED', gateway_transaction_id = $2
+            SET status = 'FAILED'
           WHERE id = $1 AND status = 'PENDING'`,
-        [payment.payment_id, paymentId || null]
+        [payment.payment_id]
       );
       await client.query('COMMIT');
       return { outcome: 'failed' };
     }
 
     if (
+      !slotAvailable || lateSuccessAfterFailure || payment.deleted_at ||
       payment.booking_status !== 'PENDING' ||
       payment.booking_payment_status !== 'PENDING' ||
       !payment.group_ready ||
       payment.hold_expired
     ) {
-      // Record verified late money for reconciliation without reviving the booking.
+      if (await retainLateCapture(client, orderId, amount)) {
+        await client.query('COMMIT');
+        return { outcome: 'late_payment_reconciliation_required', bookingId: payment.booking_id };
+      }
+      // Older schemas retain verified capture on the original payment without reopening access.
       await client.query(
         `UPDATE payments
             SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
@@ -214,6 +311,10 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
       [payment.booking_id]
     );
     if (confirmation.rowCount === 0) {
+      if (await retainLateCapture(client, orderId, amount)) {
+        await client.query('COMMIT');
+        return { outcome: 'late_payment_reconciliation_required', bookingId: payment.booking_id };
+      }
       await client.query(
         `UPDATE payments
             SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
@@ -254,6 +355,7 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
       );
     }
 
+    await require('../access/isolatedIntegration').confirmed(client, payment.booking_id);
     await client.query('COMMIT');
     return { outcome: 'paid', bookingId: payment.booking_id };
   } catch (error) {
@@ -264,4 +366,4 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
   }
 };
 
-module.exports = { createCheckoutOrder, getCheckoutStatus, processNotification };
+module.exports = { createCheckoutOrder, getCheckoutStatus, findCaptureTarget, processNotification };

@@ -115,16 +115,18 @@ export default function PaidBookingCancellation({
               <Text className="mt-1 text-sm text-[#A0A0A0]">{bookingDate} · {sessionTime}</Text>
               <Text className="mt-3 text-sm text-white">Booking total · {amountLabel(totalAmount)}</Text>
               <Text className="mt-2 text-sm font-semibold text-[#B6FF00]">Expected refund · {amountLabel(confirmation.amount, confirmation.currency)}</Text>
-              <Text className="mt-1 text-sm text-white">Refund destination · FitPod Wallet</Text>
+              <Text className="mt-1 text-sm text-white">Refund destination · {confirmation.destination === 'ORIGINAL_PAYMENT_METHOD' ? 'Original payment method' : 'FitPod Wallet'}</Text>
               <View className="mt-4 rounded-xl border border-[#303030] bg-[#202020] p-3">
                 <Text className="text-sm font-semibold text-white">What happens next</Text>
                 <RefundStep number="1">Confirm cancellation to cancel this booking.</RefundStep>
                 <RefundStep number="2">The access pass is revoked immediately.</RefundStep>
-                <RefundStep number="3">Your original paid amount is credited to your FitPod Wallet. The receipt appears in this booking and Wallet transaction history.</RefundStep>
+                <RefundStep number="3">{confirmation.destination === 'ORIGINAL_PAYMENT_METHOD'
+                  ? 'Your refund will be returned to your original payment method. Processing times may vary depending on PayHere and your bank.'
+                  : 'Your eligible payment is credited to your FitPod Wallet.'}</RefundStep>
               </View>
               {bookingType === 'Group' && (
                 <Text className="mt-2 text-xs leading-5 text-[#A0A0A0]">
-                  This cancels the full Group booking. Each member who paid receives their own original contribution in their FitPod Wallet. This screen shows your refund amount.
+                  This cancels the full Group booking. Each payer receives their eligible contribution through their original payment method. This screen shows your refund amount.
                 </Text>
               )}
               {!eligible && !refreshing && !error && (

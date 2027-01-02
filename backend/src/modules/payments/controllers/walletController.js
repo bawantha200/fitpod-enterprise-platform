@@ -1,6 +1,7 @@
 // backend/src/controllers/walletController.js
 const pool = require('../../../shared/db/db'); // path eka oyage folder ekata anuwa check karanna
 const walletRepository = require('../repositories/walletRepository');
+const lifecycle = require('../services/walletLifecycle');
 const payhere = require('../services/payhereService');
 const requireCanonicalPaymentEmail = require('../services/requireCanonicalPaymentEmail');
 const { holdPayhereNotification } = require('../services/holdPayhereNotification');
@@ -56,10 +57,14 @@ const getUser = async (req) => {
 const getWallet = async (req, res, next) => {
   try {
     const user = await getUser(req);
-    const balance = await walletRepository.getBalance(user.id);
-    const details = await pool.query(`SELECT w.id, w.updated_at, to_jsonb(w)->>'status' AS status
+    const enabled = lifecycle.enabled();
+    if (enabled) await lifecycle.ready(pool);
+    const details = await pool.query(`SELECT w.id, w.updated_at${enabled ? ', w.status, w.balance' : ''}
       FROM wallets w JOIN customer_profiles cp ON cp.id=w.customer_id WHERE cp.user_id=$1`,[user.id]);
     const wallet = details.rows[0];
+    const balance = enabled
+      ? (wallet?.balance != null && Number.isFinite(Number(wallet.balance)) ? Number(wallet.balance) : null)
+      : await walletRepository.getBalance(user.id);
     return res.json({ success: true, data: { balance, walletId: wallet?.id, updatedAt: wallet?.updated_at, status: wallet?.status, requestKey: require('node:crypto').randomUUID(), currency: 'LKR' } });
   } catch (error) {
     return next(error);
@@ -190,6 +195,7 @@ const createTopup = async (req, res, next) => {
  * The app polls this after PayHere says "completed".
  */
 const getTopupStatus = async (req, res, next) => {
+  res.set('Cache-Control','private, no-store');
   try {
     const user = await getUser(req);
     if (res.locals?.simpleLan && req.params.orderId === 'pending') {
@@ -199,30 +205,10 @@ const getTopupStatus = async (req, res, next) => {
         ? { status: 'pending', orderId: pending.orderId, amount: pending.amount }
         : null });
     }
-    const lookup = req.params.orderId;
-    const topup = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(lookup)
-      ? await walletRepository.findTopupByRequest(lookup, user.id)
-      : await walletRepository.findTopupByOrderId(lookup);
-
-    if (!topup || String(topup.userId) !== String(user.id)) {
-      return res
-        .status(404)
-        .json({ success: false, message: 'Top-up not found.' });
-    }
-
-    const balance = await walletRepository.getBalance(user.id);
-
-    return res.json({
-      success: true,
-      data: {
-        orderId: topup.orderId,
-        status: topup.status,
-        paymentOutcome: topup.paymentOutcome,
-        amount: topup.amount,
-        paidAt: topup.paidAt, paymentReference: topup.paymentId,
-        newBalance: topup.status === 'paid' ? balance : null,
-      },
-    });
+    const { customerTopup } = require('../repositories/customerTopup');
+    const data = await customerTopup(user.id, req.params.orderId);
+    if (!data) return res.status(404).json({ success:false, message:'Top-up not found.' });
+    return res.json({ success:true, data });
   } catch (error) {
     return next(error);
   }
@@ -238,7 +224,10 @@ const createPayhereNotify = (processBookingNotification) => async function payhe
     const body = req.body || {};
     if (financialMaintenanceEnabled()) return await holdPayhereNotification(body, res, ['TOPUP', 'BOOKING']);
 
-    if (!payhere.verifyNotification(body)) {
+    if (!payhere.getConfig().merchantId ||
+        !['merchant_id','order_id','payhere_amount','payhere_currency','status_code','md5sig']
+          .every(field => typeof body[field] === 'string' && body[field].length > 0) ||
+        !payhere.verifyNotification(body)) {
       console.warn('PayHere notify: invalid signature');
       return res.status(400).send('Invalid signature');
     }
@@ -261,6 +250,8 @@ const createPayhereNotify = (processBookingNotification) => async function payhe
       });
       if (result.outcome === 'amount_mismatch') return res.status(400).send('Amount mismatch');
       if (result.outcome === 'unknown_order') return res.status(404).send('Unknown order');
+      if (result.outcome === 'verification_unavailable') return res.status(503).send('Verification unresolved');
+      if (result.outcome === 'verification_conflict') return res.status(409).send('Verification unresolved');
       return res.status(200).send('OK');
     }
 
@@ -270,32 +261,22 @@ const createPayhereNotify = (processBookingNotification) => async function payhe
       return res.status(404).send('Unknown order');
     }
 
-    // Amount + currency must match what WE created
-    if (
-      Number(body.payhere_amount) !== Number(topup.amount) ||
-      body.payhere_currency !== topup.currency
-    ) {
-      console.warn('PayHere notify: amount mismatch');
+    const settlement = require('../services/walletSettlement');
+    if (outcome === 'SUCCESS') {
+      const result = await settlement.reconcile(body.order_id, body);
+      if (result === 'mismatch') return res.status(400).send('Amount mismatch');
+      if (result === 'settled' || result === 'review') return res.status(200).send('OK');
+      return res.status(result === 'conflict' ? 409 : 503).send('Verification unresolved');
+    }
+    if (!settlement.amountMatches(body.payhere_amount, topup.amount) || body.payhere_currency !== 'LKR') {
       return res.status(400).send('Amount mismatch');
     }
-
     if (outcome === 'CHARGEBACK') {
-      const bookingPool = require('../../../shared/db/bookingPools').getBookingPool();
-      await bookingPool.query("SELECT public.record_payhere_payment_review($1,'TOPUP',$2,'CHARGEBACK')", [topup.orderId, body.payhere_amount]);
-    } else if (outcome === 'SUCCESS') {
-      await walletRepository.markTopupPaid({
-        orderId: topup.orderId,
-        paymentId: body.payment_id,
-      });
-    } else if (outcome === 'CANCELLED') {
+      const result = await walletRepository.review(topup, 'CHARGEBACK');
+      if (result !== 'review') return res.status(503).send('Review unavailable');
+    } else if (outcome === 'CANCELLED' || outcome === 'FAILED') {
       await walletRepository.markTopupStatus({
-        orderId: topup.orderId,
-        status: 'cancelled',
-      });
-    } else if (outcome === 'FAILED') {
-      await walletRepository.markTopupStatus({
-        orderId: topup.orderId,
-        status: 'failed',
+        orderId: topup.orderId, status: outcome.toLowerCase(),
       });
     }
     // statusCode 0 = pending -> do nothing yet

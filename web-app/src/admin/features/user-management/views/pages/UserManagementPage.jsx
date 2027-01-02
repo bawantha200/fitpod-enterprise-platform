@@ -1,4 +1,7 @@
-﻿import Dialog from '../../../../../shared/components/Dialog';
+import { Link } from 'react-router-dom';
+import { useAdminSession } from '../../../../auth/adminSessionContext';
+import { canReadWallets } from '../../../wallet-management/walletApi';
+import Dialog from '../../../../../shared/components/Dialog';
 import StatusPill from '../../../../components/StatusPill';
 import useUserManagement from '../../viewmodels/useUserManagement';
 import { initial, methods, statuses, actions, date, verification } from '../../models/userManagementModel';
@@ -26,6 +29,7 @@ function Feedback({ resource, retry }) {
   return null;
 }
 function CustomerDialog({ model: m }) {
+  const { snapshot } = useAdminSession();
   const u = m.detail.data;
   const close = () => m.select(null);
   return (
@@ -33,7 +37,7 @@ function CustomerDialog({ model: m }) {
       <div className={panel + ' space-y-4 text-sm text-white'}>
         <div className="flex items-center justify-between gap-3">
           <h2 id="customer-title" className="text-lg font-bold">
-            {m.target ? actions[m.target] + ' account?' : 'Customer details'}
+            {m.target === 'RESET_PASSWORD' ? 'Send password reset email?' : m.target ? actions[m.target] + ' account?' : 'Customer details'}
           </h2>
           <button className={button} disabled={m.pending} onClick={close} data-dialog-focus>
             Close
@@ -63,6 +67,11 @@ function CustomerDialog({ model: m }) {
                 </div>
               ))}
             </dl>
+            {canReadWallets(snapshot?.user) && (
+              <Link className="text-adm-lime underline" to="/admin/wallets">
+                Search verified customer wallets
+              </Link>
+            )}
             {u.canManage && u.status !== 'DEACTIVATED' && (
               <div className="flex flex-wrap gap-2">
                 {[u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE', 'DEACTIVATED'].map((status) => (
@@ -74,6 +83,9 @@ function CustomerDialog({ model: m }) {
                 ))}
               </div>
             )}
+            {u.canResetPassword && (
+              <button className={button} onClick={() => m.setTarget('RESET_PASSWORD')}>Reset password</button>
+            )}
           </>
         )}
         {u && m.target && (
@@ -82,7 +94,9 @@ function CustomerDialog({ model: m }) {
               {u.name} · {u.email}
             </p>
             <p role="status">
-              {m.target === 'ACTIVE'
+              {m.target === 'RESET_PASSWORD'
+                ? 'Send a single-use, 15-minute reset link to the registered email address above. The current password and sessions remain valid until the customer completes the reset.'
+                : m.target === 'ACTIVE'
                 ? 'The customer must sign in again.'
                 : (m.target === 'DEACTIVATED' ? 'This is permanent in User Management. ' : '') +
                   'Access will stop and sessions will be revoked. Existing bookings and payments stay unchanged.'}
@@ -98,7 +112,7 @@ function CustomerDialog({ model: m }) {
                   className={control + ' mt-2 w-full'}
                 >
                   <option value="">Choose a reason</option>
-                  {u.reasons.map((r) => (
+                  {(m.target === 'RESET_PASSWORD' ? ['Credential recovery', 'Suspected exposure'] : u.reasons).map((r) => (
                     <option key={r}>{r}</option>
                   ))}
                 </select>
@@ -120,11 +134,11 @@ function CustomerDialog({ model: m }) {
               <button
                 className={
                   'rounded-lg px-4 py-2 font-semibold text-black disabled:opacity-50 ' +
-                  (m.target === 'ACTIVE' ? 'bg-adm-lime' : 'bg-adm-red')
+                  (['ACTIVE', 'RESET_PASSWORD'].includes(m.target) ? 'bg-adm-lime' : 'bg-adm-red')
                 }
                 disabled={m.pending}
               >
-                {m.pending ? 'Saving…' : 'Confirm ' + actions[m.target].toLowerCase()}
+                {m.pending ? 'Saving…' : m.target === 'RESET_PASSWORD' ? 'Send reset email' : 'Confirm ' + actions[m.target].toLowerCase()}
               </button>
             </div>
           </form>

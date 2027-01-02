@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
 import { AuthSessionProvider, useAuthSession } from './src/viewmodels/AuthSessionProvider';
 import CustomerChatbotHost from './src/features/chatbot/views/CustomerChatbotHost';
+import { ACCESS_DEMO, API_BASE_URL } from './src/config/api';
 
 const AppContent = () => {
   const navigation = React.useRef(null);
@@ -55,4 +56,25 @@ const App = () => (
   </SafeAreaProvider>
 );
 
-export default App;
+function AccessRehearsal() {
+  const [state, setState] = React.useState('Checking isolated HTTPS');
+  React.useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    let mounted = true;
+    (async () => {
+      try {
+        const response = await fetch(API_BASE_URL + '/health', { signal: controller.signal, redirect: 'error' });
+        if (!response.ok || (await response.json()).isolated !== true) throw Error();
+        if (mounted) setState('ready');
+      } catch {
+        if (mounted) setState('Isolated HTTPS unavailable. Check USB forwarding and APK certificate trust.');
+      } finally { clearTimeout(timer); }
+    })();
+    return () => { mounted = false; clearTimeout(timer); controller.abort(); };
+  }, []);
+  if (state === 'ready') return <App />;
+  return <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}><Text>{state}</Text></View>;
+}
+
+export default ACCESS_DEMO ? AccessRehearsal : App;

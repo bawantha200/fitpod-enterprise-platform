@@ -239,7 +239,8 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
     GRANT SELECT ON payments,customer_profiles TO fitpod_booking_v4;
     GRANT SELECT ON payments TO fitpod_shared_runtime;
     GRANT SELECT, INSERT(customer_id,balance), UPDATE(balance,updated_at) ON wallets TO fitpod_booking_v4;
-    GRANT INSERT(wallet_id,payment_id,amount,transaction_type,reference_id,description)
+    GRANT SELECT(wallet_id,payment_id,amount,transaction_type),
+      INSERT(wallet_id,payment_id,amount,transaction_type,reference_id,description)
       ON wallet_transactions TO fitpod_booking_v4;
     GRANT INSERT,
       UPDATE(status,paid_at,gateway_transaction_id) ON payments TO fitpod_booking_v4;
@@ -343,7 +344,7 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
   await Promise.all([cancel(nextId),cancel(nextId)]);
   await wallet.markTopupStatus({orderId:nextId,status:'failed'});
   assert.equal((await wallet.findTopupByOrderId(nextId)).status,'cancelled');
-  assert.equal((await wallet.markTopupPaid({orderId:nextId,paymentId:'late-test'})).credited,false);
+  assert.equal((await wallet.markTopupPaid({orderId:nextId,paymentId:'late-test',expected:await wallet.findTopupByOrderId(nextId),amount:'15.00',currency:'LKR'})).credited,false);
   const failure = await topup(randomUUID());
   await wallet.markTopupStatus({orderId:failure.orderId,status:'failed'});
   assert.equal((await wallet.findTopupByOrderId(failure.orderId)).status,'failed');
@@ -527,7 +528,8 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
   const successKey = randomUUID();
   const success = await topup(successKey);
   const beforeCredit = await balance();
-  const settlements = await Promise.all([1,2].map(()=>wallet.markTopupPaid({
+  const expected = await wallet.findTopupByOrderId(success.orderId);
+  const settlements = await Promise.all([1,2].map(()=>wallet.markTopupPaid({expected,amount:'15.00',currency:'LKR',
     orderId:success.orderId,paymentId:'fixture-credit'})));
   assert.equal(settlements.filter(r=>r.credited).length,1);
   await cancel(success.orderId);
@@ -567,22 +569,31 @@ test('isolated Cafe checkout, settlement, inventory and staff rejection', {skip:
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM payments WHERE status='CANCELLED'")).rows[0].n,0);
   await apply(lifecycle);
 
-  // Late signed success on a cancelled top-up credits exactly once.
+  // Verified late top-up gets one durable review and does not credit the Wallet.
   const late = await topup(randomUUID());
   await cancel(late.orderId);
   const ledgerBefore = await balance();
-  const retried = await Promise.all([1,2].map(()=>wallet.markTopupPaid({orderId:late.orderId,paymentId:'late-credit'})));
-  assert.equal(retried.filter(r=>r.credited).length,1);
-  assert.equal(await balance(),ledgerBefore+15);
-  await cancel(late.orderId);
-  const lateRow = (await pool.query('SELECT status,cancelled_at FROM payments WHERE merchant_order_id=$1',[late.orderId])).rows[0];
-  assert.equal(lateRow.status,'SUCCESS');
+  const settlement = require('../src/modules/payments/services/walletSettlement');
+  const retrieval = t.mock.method(settlement, 'lookup', async orderId => ({
+    order_id: orderId, payment_id: 'late-credit', status: 'RECEIVED', amount: '15.00', currency: 'LKR',
+  }));
+  const retried = await Promise.all([1,2].map(() => settlement.reconcile(late.orderId)));
+  assert.deepEqual(retried, ['review', 'review']);
+  retrieval.mock.restore();
+  assert.equal(await balance(),ledgerBefore);
+  const lateRow = (await pool.query("SELECT status,cancelled_at," +
+    " (SELECT count(*)::int FROM payhere_payment_review WHERE payment_id=p.id AND event='LATE_SUCCESS') AS reviews" +
+    " FROM payments p WHERE merchant_order_id=$1",[late.orderId])).rows[0];
+  assert.equal(lateRow.status,'CANCELLED');
   assert.ok(lateRow.cancelled_at);
+  assert.equal(lateRow.reviews,1);
 
   const disputed = await topup(randomUUID());
   await booking.query("SELECT public.record_payhere_payment_review($1,'TOPUP',15,'CHARGEBACK')",[disputed.orderId]);
-  await assert.rejects(wallet.markTopupPaid({orderId:disputed.orderId,paymentId:'out-of-order'}),{code:'23514'});
-  assert.equal(await balance(),ledgerBefore+15);
+  const disputedTarget = await wallet.findTopupByOrderId(disputed.orderId);
+  await assert.rejects(wallet.markTopupPaid({orderId:disputed.orderId,paymentId:'out-of-order',
+    expected:disputedTarget,amount:'15.00',currency:'LKR'}),{code:'23514'});
+  assert.equal(await balance(),ledgerBefore);
   assert.equal((await wallet.findTopupByOrderId(disputed.orderId)).paymentOutcome,'PENDING');
   await assert.rejects(runtime.query("SELECT public.record_payhere_payment_review($1,'TOPUP',15,'CHARGEBACK')",[disputed.orderId]),{code:'42501'});
 

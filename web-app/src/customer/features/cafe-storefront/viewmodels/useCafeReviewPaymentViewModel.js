@@ -173,6 +173,7 @@ export default function useCafeReviewPaymentViewModel(funds) {
           });
           if (!allowed) throw new Error('Stale checkout');
         } catch (failure) {
+          if (paymentMethod === 'wallet') void funds.loadWallet();
           popup?.close();
           if (stale || !current()) {
             setError('Checkout changed or is unavailable. Do not retry. Check My Orders.');

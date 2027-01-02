@@ -18,6 +18,7 @@ import {
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import TopupDetails from '../components/TopupDetails';
 import useReviewPaymentViewModel from '../../viewmodels/useReviewPaymentViewModel';
 
 const BACKGROUND = '#000000';
@@ -29,7 +30,7 @@ const ReviewPaymentScreen = ({ navigation, route }) => {
     amountText,
     isProcessing,
     processingMessage,
-    checkingStatus,
+    checkingStatus, detailOrder,
     isDemoMode,
     handleBack,
     handleConfirm,
@@ -137,6 +138,7 @@ const ReviewPaymentScreen = ({ navigation, route }) => {
         <Text className="mt-5 text-center text-xs leading-5 text-gray-500">
           Your wallet is credited after payment is confirmed.
         </Text>
+        {detailOrder && <TopupDetails key={detailOrder} orderId={detailOrder}/>}
       </ScrollView>
 
       {/* Footer */}

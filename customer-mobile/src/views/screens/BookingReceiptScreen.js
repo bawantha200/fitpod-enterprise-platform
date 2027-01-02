@@ -35,7 +35,9 @@ export default function BookingReceiptScreen({ route, navigation }) {
           ['Booking reference', id], ['Transaction reference', r.reference], ['Pod', r.pod],
           ['Start', time(r.start)], ['End', time(r.end)], ['Duration', r.duration],
           ['Method', r.method === 'PAYHERE' ? 'PayHere' : 'FitPod Wallet'], ['Payment date', time(r.paid)],
-          ...(r.refund ? [['Credited to Wallet', 'LKR ' + r.amount], ['Refund date', time(r.refund.credited)],
+          ...(r.refund ? [[r.refund.card ? 'Refund to original payment method' : 'Credited to Wallet', 'LKR ' + r.amount],
+            ...(r.refund.card ? [['Refund status', r.refund.status.replaceAll('_', ' ')]] : []),
+            ...(r.refund.credited ? [['Refund date', time(r.refund.credited)]] : []),
             ['Refund reference', r.refund.reference]] : []),
         ].map(([label, value]) => <View key={label} className="mt-4">
           <Text className="text-xs text-gray-400">{label}</Text>

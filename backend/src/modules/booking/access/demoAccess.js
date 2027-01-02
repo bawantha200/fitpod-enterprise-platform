@@ -1,19 +1,7 @@
 const { randomUUID, timingSafeEqual } = require('node:crypto');
 
-const instant = value => value == null ? NaN : new Date(value).getTime();
+const { instant, eligibility, accessWindow } = require('./accessPolicy');
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-
-function eligibility(b, now, start, end) {
-  if (b.status === 'CANCELLED') return 'CANCELLED';
-  if (['EXPIRED', 'COMPLETED'].includes(b.status) || now >= end) return 'EXPIRED';
-  if (b.payment_status !== 'COMPLETED') return 'PAYMENT_PENDING';
-  const authorized = b.booking_type === 'SOLO' ? b.is_organizer :
-    b.booking_type === 'SHARED' && b.participant_status === 'PAID' && b.viewer_payment_status === 'SUCCESS';
-  if (!authorized || !b.pod_id || b.status !== 'CONFIRMED' || b.passcode_status !== 'ACTIVE' ||
-      !Number.isFinite(now) || !(start < end)) return 'ACCESS_DENIED';
-  if (now < start) return 'NOT_YET';
-  return /^\d{6}$/.test(b.access_passcode) ? 'ACTIVE' : 'ACCESS_DENIED';
-}
 
 // Single-process university demo. No hardware adapter or persistent writes.
 function createAccess(repository, interval = Number(process.env.FITPOD_DEMO_UNLOCK_MS)) {
@@ -33,12 +21,16 @@ function createAccess(repository, interval = Number(process.env.FITPOD_DEMO_UNLO
           return res.json({ data: events.filter(e => e.customer === customer && e.item.bookingId === id)
             .map(e => e.item) });
         }
-        const b = await repository.findBookingById(id, customer, true);
-        if (!b || b.id !== id) return deny();
+        const b = await repository.findBookingById(id, customer, action === 'status' ? 'status' : true);
+        if (!b || b.id !== id || b.access_blocked || (b.durable && action === 'request')) return deny();
         const now = instant(b.server_now);
-        const start = Math.max(instant(b.start_time), instant(b.passcode_valid_from));
-        const end = Math.min(instant(b.end_time), instant(b.passcode_valid_until));
-        const state = eligibility(b, now, start, end);
+        const { start, end } = accessWindow(b);
+        const eligible = eligibility(b, now, start, end);
+        let state = eligible;
+        if (b.durable && eligible === 'ACTIVE') state = b.lifecycle || 'ACCESS_DENIED';
+        if (b.durable && eligible === 'ACCESS_DENIED' && b.passcode_status === 'REVOKED') state = 'REVOKED';
+        if (state === 'ACTIVE' && action !== 'status' &&
+            (typeof b.access_passcode !== 'string' || !/^\d{6}$/.test(b.access_passcode))) state = 'ACCESS_DENIED';
         const pod = b.pod_id;
         let until = locks.get(pod) || 0;
         if (until <= now) {
@@ -46,11 +38,13 @@ function createAccess(repository, interval = Number(process.env.FITPOD_DEMO_UNLO
           until = 0;
         }
         const info = { demo: true, bookingId: id, podName: b.pod_name, podNumber: b.pod_number };
-        if (action === 'read') {
+        if (action === 'read' || action === 'status') {
           return res.json({ data: { ...info, podId: pod, now, start, end, state,
+            provider: b.durable ? 'MOCK' : 'DEMO', credentialAvailable: state === 'ACTIVE',
+            retryAfterMs: ['TEMPORARY_FAILURE','PREPARING','ACTIVE'].includes(state) ? 4000 : null,
             bookingStart: instant(b.start_time), bookingEnd: instant(b.end_time),
             until: state === 'ACTIVE' ? Math.min(until, end) : 0,
-            ...(state === 'ACTIVE' ? { passcode: b.access_passcode } : {}) } });
+            ...(state === 'ACTIVE' && action === 'read' ? { passcode: b.access_passcode } : {}) } });
         }
 
         const { podId, passcode } = req.body || {};
@@ -76,7 +70,7 @@ function createAccess(repository, interval = Number(process.env.FITPOD_DEMO_UNLO
       }
     };
   }
-  return { read: handle('read'), request: handle('request'), history: handle('history') };
+  return { status: handle('status'), read: handle('read'), request: handle('request'), history: handle('history') };
 }
 
 module.exports = { createAccess };

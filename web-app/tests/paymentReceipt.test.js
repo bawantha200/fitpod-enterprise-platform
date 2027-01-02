@@ -13,6 +13,19 @@ const entry = { id: 'ledger', type: 'debit', bookingId: id, referenceId: row.tra
   status: 'success', amount: 2100.05, createdAt: date };
 const extract = changes => receiptBooking({ ...row, ...changes }, id);
 
+test('card refund requires a matching card payment and completion evidence', () => {
+  const pending = { id: 'refund-card', destination: 'ORIGINAL_PAYMENT_METHOD', currency: 'LKR',
+    amount: '2100.05', status: 'REFUND_PENDING' };
+  const cancelled = { status: 'CANCELLED', paid_refund: pending };
+  assert.equal(extract(cancelled).refund, null);
+  const card = { ...cancelled, payment_method: 'PAYHERE' };
+  assert.equal(extract(card).refund.status, 'REFUND_PENDING');
+  const processed = { ...pending, status: 'REFUND_PROCESSED' };
+  assert.equal(extract({ ...card, paid_refund: processed }).refund, null);
+  assert.equal(extract({ ...card, paid_refund: { ...processed, refunded_at: date } }).refund.credited, date);
+  assert.equal(extract({ ...card, paid_refund: { ...pending, amount: '2100.04' } }).refund, null);
+});
+
 test('receipt requires an owned, paid and settled booking', () => {
   for (const change of [{ id: 'other' }, { is_organizer: false }, { status: 'PENDING' },
     { payment_status: 'PENDING' }, { viewer_payment_status: null }, { total_amount: 0 },

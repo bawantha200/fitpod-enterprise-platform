@@ -96,7 +96,7 @@ export default function useTopup(loadWallet) {
     } catch { /* Keep the URL until verification finishes. */ }
     setNotice(checking);
     const result = await verifyOrder(id, getWalletTopup, controller.signal, wait);
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted || key !== (auth.getCurrentUser()?.id && 'fitpod.wallet.pending.' + auth.getCurrentUser().id)) return;
     active.current = null;
     if (!result) {
       setNotice(unresolved);
@@ -112,7 +112,7 @@ export default function useTopup(loadWallet) {
       setReceipt(result);
       setNotice(null);
     } else {
-      setNotice({ type: 'error', text: result.status === 'cancelled'
+      setNotice({ type: 'error', orderId: id, text: result.status === 'cancelled'
         ? 'FitPod confirmed cancellation of this top-up.'
         : result.status === 'expired' ? 'FitPod confirmed that this top-up expired.'
           : 'FitPod reports that this top-up failed.' });
@@ -207,7 +207,12 @@ export default function useTopup(loadWallet) {
       // A blocked form navigation must never trigger another checkout.
       launchTimer.current = window.setTimeout(() => setNotice(unresolved), 2500);
     } catch (error) {
-      if (!reserved) {
+      if (!id && error.response?.data?.code === 'WALLET_INACTIVE') {
+        if (localStorage.getItem(key) === 'creating:' + requestKey + ':' + value) localStorage.removeItem(key);
+        setIsReviewing(false);
+        setNotice({ type: 'error', text: 'Wallet inactive. New top-ups are unavailable.' });
+        void loadWallet();
+      } else if (!reserved) {
         setNotice({ type: 'error', text: 'Sign in again and allow browser storage to start a top-up.' });
       } else if (!id && [400, 401, 403, 503].includes(error.response?.status)
         && error.response?.data?.success === false) {

@@ -1,0 +1,11 @@
+# Operational Staff password policy
+
+Cashier, Inventory Operator, Café Staff, and other operational Staff accounts use an 8-character minimum for initial password setup and self-service password changes. This is a security-policy exception while the operational Staff Portal lacks MFA. NIST SP 800-63B-4 calls for at least 15 characters for single-factor passwords. Revisit the exception when Staff MFA becomes available. Super Admin, System Admin, and Customer password policies are governed by their respective flows. [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html)
+
+The minimum counts Unicode code points after trimming outer whitespace for the length check. Bcrypt uses the original password and accepts at most 72 UTF-8 bytes in these flows. Setup and change reject mismatches, common passwords, and repeated patterns. Password changes also require the current password and reject reuse of that password.
+
+Setup and change use the Have I Been Pwned Pwned Passwords range service. The backend sends a five-character SHA-1 prefix over HTTPS, requests padded results, and checks the returned suffix locally. An unavailable or malformed response prevents the operation from completing. The same-origin Staff form displays the error and can be retried. The backend needs HTTPS egress to `api.pwnedpasswords.com`. [Pwned Passwords API](https://haveibeenpwned.com/API/V3#PwnedPasswords)
+
+`POST /api/staff/auth/password` accepts only the current password, new password, and confirmation. The existing Staff origin and cookie protections apply, and the password endpoint has a dedicated IP rate limit. Shared installations also require the existing Staff writer switch and database activation gates. The mutation rechecks the authenticated Staff session and credential before using the existing restricted database role. The password update, operational session revocation trigger, and `staff.password_changed` audit record commit together. The audit record contains the actor and target IDs, action, correlation ID, and timestamp.
+
+Legacy Café bearer tokens are bound to the credential in effect when they were issued. Café bearer tokens issued before this change will require a fresh sign-in when this version is rolled out. Every verifier must run this version to enforce that invalidation during a deployment.

@@ -30,7 +30,7 @@ const requestErrorMessage = (error) => {
   if (error?.websiteContent?.code === 'UNREGISTERED_MANAGED_IMAGE') return 'Use an image uploaded through Page Settings or restore an approved image reference.';
   if (status === 413) return 'The content is too large to save. Reduce the content size and try again.';
   if (status === 400 || error?.kind === 'input') return 'The content request was rejected. Review the content fields and try again.';
-  if (status === 401 || error?.kind === 'unauthorized') return 'Your Admin session has expired. Sign in again to continue.';
+  if (status === 401 || error?.kind === 'unauthorized') return 'Your Admin session has expired. Log in again to continue.';
   if (status === 403 || error?.kind === 'forbidden') return 'Your account is not authorized to manage website content.';
   if (status === 404) return 'This website content record was not found. Refresh the content list before continuing.';
   if (status === 409) return 'This database draft changed since it was loaded. Refresh the server version and review it before saving or publishing.';

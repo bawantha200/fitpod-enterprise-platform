@@ -29,6 +29,13 @@ function walletCredit(refund) {
 export const validReceipt = refund => walletCredit(refund) && Boolean(refund.id)
   && Number.isFinite(Date.parse(refund.credited_at));
 
+export const isCardRefund = refund => refund?.destination === 'ORIGINAL_PAYMENT_METHOD'
+  && refund.currency === 'LKR' && Number(refund.amount) > 0 && Number.isFinite(Number(refund.amount));
+
+export const validCardRefund = refund => isCardRefund(refund) && Boolean(refund.id)
+  && ['REFUND_REQUESTED','REFUND_PENDING','REFUND_PROCESSING','REFUND_PROCESSED','REFUND_FAILED'].includes(refund.status)
+  && (refund.status !== 'REFUND_PROCESSED' || Number.isFinite(Date.parse(refund.refunded_at)));
+
 // Use the server's clock and subtract the entire round trip, as in the native client.
 export function cancellation(booking, listRow, elapsed) {
   if (booking?.is_organizer !== true || !Number.isFinite(elapsed) || elapsed < 0) return null;
@@ -42,8 +49,8 @@ export function cancellation(booking, listRow, elapsed) {
   const preview = booking.paid_cancellation;
   if (booking.status !== 'CONFIRMED' || booking.payment_status !== 'COMPLETED'
     || !['SOLO', 'SHARED'].includes(booking.booking_type)
-    || preview?.refund_processing !== 'WALLET_CREDIT_ON_CONFIRM'
-    || !walletCredit(preview.expected_refund)) return null;
+    || !((preview?.refund_processing === 'WALLET_CREDIT_ON_CONFIRM' && walletCredit(preview.expected_refund))
+      || (preview?.refund_processing === 'CARD_REFUND_ON_CONFIRM' && isCardRefund(preview.expected_refund)))) return null;
   const remaining = Date.parse(preview.deadline) - Date.parse(preview.server_now) - elapsed;
   return remaining > 0 ? { remaining, paid: true, refund: preview.expected_refund } : null;
 }
@@ -51,6 +58,8 @@ export function cancellation(booking, listRow, elapsed) {
 export function cancellationConfirmed(id, action, result) {
   if (!action.paid) return result?.cancelled === true;
   return result?.booking_id === id && result.status === 'CANCELLED' && result.payment_status === 'COMPLETED'
-    && result.refund_processing === 'CREDITED' && validReceipt(result.refund)
+    && result.refund?.destination === action.refund.destination
+    && ((result.refund_processing === 'CREDITED' && validReceipt(result.refund))
+      || (result.refund_processing === result.refund?.status && validCardRefund(result.refund)))
     && Number(result.refund.amount) === Number(action.refund.amount);
 }

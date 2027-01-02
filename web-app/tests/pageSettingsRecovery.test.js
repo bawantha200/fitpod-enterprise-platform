@@ -71,7 +71,7 @@ test('upload errors distinguish retryable input and capacity, authorization, con
   const classify = (status, code, kind) => classifyPageSettingsUploadError({ status, kind, websiteContent: { code } });
   assert.match(classify(413, 'IMAGE_DIMENSIONS_EXCEEDED').message, /dimensions/);
   assert.match(classify(415, 'UNSUPPORTED_IMAGE_FORMAT').message, /JPEG/);
-  assert.match(classify(401).message, /Sign in/);
+  assert.match(classify(401).message, /Log in/);
   assert.equal(classify(503, 'IMAGE_UPLOAD_BUSY').status, 'error');
   assert.equal(classify(503, 'IMAGE_STORAGE_UNAVAILABLE').status, 'error');
   assert.equal(classify(409, 'VERSION_CONFLICT').status, 'conflict');

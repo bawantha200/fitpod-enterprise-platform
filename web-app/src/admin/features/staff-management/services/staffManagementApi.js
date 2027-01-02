@@ -7,7 +7,7 @@ export function createStaffManagementApi(request) {
     } catch (error) {
       const message = {
         400: 'Check the account fields, role selections or approved grants.',
-        401: 'Sign in again to continue.',
+        401: 'Log in again to continue.',
         403: 'Your Admin session cannot make this change, or the record is protected.',
         409: method === 'POST' && (path === '/staff' || path === '/roles' || path === '/administrator-accounts')
           ? 'The email, employee code or role code is already in use.'

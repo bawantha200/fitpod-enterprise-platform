@@ -185,6 +185,11 @@ test('standalone top-up still credits and logs once when the gateway callback re
     async query(sql) {
       const statement = sql.trim();
       statements.push(statement);
+      if (statement.startsWith('SELECT id,customer_id,status')) return { rows: [{
+        id:'topup-payment',customer_id:'a',amount:'100.00',status:processed?'SUCCESS':'PENDING',
+        gateway_transaction_id:processed?'ref':null,paid_at:processed?new Date():null }] };
+      if (statement.startsWith('SELECT w.customer_id')) return { rows: processed ?
+        [{customer_id:'a',amount:'100.00',transaction_type:'TOPUP'}] : [] };
       if (statement.startsWith('UPDATE payments')) {
         if (processed) return { rowCount: 0, rows: [] };
         processed = true;
@@ -195,8 +200,10 @@ test('standalone top-up still credits and logs once when the gateway callback re
     },
     release() {},
   }));
-  assert.deepEqual(await markTopupPaid({ orderId: 'topup' }), { credited: true });
-  assert.deepEqual(await markTopupPaid({ orderId: 'topup' }), { credited: false });
+  const receipt = {orderId:'topup',paymentId:'ref',amount:100,currency:'LKR',
+    expected:{paymentRowId:'topup-payment',customerId:'a',amount:100,status:'pending',orderId:'topup'}};
+  assert.deepEqual(await markTopupPaid(receipt), { credited: true });
+  assert.deepEqual(await markTopupPaid(receipt), { credited: false, duplicate:true });
   assert.equal(statements.filter((sql) => sql.startsWith('INSERT INTO wallets')).length, 1);
   assert.equal(statements.filter((sql) => sql.startsWith('INSERT INTO wallet_transactions')).length, 1);
   assert.equal(statements.at(-1), 'ROLLBACK');

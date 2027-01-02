@@ -8,7 +8,7 @@ const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 const messages = {
   ACCOUNT_LINKING_REQUIRED: 'Sign in using your existing FitPod method, then open Profile to link Google with your FitPod password.',
   ACCOUNT_REAUTHENTICATION_REQUIRED: 'Confirm your current FitPod password to link Google.',
-  PROVIDER_PROFILE_INCOMPLETE: 'Google could not establish ownership of that email for a new account. Choose a Gmail or Google Workspace account, or register with email.',
+  PROVIDER_PROFILE_INCOMPLETE: 'Google could not establish ownership of that email for a new account. Choose a Gmail or Google Workspace account, or sign up with email.',
   INVALID_OR_REPLAYED_CREDENTIAL: 'This Google sign-in attempt has expired. Try again.',
   INVALID_PROVIDER_CREDENTIAL: 'FitPod could not verify the Google credential. Try again.',
   DIRECT_SOCIAL_AUTH_DISABLED: 'Google sign-in is currently unavailable.',

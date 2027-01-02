@@ -144,7 +144,7 @@ test('standard launcher fails closed without approved restricted URLs and ignore
   const missing = run({});
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /DATABASE_URL \(fitpod_shared_runtime\)/);
-  const owner = run({ DATABASE_URL: 'postgresql://neondb_owner:fixture-marker@ep-still-mode-ao8uo8z7.c-2.ap-southeast-1.aws.neon.tech/fitpod_db' });
+  const owner = run({ DATABASE_URL: 'postgresql://neondb_owner:synthetic-fixture-password@ep-still-mode-ao8uo8z7.c-2.ap-southeast-1.aws.neon.tech/fitpod_db' });
   assert.equal(owner.status, 1);
   assert.match(owner.stderr, /DATABASE_URL \(fitpod_shared_runtime\)/);
   assert.doesNotMatch(owner.stderr + owner.stdout, /fixture-marker/);

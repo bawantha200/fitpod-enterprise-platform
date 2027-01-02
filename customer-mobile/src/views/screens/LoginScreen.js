@@ -86,14 +86,14 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
           403: 'Your account is not active. Please contact support.',
           429: 'Too many attempts. Please try again later.',
         };
-        showMessage('Login Failed', messages[status] || 'FitPod could not sign you in. Please try again.');
+        showMessage('Sign-In Failed', messages[status] || 'FitPod could not sign you in. Please try again.');
         return;
       }
 
       const result = await response.json().catch(() => null);
       if (!mounted.current || !isAuthSessionRevisionCurrent(revision)) return;
       if (result?.success === false) {
-        showMessage('Login Failed', 'FitPod could not sign you in. Please try again.');
+        showMessage('Sign-In Failed', 'FitPod could not sign you in. Please try again.');
         return;
       }
 
@@ -102,7 +102,7 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
       if (result?.success !== true || typeof token !== 'string' || !token.trim()
         || !user || typeof user !== 'object' || Array.isArray(user)) {
         showMessage(
-          'Login Failed',
+          'Sign-In Failed',
           'Invalid authentication response from server.'
         );
         return;
@@ -183,7 +183,7 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
               Welcome Back!
             </Text>
             <Text className="text-[#999999] text-sm leading-[21px]">
-              Log in to continue your fitness journey.
+              Please sign in to continue.
             </Text>
           </View>
 
@@ -296,7 +296,7 @@ const LoginScreen = ({ navigation, isolatedAuth }) => {
             disabled={isBusy}
           >
             <Text className="text-[#090909] text-base font-bold">
-              {isLoading ? 'Please wait...' : 'Login'}
+              {isLoading ? 'Please wait...' : 'Sign In'}
             </Text>
             {!isLoading && (
               <Text className="text-[#090909] text-xl font-bold absolute right-[22px]">

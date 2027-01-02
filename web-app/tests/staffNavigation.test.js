@@ -99,6 +99,8 @@ test('unified Staff routing binds all canonical feature layouts behind permissio
   assert.match(routes, /\/cafe-portal\/staff\/walk-in/);
   assert.doesNotMatch(routes, /CafePlaceholderPage|\/viewmodels\/InventoryProvider['"]/);
   const login = readFileSync(new URL('../src/staff/auth/StaffLoginPage.jsx', import.meta.url), 'utf8');
-  assert.match(login, /autoComplete="current-password"/);
+  const loginControls = readFileSync(new URL('../src/shared/components/PortalLogin.jsx', import.meta.url), 'utf8');
+  assert.match(login, /<PortalLoginPassword id="staff-password"/);
+  assert.match(loginControls, /autoComplete="current-password"/);
   assert.doesNotMatch(login, /enterPreview|staff-preview-scenario|Preview permissions/);
 });

@@ -26,27 +26,32 @@ import { CustomerWebsiteContentBoundary } from '../customer/features/website/vie
 import LegacyCustomerLogin from './auth/LegacyCustomerLogin';
 import ProfilePage from './features/profile/ProfilePage';
 import Friends from './features/profile/Friends';
+import BookingIntentBoundary from './layout/BookingIntentBoundary';
 
 export function getCustomerRoutes() {
   return (
     <>
       <Route element={<WebsiteLayout />}>
         <Route element={<CustomerWebsiteContentBoundary />}>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/about" element={<AboutUsPage />} />
-          <Route path="/services" element={<ServicesPage />} />
-          <Route path="/our-pod" element={<OurPodPage />} />
-          <Route path="/contact" element={<ContactUsPage />} />
-          <Route path="/faq" element={<FAQPage />} />
-          <Route path="/cafe" element={<CafePage />} />
+          <Route element={<BookingIntentBoundary />}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/about" element={<AboutUsPage />} />
+            <Route path="/services" element={<ServicesPage />} />
+            <Route path="/our-pod" element={<OurPodPage />} />
+            <Route path="/contact" element={<ContactUsPage />} />
+            <Route path="/faq" element={<FAQPage />} />
+            <Route path="/cafe" element={<CafePage />} />
+          </Route>
         </Route>
         <Route path="/customer/login" element={<LegacyCustomerLogin />} />
-        <Route path="/login" element={<LoginPage />} />
       </Route>
       <Route path="/forgot-password" element={<PasswordRecovery key="request" />} />
       <Route path="/reset-password" element={<PasswordRecovery key="reset" reset />} />
       <Route element={<CustomerWebsiteContentBoundary />}>
-        <Route path="/register" element={<RegistrationPage />} />
+        <Route element={<BookingIntentBoundary />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegistrationPage />} />
+        </Route>
       </Route>
       <Route element={<CustomerLayout />}>
         <Route path="/cafe-order/*" element={<CafeCustomerRoutes />} />

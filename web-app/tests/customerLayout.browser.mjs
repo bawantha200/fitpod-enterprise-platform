@@ -14,6 +14,7 @@ import { newBookingFixture, tomorrow, state } from './fixtures/newBooking.mjs';
 import { confirmationFixture, checkConfirmation, success } from './fixtures/confirmation.mjs';
 import { groupFixture, dashboard, testGroups } from './fixtures/group.mjs';
 import { bookingFixture } from './fixtures/customerBookings.mjs';
+import { createPublicExperienceFixture } from './fixtures/publicExperience.mjs';
 
 const [output, target = 'dev', profileName = 'slow', widthText = '390', only] = process.argv.slice(2);
 if (!output || !process.env.FITPOD_CHROME_BINARY) throw Error('Specify an output directory and FITPOD_CHROME_BINARY');
@@ -32,9 +33,11 @@ const temp = await mkdtemp(join(tmpdir(), 'fitpod-render-'));
 await mkdir(directory, { recursive: true });
 let apiCalls = [];
 let datedApi;
+const publicExperience = ['public', 'auth-layout'].includes(only) ? createPublicExperienceFixture() : null;
 const cleanupDated = [];
 function fixtures(server) {
   server.middlewares.use(async (req, res, next) => {
+    if (publicExperience && req.url.startsWith('/api/')) return publicExperience.respond(req, res);
     if (req.url.split('?')[0] === '/api/auth/profile') return profileResponse(req, res, 'fixture-owner');
     const path = req.url.split('?')[0];
     if (!path.startsWith('/api/')) return next();
@@ -126,7 +129,10 @@ function cls(shifts) {
 }
 
 const config = { configFile: false, envDir: false, cacheDir: join(temp, 'vite-cache'),
-  define: { 'import.meta.env.VITE_API_URL': '"/api"' },
+  define: {
+    'import.meta.env.VITE_API_URL': '"/api"',
+    ...(publicExperience ? { 'import.meta.env.VITE_GOOGLE_CLIENT_ID': '"fixture.apps.googleusercontent.com"' } : {}),
+  },
   plugins: [react(),tailwindcss(), { name: 'layout-fixtures', configureServer: fixtures, configurePreviewServer: fixtures }],
   server: { host: '127.0.0.1', port: 0, hmr: false }, preview: { host: '127.0.0.1', port: 0 } };
 const app = target === 'dev' ? await createServer(config) : await preview(config);
@@ -178,12 +184,42 @@ try {
   await send('Network.enable');
   await send('Network.setCacheDisabled',{cacheDisabled:true});
   await send('Fetch.enable',{patterns:[{urlPattern:'https://fonts.googleapis.com/*'},{urlPattern:'https://fonts.gstatic.com/*'}]});
-  await send('Page.addScriptToEvaluateOnNewDocument',{source:'(' + instrument.toString() + ')(' + JSON.stringify(sessionMarker) + ')'});
+  if (!publicExperience) await send('Page.addScriptToEvaluateOnNewDocument',{source:'(' + instrument.toString() + ')(' + JSON.stringify(sessionMarker) + ')'});
   await send('Emulation.setTouchEmulationEnabled',{enabled:width<768});
   await size(width,height);
   await send('Emulation.setCPUThrottlingRate',{rate:slow ? 4 : 1});
   if (slow && target !== 'dev') await send('Network.emulateNetworkConditions',
     { offline:false,latency:120,downloadThroughput:625000,uploadThroughput:250000 });
+  if (publicExperience) {
+    async function checkNewTab(path, expression) {
+      const { targetId } = await send('Target.createTarget', { url: origin + path, background: true });
+      let peer;
+      try {
+        const target = await until(async () => (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json())
+          .find(page => page.id === targetId), 'New customer tab');
+        peer = new WebSocket(target.webSocketDebuggerUrl);
+        await once(peer, 'open');
+        let sequence = 0;
+        await until(async () => {
+          const id = ++sequence;
+          return new Promise(resolve => {
+            const receive = event => {
+              const answer = JSON.parse(event.data);
+              if (answer.id !== id) return;
+              peer.removeEventListener('message', receive);
+              resolve(answer.result?.result?.value);
+            };
+            peer.addEventListener('message', receive);
+            peer.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+          });
+        }, 'Customer session restores in a new tab');
+      } finally {
+        peer?.close();
+        await send('Target.closeTarget', { targetId });
+      }
+    }
+    await publicExperience.check({ origin, send, evaluate, until, directory, checkNewTab, authLayoutOnly: only === 'auth-layout' });
+  }
   const ready = async name => until(() => evaluate('location.pathname === ' + JSON.stringify(routes[name]) +
     ' && window.renderReport?.().frames.length && document.querySelector(' + JSON.stringify({
       group:'.gb-timer',success:'.bc-session',new:'.nb-slots button[aria-pressed=true]',login:'#login-email',home:'.phone-home,.cp-home',bookings:'.bk-card,.bk-empty',detail:'.bk-pass,.bk-details [role=alert]',wallet:'.portal-wallet',

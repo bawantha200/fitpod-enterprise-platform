@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
   Dumbbell,
@@ -9,6 +8,7 @@ import {
   Zap,
 } from 'lucide-react';
 
+import BookingAction from '../../../../layout/BookingAction';
 import Header from '../../../../layout/Header';
 import Footer from '../../../../layout/Footer';
 import { useWebsiteContent } from '../../viewmodels/WebsiteContentProvider';
@@ -216,10 +216,10 @@ const OurPodPage = () => {
                 {content?.builtAroundYou?.description || 'Book the pod for yourself or select a group session with friends. Your private, air-conditioned environment is supported by smart digital access, with a cleaning and ventilation buffer between every session.'}
               </p>
 
-              <Link to="/login" className={buttonOutline}>
+              <BookingAction className={buttonOutline}>
                 {content?.builtAroundYou?.ctaLabel || 'Book Your Pod'}
                 <ArrowUpRight size={16} />
-              </Link>
+              </BookingAction>
             </div>
 
           </div>
@@ -239,10 +239,10 @@ const OurPodPage = () => {
               {content?.closingCta?.headingLine2 || 'SPACE YOURS.'}
             </h2>
 
-            <Link to="/login" className={buttonPrimary}>
+            <BookingAction className={buttonPrimary}>
               {content?.closingCta?.buttonLabel || 'Book Your Pod'}
               <ArrowUpRight size={16} />
-            </Link>
+            </BookingAction>
 
           </div>
         </section>

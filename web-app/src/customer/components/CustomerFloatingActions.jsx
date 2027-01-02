@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Wallet } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import authService from '../../shared/services/auth/authService';
+import useCustomerSession from '../auth/useCustomerSession';
 
 const STORAGE_KEY = 'fitpod_wallet_button_position';
 const BUTTON_SIZE = 48;
@@ -48,7 +48,7 @@ const CustomerFloatingActions = () => {
   const [isDragging, setIsDragging] = useState(false);
   const pointer = useRef(null);
   const dragged = useRef(false);
-  const isLoggedIn = Boolean(authService.getToken());
+  const isLoggedIn = useCustomerSession().status === 'authenticated';
   const isAuthPage = ['/login', '/register'].includes(location.pathname);
   const showWallet = isLoggedIn && location.pathname !== '/wallet' && !isAuthPage;
 

@@ -112,7 +112,7 @@ test('PayHere retries reuse the order without extending the five-minute booking 
     query: async (sql) => {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       statements.push(normalized);
-      if (normalized.startsWith('SELECT u.email FROM customer_profiles')) return { rows: [{ email: 'customer@example.com' }] };
+      if (normalized.startsWith('SELECT u.email, u.name FROM customer_profiles')) return { rows: [{ email: 'customer@example.com' }] };
       if (normalized.startsWith('SELECT b.id, b.customer_id')) {
         return { rows: [{
           id: bookingId, customer_id: 'customer-profile', total_amount: '4321.50',
@@ -172,6 +172,7 @@ test('successful direct PayHere notification completes only its booking and crea
           hold_expires_at: new Date(Date.now() + 900000),
         }] };
       }
+      if (normalized.startsWith('SELECT pods.status')) return { rowCount: 1, rows: [{ status: 'AVAILABLE' }] };
       if (normalized.startsWith('SELECT 1 FROM booking_passcodes')) return { rowCount: 0, rows: [] };
       return { rowCount: 1, rows: [] };
     },
@@ -181,6 +182,7 @@ test('successful direct PayHere notification completes only its booking and crea
   try {
     const result = await bookingPayhereRepository.processNotification({
       orderId: 'BK-TEST-ORDER', amount: '4321.50', currency: 'LKR', statusCode: '2', paymentId: 'ph-transaction-1',
+      expected: { id: 'payment-1', booking_id: bookingId, amount: '4321.50' },
     });
     assert.deepEqual(result, { outcome: 'paid', bookingId });
     assert.ok(statements.some(({ sql, params }) => sql.includes("SET status = 'SUCCESS'") && params[0] === 'payment-1'));
@@ -208,6 +210,8 @@ test('unsuccessful and chargeback PayHere notifications use separate paths witho
           hold_expires_at: new Date(Date.now() + 900000),
         }] };
       }
+      if (normalized.includes('to_regprocedure')) return { rows: [{ ready: true }] };
+      if (normalized.includes('record_payhere_payment_review')) return { rows: [{ retained: true }] };
       return { rowCount: 1, rows: [] };
     },
     release: () => {},
@@ -215,6 +219,7 @@ test('unsuccessful and chargeback PayHere notifications use separate paths witho
 
   try {
     for (const [statusCode, outcome, statement] of [
+      ['0','pending','COMMIT'],
       ['-1','cancelled','cancel_payhere_booking_payment'],
       ['-2','failed',"SET status = 'FAILED'"],
       ['-3','chargeback_review_required','record_payhere_payment_review'],
@@ -229,7 +234,7 @@ test('unsuccessful and chargeback PayHere notifications use separate paths witho
       });
       assert.deepEqual(result, { outcome });
       assert.ok(statements.some(({ sql }) => sql.includes(statement)));
-      assert.ok(!statements.some(({ sql }) => sql.includes("SET payment_status = 'COMPLETED'")));
+      assert.ok(!statements.some(({ sql }) => sql.includes("SET status = 'CONFIRMED'") || sql.includes("SET status = 'SUCCESS'")));
       assert.ok(!statements.some(({ sql }) => sql.startsWith('INSERT INTO booking_passcodes')));
     }
   } finally {
@@ -249,6 +254,7 @@ test('late PayHere success is recorded for reconciliation without reviving an ex
         return { rows: [{
           payment_id: 'late-payment', booking_id: bookingId, amount: '4321.50',
           payment_status: paymentStatus, booking_status: 'EXPIRED',
+          gateway_transaction_id: paymentStatus === 'SUCCESS' ? 'ph-late-transaction' : null,
           booking_payment_status: 'PENDING', hold_expired: true,
         }] };
       }
@@ -262,6 +268,7 @@ test('late PayHere success is recorded for reconciliation without reviving an ex
     const notification = {
       orderId: 'BK-LATE-ORDER', amount: '4321.50', currency: 'LKR',
       statusCode: '2', paymentId: 'ph-late-transaction',
+      expected: { id: 'late-payment', booking_id: bookingId, amount: '4321.50' },
     };
     const first = await bookingPayhereRepository.processNotification(notification);
     assert.deepEqual(first, { outcome: 'late_payment_reconciliation_required', bookingId });
@@ -276,6 +283,49 @@ test('late PayHere success is recorded for reconciliation without reviving an ex
   } finally {
     pool.connect = originalConnect;
   }
+});
+
+test('verified captures after cancellation or expiry are retained without confirming the booking', async (t) => {
+  let paymentStatus;
+  const statements = [];
+  t.mock.method(pool, 'connect', async () => ({
+    async query(sql) {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      statements.push(normalized);
+      if (normalized.startsWith('SELECT pods.status')) return { rowCount: 1, rows: [{ status: 'AVAILABLE' }] };
+      if (normalized.startsWith('SELECT p.id AS payment_id')) return { rows: [{
+        payment_id: 'closed-payment', booking_id: bookingId, customer_id: 'customer', amount: '4321.50',
+        payment_status: paymentStatus, booking_status: 'CANCELLED',
+      }] };
+      if (normalized.includes('to_regprocedure')) return { rows: [{ ready: true }] };
+      if (normalized.includes('record_payhere_payment_review')) return { rows: [{ retained: true }] };
+      return { rows: [] };
+    },
+    release() {},
+  }));
+  for (paymentStatus of ['CANCELLED', 'EXPIRED']) {
+    statements.length = 0;
+    const result = await bookingPayhereRepository.processNotification({
+      orderId: 'BK-CLOSED', amount: '4321.50', currency: 'LKR', statusCode: '2', paymentId: 'receipt-closed',
+      expected: { id: 'closed-payment', booking_id: bookingId, customer_id: 'customer', amount: '4321.50' },
+    });
+    assert.deepEqual(result, { outcome: 'late_payment_reconciliation_required' });
+    assert.ok(statements.some(sql => sql.includes('record_payhere_payment_review') && sql.includes('LATE_SUCCESS')));
+    assert.ok(statements.every(sql => !/^(UPDATE|INSERT) /.test(sql)));
+    assert.equal(statements.at(-1), 'COMMIT');
+  }
+});
+
+test('a signed chargeback reaches durable review without invoking capture Retrieval', async () => {
+  const notification = { orderId: 'BK-DISPUTED', amount: '4321.50', currency: 'LKR', statusCode: '-3', paymentId: 'receipt-disputed' };
+  const result = await bookingPayhereService.processSignedNotification(notification, {
+    lookup: () => assert.fail('Chargeback is a review event, not a capture'),
+    repository: { processNotification: body => {
+      assert.equal(body, notification);
+      return { outcome: 'chargeback_review_required' };
+    } },
+  });
+  assert.deepEqual(result, { outcome: 'chargeback_review_required' });
 });
 
 test('invalid PayHere notification signatures are rejected before repository updates', async () => {
@@ -313,7 +363,10 @@ test('valid BK notification signatures reach booking processing while Sandbox ch
   let processed = null;
 
   const result = await bookingPayhereService.processNotification(body, {
+    lookup: async () => ({ order_id: body.order_id, payment_id: body.payment_id,
+      amount: body.payhere_amount, currency: 'LKR', status: 'RECEIVED' }),
     repository: {
+      findCaptureTarget: async () => ({ amount: body.payhere_amount }),
       processNotification: async (data) => {
         processed = data;
         return { outcome: 'paid', bookingId };

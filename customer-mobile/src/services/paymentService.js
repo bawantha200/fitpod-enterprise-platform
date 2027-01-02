@@ -16,7 +16,8 @@ export const checkTopup = async (orderId, attempts = 1) => {
       return { status: 'pending', orderId };
     }
 
-    if (topup?.status === 'paid' && Number.isFinite(topup.newBalance)) {
+    if (topup?.orderId === orderId && topup.status === 'paid' && topup.creditConfirmed === true &&
+        topup.verification === 'credited' && topup.transactionId && Number.isFinite(topup.newBalance)) {
       return { status: 'success', orderId, newBalance: topup.newBalance, ...(topup.amount && { amount: topup.amount }) };
     }
 

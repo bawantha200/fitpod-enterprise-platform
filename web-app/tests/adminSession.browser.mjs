@@ -15,6 +15,9 @@ import { checkBookingBrowser, checkUnifiedBookingBrowser, mountBookingBrowserFix
 import { checkAvailability, createAvailabilityFixture } from './fixtures/availabilityBrowser.mjs';
 import { checkRulesNavigation, createRulesUiFixture } from './fixtures/bookingRulesBrowser.mjs';
 import { checkPageSettingsRecovery, createPageSettingsFixture } from './fixtures/pageSettingsBrowser.mjs';
+import { checkPortalLoginUi } from './fixtures/portalLoginBrowser.mjs';
+import { checkPortalBranding, createPortalBrandingFixture } from './fixtures/portalBrandingBrowser.mjs';
+import { checkGymDashboard, gymDashboardFixture } from './fixtures/gymDashboardBrowser.mjs';
 
 const binary = process.env.FITPOD_CHROME_BINARY;
 if (!binary) throw new Error('Set FITPOD_CHROME_BINARY to a locally installed Chromium browser.');
@@ -22,6 +25,19 @@ const shared = process.env.FITPOD_ADMIN_BROWSER_MODE === 'browser-v1';
 const persistent = shared || process.env.FITPOD_ADMIN_BROWSER_MODE === 'postgres';
 const qualifyManagement = process.env.FITPOD_STAFF_BROWSER_MODE === 'management';
 const qualifyStaff = qualifyManagement || process.env.FITPOD_STAFF_BROWSER_MODE === 'isolated';
+const loginUiOnly = process.argv.includes('--login-ui-only');
+const brandingOnly = process.argv.includes('--branding-only');
+const profileOnly = process.argv.includes('--profile-only');
+const gymDashboardOnly = process.argv.includes('--gym-dashboard-only');
+const gymDashboardIntegrated = process.argv.includes('--gym-dashboard-integrated');
+if (gymDashboardOnly && (persistent || qualifyStaff)) throw new Error('Gym Dashboard UI verification uses isolated mocked APIs.');
+const gym = gymDashboardOnly || gymDashboardIntegrated ? gymDashboardFixture() : null;
+const gymBackend = gymDashboardIntegrated ? new URL(process.env.FITPOD_GYM_FIXTURE_BASE) : null;
+if (gymBackend && (gymBackend.hostname !== '127.0.0.1' || gymBackend.protocol !== 'http:' || !gymBackend.port
+  || !process.env.FITPOD_GYM_FIXTURE_TOKEN || persistent || qualifyStaff)) throw new Error('Expected a disposable loopback Gym Dashboard API fixture.');
+if (brandingOnly && (persistent || qualifyStaff)) throw new Error('Branding verification requires mocked portal sessions.');
+const branding = brandingOnly || profileOnly ? createPortalBrandingFixture() : null;
+if (loginUiOnly && (persistent || qualifyStaff)) throw new Error('Login UI verification requires mocked authentication.');
 const qualifyFinancialMaintenance = process.env.FITPOD_VERIFY_FINANCIAL_MAINTENANCE === '1';
 const qualifyCafeStorefront = process.env.FITPOD_VERIFY_CAFE_STOREFRONT === '1';
 if (persistent && qualifyStaff) throw new Error('Run Staff and persistent Admin browser qualifications separately.');
@@ -46,6 +62,7 @@ let loginStatus = 200;
 let logoutStatus = 503;
 let dropLogoutAcknowledgement = false;
 let holdIdentity;
+let holdLogin;
 const menuCategory = { id: 'smoothies', name: 'Smoothies', isActive: true };
 const menuItems = [
   { id: 'smoothie', categoryId: menuCategory.id, name: 'Fixture smoothie', sellingPrice: 650, description: 'Fruit blend', isAvailable: true },
@@ -85,6 +102,7 @@ async function mockApi(req, res, next) {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   calls.push({ path, method: req.method, authorization: req.headers.authorization, body: Buffer.concat(chunks).toString() });
+  if (branding?.respond(path, res)) return;
   let status = 404;
   let data;
   if (walletMaintenance && (path === '/api/wallet' || path.startsWith('/api/wallet/'))) {
@@ -96,12 +114,54 @@ async function mockApi(req, res, next) {
   }
   const url = new URL(req.url, 'http://fixture');
   const authorized = req.headers.authorization === 'Bearer ' + token;
+  if (gymBackend && authorized && ['/api/admin/bookings/dashboard', '/api/admin/bookings/dashboard/recent'].includes(path)) {
+    const response = await fetch(new URL(path + url.search, gymBackend), {
+      headers: { Authorization: 'Bearer ' + process.env.FITPOD_GYM_FIXTURE_TOKEN },
+      redirect: 'error',
+    });
+    res.writeHead(response.status, { 'Content-Type': 'application/json' });
+    return res.end(await response.text());
+  }
+  if (gym?.respond(url, res, authorized)) return;
+  if (process.argv.includes('--profile-only') || loginUiOnly || brandingOnly) {
+    if (path === '/api/admin/administrator-accounts/self/password-capability' && authorized) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, data: { enabled: true } }));
+    }
+    if (path === '/api/admin/administrator-accounts/self/password' && authorized) {
+      profilePasswordChanged = true;
+      return res.writeHead(204).end();
+    }
+    if (path.startsWith('/api/staff/auth/')) {
+      const action = path.split('/').at(-1);
+      if (action === 'login') {
+        if (loginUiOnly && holdLogin) await holdLogin.promise;
+        if (loginUiOnly && loginStatus !== 200) {
+          res.writeHead(loginStatus, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ message: 'The email or password is incorrect.' }));
+        }
+        staffProfileSignedIn = true;
+      }
+      if (staffProfileSignedIn && ['password', 'logout'].includes(action)) {
+        staffProfileSignedIn = false;
+        return res.writeHead(204).end();
+      }
+      res.writeHead(staffProfileSignedIn ? 200 : 401, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ data: staffProfileSignedIn ? {
+        ...user, role: undefined, accountStatus: 'ACTIVE', permissions: [],
+        roles: [{ code: staffProfileRole, name: staffProfileRole, active: true }],
+        expiresAt: new Date(Date.now() + 900000).toISOString(), serverNow: new Date().toISOString(),
+      } : null }));
+    }
+    if (path === '/api/admin/auth/me' && profilePasswordChanged) return res.writeHead(401).end();
+  }
   if (pageSettingsFixture?.respond(path, req, res, Buffer.concat(chunks), authorized)) return;
   const fixtureResponse = rulesUiFixture?.response(url, req.method, Buffer.concat(chunks).toString(), authorized)
     ?? await availabilityFixture?.response(url, authorized);
   if (fixtureResponse) {
     [status, data] = fixtureResponse;
   } else if (path === '/api/admin/auth/login') {
+    if (loginUiOnly && holdLogin) await holdLogin.promise;
     status = loginStatus;
     data = { accessToken: token, tokenType: 'Bearer', expiresIn: 900, user };
     if (status === 429) res.setHeader('Retry-After', '2');
@@ -138,6 +198,9 @@ async function mockApi(req, res, next) {
   res.end(JSON.stringify({ success: status === 200, data: status === 200 ? data : null }));
 }
 
+let profilePasswordChanged = false;
+let staffProfileSignedIn = false;
+let staffProfileRole;
 browserQualification: try {
   let postgresMiddleware;
   let bookingMiddleware;
@@ -302,6 +365,18 @@ browserQualification: try {
   }
   const waitForText = text => waitFor(() => evaluate('document.body?.innerText.includes(' + JSON.stringify(text) + ')'), 'Missing UI: ' + text);
   const navigate = path => send('Page.navigate', { url: origin + path });
+  if (loginUiOnly) {
+    verificationStage = 'checking mocked portal login UI';
+    staffProfileRole = 'CAFE_STAFF';
+    await checkPortalLoginUi({ send, evaluate, navigate, waitFor, calls, temp,
+      pauseLogin(status) {
+        loginStatus = status;
+        holdLogin = Promise.withResolvers();
+        return () => { holdLogin.resolve(); holdLogin = null; };
+      },
+    });
+    break browserQualification;
+  }
   if (qualifyFinancialMaintenance) {
     await navigate('/login');
     await waitFor(() => evaluate('Boolean(document.getElementById("login-password"))'), 'Customer login unavailable');
@@ -391,8 +466,234 @@ browserQualification: try {
       document.querySelector('button[type=submit]').click();
     }).toString() + ')(' + fields + ')');
   }
+  if (brandingOnly) {
+    verificationStage = 'checking published portal branding';
+    user.role = 'SUPER_ADMIN';
+    user.permissions = ['portal.access', 'portal.full_access', 'admin_membership.manage', 'security.manage']
+      .map(grant => 'admin.' + grant);
+    staffProfileRole = 'CAFE_STAFF';
+    await checkPortalBranding({ send, evaluate, navigate, waitFor, calls, temp, branding, submitAdmin: submit });
+    break browserQualification;
+  }
+  if (gymDashboardOnly || gymDashboardIntegrated) {
+    verificationStage = 'checking the Gym Dashboard';
+    const restricted = process.argv.includes('--system-admin');
+    const limited = process.argv.includes('--limited-system-admin');
+    user.role = restricted || limited ? 'SYSTEM_ADMIN' : 'SUPER_ADMIN';
+    user.permissions = ['portal.access', 'portal.full_access', 'bookings.read', 'pods.read',
+      ...(restricted ? [] : ['payments.read', 'bookings.export', 'pods.update', 'pods.maintenance']),
+    ].map(grant => 'admin.' + grant);
+    if (limited) {
+      const catalogue = await readFile(new URL('../../backend/database/catalogues/admin-rbac.phase-02.json', import.meta.url), 'utf8');
+      user.permissions = JSON.parse(catalogue).SYSTEM_ADMIN;
+    }
+    await navigate('/admin/login');
+    await waitFor(() => evaluate('Boolean(document.getElementById("admin-password"))'), 'Admin Login unavailable');
+    await submit();
+    await checkGymDashboard({ send, evaluate, waitFor, temp, calls, restricted, limited, gym, integrated: gymDashboardIntegrated });
+    assert.equal(diagnostics.filter(entry => entry.exceptionDetails).length, 0, 'Unhandled browser exception');
+    break browserQualification;
+  }
   const clickText = text => evaluate('Array.from(document.querySelectorAll("button")).find(button => button.textContent.trim() === '
     + JSON.stringify(text) + ')?.click()');
+  if (profileOnly) {
+    loginStatus = logoutStatus = 200;
+    const layoutEvidence = await mkdtemp(join(temp, 'fitpod-portal-layout-review-'));
+    const screenshot = async (portal, state) => {
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(join(layoutEvidence, portal + '-' + state + '.png'), Buffer.from(data, 'base64'));
+    };
+    const trigger = 'button[aria-label$="profile menu"]';
+    const panel = '[aria-label$="account menu"]';
+    const open = async () => {
+      await evaluate(`if (!document.querySelector('${panel}')) document.querySelector('${trigger}').click()`);
+      await waitFor(() => evaluate(`Boolean(document.querySelector('${panel}'))`), 'Profile dropdown did not open');
+    };
+    const key = async value => {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: value, code: value,
+        windowsVirtualKeyCode: { Escape: 27, Tab: 9, Enter: 13, ' ': 32 }[value],
+        ...(value === ' ' ? { code: 'Space', ...(type === 'keyDown' ? { text: ' ' } : {}) } : {}) });
+    };
+    const staffLogin = async () => {
+      await waitFor(() => evaluate('Boolean(document.querySelector("#staff-password"))'), 'Staff login missing');
+      await evaluate(`(() => {
+        const form = document.querySelector('main form');
+        form.elements.email.value = 'staff@example.invalid';
+        form.elements.password.value = 'fixture login password';
+        form.requestSubmit();
+      })()`);
+    };
+    let roleCases = 0;
+    let viewportCases = 0;
+    let passwordCases = 0;
+    for (const role of ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'CAFE_OPERATOR', 'INVENTORY_OPERATOR', 'CAFE_STAFF']) {
+      verificationStage = 'profile role ' + role;
+      const portal = role.endsWith('ADMIN') ? 'admin' : 'staff';
+      const canChange = role !== 'SYSTEM_ADMIN';
+      const roleLabel = {
+        SUPER_ADMIN: 'Super Admin', SYSTEM_ADMIN: 'System Admin', CAFE_OPERATOR: 'Café Operator',
+        INVENTORY_OPERATOR: 'Inventory Operator', CAFE_STAFF: 'Café Staff',
+      }[role];
+      user.role = role;
+      user.name = role === 'SUPER_ADMIN' || role === 'CAFE_OPERATOR'
+        ? 'Fixture Operator With An Intentionally Long Display Name' : 'Fixture ' + roleLabel;
+      user.permissions = role === 'SUPER_ADMIN'
+        ? ['portal.access', 'portal.full_access', 'admin_membership.manage', 'security.manage'].map(grant => 'admin.' + grant)
+        : ['admin.portal.access'];
+      staffProfileRole = role;
+      await navigate('/' + portal + '/profile');
+      if (portal === 'admin') {
+        await waitForText('Admin Login');
+        assert.equal(await evaluate('document.title'), 'Admin Login | FitPod');
+        await submit();
+      } else {
+        await waitForText('Staff Login');
+        assert.equal(await evaluate('document.title'), 'Staff Login | FitPod');
+        await staffLogin();
+      }
+      await waitForText('Account Security');
+      assert.equal(await evaluate(`document.querySelectorAll('aside a[href="/${portal}/profile"], dialog nav a[href="/${portal}/profile"]').length`), 0);
+      for (const width of [320, 390, 768, 1440]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+        assert.ok(await evaluate(`(() => {
+          const profile = document.querySelector('.portal-profile');
+          const header = document.querySelector('button[aria-label$="profile menu"]').closest('header');
+          const cards = [...profile.querySelectorAll('section')].map(card => card.getBoundingClientRect());
+          return header.getBoundingClientRect().height === 68
+            && parseInt(getComputedStyle(profile.closest('main')).paddingLeft) === ${width >= 768 ? 24 : 12}
+            && /[0-9]{2}:[0-9]{2}:[0-9]{2}/.test(header.querySelector('time')?.textContent)
+            && Math.abs(cards[0].width - cards[1].width) < 1
+            && (${width} !== 1440 || cards[0].top === cards[1].top);
+        })()`), role + ' profile density at ' + width);
+        for (const theme of ['light', 'dark']) {
+          await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+          await open();
+          assert.ok(await evaluate(`(() => {
+            const box = document.querySelector('${panel}');
+            const rect = box.getBoundingClientRect();
+            return rect.left >= 0 && rect.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth
+              && box.innerText.includes(${JSON.stringify(roleLabel)}) && box.innerText.includes('Active')
+              && box.querySelectorAll('a,button').length === 1 && box.querySelector('a').textContent.trim() === 'My Profile'
+              && Math.round(rect.width) === Math.min(${portal === 'admin' ? 280 : 300}, innerWidth - 24)
+              && Math.round(box.querySelector('a').getBoundingClientRect().height) === ${portal === 'admin' ? 40 : 48}
+              && getComputedStyle(box).backgroundColor === '${theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(23, 23, 23)'}';
+          })()`), role + ' ' + width + ' ' + theme);
+          await evaluate('document.querySelector("main").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))');
+          assert.equal(await evaluate(`Boolean(document.querySelector('${panel}'))`), false);
+          viewportCases++;
+        }
+      }
+      const sidebarRoot = '#' + portal + '-desktop-sidebar';
+      const navLabel = portal === 'admin' ? 'admin' : 'Staff';
+      const shotRole = role === 'SUPER_ADMIN' || role === 'CAFE_OPERATOR';
+      if (await evaluate(`Boolean(document.querySelector('[aria-label="Expand ${navLabel} sidebar"]'))`)) {
+        await evaluate(`document.querySelector('[aria-label="Expand ${navLabel} sidebar"]').click()`);
+      }
+      await waitFor(() => evaluate(`document.querySelector('${sidebarRoot}').offsetWidth === 248`), 'Expanded sidebar width');
+      assert.equal(await evaluate(`document.querySelector('${sidebarRoot} .portal-sidebar-name').textContent`), user.name);
+      if (portal === 'staff') assert.equal(await evaluate('Boolean(document.querySelector("button[aria-label=Notifications]"))'), false);
+      if (shotRole) {
+        await waitFor(() => evaluate(`document.querySelector('${sidebarRoot} .portal-brand img')?.naturalWidth === 80`), 'CMS logo loaded');
+        const clock = await evaluate('document.querySelector(".portal-header-clock").dateTime');
+        await waitFor(() => evaluate(`document.querySelector(".portal-header-clock").dateTime !== ${JSON.stringify(clock)}`), 'Live clock did not advance');
+        assert.ok(await evaluate(`(() => {
+          const name = document.querySelector('${sidebarRoot} .portal-sidebar-name');
+          const logo = document.querySelector('${sidebarRoot} .portal-brand-logo');
+          return name.scrollWidth > name.clientWidth && name.tabIndex === 0
+            && getComputedStyle(name).textOverflow === 'ellipsis' && logo.offsetWidth === 48 && logo.offsetHeight === 48
+            && getComputedStyle(logo).borderRadius === '50%' && getComputedStyle(logo.querySelector('img')).objectFit === 'cover';
+        })()`));
+        await screenshot(portal, 'desktop');
+        await evaluate(`document.querySelector('[aria-label="Collapse ${navLabel} sidebar"]').click()`);
+        await waitFor(() => evaluate(`document.querySelector('${sidebarRoot}').offsetWidth === 72`), 'Collapsed sidebar width');
+        await screenshot(portal, 'collapsed');
+        await evaluate(`document.querySelector('[aria-label="Expand ${navLabel} sidebar"]').click()`);
+        await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 800, deviceScaleFactor: 1, mobile: false });
+        await evaluate(`document.querySelector('[aria-label="Open ${navLabel} navigation"]').click()`);
+        await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] .portal-sidebar-name"))'), 'Mobile sidebar missing');
+        assert.equal(await evaluate('document.querySelector("dialog[open] .portal-sidebar-name").textContent'), user.name);
+        await screenshot(portal, 'mobile');
+        await evaluate(`document.querySelector('[aria-label="Close ${navLabel} navigation"]').click()`);
+        await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      }
+      await evaluate(`document.querySelector('${trigger}').focus()`);
+      await key('Enter');
+      await waitFor(() => evaluate('document.activeElement.textContent.trim() === "My Profile"'), 'Keyboard opening did not focus My Profile');
+      await key('Escape');
+      assert.equal(await evaluate(`document.activeElement === document.querySelector('${trigger}')`), true);
+      await evaluate(`document.querySelector('aside a[href="/${portal}/dashboard"]').click()`);
+      assert.equal(await evaluate('location.pathname'), '/' + portal + '/dashboard');
+      await open();
+      await evaluate(`document.querySelector('${panel} a').click()`);
+      await waitFor(() => evaluate(`location.pathname === '/${portal}/profile' && Boolean(document.querySelector('main button[aria-haspopup=dialog]'))`),
+        role + ' profile navigation did not finish');
+      assert.equal(await evaluate('document.querySelector("main button[aria-haspopup=dialog]").disabled'), !canChange);
+      if (canChange) {
+        await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: false });
+        await evaluate('document.querySelector("main button[aria-haspopup=dialog]").click()');
+        await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] [name=currentPassword]"))'), 'Password form missing');
+        assert.ok(await evaluate(`(() => {
+          const rect = document.querySelector('dialog[open]').getBoundingClientRect();
+          return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+        })()`), 'Password dialog overflows the mobile viewport');
+        await key('Escape');
+        assert.equal(await evaluate('Boolean(document.querySelector("dialog[open]"))'), false);
+        await evaluate('document.querySelector("main button[aria-haspopup=dialog]").click()');
+        await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] [name=currentPassword]"))'), 'Profile modal missing');
+        for (const name of ['currentPassword', 'newPassword', 'confirmation']) {
+          const field = `document.querySelector('dialog[open] [name="${name}"]')`;
+          await evaluate(`document.querySelector('dialog[open] [aria-controls="' + ${field}.id + '"]').click()`);
+          assert.equal(await evaluate(`${field}.type`), 'text');
+          await evaluate(`document.querySelector('dialog[open] [aria-controls="' + ${field}.id + '"]').click()`);
+          assert.equal(await evaluate(`${field}.type`), 'password');
+        }
+        const changePath = portal === 'admin' ? '/api/admin/administrator-accounts/self/password' : '/api/staff/auth/password';
+        const requests = () => calls.filter(call => call.path === changePath).length;
+        const before = requests();
+        const fill = confirmation => evaluate(`(() => {
+          const form = document.querySelector('dialog[open] form');
+          Object.assign(form.elements.currentPassword, { value: 'Previous fixture password' });
+          form.elements.newPassword.value = 'V3ry-Str0ng!Fixture-Phrase';
+          form.elements.confirmation.value = ${JSON.stringify(confirmation)};
+          form.requestSubmit();
+          form.requestSubmit();
+        })()`);
+        await fill('mismatch');
+        await waitFor(() => evaluate('Boolean(document.querySelector("dialog[open] [role=alert]"))'), 'Validation error missing');
+        assert.equal(requests(), before);
+        await fill('V3ry-Str0ng!Fixture-Phrase');
+        await waitFor(() => evaluate('location.pathname.endsWith("/login")'), 'Password change did not require login');
+        assert.equal(requests(), before + 1);
+        await navigate('/' + portal + '/profile');
+        await waitFor(() => evaluate('location.pathname.endsWith("/login")'), 'Revoked session reopened profile');
+        profilePasswordChanged = false;
+        if (portal === 'admin') await submit();
+        else await staffLogin();
+        await waitForText('Account Security');
+        passwordCases++;
+      }
+      const mobileLogout = roleCases % 2 === 1;
+      await send('Emulation.setDeviceMetricsOverride', { width: mobileLogout ? 390 : 1440, height: 700, deviceScaleFactor: 1, mobile: false });
+      const portalLabel = portal === 'admin' ? 'admin' : 'Staff';
+      const sidebar = '#' + portal + '-desktop-sidebar';
+      if (mobileLogout) await evaluate(`document.querySelector('[aria-label="Open ${portalLabel} navigation"]').click()`);
+      else await evaluate(`document.querySelector('[aria-label="Collapse ${portalLabel} sidebar"]')?.click()`);
+      const logout = `${mobileLogout ? 'dialog[open]' : sidebar} footer button`;
+      assert.ok(await evaluate(`(() => {
+        const button = document.querySelector('${logout}');
+        if (!button) return false;
+        const box = button.getBoundingClientRect();
+        return box.height >= 44 && box.bottom <= innerHeight && button.textContent.trim() === 'Log Out';
+      })()`), role + ' Logout is inaccessible');
+      await evaluate(`document.querySelector('${logout}').focus()`);
+      assert.equal(await evaluate(`document.activeElement === document.querySelector('${logout}')`), true);
+      await key(' ');
+      await waitFor(() => evaluate('location.pathname.endsWith("/login")'), role + ' Logout did not return to login');
+      roleCases++;
+    }
+    console.log(`Profile browser verification passed: ${roleCases} roles, ${viewportCases} viewport/theme cases, ${passwordCases} successful mocked password changes. Layout screenshots: ${layoutEvidence}`);
+    break browserQualification;
+  }
   const sidebarLink = async (nav, path, action) => {
     const labels = [nav].flat();
     const query = labels.map(label => (label === 'Common Administration' ? '[role="group"]' : 'nav')
@@ -452,7 +753,7 @@ browserQualification: try {
   } else if (rulesUiFixture) {
     verificationStage = 'checking Booking Settings workspace';
     await navigate('/admin/booking-rules');
-    await waitForText('Sign In to Admin Portal');
+    await waitForText('Admin Login');
     await submit();
     await checkRulesNavigation({ evaluate, clickText, waitForText, assertWidths, waitFor, send }, rulesUiFixture);
   } else if (verifyBookingRedesign || verifyUnifiedBooking) {
@@ -468,7 +769,7 @@ browserQualification: try {
     await send('Browser.grantPermissions', { origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
     await send('Page.bringToFront');
     await navigate('/admin/bookings');
-    await waitForText('Sign In to Admin Portal');
+    await waitForText('Admin Login');
     await submit();
     const check = verifyUnifiedBooking ? checkUnifiedBookingBrowser : checkBookingBrowser;
     await check({ evaluate, clickText, waitForText, assertWidths, waitFor, capture, send }, reportingFixture);
@@ -494,10 +795,10 @@ browserQualification: try {
     })()`);
     const grants = ['cafe.categories.read','cafe.menu.read','cafe.menu.set_availability','inventory.stock.read','cafe.orders.accept','cafe.orders.reject'];
     await navigate('/admin/roles');
-    await waitForText('Sign In to Admin Portal');
+    await waitForText('Admin Login');
     await submit(evaluate, staffFixture.emails.admin, staffFixture.password);
     await waitFor(() => evaluate('Boolean(document.querySelector("main button:not([disabled])"))'), 'Role list did not load');
-    assert.equal(await evaluate('document.querySelector("#admin-desktop-sidebar img + span").textContent'), '.FitPod');
+    assert.equal(await evaluate('document.querySelector("#admin-desktop-sidebar .portal-brand-wordmark").textContent'), '.FitPod');
     await waitFor(() => evaluate(`Array.from(document.querySelectorAll("main button:not([disabled])"))
       .some(button => button.textContent.trim() === "Create custom role")`), 'Create custom role did not become available');
     await clickText('Create custom role');
@@ -528,11 +829,11 @@ browserQualification: try {
     const staffPage = await attachPage(targetId);
     const staffText = text => waitFor(() => staffPage('document.body?.innerText.includes(' + JSON.stringify(text) + ')'), 'Missing Staff browser UI: ' + text);
     await staffText('Set up your Staff password');
-    assert.equal(await staffPage('document.querySelector("main section img + span").textContent'), '.FitPod');
+    assert.equal(await staffPage('document.querySelector("main .portal-login-wordmark").textContent'), '.FitPod');
     await form({code,password:credential,confirmation:credential},[],staffPage,'main form');
     await staffText('Your password is ready.');
     await staffPage('location.href = "/staff/cafe/menu"; true');
-    await staffText('Staff Portal sign-in');
+    await staffText('Staff Login');
     await form({email:newEmail,password:credential},[],staffPage,'main form');
     await staffText('Fixture smoothie');
     assert.ok(await staffPage('Boolean(document.querySelector("button[aria-label=\'Set Fixture smoothie Out of Stock\']"))'));
@@ -569,7 +870,7 @@ browserQualification: try {
   } else if (shared) {
     const history = 'JSON.parse(localStorage.getItem("fitpod.admin.browser-v1.enrollment"))?.sessionRef ?? null';
     const booking = 'document.body?.innerText.includes("Booking Management")';
-    const pendingLogout = 'document.body?.innerText.includes("Server sign-out could not be confirmed")';
+    const pendingLogout = 'document.body?.innerText.includes("Server logout could not be confirmed")';
     const warning = 'Boolean(document.querySelector("dialog")?.open)';
     const count = operation => calls.filter(call => call.path === '/api/admin/auth/' + operation).length;
     const open = async () => {
@@ -577,7 +878,7 @@ browserQualification: try {
       return { target, inspect: await attachPage(target.targetId) };
     };
     await navigate('/admin/bookings');
-    await waitForText('Sign In to Admin Portal');
+    await waitForText('Admin Login');
     await assertWidths();
     holdIdentity = Promise.withResolvers();
     await submit();
@@ -655,7 +956,7 @@ browserQualification: try {
     const { browserContextId } = await control('Target.createBrowserContext', { disposeOnDetach: true });
     const separate = await control('Target.createTarget', { url: origin + '/admin/bookings', browserContextId, background: true });
     const inspectSeparate = await attachPage(separate.targetId, control, browserControl);
-    await waitFor(() => inspectSeparate('document.body?.innerText.includes("Sign In to Admin Portal")'),
+    await waitFor(() => inspectSeparate('document.body?.innerText.includes("Admin Login")'),
       'Isolated Chrome context inherited profile authentication');
     assert.equal(await inspectSeparate(history), null);
     await submit(inspectSeparate);
@@ -695,7 +996,7 @@ browserQualification: try {
     assert.equal(await evaluate(warning), true);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    assert.equal(await evaluate('document.activeElement.textContent'), 'Sign Out');
+    assert.equal(await evaluate('document.activeElement.textContent'), 'Log Out');
     const activityBefore = count('activity');
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 10, y: 20 });
     assert.equal(count('activity'), activityBefore);
@@ -710,8 +1011,8 @@ browserQualification: try {
     const restoringPeer = await open();
     await waitFor(() => count('me') > beforePendingIdentity, 'Peer did not begin identity verification');
     assert.equal(await restoringPeer.inspect(booking), false);
-    await other.inspect('Array.from(document.querySelectorAll("button")).find(button => button.textContent.trim() === "Logout").click()');
-    await waitForText('Server sign-out could not be confirmed');
+    await other.inspect('Array.from(document.querySelectorAll("button")).find(button => button.textContent.trim() === "Log Out").click()');
+    await waitForText('Server logout could not be confirmed');
     await assertWidths();
     await waitFor(() => other.inspect(pendingLogout), 'Initiating tab did not remain locked');
     await waitFor(() => restoringPeer.inspect(pendingLogout), 'Restoring tab did not observe logout');
@@ -723,19 +1024,19 @@ browserQualification: try {
     await waitFor(() => pendingPeer.inspect(pendingLogout), 'New tab reopened a family with unconfirmed logout');
     assert.equal(await pendingPeer.inspect(booking), false);
     await reload();
-    await waitForText('Server sign-out could not be confirmed');
+    await waitForText('Server logout could not be confirmed');
 
     logoutStatus = 204;
     dropLogoutAcknowledgement = true;
     const beforeRetry = count('logout');
-    await clickText('Retry server sign-out');
+    await clickText('Retry server logout');
     await waitFor(() => count('logout') > beforeRetry, 'Lost-response simulation did not dispatch');
-    await waitForText('Server sign-out could not be confirmed');
+    await waitForText('Server logout could not be confirmed');
     assert.equal((await pg.query('SELECT revocation_reason FROM public.staff_sessions WHERE id=$1', [ref])).rows[0].revocation_reason, 'logout');
-    await clickText('Retry server sign-out');
-    await waitForText('Sign In to Admin Portal');
+    await clickText('Retry server logout');
+    await waitForText('Admin Login');
     for (const peer of [other, pendingPeer]) {
-      await waitFor(() => peer.inspect('document.body?.innerText.includes("Sign In to Admin Portal")'), 'Peer remained protected after logout');
+      await waitFor(() => peer.inspect('document.body?.innerText.includes("Admin Login")'), 'Peer remained protected after logout');
       await send('Target.closeTarget', { targetId: peer.target.targetId });
     }
     assert.equal(await evaluate(history), null);
@@ -783,7 +1084,7 @@ browserQualification: try {
     console.log('Shared Chrome + disposable PostgreSQL verification passed at ' + widths.join(', ') + 'px.');
   } else if (persistent) {
     await navigate('/admin/bookings?focus=calendar');
-    await waitForText('Sign In to Admin Portal');
+    await waitForText('Admin Login');
     await assertWidths();
     holdIdentity = Promise.withResolvers();
     await submit();
@@ -812,7 +1113,7 @@ browserQualification: try {
 
     const otherTab = await send('Target.createTarget', { url: origin + '/admin/bookings', background: true });
     const inspectOther = await attachPage(otherTab.targetId);
-    await waitFor(() => inspectOther('location.pathname === "/admin/login" && document.body.innerText.includes("Sign In to Admin Portal")'), 'New tab inherited authentication');
+    await waitFor(() => inspectOther('location.pathname === "/admin/login" && document.body.innerText.includes("Admin Login")'), 'New tab inherited authentication');
     assert.equal(await inspectOther('sessionStorage.getItem("fitpod.admin.tab")'), null);
     await inspectOther('(' + ((values) => {
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -838,7 +1139,7 @@ browserQualification: try {
         !beforePopup.targetInfos.some(old => old.targetId === info.targetId));
     }, 'Chrome did not open the opener fixture tab');
     const inspectPopup = await attachPage(popup.targetId);
-    await waitFor(() => inspectPopup('location.pathname === "/admin/login" && document.body.innerText.includes("Sign In to Admin Portal")'),
+    await waitFor(() => inspectPopup('location.pathname === "/admin/login" && document.body.innerText.includes("Admin Login")'),
       'An opener-linked tab inherited authentication');
     assert.deepEqual(await inspectPopup('[sessionStorage.getItem("fitpod.admin.tab"), Boolean(window.opener)]'), [null, false]);
     await send('Target.closeTarget', { targetId: popup.targetId });
@@ -863,28 +1164,28 @@ browserQualification: try {
     assert.equal(deadline.rows[0].valid, true);
     assert.ok(calls.filter(call => call.path === '/api/admin/auth/activity').every(call => call.bearer && call.tab && !call.cookie));
     await waitForText('Booking Management');
-    await clickText('Logout');
-    await waitForText('Server sign-out could not be confirmed');
+    await clickText('Log Out');
+    await waitForText('Server logout could not be confirmed');
     assert.equal(await evaluate('document.body.innerText.includes("Booking Management")'), false);
     const noRestoreRequests = () => calls.filter(call => call.selector === selector &&
       ['/api/admin/auth/refresh', '/api/admin/auth/session'].includes(call.path)).length;
     const restoreRequestsBefore = noRestoreRequests();
     await evaluate('history.replaceState({ ...history.state, fixture: true }, "")');
     await reload();
-    await waitForText('Server sign-out could not be confirmed');
+    await waitForText('Server logout could not be confirmed');
     assert.deepEqual(await evaluate('JSON.parse(sessionStorage.getItem("fitpod.admin.tab"))'), { selector, status: 'logout-pending' });
     const lockedHistory = await send('Page.getNavigationHistory');
     await navigate('/login');
     await waitFor(() => evaluate('location.pathname === "/login"'), 'Public route did not load');
     await send('Page.navigateToHistoryEntry', { entryId: lockedHistory.entries[lockedHistory.currentIndex].id });
-    await waitForText('Server sign-out could not be confirmed');
+    await waitForText('Server logout could not be confirmed');
     const afterBack = await send('Page.getNavigationHistory');
     const forward = afterBack.entries[afterBack.currentIndex + 1];
     assert.ok(forward);
     await send('Page.navigateToHistoryEntry', { entryId: forward.id });
     await waitFor(() => evaluate('location.pathname === "/login"'), 'Public forward route did not load');
     await navigate('/admin/users');
-    await waitForText('Server sign-out could not be confirmed');
+    await waitForText('Server logout could not be confirmed');
     assert.equal(await evaluate('location.pathname'), '/admin/users');
     assert.equal(noRestoreRequests(), restoreRequestsBefore);
     const beforeRetry = await pg.query('SELECT revoked_at FROM public.staff_sessions WHERE tab_selector=$1', [selector]);
@@ -894,17 +1195,17 @@ browserQualification: try {
     dropLogoutAcknowledgement = true;
     const logoutCount = () => calls.filter(call => call.path === '/api/admin/auth/logout' && call.selector === selector).length;
     const attemptsBefore = logoutCount();
-    await clickText('Retry server sign-out');
+    await clickText('Retry server logout');
     await waitFor(() => logoutCount() > attemptsBefore, 'Lost-response logout request did not start');
-    await waitForText('Server sign-out could not be confirmed');
+    await waitForText('Server logout could not be confirmed');
     const committed = await pg.query('SELECT revocation_reason FROM public.staff_sessions WHERE tab_selector=$1', [selector]);
     assert.equal(committed.rows[0].revocation_reason, 'logout');
     await reload();
-    await waitForText('Server sign-out could not be confirmed');
+    await waitForText('Server logout could not be confirmed');
     const retryAttempts = logoutCount();
-    await clickText('Retry server sign-out');
+    await clickText('Retry server logout');
     await waitFor(() => logoutCount() > retryAttempts, 'Confirmed retry did not reach the server');
-    await waitForText('Sign In to Admin Portal');
+    await waitForText('Admin Login');
     const ended = await pg.query('SELECT revocation_reason FROM public.staff_sessions WHERE tab_selector=$1', [selector]);
     assert.equal(ended.rows[0].revocation_reason, 'logout');
     assert.equal(await evaluate('sessionStorage.getItem("fitpod.admin.tab")'), null);
@@ -916,18 +1217,18 @@ browserQualification: try {
     assert.equal(independent.rows[0].revoked_at, null);
     await send('Target.closeTarget', { targetId: otherTab.targetId });
     await navigate('/admin/bookings');
-    await waitForText('Sign In to Admin Portal');
+    await waitForText('Admin Login');
     await submit();
     await waitForText('Booking Management');
     const abandoned = await evaluate('sessionStorage.getItem("fitpod.admin.tab")');
     assert.notEqual(abandoned, selector);
     logoutStatus = 503;
-    await clickText('Logout');
-    await waitForText('Server sign-out could not be confirmed');
+    await clickText('Log Out');
+    await waitForText('Server logout could not be confirmed');
     await clickText('Sign out locally');
-    await waitForText('Server sign-out is still unconfirmed.');
+    await waitForText('Server logout is still unconfirmed.');
     await reload();
-    await waitForText('Server sign-out is still unconfirmed.');
+    await waitForText('Server logout is still unconfirmed.');
     const abandonedBefore = await pg.query('SELECT revoked_at FROM public.staff_sessions WHERE tab_selector=$1', [abandoned]);
     assert.equal(abandonedBefore.rows[0].revoked_at, null);
     await submit();
@@ -945,11 +1246,11 @@ browserQualification: try {
       Object.defineProperty(window, 'sessionStorage', { configurable: true, get() { throw new DOMException('Fixture blocked storage', 'SecurityError'); } });
     ` });
     await navigate('/admin/bookings');
-    await waitForText('Sign In to Admin Portal');
+    await waitForText('Admin Login');
     await submit();
     await waitForText('Booking Management');
     await reload();
-    await waitForText('Sign In to Admin Portal');
+    await waitForText('Admin Login');
     assert.equal(await evaluate('document.body.innerText.includes("Booking Management")'), false);
     assert.ok(calls.filter(({ path }) => path.startsWith('/api/admin/bookings')).every(call => call.bearer && !call.cookie));
     assert.ok(!JSON.stringify(diagnostics).includes(password));
@@ -960,7 +1261,7 @@ browserQualification: try {
     await checkStaff();
   } else {
   await navigate('/admin/users/nested');
-  await waitForText('Sign In to Admin Portal');
+  await waitForText('Admin Login');
   assert.equal(await evaluate('location.pathname'), '/admin/login');
   assert.equal(await evaluate('history.state.usr.returnTo'), '/admin/users/nested');
   await assertWidths();
@@ -971,7 +1272,7 @@ browserQualification: try {
   assert.equal(await evaluate('document.getElementById("admin-password").type'), 'password');
   await evaluate('localStorage.setItem("fitpod_token", "customer-storage-fixture")');
 
-  for (const [status, message] of [[401, 'Invalid email or password.'], [503, 'temporarily unavailable'], [429, 'Too many sign-in attempts']]) {
+  for (const [status, message] of [[401, 'Invalid email or password.'], [503, 'temporarily unavailable'], [429, 'Too many login attempts']]) {
     loginStatus = status;
     await submit();
     await waitForText(message);
@@ -980,7 +1281,7 @@ browserQualification: try {
   await waitFor(() => evaluate('!document.querySelector("button[type=submit]").disabled'), 'Retry-After did not release the form');
 
   await navigate('/admin/bookings?focus=calendar');
-  await waitForText('Sign In to Admin Portal');
+  await waitForText('Admin Login');
   loginStatus = 200;
   holdIdentity = Promise.withResolvers();
   await submit();
@@ -999,12 +1300,12 @@ browserQualification: try {
   assert.ok(calls.filter(({ path }) => path === '/api/admin/auth/me').every(call => call.authorization === 'Bearer ' + token));
   assert.deepEqual(await evaluate('[Object.values(localStorage), Object.values(sessionStorage)]'), [['customer-storage-fixture'], []]);
 
-  await clickText('Logout');
-  await waitForText('Server sign-out could not be confirmed');
+  await clickText('Log Out');
+  await waitForText('Server logout could not be confirmed');
   assert.equal(await evaluate('document.body.innerText.includes("Booking Management")'), false);
   logoutStatus = 200;
-  await clickText('Retry server sign-out');
-  await waitForText('Sign In to Admin Portal');
+  await clickText('Retry server logout');
+  await waitForText('Admin Login');
   const logouts = calls.filter(({ path }) => path === '/api/admin/auth/logout');
   assert.equal(logouts.length, 2);
   assert.ok(logouts.every(call => call.body === '' && call.authorization === 'Bearer ' + token));
@@ -1012,11 +1313,11 @@ browserQualification: try {
   await submit();
   await waitForText('Booking Management');
   await evaluate('(() => { const now = Date.now; Date.now = () => now() + 901000; window.dispatchEvent(new Event("focus")); Date.now = now; })()');
-  await waitForText('Sign In to Admin Portal');
+  await waitForText('Admin Login');
   await submit();
   await waitForText('Booking Management');
   await reload();
-  await waitForText('Sign In to Admin Portal');
+  await waitForText('Admin Login');
   assert.deepEqual(await evaluate('[Object.values(localStorage), Object.values(sessionStorage)]'), [['customer-storage-fixture'], []]);
 
   const output = JSON.stringify(diagnostics);
@@ -1126,9 +1427,9 @@ browserQualification: try {
   const staffNav = () => evaluate(`Array.from(document.querySelectorAll('nav[aria-label="Staff navigation"] a'), link => link.getAttribute('href'))`);
   async function staffLogin(path, name) {
     await navigate(path);
-    await waitForText('Staff Portal sign-in');
+    await waitForText('Staff Login');
     await waitFor(() => evaluate('Boolean(document.getElementById("staff-password"))'), 'Staff login form unavailable');
-    assert.equal(await evaluate('document.querySelector("main section img + span").textContent'), '.FitPod');
+    assert.equal(await evaluate('document.querySelector("main .portal-login-wordmark").textContent'), '.FitPod');
     assert.equal(await evaluate('Boolean(document.querySelector("#staff-preview-scenario"))'), false);
     assert.equal(await evaluate('document.querySelector("[name=password]").type'), 'password');
     await evaluate(`document.querySelector('[aria-label="Show password"]').click()`);
@@ -1150,8 +1451,8 @@ browserQualification: try {
     assert.equal((await staffNav()).some(path => path.startsWith('/staff/inventory/')), false);
     await navigate('/staff/inventory/stock');
     await waitForText('Staff access denied');
-    await clickText('Logout');
-    await waitForText('Staff Portal sign-in');
+    await clickText('Log Out');
+    await waitForText('Staff Login');
     await waitFor(() => evaluate('Boolean(document.getElementById("staff-password"))'), 'Staff sign-out did not finish');
 
     verificationStage = 'checking Staff combined grants and menu availability';
@@ -1176,17 +1477,20 @@ browserQualification: try {
     assert.equal((await publicResponse.json()).data.items.length, 0);
     await reload();
     await waitForText('Set In Stock');
-    assert.equal(await evaluate('document.querySelector("#staff-desktop-sidebar img + span").textContent'), '.FitPod');
+    assert.equal(await evaluate('document.querySelector("#staff-desktop-sidebar .portal-brand-wordmark").textContent'), '.FitPod');
     await evaluate(`document.querySelector('button[aria-label="Collapse Staff sidebar"]').click()`);
     assert.equal(await evaluate('document.getElementById("staff-desktop-sidebar").offsetWidth'), 72);
-    assert.equal(await evaluate('document.querySelector("#staff-desktop-sidebar img").alt'), '.FitPod');
+    assert.equal(await evaluate('document.querySelector("#staff-desktop-sidebar .portal-brand-logo img")?.alt ?? document.querySelector("#staff-desktop-sidebar .portal-brand-fallback")?.getAttribute("aria-label")'), '.FitPod');
     await evaluate(`document.querySelector('button[aria-label="Expand Staff sidebar"]').click()`);
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 460, deviceScaleFactor: 1, mobile: false });
-    assert.equal(await evaluate('document.querySelector("header img + span").innerText'), '.FitPod');
+    assert.equal(await evaluate('document.querySelector(".portal-header-clock").closest("header").querySelector("h1").textContent'), 'Staff Portal');
     await evaluate(`document.querySelector('button[aria-label="Open Staff navigation"]').click()`);
     await waitFor(() => evaluate('Boolean(document.querySelector("#staff-navigation-drawer[open]"))'), 'Staff drawer did not open');
-    assert.equal(await evaluate('document.querySelector("#staff-navigation-drawer img + span").innerText'), '.FitPod');
-    await evaluate(`document.querySelector('#staff-navigation-drawer a[href="/staff/profile"]').click()`);
+    assert.equal(await evaluate('document.querySelector("#staff-navigation-drawer .portal-brand-wordmark").innerText'), '.FitPod');
+    assert.equal(await evaluate(`Boolean(document.querySelector('#staff-navigation-drawer a[href="/staff/profile"]'))`), false);
+    await evaluate(`document.querySelector('[aria-label="Close Staff navigation"]').click()`);
+    await evaluate(`document.querySelector('button[aria-label$="profile menu"]').click()`);
+    await evaluate(`document.querySelector('[aria-label="Staff account menu"] a[href="/staff/profile"]').click()`);
     await waitForText('FIXTURE-combined');
     assert.equal(await evaluate('Boolean(document.querySelector("#staff-navigation-drawer[open]"))'), false);
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -1206,21 +1510,21 @@ browserQualification: try {
     await waitForText('Continue Session');
     await clickText('Continue Session');
     await waitFor(() => evaluate('!document.body.innerText.includes("Continue Session")'), 'Staff continuation did not dismiss warning');
-    await clickText('Logout');
-    await waitForText('Staff Portal sign-in');
-    await waitFor(() => peer('document.body?.innerText.includes("Staff Portal sign-in")'), 'Staff logout did not propagate');
+    await clickText('Log Out');
+    await waitForText('Staff Login');
+    await waitFor(() => peer('document.body?.innerText.includes("Staff Login")'), 'Staff logout did not propagate');
     await waitFor(() => evaluate('Boolean(document.getElementById("staff-password"))'), 'Staff sign-out did not finish');
     await send('Target.closeTarget', { targetId });
     await staffLogin('/staff/dashboard', 'empty');
     await waitForText('No operational access');
-    assert.deepEqual(await staffNav(), ['/staff/dashboard', '/staff/profile']);
-    await clickText('Logout');
-    await waitForText('Staff Portal sign-in');
+    assert.deepEqual(await staffNav(), ['/staff/dashboard']);
+    await clickText('Log Out');
+    await waitForText('Staff Login');
     console.log('Isolated Staff Chrome checks passed for login, permission scopes, availability, refresh, tabs, continuation, logout and responsive navigation.');
   } else {
     await navigate('/staff/inventory/stock');
-    await waitForText('Staff Portal sign-in');
-    assert.equal(await evaluate('document.querySelector("main section img + span").textContent'), '.FitPod');
+    await waitForText('Staff Login');
+    assert.equal(await evaluate('document.querySelector("main .portal-login-wordmark").textContent'), '.FitPod');
     assert.equal(await evaluate('Boolean(document.querySelector("#staff-preview-scenario"))'), false);
   }
   }
@@ -1228,12 +1532,12 @@ browserQualification: try {
   async function checkUnifiedAdmin() {
   verificationStage = 'checking unified Admin routes and sidebar';
   await navigate('/admin/orders');
-  await waitForText('Sign In to Admin Portal');
+  await waitForText('Admin Login');
   assert.equal(await evaluate('history.state.usr.returnTo'), '/admin/orders');
   const cafeAdminCalls = () => calls.filter(call => call.path.startsWith('/api/cafe/admin/'));
   const loginCount = calls.filter(call => call.path === '/api/admin/auth/login').length;
   await navigate('/cafe-portal/admin/menu?source=legacy#menu');
-  await waitForText('Sign In to Admin Portal');
+  await waitForText('Admin Login');
   assert.equal(await evaluate('history.state.usr.returnTo'), '/admin/cafe/menu?source=legacy#menu');
   assert.equal(cafeAdminCalls().length, 0);
   await submit();
@@ -1403,17 +1707,20 @@ browserQualification: try {
   const desktopShell = 'document.getElementById("admin-desktop-sidebar")';
   const mainWidth = () => evaluate('document.querySelector(".admin-shell main").offsetWidth');
   const expandedMainWidth = await mainWidth();
-  await waitFor(() => evaluate(`${desktopShell}.querySelector("header img").naturalWidth > 0`), 'Official sidebar logo did not load');
+  await waitFor(() => evaluate(`Boolean(${desktopShell}.querySelector(".portal-brand-logo"))`), 'Sidebar logo slot missing');
   assert.deepEqual(await evaluate(`(() => {
     const header = ${desktopShell}.querySelector('header');
-    const logo = header.querySelector('img');
-    return [logo.getAttribute('src'), logo.offsetWidth, logo.offsetHeight, header.textContent.includes('fitpod.'),
+    const logo = header.querySelector('.portal-brand-logo');
+    return [logo.offsetWidth, logo.offsetHeight, header.querySelector('.portal-brand-wordmark').textContent,
       header.textContent.includes('Operations workspace') || header.textContent.includes('Colombo')];
-  })()`), ['/images/fitpod-logo.jpg', 40, 40, true, false]);
+  })()`), [48, 48, '.FitPod', false]);
   await toggleAdminSidebar();
   await waitFor(() => evaluate(`${desktopShell}.offsetWidth === 72`), 'Admin sidebar did not collapse');
-  assert.equal(await mainWidth(), expandedMainWidth + 152);
-  assert.equal(await evaluate(`${desktopShell}.querySelector("header img").alt`), 'FitPod');
+  assert.equal(await mainWidth(), expandedMainWidth + 176);
+  assert.equal(await evaluate(`(() => {
+    const logo = ${desktopShell}.querySelector('.portal-brand-logo');
+    return logo.querySelector('img')?.alt ?? logo.querySelector('.portal-brand-fallback')?.getAttribute('aria-label');
+  })()`), '.FitPod');
   for (const [nav, path, label] of [
     ['Admin navigation', '/admin/cafe/menu', 'Menu Management'],
     ['Common Administration', '/admin/page-settings', 'Page Settings'],
@@ -1439,8 +1746,8 @@ browserQualification: try {
   assert.equal(await evaluate(`${desktopShell}.offsetWidth`), 72);
   const collapsedMainWidth = await mainWidth();
   await toggleAdminSidebar();
-  assert.equal(await evaluate(`${desktopShell}.offsetWidth`), 224);
-  assert.equal(await mainWidth(), collapsedMainWidth - 152);
+  assert.equal(await evaluate(`${desktopShell}.offsetWidth`), 248);
+  assert.equal(await mainWidth(), collapsedMainWidth - 176);
   await toggleAdminSidebar();
   const logoutButton = `${desktopShell}.querySelector('footer button')`;
   const logoutColors = () => evaluate(`(() => {
@@ -1461,7 +1768,7 @@ browserQualification: try {
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
   await waitFor(() => calls.filter(call => call.path === '/api/admin/auth/logout').length > logoutsBeforeRail,
     'Collapsed Logout did not submit from the keyboard');
-  await waitForText('Sign In to Admin Portal');
+  await waitForText('Admin Login');
   assert.equal(calls.filter(call => call.path === '/api/admin/auth/logout').length, logoutsBeforeRail + 1);
   console.log('Mocked Chrome verification passed for Admin workspaces, Booking, Customer, Café and Inventory routes at ' + widths.join(', ') + 'px.');
   }

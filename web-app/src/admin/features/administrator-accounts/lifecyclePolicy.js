@@ -1,9 +1,9 @@
 export const lifecycleActions = {
   profile: { label: 'Edit profile' },
-  suspend: { label: 'Suspend account', description: 'Signs this account out and prevents it from signing in.' },
-  reactivate: { label: 'Reactivate account', description: 'Allows a new sign-in. Previously revoked sessions stay revoked.' },
-  reset: { label: 'Reset credentials', description: 'Immediately locks the current password and signs out active sessions. The reset link expires after 15 minutes.' },
-  'revoke-sessions': { label: 'Revoke all sessions', description: 'Signs this account out on all devices. The account can sign in again.' },
+  suspend: { label: 'Suspend account', description: 'Logs this account out and prevents it from logging in.' },
+  reactivate: { label: 'Reactivate account', description: 'The account can log in again. Previously revoked sessions stay revoked.' },
+  reset: { label: 'Reset credentials', description: 'Immediately locks the current password and revokes active sessions. The reset link expires after 15 minutes.' },
+  'revoke-sessions': { label: 'Revoke all sessions', description: 'Logs this account out on all devices. The account can log in again.' },
 };
 
 export const lifecycleReasons = ['Access review', 'Employment change', 'Operator request'];

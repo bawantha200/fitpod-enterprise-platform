@@ -49,7 +49,7 @@ test('System Admin gets the shared shell and scoped dashboards in both workspace
     assert.match(gym, /Service health/);
     assert.doesNotMatch(gym, /Booking Management|Payments|Notifications|Inventory stock/);
     assert.match(gym, /Business workspace/);
-    assert.match(gym, /Logout/);
+    assert.match(gym, /Log Out/);
   }
   const cafe = renderAdmin('/admin/cafe/dashboard', 'SYSTEM_ADMIN');
   assert.match(cafe, /Orders by status/);
@@ -235,7 +235,7 @@ test('Common Administration disclosure keeps one scroll region and an accessible
       const panel=html.match(new RegExp(`<div id="${button[1]}"[^>]*>`))[0];
       assert.equal(panel.includes('hidden=""'),!commonExpanded);
       assert.match(html,/<a aria-current="page"[^>]*href="\/admin\/notifications"/);
-      assert.match(html,/Logout/);
+      assert.match(html,/Log Out/);
     }
   }
 });

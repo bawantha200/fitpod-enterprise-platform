@@ -18,6 +18,7 @@ const useReviewPaymentViewModel = ({ navigation, route }) => {
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingMessage, setProcessingMessage] = useState('');
+  const [detailOrder, setDetailOrder] = useState(null);
   const [pendingOrder, setPendingOrder] = useState(null);
 
   const handleBack = useCallback(() => {
@@ -34,6 +35,7 @@ const useReviewPaymentViewModel = ({ navigation, route }) => {
     try {
       const result = pendingOrder ? await checkTopup(pendingOrder) : await startPayment({ amount, onStage: setProcessingMessage });
 
+      setDetailOrder(result.orderId || null);
       if (result.status === 'unsupported') {
         Alert.alert('PayHere unavailable', 'Use a PayHere-enabled development build.');
         return;
@@ -85,6 +87,10 @@ const useReviewPaymentViewModel = ({ navigation, route }) => {
       setPendingOrder(null);
       Alert.alert('Payment unsuccessful', 'The server reported a failed or cancelled payment. You can try again.');
     } catch (error) {
+      if (error.code === 'WALLET_INACTIVE') {
+        Alert.alert('Wallet inactive', 'New top-ups are unavailable. Return to Wallet to check your status.');
+        return;
+      }
       Alert.alert(
         error?.status === 503 ? 'Payment temporarily unavailable' : 'Unable to start payment',
         error?.status === 400 || error?.status === 403 || error?.status === 503 || error?.message?.startsWith('PayHere is unavailable')
@@ -101,7 +107,7 @@ const useReviewPaymentViewModel = ({ navigation, route }) => {
     amountText: formatNumber(amount),
     isProcessing,
     processingMessage,
-    checkingStatus: Boolean(pendingOrder),
+    checkingStatus: Boolean(pendingOrder), detailOrder,
     isDemoMode,
     handleBack,
     handleConfirm,

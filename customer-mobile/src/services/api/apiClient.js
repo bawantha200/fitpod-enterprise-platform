@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { API_BASE_URL, LAN_DEVELOPMENT, SIMPLE_LAN } from '../../config/api';
+import { ACCESS_DEMO, API_BASE_URL, LAN_DEVELOPMENT, SIMPLE_LAN } from '../../config/api';
 import { getAuthSessionRevision, getStoredAuthToken, invalidateRejectedSession } from '../authSessionService';
 
 const apiClient = axios.create({
@@ -26,7 +26,7 @@ apiClient.interceptors.request.use(async (config) => {
     delete config.sessionRequiredMessage;
     return config;
   }
-  const revision = SIMPLE_LAN ? getAuthSessionRevision() : null;
+  const revision = SIMPLE_LAN || ACCESS_DEMO ? getAuthSessionRevision() : null;
   const token = await getStoredAuthToken();
   if (!token && config.sessionRequiredMessage) throw new Error(config.sessionRequiredMessage);
   delete config.skipAuth;

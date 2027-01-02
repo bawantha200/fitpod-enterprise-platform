@@ -83,6 +83,8 @@ async function verifyStaffSession(token, { audience, role, signingKey, revocatio
     throw error;
   }
   if (!validClaims(claims, audience, role, clockTimestamp)) return null;
+  if (claims.role === 'CAFE_STAFF'
+    && (typeof claims.credentialBinding !== 'string' || !/^[a-f0-9]{64}$/.test(claims.credentialBinding))) return null;
   if (claims.role !== 'ADMIN' && claims.role !== 'CAFE_STAFF' && !requireSessionId && !isUuid(claims.authVersion)) return null;
   if (requireSessionId && !isUuid(claims.sid)) return null;
   if (rejectSessionId && Object.hasOwn(claims, 'sid')) return null;
@@ -92,6 +94,10 @@ async function verifyStaffSession(token, { audience, role, signingKey, revocatio
   if (typeof revoked !== 'boolean') throw new Error('Invalid staff revocation result');
   if (revoked) return null;
   const session = { userId: claims.userId.toLowerCase(), role: claims.role, exp: claims.exp, tokenHash };
+  if (claims.role === 'CAFE_STAFF') {
+    session.credentialBinding = claims.credentialBinding;
+    session.tokenId = claims.jti;
+  }
   if (claims.authVersion) session.authVersion = claims.authVersion;
   if (requireSessionId) session.id = claims.sid.toLowerCase();
   return session;

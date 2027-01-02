@@ -106,7 +106,9 @@ export function useBookingDetails(id, row, refreshList) {
     setBusy(true);
     try {
       await cancelBooking(id, latest);
-      setNotice(latest.paid ? 'Booking cancelled. Your refund was credited to FitPod Wallet.' : 'Booking cancelled.');
+      setNotice(latest.refund?.destination === 'ORIGINAL_PAYMENT_METHOD'
+        ? 'Booking cancelled. Check your receipt for the refund status.'
+        : latest.paid ? 'Booking cancelled. Your refund was credited to FitPod Wallet.' : 'Booking cancelled.');
     } catch (e) {
       setNotice(e.response?.data?.message || 'Cancellation could not be verified. Check the updated status before trying again.');
     } finally {

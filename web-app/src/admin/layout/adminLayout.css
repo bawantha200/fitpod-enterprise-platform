@@ -8,20 +8,6 @@ html:has(.admin-shell) {
   scrollbar-gutter: stable;
 }
 
-.admin-sidebar-menu {
-  --admin-workspace-row: 2.75rem;
-}
-
-@media (min-width: 80rem) {
-  .admin-sidebar-menu {
-    --admin-workspace-row: 2.375rem;
-  }
-}
-
-.admin-workspace-nav > a {
-  height: var(--admin-workspace-row);
-}
-
 .admin-workspace-nav > a > span {
   overflow: hidden;
   text-overflow: ellipsis;

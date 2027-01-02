@@ -42,9 +42,10 @@ const AccessPassCard = ({
   showQrPlaceholder = true,
   unavailableMessage = 'Access pass is not available for this booking.',
 }) => {
-  const hasPasscode = canRevealPasscode && Boolean(passcode);
+  const hasPasscode = canRevealPasscode && (Boolean(passcode) ||
+    (!passcodeVisible && demoOnly && Boolean(onTogglePasscode)));
   const statusStyle = getStatusStyle(statusLabel);
-  const digits = hasPasscode ? String(passcode).split('') : [];
+  const digits = hasPasscode && typeof passcode === 'string' ? passcode.split('') : [];
   const hiddenDigitCount = Math.max(digits.length, 6);
 
   return (
@@ -82,7 +83,7 @@ const AccessPassCard = ({
           <View className="mt-3 flex-row justify-center">
             {(passcodeVisible ? digits : Array.from({ length: hiddenDigitCount }, () => '•')).map((digit, index) => (
               <View
-                key={`${index}-${digit}`}
+                key={index}
                 className={`h-12 max-w-[40px] flex-1 items-center justify-center rounded-lg bg-black ${index > 0 ? 'ml-[7px]' : ''}`}
               >
                 <Text className={passcodeVisible ? 'text-[27px] font-bold text-[#B6FF00]' : 'text-xl font-bold text-[#777777]'}>

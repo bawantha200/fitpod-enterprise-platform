@@ -48,6 +48,7 @@ router.get('/my', requireCustomerAuth, fields.empty, bookingController.getMyBook
 
 const access = require('../access/demoAccess').createAccess(require('../repositories/bookingRepository'));
 router.get('/:bookingId/access/history', requireCustomerAuth, fields.empty, access.history);
+router.get('/:bookingId/access/status', requireCustomerAuth, fields.empty, access.status);
 router.get('/:bookingId/access', requireCustomerAuth, fields.empty, access.read);
 router.post('/:bookingId/access', requireCustomerAuth, access.request);
 

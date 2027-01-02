@@ -1,3 +1,4 @@
+import TopupDetails from '../components/TopupDetails';
 import { paymentLabel } from '../../features/payments/paymentStatus';
 import { CafeRefundDetail } from './CafeCancellation';
 import React, { useCallback, useRef, useState } from 'react';
@@ -153,6 +154,7 @@ const WalletHistoryScreen = ({ navigation, route }) => {
           ) : null}
 
           {visible.map((item, index) => {
+            const isExpanded = expanded === item.id || (!!expanded && expanded === item.referenceId);
             const isCredit = item.type === 'credit';
             const receiptId = item.bookingId || (isCredit && item.title === 'Booking cancellation refund' &&
               /^[a-f0-9-]{36}$/i.test(item.referenceId) ? item.referenceId : null);
@@ -195,15 +197,16 @@ const WalletHistoryScreen = ({ navigation, route }) => {
                 <Text className="ml-14 mt-2 text-[11px] text-gray-500">
                   {item.referenceId || item.id} · {paymentLabel(item.status)}
                 </Text>
-                <TouchableOpacity className="ml-14 py-3" onPress={() => expand(expanded === item.id ? null : item.id)}>
-                  <Text className="font-bold text-[#B6FF00]">{expanded === item.id ? 'Hide details' :
+                <TouchableOpacity className="ml-14 py-3" onPress={() => expand(isExpanded ? null : item.id)}>
+                  <Text className="font-bold text-[#B6FF00]">{isExpanded ? 'Hide details' :
                     item.kind === 'topup' && item.posted ? 'Top-up receipt' : 'Transaction details'}</Text>
                 </TouchableOpacity>
-                {expanded === item.id && <View className="rounded-xl bg-black p-3">
+                {isExpanded && <View className="rounded-xl bg-black p-3">
                   <Text className="text-white">{item.posted ? 'Wallet entry' : 'Payment activity'} / {item.kind} / {item.method}</Text>
                   {[['Transaction',item.id],['Reference',item.referenceId],['Payment',item.paymentReference],
                     ['Pod booking',item.bookingId],['Cafe order',item.cafeOrderId]].map(([label,value]) =>
                     value ? <Text key={label} selectable className="mt-2 text-gray-300">{label}: {value}</Text> : null)}
+                  {item.kind === 'topup' && <TopupDetails key={item.id} orderId={item.referenceId}/>}
                   {item.cafeOrderId && item.method === 'PAYHERE' && <CafeRefundDetail key={item.id} transaction={item} />}
                   {item.kind === 'refund' && item.posted && <Text className="mt-2 text-[#B6FF00]">Refund credited to Wallet</Text>}
                 </View>}
