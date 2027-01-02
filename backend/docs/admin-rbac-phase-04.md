@@ -421,7 +421,7 @@ execution path.
 After all migration and privilege checks pass, configure the local backend:
 
 ```dotenv
-FITPOD_ADMIN_SETUP_DATABASE_URL=postgresql://fitpod_admin_setup_runtime:<credential>@<approved-direct-qualification-host>/fitpod_db?sslmode=verify-full&channel_binding=require
+FITPOD_ADMIN_SETUP_DATABASE_URL=postgresql://fitpod_admin_setup_runtime:synthetic-fixture-password@<approved-direct-qualification-host>/fitpod_db?sslmode=verify-full&channel_binding=require
 ADMIN_SESSION_ORIGIN=https://localhost:5173
 ```
 
