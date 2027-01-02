@@ -6,12 +6,13 @@ const { apiResponse } = require('../../../shared/http/apiResponse');
 const { isUuid } = require('../services/sessionVerification');
 const { ManagementError, reject, text } = require('../services/staffManagementPolicy');
 const { createAdministratorSetup } = require('../services/administratorSetup');
+const { createAdministratorSelfPassword } = require('../services/administratorSelfPassword');
 
 const pageSize = 20;
 const actions = ['admin.phase02.cutover', 'admin.operator_bootstrap', 'admin.role_changed'];
 const setupActions = ['admin.system_created', 'admin.setup_reissued', 'admin.setup_completed'];
 const lifecycleActions = ['admin.profile_updated', 'admin.suspended', 'admin.reactivated',
-  'admin.reset_issued', 'admin.reset_reissued', 'admin.reset_completed', 'admin.sessions_revoked'];
+  'admin.reset_issued', 'admin.reset_reissued', 'admin.reset_completed', 'admin.sessions_revoked', 'admin.password_changed'];
 const approvalActions = ['requested','executed','rejected','cancelled','expired','invalidated'].map(state => 'admin.approval_' + state);
 const parse = json({ limit: '4kb', inflate: false });
 const noStore = (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); };
@@ -83,7 +84,7 @@ function accountId(value) {
   return value;
 }
 
-function createAdministratorAccountsRouter(pool, { setup } = {}) {
+function createAdministratorAccountsRouter(pool, { setup, selfPassword = setup?.selfPassword, passwordOrigin = setup?.origin } = {}) {
   const router = Router();
   router.use(noStore);
   router.use(requireAdminAuth);
@@ -94,6 +95,7 @@ function createAdministratorAccountsRouter(pool, { setup } = {}) {
   router.use(requireAdminPermission('admin.portal.access'), requireAdminPermission('admin.admin_membership.manage'));
   const security = requireAdminPermission('admin.security.manage');
   const setupLimit = rateLimit({ windowMs: 60_000, limit: 12 });
+  const selfPasswordLimit = rateLimit({ windowMs: 60_000, limit: 5 });
   const lifecycleLimit = rateLimit({ windowMs: 60_000, limit: 24 });
   const approvalRequestLimit = rateLimit({ windowMs: 60_000, limit: 18 });
   const approvalDecisionLimit = rateLimit({ windowMs: 60_000, limit: 24 });
@@ -105,6 +107,18 @@ function createAdministratorAccountsRouter(pool, { setup } = {}) {
       ...(setup?.lifecycle && { lifecycle: session, reset: setup.resetEnabled && session }),
       ...(setup?.approvals && { approvals: session }),
     }));
+  });
+  // Own-account credential change never accepts a target account ID.
+  // The existing router enforces SUPER_ADMIN and full portal/membership grants.
+  router.get('/self/password-capability', security, async (req, res) => {
+    const enabled = Boolean(req.staffSession?.id && selfPassword && await selfPassword.available());
+    res.json(apiResponse(true, 'Password change availability', { enabled }));
+  });
+  router.post('/self/password', security, selfPasswordLimit, parse, async (req, res) => {
+    if (!selfPassword) reject(503, 'Administrator password changes are unavailable.');
+    setupOrigin({ origin: passwordOrigin }, req);
+    await selfPassword.change(req.user.id, req.staffSession?.id, req.body);
+    res.status(204).end();
   });
   function requireApprovals() {
     if (!setup?.approvals) reject(503, 'Administrator approvals are unavailable.');
@@ -231,9 +245,22 @@ function createAdministratorAccountsRouter(pool, { setup } = {}) {
   return router;
 }
 
-function mountAdministratorAccounts(app, readPool, setupDependencies) {
+function mountAdministratorAccounts(app, readPool, setupDependencies, localPasswordDependencies) {
   const setup = setupDependencies ? createAdministratorSetup({ ...setupDependencies, readPool }) : null;
-  app.use('/api/admin/administrator-accounts', createAdministratorAccountsRouter(readPool, { setup }));
+  if (setup && localPasswordDependencies) throw new Error('Do not combine Administrator writers');
+  let options = { setup };
+  if (localPasswordDependencies) {
+    let pending = 0;
+    const limitPasswordWork = async work => {
+      if (pending >= 4) reject(429, 'Try again shortly.');
+      pending++;
+      try { return await work(); } finally { pending--; }
+    };
+    options = { setup, passwordOrigin: localPasswordDependencies.origin,
+      selfPassword: createAdministratorSelfPassword({ pool: localPasswordDependencies.pool,
+        readPool, limitPasswordWork, localPasswordOnly: true }) };
+  }
+  app.use('/api/admin/administrator-accounts', createAdministratorAccountsRouter(readPool, options));
   app.use('/api/administrator-setup', createAdministratorSetupRouter(setup));
 }
 
