@@ -13,6 +13,7 @@ import { formatCurrency, formatDateTime } from '../../utils/cafeFormatters';
 
 export default function OrdersTable({ orders, caption, dateLabel, getDate, onViewDetails }) {
   const cellClass = 'px-4 py-3 align-middle';
+  const showTotals = orders.some(order => order.total != null);
 
   return (
     <div className={`${cafeTheme.card} overflow-x-auto`}>
@@ -24,7 +25,7 @@ export default function OrdersTable({ orders, caption, dateLabel, getDate, onVie
             <th scope="col" className={cellClass}>Customer</th>
             <th scope="col" className={cellClass}>Type</th>
             <th scope="col" className={cellClass}>Items</th>
-            <th scope="col" className={cellClass}>Total</th>
+            {showTotals && <th scope="col" className={cellClass}>Total</th>}
             <th scope="col" className={cellClass}>Status</th>
             <th scope="col" className={cellClass}>{dateLabel}</th>
             <th scope="col" className={cellClass}><span className="sr-only">Actions</span></th>
@@ -41,7 +42,7 @@ export default function OrdersTable({ orders, caption, dateLabel, getDate, onVie
                 <td className={`${cellClass} max-w-[16rem] truncate text-[#a0a0a0]`} title={itemsText}>
                   {itemsText}
                 </td>
-                <td className={cellClass}>{formatCurrency(order.total)}{order.legacy && <div className="text-xs">Legacy · unverified</div>}{order.paymentStatus && <div className="text-xs">{PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Payment'} · {order.paymentStatus}</div>}</td>
+                {showTotals && <td className={cellClass}>{order.total != null && formatCurrency(order.total)}{order.legacy && <div className="text-xs">Legacy · unverified</div>}{order.paymentStatus && <div className="text-xs">{PAYMENT_METHOD_LABELS[order.paymentMethod] || 'Payment'} · {order.paymentStatus}</div>}</td>}
                 <td className={cellClass}><OrderStatusBadge status={order.status} /></td>
                 <td className={`${cellClass} whitespace-nowrap text-[#a0a0a0]`}>{formatDateTime(getDate(order))}</td>
                 <td className={`${cellClass} text-right`}>

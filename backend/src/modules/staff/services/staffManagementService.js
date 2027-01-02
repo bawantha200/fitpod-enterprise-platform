@@ -1,11 +1,19 @@
 const { randomBytes, randomUUID, createHash } = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const { createStaffRbacRepository } = require('../repositories/staffRbacRepository');
-const { catalogue, isOperational, reject } = require('./staffManagementPolicy');
+const { catalogue, isOperational, isSessionPermission, reject } = require('./staffManagementPolicy');
 
 const pendingPassword = '!staff-setup-pending';
 const digest = code => createHash('sha256').update(code, 'ascii').digest();
 const protectedRole = "(r.is_system OR r.code IN ('ADMIN','SUPER_ADMIN','SYSTEM_ADMIN','CAFE_STAFF'))";
+// The managed union can be assigned once its controlled grant is installed.
+const assignableRole = `(r.is_active AND NOT r.is_system AND (
+  r.code NOT IN ('ADMIN','SUPER_ADMIN','SYSTEM_ADMIN','CAFE_STAFF')
+  OR (r.code='CAFE_STAFF' AND EXISTS (
+    SELECT FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id
+    WHERE rp.role_id=r.id AND p.code='inventory.stock.adjust' AND p.is_active AND p.is_operationally_assignable
+  ))
+))`;
 const staffColumns = 'u.id,u.name,u.email,u.account_status AS status,p.id AS "profileId",p.employee_code AS "employeeCode",p.phone,p.joined_date::text AS "joinedDate",u.updated_at::text AS version';
 const staffJoin = 'FROM public.users u JOIN public.staff_profiles p ON p.user_id=u.id LEFT JOIN public.roles legacy ON legacy.id=p.role_id';
 const eligibleAdmin = "u.user_type='STAFF' AND u.account_status='ACTIVE' AND u.deleted_at IS NULL AND legacy.name=legacy.code AND (legacy.code='SUPER_ADMIN' OR (legacy.code='ADMIN' AND NOT EXISTS (SELECT FROM public.roles WHERE code='SUPER_ADMIN'))) AND legacy.is_active AND legacy.is_system";
@@ -37,7 +45,7 @@ async function readStaffDetail(db, id, shared) {
   const { rows: roles } = await db.query('SELECT r.id,r.code,coalesce(r.display_name,r.name) AS name,r.is_active AS active,'
     + protectedRole + ' AS protected FROM public.staff_roles sr JOIN public.roles r ON r.id=sr.role_id WHERE sr.staff_profile_id=$1 ORDER BY r.code', [staff.profileId]);
   const access = staff.protected ? null : await createStaffRbacRepository(db).findOperationalAccess(id);
-  return { ...staff, roles, permissions: access?.permissions.filter(isOperational) ?? [] };
+  return { ...staff, roles, permissions: access?.permissions.filter(isSessionPermission) ?? [] };
 }
 
 async function roleDetail(db, id) {
@@ -65,18 +73,25 @@ async function storeAudit(db, actor, target, action, before, after) {
 }
 
 async function replaceAssignments(db, profile, roles, actor) {
-  const { rowCount } = await db.query('SELECT r.id FROM public.roles r WHERE r.id=ANY($1::uuid[]) AND r.is_active AND NOT ' + protectedRole, [roles]);
+  const { rowCount } = await db.query('SELECT r.id FROM public.roles r WHERE r.id=ANY($1::uuid[]) AND ' + assignableRole, [roles]);
   if (rowCount !== roles.length) reject(400, 'Select active operational roles.');
   await db.query('DELETE FROM public.staff_roles sr USING public.roles r WHERE sr.staff_profile_id=$1'
-    + ' AND sr.role_id=r.id AND NOT ' + protectedRole + ' AND NOT (r.id=ANY($2::uuid[]))', [profile, roles]);
+    + " AND sr.role_id=r.id AND NOT r.is_system AND r.code NOT IN ('ADMIN','SUPER_ADMIN','SYSTEM_ADMIN')"
+    + ' AND (r.code<>\'CAFE_STAFF\' OR ' + assignableRole + ') AND NOT (r.id=ANY($2::uuid[]))', [profile, roles]);
   await db.query('INSERT INTO public.staff_roles (staff_profile_id,role_id,assigned_by) SELECT $1,id,$3'
     + ' FROM unnest($2::uuid[]) AS chosen(id) ON CONFLICT DO NOTHING', [profile,roles,actor]);
 }
 
 async function writeGrants(db, id, codes, previous = []) {
-  // Reject a replacement that would silently erase grants outside the editor's authority.
-  if (!previous.every(isOperational)) reject(409, 'The role contains unmanaged permissions.');
+  const adjustment = 'inventory.stock.adjust';
+  if (previous.some(code => code !== adjustment && !isOperational(code))) reject(409, 'The role contains unmanaged permissions.');
   if (!codes.every(isOperational)) reject(400, 'Only approved operational permissions may be selected.');
+  if (previous.includes(adjustment)) {
+    if (!['inventory.stock.read', 'inventory.movements.read'].every(code => codes.includes(code))) {
+      reject(409, 'Keep stock and movement read permissions while stock adjustment is enabled.');
+    }
+    codes = [...codes, adjustment];
+  }
   const checked = [...new Set([...previous, ...codes])];
   const { rowCount } = await db.query(
     'SELECT id FROM public.permissions WHERE code=ANY($1::text[]) AND is_active AND is_operationally_assignable', [checked]);
@@ -127,7 +142,7 @@ function createStaffManagementService(pool, { shared = false } = {}) {
     account: id => staffDetail(pool, id),
     async roles() {
       const { rows } = await pool.query('SELECT r.id,r.code,coalesce(r.display_name,r.name) AS name,r.is_active AS active,'
-        + protectedRole + ' AS protected FROM public.roles r ORDER BY r.code');
+        + protectedRole + ' AS protected,' + assignableRole + ' AS assignable FROM public.roles r ORDER BY r.code');
       return rows;
     },
     role: id => roleDetail(pool,id),

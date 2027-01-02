@@ -56,7 +56,8 @@
       "name": "Transactions",
       "path": "/staff/cafe/transactions",
       "all": [
-        "cafe.orders.read"
+        "cafe.orders.read",
+        "operations.cafe_reports.read"
       ],
       "implementation": "planned_api"
     },
@@ -729,7 +730,8 @@
       "is_operationally_assignable": true,
       "routes": [
         "/staff/cafe/overview",
-        "/staff/cafe/reports"
+        "/staff/cafe/reports",
+        "/staff/cafe/transactions"
       ],
       "ui_action": "View order stats, operational sales summaries, popular items and preparation performance",
       "backend_operation": "GET /api/staff/cafe/reports",

@@ -48,10 +48,13 @@ test('calculates the displayed item subtotal from order line snapshots', () => {
   assert.equal(calculateOrderItemsSubtotal(order('empty', { items: [] })), 0);
 });
 
-test('Transactions uses only the existing Café order read permission', () => {
+test('Fulfillment staff can view live orders without gaining access to transactions and receipts', () => {
   const feature = staffFeatures.find(({ id }) => id === 'cafe-transactions');
-  assert.deepEqual(feature.permissions, { all: ['cafe.orders.read'] });
-  const cafeGroup = getStaffNavigation(['cafe.orders.read']).find(({ id }) => id === 'cafe');
+  const fulfillment = ['cafe.orders.read', 'cafe.orders.prepare', 'cafe.orders.mark_ready', 'cafe.orders.complete'];
+  const [fulfillmentGroup] = getStaffNavigation(fulfillment);
+  assert.ok(fulfillmentGroup.features.some(({ id }) => id === 'cafe-orders'));
+  assert.ok(!fulfillmentGroup.features.includes(feature));
+  const cafeGroup = getStaffNavigation([...fulfillment, 'operations.cafe_reports.read']).find(({ id }) => id === 'cafe');
   assert.ok(cafeGroup.features.some(({ id, label }) => id === 'cafe-transactions' && label === 'Transactions'));
 });
 

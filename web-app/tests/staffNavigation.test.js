@@ -78,7 +78,7 @@ test('Staff navigation hides empty groups for Café-only, Inventory-only, combin
   assert.deepEqual(groups(codesFor('cafe')), [['cafe', 7]]);
   assert.deepEqual(groups(codesFor('inventory')), [['inventory', 8]]);
   assert.deepEqual(groups([...codesFor('cafe'), ...codesFor('inventory')]), [['cafe', 7], ['inventory', 8]]);
-  assert.deepEqual(groups(['cafe.orders.read', 'inventory.purchases.read']), [['cafe', 4], ['inventory', 1]]);
+  assert.deepEqual(groups(['cafe.orders.read', 'inventory.purchases.read']), [['cafe', 3], ['inventory', 1]]);
   assert.deepEqual(groups(['CAFE_STAFF', 'ADMIN']), []);
   assert.deepEqual(groups([]), []);
 });
