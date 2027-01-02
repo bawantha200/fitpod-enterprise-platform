@@ -47,6 +47,7 @@ test('real PostgreSQL enforces the auth migrations, shared challenges, identity 
 
     await pool.query(sql('20261206_create_revoked_auth_sessions.sql'));
     await pool.query(sql('20261209_direct_social_runtime.sql'));
+    await pool.query(sql('20261221_customer_passwordless_email.sql'));
     // The CONCURRENTLY statement needs its own query outside a transaction.
     for (const statement of sql('20261209_users_fitpod_canonical_email_unique.sql').split(';')) {
       if (statement.trim()) await pool.query(statement);
