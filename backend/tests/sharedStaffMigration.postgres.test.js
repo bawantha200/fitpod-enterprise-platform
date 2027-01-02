@@ -152,7 +152,7 @@ test('shared schema forward, least privilege, compatibility, locking and activat
     const {rows:[gate]}=await restricted.query('SELECT expanded_writers FROM public.fitpod_staff_activation WHERE singleton');
     return gate.expanded_writers ? next() : res.sendStatus(503);
   };
-  const manager=createStaffManagementRoutes({pool:restricted,origin,shared:true,authorizeWrite:allowWrites});
+  const manager=createStaffManagementRoutes({pool:restricted,origin,shared:true,authorizeWrite:allowWrites,checkCompromised:async () => false});
   app.use('/api/admin',manager.admin);
   // The order validators import the repository transitively. Keep it on the fixture.
   const databaseModule=require.resolve('../src/shared/db/db');

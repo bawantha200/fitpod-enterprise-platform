@@ -145,6 +145,7 @@ function mountSharedStaffPortal(app, env = process.env, createPool = options => 
     : null;
   app.use('/api/staff', gate('staff-api', state => state.staff_api ? undefined : 'staff-api-disabled'), createOperationalStaffRouter({
     pool, origin: staffOrigin, shared: true, setup: management?.setup, cafeOrderOperations, saveInventory, readSamples, readInventory,
+    authorizePasswordWrite: authorizeWrite,
   }));
   if (management) {
     const readGate = gate('management-read', state => state.management_reads ? undefined : 'management-reads-disabled');

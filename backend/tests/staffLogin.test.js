@@ -7,6 +7,7 @@ const jwt = require('jsonwebtoken');
 const requireAdminAuth = require('../src/modules/staff/middleware/requireAdminAuth');
 const requireCafeStaffAuth = require('../src/modules/staff/middleware/requireCafeStaffAuth');
 const { createStaffLoginService } = require('../src/modules/staff/services/staffLoginService');
+const { cafeCredentialBinding } = require('../src/modules/staff/services/cafeCredentialBinding');
 
 const appPath = require.resolve('../src/app');
 const dbPath = require.resolve('../src/shared/db/db');
@@ -50,7 +51,7 @@ async function startApp(t, options = {}) {
     if (sql.includes('public.revoked_auth_sessions')) return rows({ revoked: false });
     if (sql.includes('public.staff_profiles')) {
       const account = accounts.find(({ id }) => id === values[0]);
-      return staff(account, account?.role) ? rows({ id: account.id, user_type: account.user_type, role: account.role }) : rows();
+      return staff(account, account?.role) ? rows({ id: account.id, user_type: account.user_type, role: account.role, password_hash: account.password_hash }) : rows();
     }
     if (sql.includes('LOWER(email)')) return rows(...accounts.filter(account => account.email === values[0] && !account.deleted_at));
     if (sql.includes('FROM staff_profiles')) return rows({ role: 'ADMIN' });
@@ -121,7 +122,8 @@ test('staff login issues minimal dedicated tokens accepted only by their actual 
     assert.ok(Number.isSafeInteger(payload.iat) && payload.iat >= started && payload.iat <= Math.floor(Date.now() / 1000));
     assert.match(payload.jti, /^[a-f0-9-]{36}$/);
     assert.deepEqual(payload, { userId: account.id, userType: 'STAFF', role: account.role, purpose: 'staff-access',
-      iat: payload.iat, exp: payload.iat + 900, aud: audience, iss: 'fitpod', sub: account.id, jti: payload.jti });
+      iat: payload.iat, exp: payload.iat + 900, aud: audience, iss: 'fitpod', sub: account.id, jti: payload.jti,
+      ...(account === cafe && { credentialBinding: cafeCredentialBinding(key, payload.jti, hash) }) });
     assert.throws(() => jwt.verify(data.accessToken, customerKey), /invalid signature/);
     assert.deepEqual(await guard(allowed, app, data.accessToken), { ...data.user, userId: account.id });
     assert.equal(await guard(denied, app, data.accessToken), 401);

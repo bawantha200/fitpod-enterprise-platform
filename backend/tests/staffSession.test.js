@@ -3,6 +3,7 @@ const { createHash, randomBytes, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const test = require('node:test');
 const jwt = require('jsonwebtoken');
+const { cafeCredentialBinding } = require('../src/modules/staff/services/cafeCredentialBinding');
 
 const appPath = require.resolve('../src/app');
 const dbPath = require.resolve('../src/shared/db/db');
@@ -11,10 +12,14 @@ const customerKey = randomBytes(32).toString('hex');
 const admin = { id: randomUUID(), name: 'Admin Fixture', email: 'admin@example.invalid', user_type: 'STAFF', role: 'ADMIN', employee_code: 'ADMIN-01' };
 const cafe = { id: randomUUID(), name: 'Cafe Fixture', email: 'cafe@example.invalid', user_type: 'STAFF', role: 'CAFE_STAFF', employee_code: 'CAFE-01' };
 const digest = token => createHash('sha256').update(token).digest('hex');
-const staffToken = (account, lifetime = 900) => jwt.sign({
-  userId: account.id, userType: 'STAFF', role: account.role, purpose: 'staff-access',
-}, key, { issuer: 'fitpod', audience: account.role === 'ADMIN' ? 'fitpod-admin' : 'fitpod-cafe',
-  subject: account.id, jwtid: randomUUID(), expiresIn: lifetime });
+const staffToken = (account, lifetime = 900) => {
+  const tokenId = randomUUID();
+  return jwt.sign({
+    userId: account.id, userType: 'STAFF', role: account.role, purpose: 'staff-access',
+    ...(account.role === 'CAFE_STAFF' && { credentialBinding: cafeCredentialBinding(key, tokenId, 'private-hash') }),
+  }, key, { issuer: 'fitpod', audience: account.role === 'ADMIN' ? 'fitpod-admin' : 'fitpod-cafe',
+    subject: account.id, jwtid: tokenId, expiresIn: lifetime });
+};
 
 async function startApp(t) {
   const prior = { app: require.cache[appPath], db: require.cache[dbPath],

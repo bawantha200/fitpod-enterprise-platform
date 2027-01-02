@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const { validateEmail } = require('../../../shared/validation/commonValidators');
 const { isUuid } = require('./sessionVerification');
+const { ADMIN_PASSWORD_MINIMUM } = require('./administratorPasswordPolicy');
 const { createStaffRbacRepository } = require('../repositories/staffRbacRepository');
 
 const USER_COLUMNS = ['name', 'email', 'password_hash', 'user_type', 'account_status'];
@@ -44,9 +45,12 @@ async function validateStaffProvisioning({ name, email, employeeCode, role, phon
   if (phone && !/^\+?[0-9][0-9 ().-]*$/.test(phone)) throw new StaffProvisioningError('Enter a valid phone number.');
   if (phone && !/^\d{7,15}$/.test(phone.replace(/\D/g, ''))) throw new StaffProvisioningError('Enter a phone number with 7–15 digits.');
   if (joinedDate && !isDate(joinedDate)) throw new StaffProvisioningError('Enter a real joined date in YYYY-MM-DD format.');
-  if (typeof password !== 'string' || [...password].length < 15 || Buffer.byteLength(password, 'utf8') > 72
-    || password.trim().length < 15 || /^(.+?)\1+$/su.test(password) || /[\p{Cc}\p{Cf}]/u.test(password)) {
-    throw new StaffProvisioningError('Use an independent password with at least 15 characters and at most 72 UTF-8 bytes.');
+  // This is the legacy compatibility CLI, not operational Staff setup.
+  // Only its Admin policy changes; the legacy Café provisioning rule stays intact.
+  const minimum = role === 'ADMIN' ? ADMIN_PASSWORD_MINIMUM : 15;
+  if (typeof password !== 'string' || [...password].length < minimum || Buffer.byteLength(password, 'utf8') > 72
+    || password.trim().length < minimum || /^(.+?)\1+$/su.test(password) || /[\p{Cc}\p{Cf}]/u.test(password)) {
+    throw new StaffProvisioningError(`Use an independent password with at least ${minimum} characters and at most 72 UTF-8 bytes.`);
   }
   if (password !== confirmPassword) throw new StaffProvisioningError('Passwords do not match.');
   return { name, email, employeeCode, role, phone, joinedDate };

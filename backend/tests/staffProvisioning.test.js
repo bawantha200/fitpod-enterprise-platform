@@ -73,9 +73,19 @@ test('rejects invalid identity, role, optional fields, and password before conne
   for (const [change, error] of [
     [{ role: 'CUSTOMER' }, /Select ADMIN/], [{ email: 'invalid' }, /email/], [{ name: 'x\x1b[0m' }, /name/],
     [{ employeeCode: 'bad code' }, /employee code/], [{ phone: '+94 invalid' }, /phone/],
-    [{ joinedDate: '2100-02-29' }, /joined date/], [{ password: 'weak' }, /15 characters/],
+    [{ joinedDate: '2100-02-29' }, /joined date/], [{ password: 'weak' }, /8 characters/],
     [{ password: 'é'.repeat(37) }, /72 UTF-8 bytes/], [{ confirmPassword: 'different' }, /do not match/],
   ]) await assert.rejects(provisionStaff(pool, { ...input, ...change }), error);
+});
+
+test('legacy ADMIN provisioning accepts eight characters without changing the legacy Cafe rule', async () => {
+  const password = 'T7!Qw4#n';
+  const valid = fixture();
+  await provisionStaff(valid.pool, { ...input, password, confirmPassword: password });
+  const insert = valid.statements.find(({ sql }) => sql.startsWith('INSERT INTO public.users'));
+  assert.equal(await bcrypt.compare(password, insert.values[2]), true);
+  const invalid = { connect: () => assert.fail('invalid input reached the database') };
+  await assert.rejects(provisionStaff(invalid, { ...input, role: 'CAFE_STAFF', password, confirmPassword: password }), /15 characters/);
 });
 
 test('missing roles, required fields, unique indexes, and optional column support block inserts', async () => {
