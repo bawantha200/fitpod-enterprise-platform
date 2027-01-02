@@ -95,8 +95,8 @@ test('wallet and payment requests require a session and preserve server error me
   });
   const request = load('features/payments/paymentRequest.js', { '../../services/api/apiClient': client });
   const wallet = load('services/walletService.js', { '../features/payments/paymentRequest': request });
-  await assert.rejects(wallet.getWalletBalance(), /log in to view your wallet/);
-  await assert.rejects(request.paymentRequest('/wallet/topups'), /log in before making a payment/);
+  await assert.rejects(wallet.getWalletBalance(), /sign in to view your wallet/);
+  await assert.rejects(request.paymentRequest('/wallet/topups'), /sign in before making a payment/);
   token = 'fixture';
   await assert.rejects(wallet.getWalletBalance(), /Already pending/);
 });
