@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import api from '../../../../shared/services/api/apiClient';
 
 const messages = {
-  ACTIVE: 'Active booking pass', NOT_YET: 'Access not available yet',
+  PREPARING: 'Preparing access', REVOKED: 'Access revoked',
+  TEMPORARY_FAILURE: 'Access temporarily unavailable. Checking again shortly.',
+  REVIEW_REQUIRED: 'Access requires review. Please contact FitPod support.',
+  REFRESH: 'Refresh to check access again.',
+  ACTIVE: 'Access ready', NOT_YET: 'Access not available yet',
   PAYMENT_PENDING: 'Payment pending', CANCELLED: 'Booking cancelled',
   EXPIRED: 'Booking expired', ACCESS_DENIED: 'Access denied',
   ACCESS_FAILED: 'Unable to verify access. Refresh before retrying.',
@@ -28,74 +32,102 @@ export function useDemoPass(id) {
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [revision, refresh] = useState(0);
-  const guard = useRef(false);
-  const retry = () => refresh(n => n + 1);
-
-  useEffect(() => {
-    const timer = setInterval(() => tick(Date.now()), 200);
-    return () => clearInterval(timer);
-  }, []);
+  const session = useRef(null);
 
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal, timeout: 10000 };
-    let timer;
-    async function read() {
+    let poll, expiry, generation = 0, reads = 0;
+    const current = n => !controller.signal.aborted && n === generation;
+    function clear(state) {
+      generation++;
+      clearTimeout(expiry);
+      clearTimeout(poll);
+      setResult(null);
+      setPass(state ? { state } : null);
+      setBusy(false);
+    }
+    async function read(reveal = false, unlock = false) {
+      clearTimeout(poll);
+      const n = ++generation;
       const sent = Date.now();
+      if (unlock || reveal) setBusy(true);
       try {
-        const data = (await api.get(path, options)).data.data;
-        if (controller.signal.aborted || guard.current) return;
-        if (!data?.demo || data.bookingId !== id || !Number.isFinite(data.now)) throw new Error();
+        const data = (await api.get(path + (reveal || unlock ? '' : '/status'), options)).data.data;
+        if (!current(n)) return;
+        if (data?.demo !== true || !['MOCK','DEMO'].includes(data.provider) ||
+            data.bookingId !== id || !Number.isFinite(data.now) ||
+            !Object.hasOwn(messages, data.state)) throw Error();
+        const { state, provider, podId, podName, podNumber, start, end, now, until } = data;
+        const offset = now - sent;
+        const ready = state === 'ACTIVE';
+        if (ready && (!data.credentialAvailable || !Number.isFinite(start) || !Number.isFinite(end) ||
+            now < start || now >= end)) throw Error();
+        if (ready && (reveal || unlock) && (typeof data.passcode !== 'string' || !/^\d{6}$/.test(data.passcode))) throw Error();
+        if (ready && Date.now() + offset >= end) return clear('EXPIRED');
+        const safe = { state, provider, podId, podName, podNumber, start, end, until, offset };
+        if (unlock && provider === 'DEMO') {
+          const response = await api.post(path, { podId, passcode: ready ? data.passcode : undefined }, options);
+          if (!current(n)) return;
+          const reply = response.data.data;
+          if (!['ACCESS_GRANTED','ACCESS_DENIED'].includes(reply.result)) throw Error();
+          setResult({ result: reply.result, reason: reply.reason, animateUntil: Date.now() + 650 });
+          safe.until = reply.until;
+          if (reply.result === 'ACCESS_DENIED') return clear('ACCESS_DENIED');
+        }
+        clearTimeout(expiry);
         tick(Date.now());
-        setPass({ ...data, offset: data.now - sent });
-        const delay = data.state === 'NOT_YET' ? Math.min(15000, data.start - data.now) : 4000;
-        if (['ACTIVE','NOT_YET','PAYMENT_PENDING'].includes(data.state))
-          timer = setTimeout(read, Math.max(500, delay));
+        if (!ready) setResult(null);
+        if (ready) {
+          const remaining = end - Date.now() - offset;
+          if (remaining <= 0) return clear('EXPIRED');
+          expiry = setTimeout(() => clear('EXPIRED'), remaining);
+        }
+        setPass(previous => ({ ...safe, passcode: ready ? (reveal ? data.passcode :
+          previous?.provider === provider && previous?.podId === podId && previous?.end === end
+            ? previous.passcode : undefined) : undefined }));
+        if (['ACTIVE','NOT_YET','PAYMENT_PENDING','PREPARING','TEMPORARY_FAILURE'].includes(state)) {
+          const delay = state === 'NOT_YET' ? Math.min(15000, start - now) : 4000;
+          poll = setTimeout(() => ++reads >= 30 ? clear('REFRESH') : read(), Math.max(500, delay));
+        }
       } catch (e) {
-        if (!controller.signal.aborted && !guard.current)
-          setPass({ state: e.response?.status === 403 ? 'ACCESS_DENIED' : 'ACCESS_FAILED' });
+        if (current(n)) clear(e.response?.status === 403 ? 'ACCESS_DENIED' : 'ACCESS_FAILED');
+      } finally {
+        if (current(n)) setBusy(false);
       }
     }
+    session.current = { read, clear };
+    const timer = setInterval(() => tick(Date.now()), 200);
     read();
     api.get(path + '/history', options).then(({ data }) => {
-      if (!controller.signal.aborted) setHistory(data.data.filter(row => row.demo && row.bookingId === id));
+      if (!controller.signal.aborted) setHistory(data.data.filter(row => row.demo && row.bookingId === id)
+        .map(({ id, at, result, reason, podName, bookingId }) => ({ id, at, result, reason, podName, bookingId })));
     }).catch(() => { if (!controller.signal.aborted) setHistory(false); });
-    return () => { controller.abort(); clearTimeout(timer); };
+    return () => {
+      controller.abort();
+      clearTimeout(expiry);
+      clearTimeout(poll);
+      clearInterval(timer);
+      session.current = null;
+    };
   }, [id, path, revision]);
 
   const now = clock + pass?.offset;
   const state = pass?.state === 'ACTIVE' && now >= pass.end ? 'EXPIRED' : pass?.state;
-  const active = state === 'ACTIVE' && now >= pass.start && now < pass.end && /^\d{6}$/.test(pass.passcode);
+  const active = state === 'ACTIVE' && now >= pass.start && now < pass.end;
   const remaining = pass?.until - now;
   const phase = busy ? 'VERIFYING' : active && remaining > 0
     ? remaining < 700 ? 'RELOCKING' : result?.animateUntil > clock ? 'UNLOCKING' : 'UNLOCKED'
     : 'LOCKED';
-  // Ineligible customers can ask for a decision, but never submit a credential.
-  const enabled = Boolean(pass?.podId) && phase === 'LOCKED' && (state !== 'ACTIVE' || active);
-  async function request() {
-    if (guard.current || !enabled || (active && Date.now() + pass.offset >= pass.end)) return;
-    guard.current = true;
-    setBusy(true);
-    setResult(null);
-    const sent = Date.now();
-    try {
-      const { data } = (await api.post(path, { podId: pass.podId, passcode: active ? pass.passcode : undefined }, { timeout: 10000 })).data;
-      if (!['ACCESS_GRANTED', 'ACCESS_DENIED'].includes(data.result)) throw new Error();
-      setResult({ ...data, animateUntil: Date.now() + 650 });
-      setPass({ ...pass, until: data.until, offset: data.now - sent });
-    } catch (e) {
-      setPass({ state: e.response?.status === 403 ? 'ACCESS_DENIED' : 'ACCESS_FAILED' });
-      return;
-    } finally {
-      guard.current = false;
-      setBusy(false);
-    }
-    retry();
-  }
+  const enabled = Boolean(pass?.podId) && pass.provider === 'DEMO' && phase === 'LOCKED';
   const countdown = state === 'NOT_YET' ? 'Available in ' + duration(pass.start - now)
     : active ? duration(pass.end - now) + ' remaining' : '';
-  return { pass, state, countdown, active, phase, history, request, retry,
-    enabled, outcome: result?.result === 'ACCESS_DENIED'
-      ? 'Access denied · ' + message(result.reason)
-      : active && remaining > 0 ? 'Access granted' : '' };
+  const retry = () => { session.current?.clear(); refresh(n => n + 1); };
+  const toggle = () => {
+    if (pass?.passcode) retry();
+    else if (active && !busy) session.current?.read(true);
+  };
+  return { pass, state, countdown, active, phase, history, toggle, retry, enabled,
+    request: () => enabled && session.current?.read(false, true),
+    outcome: active && remaining > 0 ? 'Access granted' : '' };
 }
