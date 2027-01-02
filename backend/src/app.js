@@ -19,7 +19,7 @@ const { requireAdminSession } = require('./modules/staff/middleware/requireAdmin
 const { createAdminMonitoringRouter } = require('./modules/staff/routes/adminMonitoringRoutes');
 const { mountAdministratorAccounts } = require('./modules/staff/routes/administratorAccountsRoutes');
 const { createDirectSocialComposition } = require("./modules/customer-identity/index");
-const { createWalletRouter } = require("./modules/payments/index");
+const { createWalletRouter, getOwnWalletBalance } = require("./modules/payments/index");
 const { processVerifiedBookingNotification } = require("./modules/booking");
 const { bookingRouter: bookingRoutes, createAdminBookingPricingRouter, createAdminBookingRulesRouter, createAdminPodRouter, createPodBookingConfigurationRouter } = require("./modules/booking/index");
 const { cafeRouter: cafeRoutes } = require("./modules/cafe/index");
@@ -45,6 +45,7 @@ const {
   bannerRouter: bannerRoutes,
 } = require("./modules/website-content/index");
 const { createChatbotModule } = require("./modules/chatbot");
+const { readChatbotInferenceConfig } = require("./modules/chatbot/config/chatbotInferenceConfig");
 const websiteContentRepository = require("./modules/website-content/repositories/websiteContentRepository");
 
 const notFoundMiddleware = require("./shared/http/notFoundMiddleware");
@@ -156,7 +157,8 @@ app.use("/api/admin/website-contents", (req, res, next) => {
 });
 app.use("/api/admin/website-contents", express.json({ limit: "256kb" }));
 // Keep the chatbot's bounded body parser ahead of the global 10 MiB parser.
-const chatbotModule = createChatbotModule({ db: pool, websiteContentRepository, allowLiveInference: false, requireAdmin: requireAdminAuth });
+const chatbotModule = createChatbotModule({ db: pool, websiteContentRepository,
+  walletBalanceService: { getOwnWalletBalance }, ...readChatbotInferenceConfig(), requireAdmin: requireAdminAuth });
 app.use("/api/chatbot", chatbotModule.router);
 app.use('/api/admin/chatbot', chatbotModule.adminRouter);
 app.use(express.json({ limit: "10mb" }));

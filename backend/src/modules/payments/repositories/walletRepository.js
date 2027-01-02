@@ -199,17 +199,31 @@ const findTopupByOrderId = async (orderId) => {
   return toTopup(result.rows[0]) || null;
 };
 
-const getBalance = async (userId) => {
+const readBalance = async (userId) => {
   const result = await pool.query(
-    `SELECT w.balance
+    `SELECT w.balance::text AS balance
        FROM wallets w
        JOIN customer_profiles cp ON cp.id = w.customer_id
       WHERE cp.user_id = $1`,
     [userId]
   );
 
-  const value = result.rows[0]?.balance;
+  return result.rows[0]?.balance;
+};
+
+const getBalance = async (userId) => {
+  const value = await readBalance(userId);
   return value != null && Number.isFinite(Number(value)) ? Number(value) : null;
+};
+
+const getBalanceDecimal = async (userId) => {
+  const value = await readBalance(userId);
+  if (value === undefined) return '0.00';
+  if (typeof value !== 'string' || !/^\d+(?:\.\d{1,2})?$/.test(value)) {
+    throw new Error('Wallet balance is invalid.');
+  }
+  const [whole, fraction = ''] = value.split('.');
+  return `${whole.replace(/^0+(?=\d)/, '')}.${fraction.padEnd(2, '0')}`;
 };
 
 const getTransactions = async (userId, limit = 20) => {
@@ -351,6 +365,7 @@ module.exports = {
   findTopupByRequest,
   findTopupByOrderId,
   getBalance,
+  getBalanceDecimal,
   getTransactions,
   markTopupPaid,
   markTopupStatus,

@@ -93,8 +93,12 @@ function entryInput(value) {
   };
 }
 
-const createChatbotAdminService = ({ settingsRepository, categoryRepository, knowledgeRepository, chatbotService } = {}) => {
-  if (!settingsRepository || !categoryRepository || !knowledgeRepository || !chatbotService) throw new TypeError('Chatbot Admin dependencies are required.');
+const createChatbotAdminService = ({ settingsRepository, categoryRepository, knowledgeRepository,
+  chatbotService, adminSyntheticService = chatbotService,
+  syntheticTestQuestion = null } = {}) => {
+  if (!settingsRepository || !categoryRepository || !knowledgeRepository || !chatbotService || !adminSyntheticService) {
+    throw new TypeError('Chatbot Admin dependencies are required.');
+  }
   return Object.freeze({
     async getSettings(actorId) {
       let row = await settingsRepository.getPublicSettings();
@@ -174,11 +178,65 @@ const createChatbotAdminService = ({ settingsRepository, categoryRepository, kno
       if (!row) fail(409, 'CHATBOT_STALE_VERSION', 'Published knowledge changed. Reload before updating it.');
       return row;
     },
-    async testQuestion(input) {
-      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some((key) => !['question', 'history', 'accessLevel'].includes(key))) fail(400, 'CHATBOT_INVALID_INPUT', 'Test request is invalid.');
-      if (!['GUEST', 'AUTHENTICATED_CUSTOMER'].includes(input.accessLevel)) fail(400, 'CHATBOT_INVALID_INPUT', 'Choose a supported test access level.');
-      return chatbotService.answerQuestion({ question: input.question, history: input.history,
-        customerId: input.accessLevel === 'AUTHENTICATED_CUSTOMER' ? 'admin-simulated-customer' : null });
+    async authorizeExternalAi(id, input, actorId) {
+      const knowledgeId = entryId(id);
+      if (!uuidPattern.test(actorId || '')) fail(401, 'CHATBOT_ADMIN_IDENTITY_REQUIRED', 'Verified Admin identity is required.');
+      if (!input || typeof input !== 'object' || Array.isArray(input)
+        || Object.keys(input).some((key) => !['expectedVersion', 'confirmedPublicNonConfidential'].includes(key))
+        || input.confirmedPublicNonConfidential !== true) {
+        fail(400, 'CHATBOT_INVALID_INPUT', 'Confirm that the published information is public and suitable for external AI processing.');
+      }
+      const version = expectedVersion(input.expectedVersion);
+      const row = await knowledgeRepository.authorizeExternalAi({ id: knowledgeId, expectedVersion: version, actorId });
+      if (row) return row;
+      const current = await knowledgeRepository.getById(knowledgeId);
+      if (!current) fail(404, 'CHATBOT_KNOWLEDGE_NOT_FOUND', 'The chatbot knowledge entry was not found.');
+      if (current.row_version !== version) fail(409, 'CHATBOT_STALE_VERSION', 'Knowledge changed. Reload before authorizing it.');
+      fail(409, 'CHATBOT_EXTERNAL_AI_NOT_ELIGIBLE', 'Only active, approved, published, non-expired PUBLIC knowledge in an active category can be authorized.');
+    },
+    async revokeExternalAi(id, input, actorId) {
+      const knowledgeId = entryId(id);
+      if (!uuidPattern.test(actorId || '')) fail(401, 'CHATBOT_ADMIN_IDENTITY_REQUIRED', 'Verified Admin identity is required.');
+      if (!input || typeof input !== 'object' || Array.isArray(input)
+        || Object.keys(input).some((key) => key !== 'expectedVersion')) {
+        fail(400, 'CHATBOT_INVALID_INPUT', 'External AI authorization request is invalid.');
+      }
+      const version = expectedVersion(input.expectedVersion);
+      const row = await knowledgeRepository.revokeExternalAi({ id: knowledgeId, expectedVersion: version, actorId });
+      if (row) return row;
+      const current = await knowledgeRepository.getById(knowledgeId);
+      if (!current) fail(404, 'CHATBOT_KNOWLEDGE_NOT_FOUND', 'The chatbot knowledge entry was not found.');
+      fail(409, 'CHATBOT_STALE_VERSION', 'Knowledge changed or its external AI authorization was already revoked. Reload it before trying again.');
+    },
+    async testQuestion(input, actorId) {
+      if (!uuidPattern.test(actorId || '')) fail(401, 'CHATBOT_ADMIN_IDENTITY_REQUIRED', 'Verified Admin identity is required.');
+      if (!input || typeof input !== 'object' || Array.isArray(input)) fail(400, 'CHATBOT_INVALID_INPUT', 'Test request is invalid.');
+      if (input.testMode !== undefined) {
+        if (Object.keys(input).some((key) => !['question', 'accessLevel', 'testMode'].includes(key))
+          || !['knowledge_access', 'live_ai'].includes(input.testMode)
+          || !['GUEST', 'AUTHENTICATED_CUSTOMER'].includes(input.accessLevel)) {
+          fail(400, 'CHATBOT_INVALID_INPUT', 'Test request is invalid.');
+        }
+        const question = cleanText(input.question, 1_000);
+        if (/[<>]/.test(question)) fail(400, 'CHATBOT_INVALID_INPUT', 'Test question must be plain text.');
+        if (!chatbotService || typeof chatbotService.answerAdminTest !== 'function') {
+          fail(503, 'CHATBOT_ADMIN_TEST_UNAVAILABLE', 'Admin chatbot testing is unavailable.');
+        }
+        return chatbotService.answerAdminTest({ question, accessLevel: input.accessLevel, testMode: input.testMode });
+      }
+      if (Object.keys(input).some((key) => !['question', 'history', 'accessLevel'].includes(key))
+        || typeof syntheticTestQuestion !== 'string' || input.question !== syntheticTestQuestion
+        || (input.history !== undefined && (!Array.isArray(input.history) || input.history.length !== 0))
+        || (input.accessLevel !== undefined && !['GUEST', 'AUTHENTICATED_CUSTOMER'].includes(input.accessLevel))) {
+        fail(400, 'CHATBOT_INVALID_INPUT', 'Only the approved synthetic chatbot test is available.');
+      }
+      // The legacy synthetic test stays isolated and always follows guest policy.
+      if (!adminSyntheticService || typeof adminSyntheticService.answerAdminTest !== 'function') {
+        fail(503, 'CHATBOT_ADMIN_TEST_UNAVAILABLE', 'Admin chatbot testing is unavailable.');
+      }
+      const result = await adminSyntheticService.answerAdminTest({ question: syntheticTestQuestion,
+        accessLevel: 'GUEST', testMode: 'live_ai' });
+      return { ...result, testMode: 'synthetic' };
     },
   });
 };

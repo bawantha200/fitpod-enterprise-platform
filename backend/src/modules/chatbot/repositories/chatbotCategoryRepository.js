@@ -22,11 +22,23 @@ const createChatbotCategoryRepository = ({ db }) => {
     },
     async update({ id, expectedVersion, displayName, isActive, actorId }) {
       const result = await db.query(
-        `UPDATE public.chatbot_knowledge_categories
-            SET display_name = $1, is_active = $2, row_version = row_version + 1,
-                updated_by = $3, updated_at = now()
-          WHERE id = $4 AND row_version = $5
-          RETURNING id, category_key, display_name, is_active, row_version, created_at, updated_at`,
+        `WITH updated_category AS (
+           UPDATE public.chatbot_knowledge_categories
+              SET display_name = $1, is_active = $2, row_version = row_version + 1,
+                  updated_by = $3, updated_at = now()
+            WHERE id = $4 AND row_version = $5
+            RETURNING id, category_key, display_name, is_active, row_version, created_at, updated_at
+         ), revoked_external_ai AS (
+           UPDATE public.chatbot_knowledge_entries e
+              SET external_ai_approved_version = NULL, external_ai_approved_by = NULL,
+                  external_ai_approved_at = NULL, row_version = e.row_version + 1,
+                  updated_by = $3, updated_at = now()
+             FROM updated_category c
+            WHERE c.id = e.published_category_id AND c.is_active = false
+              AND e.external_ai_approved_version IS NOT NULL
+            RETURNING e.id
+         )
+         SELECT * FROM updated_category`,
         [displayName, isActive, actorId, id, expectedVersion]
       );
       return result.rows[0] || null;
