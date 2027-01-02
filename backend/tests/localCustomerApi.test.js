@@ -66,13 +66,13 @@ async function verifyRoutes(t, profile) {
       'group-bookings/capabilities', 'group-bookings/friends', 'group-bookings/invitations',
       'group-bookings/invitations/1', 'group-bookings/1', 'friends', 'friends/search', 'friends/received', 'friends/sent'],
     POST: ['auth/register', 'auth/login', 'auth/logout', 'auth/google', 'auth/google/link', 'auth/google/nonce',
-      'chatbot/messages',
+      'chatbot/age-confirmation/sessions', 'chatbot/age-confirmation/sessions/1/confirm', 'chatbot/messages',
       'cafe/orders', 'cafe/orders/1/payment', 'cafe/orders/1/cancel', 'wallet/topups', 'bookings', 'bookings/1/pay-wallet', 'bookings/1/cancel',
       'bookings/1/cancel-paid', 'bookings/1/payhere', 'group-bookings', 'group-bookings/friends/eligibility',
       'group-bookings/1/invitations/respond', 'group-bookings/1/invitations/2/cancel',
       'group-bookings/1/cancel', 'friends/request/1'],
     PUT: ['friends/1/accept', 'friends/1/reject'],
-    DELETE: ['friends/1/remove', 'friends/1/cancel'],
+    DELETE: ['chatbot/age-confirmation/sessions/1', 'friends/1/remove', 'friends/1/cancel'],
     HEAD: ['pods'],
   };
   for (const [method, paths] of Object.entries(allowed)) {
