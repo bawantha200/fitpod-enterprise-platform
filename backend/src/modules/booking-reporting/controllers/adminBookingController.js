@@ -16,6 +16,8 @@ function createAdminBookingController(service = createAdminBookingService()) {
 
   return {
     summary: handle('getSummary', 'Booking summary retrieved successfully.', 'Unable to retrieve the booking summary.'),
+    gymDashboard: handle('getGymDashboard', 'Gym booking analytics retrieved.', 'Unable to retrieve gym booking analytics.'),
+    gymDashboardRecent: handle('listGymDashboardRecent', 'Recent gym bookings retrieved.', 'Unable to retrieve recent gym bookings.'),
     list: handle('listReservations', 'Reservations retrieved successfully.', 'Unable to retrieve reservations.'),
     exportPreview: handle('previewExport', 'Booking export preview retrieved successfully.', 'Unable to retrieve the booking export preview.'),
     exportCsv: async (req, res, next) => {

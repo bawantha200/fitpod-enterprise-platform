@@ -34,6 +34,31 @@ const testAdminGate = (req, res, next) => req.get('x-test-booking-admin') === 'a
   : res.status(403).json({ success: false, message: 'Forbidden' });
 const adminHeaders = { 'x-test-booking-admin': 'approved' };
 
+test('dashboard reads require the booking grant independently of payment access', async t => {
+  const dashboard = { statuses: { COMPLETED: 1 } };
+  const calls = [];
+  const base = await testRouter(t, {
+    requireAdminAuth(req, _res, next) {
+      req.adminPermissions = new Set(['admin.portal.full_access', req.get('x-fixture-grant')]);
+      next();
+    },
+    controller: createAdminBookingController({
+      getGymDashboard(filters) { calls.push(filters); return dashboard; },
+      listGymDashboardRecent(filters) { calls.push(filters); return []; },
+    }),
+  });
+  for (const suffix of ['/dashboard', '/dashboard/recent']) {
+    const url = base + basePath + suffix + '?from=2026-12-12&to=2026-12-12';
+    const denied = await fetch(url, { headers: { 'x-fixture-grant': 'admin.payments.read' } });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.headers.get('cache-control'), 'no-store');
+    const accepted = await fetch(url, { headers: { 'x-fixture-grant': 'admin.bookings.read' } });
+    assert.equal(accepted.status, 200);
+    assert.deepEqual((await accepted.json()).data, suffix.endsWith('/recent') ? [] : dashboard);
+  }
+  assert.deepEqual(calls, Array.from({ length: 2 }, () => ({ from: '2026-12-12', to: '2026-12-12' })));
+});
+
 test('the router fails closed without a callable authorization dependency', async (t) => {
   const controller = {
     summary: () => assert.fail('summary handler must stay inaccessible'),

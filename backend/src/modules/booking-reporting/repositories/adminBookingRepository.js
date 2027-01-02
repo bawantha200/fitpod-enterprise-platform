@@ -3,6 +3,7 @@ const { bookingDetailsQuery } = require('./adminBookingDetailsQuery');
 const { bookingCalendarQuery } = require('./adminBookingCalendarQuery');
 const { bookingDatePredicates } = require('./adminBookingDateRange');
 const { buildBookingExportQuery } = require('./adminBookingExportQuery');
+const { gymDashboardQuery, gymDashboardRecentQuery } = require('./gymDashboardQuery');
 
 const SORT_COLUMNS = Object.freeze({
   createdAt: 'created_at',
@@ -82,6 +83,14 @@ function createAdminBookingRepository(executor, calendarExecutor) {
   executor ??= require('../../../shared/db/db');
   calendarExecutor ??= injected ?? require('../../../shared/db/bookingPools').getBookingPool();
   return {
+    async getGymDashboard({ from, to }) {
+      const { rows } = await executor.query(gymDashboardQuery, [from, to]);
+      return rows[0].dashboard;
+    },
+    async listGymDashboardRecent(filters) {
+      const { rows } = await executor.query(gymDashboardRecentQuery(filters));
+      return rows;
+    },
     async getSummary({ podId }) {
       // statement_timestamp() is fixed for the entire statement, including empty aggregates.
       const { rows: [summary] } = await executor.query(

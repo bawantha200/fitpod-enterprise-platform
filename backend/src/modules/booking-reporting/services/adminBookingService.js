@@ -6,6 +6,8 @@ function createAdminBookingService(repository = createAdminBookingRepository()) 
   return {
     ...createAdminBookingExportService(repository),
     getCalendar: createAdminBookingCalendarService(repository),
+    getGymDashboard: (filters) => repository.getGymDashboard(filters),
+    listGymDashboardRecent: (filters) => repository.listGymDashboardRecent(filters),
     async getSummary({ podId }) {
       const summary = await repository.getSummary({ podId });
       return {
