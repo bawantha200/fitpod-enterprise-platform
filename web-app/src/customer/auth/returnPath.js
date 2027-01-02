@@ -1,4 +1,10 @@
 const unsafeReturnPath = /[\\\p{Cc}]/u;
+const customerDestinations = [
+  /^\/(?:customer\/home|customer\/booking\/new|wallet(?:\/history)?|profile|friends|contact)\/?$/i,
+  /^\/customer\/invitations(?:\/[a-z0-9_-]+)?\/?$/i,
+  /^\/customer\/bookings(?:\/[a-z0-9_-]+(?:\/(?:group|payment|receipt|success))?)?\/?$/i,
+  /^\/cafe-order(?:\/(?:cart|pay|orders|(?:orders|success)\/[a-z0-9_-]+))?\/?$/i,
+];
 
 /** Return an internal path without allowing external or protocol-relative redirects. */
 export function safeCustomerReturnPath(value, fallback = '/customer/home') {
@@ -7,7 +13,7 @@ export function safeCustomerReturnPath(value, fallback = '/customer/home') {
   }
   try {
     const parsed = new URL(value, window.location.origin);
-    if (parsed.origin !== window.location.origin || parsed.pathname.startsWith('//')) return fallback;
+    if (parsed.origin !== window.location.origin || !customerDestinations.some(pattern => pattern.test(parsed.pathname))) return fallback;
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return fallback;

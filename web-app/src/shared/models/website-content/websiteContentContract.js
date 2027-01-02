@@ -18,7 +18,7 @@ const defaultDiscoverLinks = [
   { id: 'cafe', label: 'Cafe' },
   { id: 'contact', label: 'Contact Us' },
   { id: 'booking', label: 'Book Your Pod' },
-  { id: 'login', label: 'Login' },
+  { id: 'login', label: 'Sign In' },
 ];
 
 export const footerSections = [
@@ -154,7 +154,7 @@ export const createInitialServicesContent = () => ({
 
 const faqItems = [
   { id: 'whatIsFitPod', question: 'What is FitPod?', answer: 'FitPod is a private smart gym pod rental service with a natural nutrition cafe in Sri Lanka. Reserve a fully equipped workout space for yourself or your selected friends, without sharing with strangers.', categoryId: 'all' },
-  { id: 'privatePodBooking', question: 'How does private pod booking work?', answer: 'Simply log in to your FitPod account, select your preferred date and available one-hour session, and complete your booking. Once your booking is confirmed, you will receive the details needed to access your private workout space.', categoryId: 'bookingsAccess' },
+  { id: 'privatePodBooking', question: 'How does private pod booking work?', answer: 'Sign in to your FitPod account, select your preferred date and available one-hour session, and complete your booking. Once your booking is confirmed, you will receive the details needed to access your private workout space.', categoryId: 'bookingsAccess' },
   { id: 'bringFriends', question: 'Can I bring my friends?', answer: 'Yes! You can invite your selected friends through the group booking feature. Each participant can confirm their invitation, and their individual share is deducted from their own FitPod wallet once everyone accepts.', categoryId: 'bookingsAccess' },
   { id: 'smartAccess', question: 'How does smart access work?', answer: 'After your booking is successfully confirmed, FitPod provides the access passcode for your reserved session. You can use this passcode to unlock the smart door lock during your booking time.', categoryId: 'bookingsAccess' },
   { id: 'whatToBring', question: 'What should I bring?', answer: 'Bring comfortable workout clothes, suitable footwear, a towel, and a water bottle. The pod is equipped with workout equipment, so you can focus on your session.', categoryId: 'bookingsAccess' },

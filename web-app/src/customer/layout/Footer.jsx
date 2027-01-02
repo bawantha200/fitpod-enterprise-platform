@@ -1,3 +1,4 @@
+import BookingAction from './BookingAction';
 import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useWebsiteContent } from '../features/website/viewmodels/WebsiteContentProvider';
@@ -14,11 +15,11 @@ const Footer = ({ legalLinks } = {}) => {
   ];
   const discoverLinks = sections?.discover?.links || [
     { id: 'cafe', label: 'Cafe' }, { id: 'contact', label: 'Contact Us' },
-    { id: 'booking', label: 'Book Your Pod' }, { id: 'login', label: 'Login' },
+    { id: 'booking', label: 'Book Your Pod' }, { id: 'login', label: 'Sign In' },
   ];
   const footerRoutes = {
     home: '/', about: '/about', services: '/services', ourPod: '/our-pod',
-    cafe: '/cafe', contact: '/contact', booking: '/our-pod', login: '/login',
+    cafe: '/cafe', contact: '/contact', login: '/login',
   };
   const messageLines = sections?.getInTouch?.messageLines || [
     'Have questions about FitPod?', "We'd love to hear from you.",
@@ -65,7 +66,9 @@ const Footer = ({ legalLinks } = {}) => {
           <div>
             <h4 className="mb-5 text-sm font-bold">{sections?.discover?.heading || 'Discover'}</h4>
             <div className="flex flex-col gap-3 text-sm" style={{ color: MUTED }}>
-              {discoverLinks.map(({ id, label }) => <Link key={id} to={footerRoutes[id]} className="hover:text-[#B6FF00]">{label}</Link>)}
+              {discoverLinks.map(({ id, label }) => id === 'booking'
+                ? <BookingAction key={id} className="self-start text-left hover:text-[#B6FF00]">{label}</BookingAction>
+                : <Link key={id} to={footerRoutes[id]} className="hover:text-[#B6FF00]">{label}</Link>)}
             </div>
           </div>
 

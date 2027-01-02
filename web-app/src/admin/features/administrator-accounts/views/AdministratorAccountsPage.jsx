@@ -31,6 +31,7 @@ const lifecycleEvents = {
   'admin.reset_reissued': 'Credential reset replaced',
   'admin.reset_completed': 'Credential reset completed',
   'admin.sessions_revoked': 'Sessions revoked',
+  'admin.password_changed': 'Password changed',
 };
 const approvalEvents = {
   'admin.approval_requested': 'Approval requested',

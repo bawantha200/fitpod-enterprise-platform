@@ -65,8 +65,8 @@ test('the real route table preserves wallet precedence and separates Staff, Admi
   assert.deepEqual(elements('/customer/bookings'), ['CustomerLayout', 'BookingsPage']);
   assert.deepEqual(elements('/customer/bookings/example'), ['CustomerLayout', 'BookingsPage']);
   assert.deepEqual(elements('/customer/home'), ['CustomerLayout', 'CustomerHome']);
-  assert.deepEqual(elements('/'), ['WebsiteLayout', 'CustomerWebsiteContentBoundary', 'HomePage']);
-  assert.deepEqual(elements('/cafe'), ['WebsiteLayout', 'CustomerWebsiteContentBoundary', 'CafePage']);
+  assert.deepEqual(elements('/'), ['WebsiteLayout', 'CustomerWebsiteContentBoundary', 'BookingIntentBoundary', 'HomePage']);
+  assert.deepEqual(elements('/cafe'), ['WebsiteLayout', 'CustomerWebsiteContentBoundary', 'BookingIntentBoundary', 'CafePage']);
   assert.deepEqual(elements('/cafe-order/cart'), ['CustomerLayout', 'CafeCustomerRoutes']);
   assert.deepEqual(elements('/cafe-portal/staff/orders'), ['StaffRedirect']);
   assert.deepEqual(elements('/cafe-portal/admin/menu'), ['AdminSessionProvider', 'RequireAdminSession', 'LegacyCafeAdminRedirect']);

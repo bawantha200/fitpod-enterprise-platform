@@ -213,9 +213,15 @@ app.use('/api/admin/monitoring', createAdminMonitoringRouter(pool));
 const adminWriterPool = process.env.NODE_ENV !== 'test' && process.env.FITPOD_ADMIN_SETUP_DATABASE_URL
   ? require('./shared/db/adminWriterPool').createAdminWriterPool()
   : null;
-if (adminWriterPool) app.locals.closeAdminWriterPool = () => adminWriterPool.end();
+const adminPasswordWriterPool = process.env.FITPOD_ADMIN_PASSWORD_DATABASE_URL
+  ? require('./shared/db/adminWriterPool').createLocalAdminPasswordWriterPool()
+  : null;
+if (adminWriterPool || adminPasswordWriterPool) app.locals.closeAdminWriterPool = () =>
+  Promise.all([adminWriterPool?.end(), adminPasswordWriterPool?.end()]);
 mountAdministratorAccounts(app, pool, adminWriterPool && {
   pool: adminWriterPool, origin: process.env.ADMIN_SESSION_ORIGIN, lifecycle: true, approvals: true,
+}, adminPasswordWriterPool && {
+  pool: adminPasswordWriterPool, origin: process.env.ADMIN_SESSION_ORIGIN,
 });
 app.use('/api/admin/bookings', createAdminBookingRouter({ requireAdminAuth }));
 app.use('/api/admin/booking-pricing', createAdminBookingPricingRouter({ verifiedAdminMiddleware: requireAdminAuth }));

@@ -47,7 +47,7 @@ export function canOpenAdminPath(user, pathname) {
       && (!(path === '/admin/administrator-accounts/approvals' || path.startsWith('/admin/administrator-accounts/approvals/'))
         || hasAdminPermission(user, 'security.manage'));
   }
-  if (['/admin', '/admin/dashboard', '/admin/cafe/dashboard'].includes(path)) return true;
+  if (['/admin', '/admin/dashboard', '/admin/cafe/dashboard', '/admin/profile'].includes(path)) return true;
   return hasAdminPermission(user, fullAccess)
     && (businessRoutes[path] ?? []).every(permission => hasAdminPermission(user, permission));
 }

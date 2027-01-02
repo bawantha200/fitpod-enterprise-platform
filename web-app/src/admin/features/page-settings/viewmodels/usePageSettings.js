@@ -17,6 +17,7 @@ import { createPageSettingsWorkflow } from './pageSettingsWorkflow';
 import { MAX_WEBSITE_CONTENT_BYTES } from '../../../../shared/models/website-content/websiteContentContract.js';
 import { applyDraftReview, draftBaseline, matchesDraftBaseline, reviewDraft, sameDraft } from '../models/pageSettingsRecovery.js';
 import { classifyPageSettingsUploadError } from '../services/pageSettingsUploadErrors.js';
+import websiteContentApi from '../../../../customer/features/website/services/websiteContentApi';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const pathSegments = (path) => path.replace(/\[(\d+)\]/g, '.$1').split('.');
@@ -343,6 +344,7 @@ export default function usePageSettings() {
       const published = await workflow.publish(targetId, confirmation?.expectedVersion);
       if (!published) return false;
       setBaselineByTarget((current) => ({ ...current, [targetId]: draftBaseline(published) }));
+      if (targetId === 'shared-header') void websiteContentApi.invalidatePublishedContents();
       return true;
     } catch {
       const errors = workflow.snapshot().fieldErrorsByTarget[targetId];

@@ -60,6 +60,18 @@ export default function useUserManagement() {
     setPending(true);
     setError('');
     try {
+      if (target === 'RESET_PASSWORD') {
+        const result = await customers(session, '/' + id + '/password-reset', {
+          method: 'POST',
+          data: { version: detail.data.version, reason },
+        });
+        if (result.status !== 'ACCEPTED') throw new Error('Unable to confirm the reset request.');
+        setNotice('Password reset email accepted for delivery. Existing sessions are revoked when the customer completes the reset.');
+        setId(null);
+        setTarget('');
+        retry();
+        return;
+      }
       const result = await customers(session, '/' + id + '/status', {
         method: 'PATCH',
         data: { status: target, version: detail.data.version, ...(reason && { reason }) },

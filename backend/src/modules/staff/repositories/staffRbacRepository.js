@@ -49,7 +49,12 @@ function createStaffRbacRepository(executor) {
           WHERE sr.staff_profile_id = sp.id AND r.is_active AND NOT r.is_system AND r.code NOT IN ('ADMIN','SUPER_ADMIN','SYSTEM_ADMIN')
             AND p.is_active AND p.is_operationally_assignable AND p.code NOT LIKE 'admin.%'
           ORDER BY p.code
-        ) AS permissions
+        ) AS permissions, ARRAY(
+          SELECT jsonb_build_object('code',r.code,'name',coalesce(to_jsonb(r)->>'display_name',r.name),'active',r.is_active)
+          FROM public.staff_roles sr JOIN public.roles r ON r.id = sr.role_id
+          WHERE sr.staff_profile_id = sp.id
+          ORDER BY r.is_active DESC, r.code
+        ) AS roles
         FROM public.users u JOIN public.staff_profiles sp ON sp.user_id = u.id
         WHERE u.id = $1 AND u.user_type = 'STAFF' AND u.account_status = 'ACTIVE' AND u.deleted_at IS NULL`, [userId]);
       return rows[0] ?? null;

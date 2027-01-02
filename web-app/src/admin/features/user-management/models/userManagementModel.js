@@ -5,7 +5,7 @@
   unknown: 'Unknown',
 };
 export const statuses = { ACTIVE: 'Active', SUSPENDED: 'Suspended', DEACTIVATED: 'Deactivated' };
-export const actions = { ACTIVE: 'Activate', SUSPENDED: 'Suspend', DEACTIVATED: 'Deactivate' };
+export const actions = { ACTIVE: 'Activate', SUSPENDED: 'Suspend', DEACTIVATED: 'Deactivate', RESET_PASSWORD: 'Reset password' };
 export const initial = {
   search: '',
   status: '',
@@ -29,7 +29,7 @@ export async function customers(session, path, options = {}) {
     throw new Error(
       {
         400: 'Check the request and try again.',
-        401: 'Sign in again to continue.',
+        401: 'Log in again to continue.',
         403: 'You do not have access to this operation.',
         404: 'Customer or service unavailable.',
         409: 'The account changed. Close and reopen the details.',

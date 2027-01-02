@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
   ShieldCheck,
@@ -6,6 +5,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 
+import BookingAction from '../../../../layout/BookingAction';
 import Header from '../../../../layout/Header';
 import Footer from '../../../../layout/Footer';
 import { useWebsiteContent } from '../../viewmodels/WebsiteContentProvider';
@@ -274,10 +274,10 @@ const ServicesPage = () => {
               {content?.closingCta?.headingLine2 || 'WAITING.'}
             </h2>
 
-            <Link to="/login" className={buttonPrimary}>
+            <BookingAction className={buttonPrimary}>
               {content?.closingCta?.buttonLabel || 'Book Your Pod'}
               <ArrowUpRight size={16} />
-            </Link>
+            </BookingAction>
 
           </div>
         </section>

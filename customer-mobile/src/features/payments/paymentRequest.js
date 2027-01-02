@@ -7,7 +7,7 @@ export async function paymentRequest(url, { method = 'GET', data, timeout, sessi
     response = await apiClient.request({
       url, method, data,
       ...(method === 'POST' ? { timeout: timeout ?? 15000 } : {}),
-      sessionRequiredMessage: sessionRequiredMessage || 'Please log in before making a payment.',
+      sessionRequiredMessage: sessionRequiredMessage || 'Please sign in before making a payment.',
       headers: { 'ngrok-skip-browser-warning': 'true' },
     });
   } catch (error) {

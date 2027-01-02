@@ -64,7 +64,7 @@ export default function StaffInventoryProvider({ children, page }) {
   }
   return (
     <InventoryContext.Provider value={{ ...emptyInventory(), available: false, activeMaterials: [], alerts: [], actions: {}, can: () => false }}>
-      <p role="status">Inventory is offline. Sign in to access inventory.</p>
+      <p role="status">Inventory is offline. Log in to access inventory.</p>
       {children}
     </InventoryContext.Provider>
   );

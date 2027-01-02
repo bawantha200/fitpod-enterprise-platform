@@ -2,8 +2,10 @@ const { createHash, randomBytes } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const bcrypt = require('bcryptjs');
 const { validateEmail } = require('../../../shared/validation/commonValidators');
-const { bodyWith, text, setupFields, reject } = require('./staffManagementPolicy');
+const { bodyWith, text, reject } = require('./staffManagementPolicy');
 const { isUuid } = require('./sessionVerification');
+const { administratorSetupFields } = require('./administratorPasswordPolicy');
+const { createAdministratorSelfPassword } = require('./administratorSelfPassword');
 
 const reasons = ['Staff onboarding', 'Operational coverage'];
 const digest = (token, reset = false) => createHash('sha256')
@@ -135,6 +137,7 @@ function createAdministratorSetup({ pool, readPool, delivery, origin, lifecycle 
     lifecycle: lifecycle === true,
     approvals: approvals === true,
     resetEnabled,
+    selfPassword: lifecycle === true ? createAdministratorSelfPassword({ pool, readPool, limitPasswordWork }) : null,
     create: async (actor, sid, body) => issue(actor, sid, await createIntent(body), body.password),
     reissue(actor, sid, target, body) {
       bodyWith(body, ['password']);
@@ -179,7 +182,7 @@ function createAdministratorSetup({ pool, readPool, delivery, origin, lifecycle 
     },
     async complete(body, reset = false) {
       if (reset ? !resetEnabled : !setupEnabled) reject(503, 'Administrator credential delivery is unavailable.');
-      const { code, password } = setupFields(body);
+      const { code, password } = administratorSetupFields(body);
       const complete = await limitPasswordWork(async () => {
         const verifier = await bcrypt.hash(password, 10);
         const statement = reset ? 'SELECT public.fitpod_admin_reset_complete($1,$2) AS activated'

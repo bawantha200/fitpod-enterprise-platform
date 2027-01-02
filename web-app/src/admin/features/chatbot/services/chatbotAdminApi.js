@@ -32,7 +32,7 @@ export function createChatbotAdminApi(request) {
       const error = new Error(cause?.status === 409
         ? 'This item changed since it was loaded. Reload it before trying again.'
         : cause?.status === 403 ? 'Your Admin account cannot manage chatbot settings.'
-          : cause?.status === 401 ? 'Your Admin session expired. Sign in again.'
+          : cause?.status === 401 ? 'Your Admin session expired. Log in again.'
             : cause?.status === 400 ? 'Review the chatbot fields and correct the invalid values.'
               : 'Chatbot management is temporarily unavailable. Try again.', { cause });
       error.status = cause?.status;

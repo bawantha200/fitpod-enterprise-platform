@@ -37,7 +37,7 @@ function RecipeEditor({ item, initial, onCancel, onSaved }) {
     } catch (error) {
       setFailure({
         400: 'Check ingredient quantities and the recipe name.',
-        401: 'Your Staff session expired. Sign in again.',
+        401: 'Your Staff session expired. Log in again.',
         403: 'Your Staff role lacks recipe write access.',
         409: 'Check for an existing recipe with this name or an inactive ingredient.',
         503: 'Recipe saving is unavailable. Ask the administrator to verify the Inventory database setup.',

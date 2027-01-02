@@ -18,7 +18,11 @@ test('Administrator setup removes credentials from the location and follows the 
   assert.equal(readSetupFragment(location,history),fixtureCode);
   assert.equal(readSetupFragment({ ...location,hash:'#invalid' },history),'');
   assert.deepEqual(replacements,['/admin/setup','/admin/setup']);
-  const password = 'Fixture test password!';
+  const password = 'T7!Qw4#n';
+  assert.equal(validSetupPassword('Abcd!23','Abcd!23'),false);
+  assert.equal(validSetupPassword('Abcd!234','Abcd!234'),true);
+  const oversized = '😀'.repeat(19) + 'abc';
+  assert.equal(validSetupPassword(oversized,oversized),false);
   assert.equal(validSetupPassword(password,password),true);
   assert.equal(validSetupPassword(password,'different fixture password'),false);
   assert.equal(validSetupPassword('a'.repeat(16),'a'.repeat(16)),false);

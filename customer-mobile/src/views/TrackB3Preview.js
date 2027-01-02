@@ -115,7 +115,7 @@ export default function TrackB3Preview() {
           <Text className="text-center text-white">Restoring mock session</Text>
         ) : user ? (
           <TouchableOpacity className="p-4" onPress={signOut}>
-            <Text className="text-center text-white">Signed in as {user.name}. Return to login</Text>
+            <Text className="text-center text-white">Signed in as {user.name}. Back to Sign In</Text>
           </TouchableOpacity>
         ) : (
           <IsolatedSessionBoundary establishSession={establishSession}>
@@ -123,7 +123,7 @@ export default function TrackB3Preview() {
               <Text style={{ color: '#C6FF4A', textAlign: 'center', padding: 8 }}>Mock scenario: {scenario}</Text>
             </TouchableOpacity>
             <LoginScreen isolatedAuth={isolatedAuth} navigation={{
-              navigate: () => Alert.alert('Preview', 'Registration is outside this sign-in preview.'),
+              navigate: () => Alert.alert('Preview', 'Sign-up is outside this sign-in preview.'),
               goBack: () => {},
             }} />
           </IsolatedSessionBoundary>

@@ -22,7 +22,7 @@ export default function AdminSessionWarning({ snapshot, session }) {
         <div className="grid gap-2 sm:flex sm:justify-end">
           <button type="button" data-dialog-focus className={button + ' bg-adm-lime text-black'} disabled={continuing}
             onClick={session.continueSession}>{continuing ? 'Continuing…' : 'Continue Session'}</button>
-          <button type="button" className={button + ' border border-adm-line text-white'} onClick={session.logout}>Sign Out</button>
+          <button type="button" className={button + ' border border-adm-line text-white'} onClick={session.logout}>Log Out</button>
         </div>
       </section>
     </AdminDialog>

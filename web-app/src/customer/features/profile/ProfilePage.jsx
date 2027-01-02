@@ -392,14 +392,14 @@ export default function ProfilePage() {
       </div>
     </div>
     <div className="fp-profile-tools"><Link to="/contact">Customer support</Link>
-      <button className="fp-logout" type="button" disabled={saving || Boolean(modal)} onClick={() => setModal('logout')}><LogOut size={17} /> Logout</button></div>
+      <button className="fp-logout" type="button" disabled={saving || Boolean(modal)} onClick={() => setModal('logout')}><LogOut size={17} /> Sign Out</button></div>
     {modal === 'establish' && <SetPasswordDialog onClose={() => setModal('')} />}
     {modal === 'password' && <PasswordDialog onClose={() => setModal('')} onChanged={() => { auth.clearCustomerSession(); navigate('/login', { replace: true }); }} />}
     {modal === 'linkGoogle' && <LinkGoogleDialog onClose={() => setModal('')} onLinked={onGoogleLinked} />}
-    {modal === 'logout' && <Dialog title="Log out of FitPod?" busy={saving} onClose={() => setModal('')}><p>You can sign in again whenever you are ready.</p>
+    {modal === 'logout' && <Dialog title="Sign Out" busy={saving} onClose={() => setModal('')}><p>You can sign in again whenever you are ready.</p>
       <Feedback issue={logoutError} />
       <div className="fp-profile-actions"><button type="button" disabled={saving} onClick={() => setModal('')}>Cancel</button>
-        <button type="button" className="fp-logout" disabled={saving} onClick={logout}>{saving ? 'Signing out…' : 'Confirm logout'}</button></div></Dialog>}
+        <button type="button" className="fp-logout" disabled={saving} onClick={logout}>{saving ? 'Signing out…' : 'Sign Out'}</button></div></Dialog>}
     {modal === 'measurements' && <Dialog title="Saving measurements" busy><p role="status">Saving your height and weight…</p></Dialog>}
   </main>;
 }
