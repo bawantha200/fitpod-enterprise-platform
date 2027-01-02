@@ -1,4 +1,7 @@
 
+import { Link } from 'react-router-dom';
+import { useAdminSession } from '../../../../auth/adminSessionContext';
+import { canReadWallets } from '../../../wallet-management/walletApi';
 import AdminDialog from '../../../../../shared/components/Dialog';
 import AdminScrollRegion from '../../../../components/AdminScrollRegion';
 import useUserManagement from '../../viewmodels/useUserManagement';
@@ -6,6 +9,7 @@ import { roleAccess } from '../../models/userManagementModel';
 import StatusPill from '../../../../components/StatusPill';
 
 export default function UserManagementPage() {
+  const { snapshot } = useAdminSession();
   const {
     paginatedCustomers,
     filteredCustomers,
@@ -329,12 +333,11 @@ export default function UserManagementPage() {
                   <span>{selectedCustomer.bookings}</span>
                 </div>
 
-                <div className="flex justify-between gap-3">
-                  <span className="text-adm-muted">Wallet balance</span>
-                  <span>
-                    LKR {selectedCustomer.wallet.toLocaleString()}
-                  </span>
-                </div>
+                {canReadWallets(snapshot.user) && (
+                  <Link className="text-adm-lime underline" to="/admin/wallets">
+                    Search verified customer wallets
+                  </Link>
+                )}
 
                 <div>
                   <label className="mb-2 block text-adm-muted">

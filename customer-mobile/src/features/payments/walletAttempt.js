@@ -7,7 +7,7 @@ import { openPayHere, requirePayHere } from './payHereSdk';
 const validOrder = value => /^WT-\d{6}-[A-F0-9]{6}$/.test(value);
 const validKey = value => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value);
 const pending = { status: 'pending' };
-let active;
+const active = new Map();
 
 async function storageKey() {
   const user = JSON.parse(await AsyncStorage.getItem(USER_KEY));
@@ -23,6 +23,8 @@ async function verify(key, attempt, polls) {
     const row = await paymentRequest('/wallet/topups/' + id);
     if (!validOrder(row?.orderId) || (attempt.orderId && row.orderId !== attempt.orderId) ||
         row.amount !== attempt.amount || key !== await storageKey()) return pending;
+    if (row.status === 'paid' && (!row.transactionId || row.creditConfirmed !== true || row.verification !== 'credited'))
+      return { ...pending,orderId:row.orderId };
     if (['paid','failed','cancelled'].includes(row.status)) {
       const saved = JSON.parse(await AsyncStorage.getItem(key));
       if (saved?.requestKey === attempt.requestKey) await AsyncStorage.removeItem(key);
@@ -31,12 +33,11 @@ async function verify(key, attempt, polls) {
         newBalance: Number.isFinite(row.newBalance) ? row.newBalance : null };
     }
   }
-  return pending;
+  return attempt.orderId ? { ...pending, orderId:attempt.orderId } : pending;
 }
 
-async function run(amount, onStage) {
+async function run(amount, onStage, key) {
   const simpleLan = process.env.EXPO_PUBLIC_FITPOD_PROFILE === 'lan';
-  const key = await storageKey();
   let attempt = JSON.parse(await AsyncStorage.getItem(key));
   if (attempt) {
     try {
@@ -47,7 +48,7 @@ async function run(amount, onStage) {
       if (error.status !== 404 || !amount || attempt.amount !== amount || attempt.orderId) return pending;
     }
   }
-  if (amount === undefined) return null;
+  if (amount === undefined || key !== await storageKey()) return null;
   if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) throw new Error('Invalid amount.');
   if (simpleLan) {
     const prior = await paymentRequest('/wallet/topups/pending');
@@ -56,7 +57,8 @@ async function run(amount, onStage) {
   }
   if (!NativeModules.PayhereOfficial) return { status: 'unsupported' };
   if (!attempt) {
-    const { requestKey } = await paymentRequest('/wallet');
+    const { requestKey, status } = await paymentRequest('/wallet');
+    if (status === 'INACTIVE') throw Object.assign(new Error('Wallet inactive'), { code:'WALLET_INACTIVE' });
     if (!validKey(requestKey)) throw new Error('Wallet unavailable.');
     attempt = { requestKey, amount };
     await AsyncStorage.setItem(key, JSON.stringify(attempt));
@@ -68,6 +70,11 @@ async function run(amount, onStage) {
       method: 'POST', data: { amount, requestKey: attempt.requestKey }, timeout: 15000,
     });
   } catch (error) {
+    if (error.code === 'WALLET_INACTIVE') {
+      const saved = JSON.parse(await AsyncStorage.getItem(key));
+      if (saved?.requestKey === attempt.requestKey && !saved.orderId) await AsyncStorage.removeItem(key);
+      throw error;
+    }
     if (simpleLan && error.status === 503) throw error;
     if ([400,401,403].includes(error.status)) {
       await AsyncStorage.removeItem(key);
@@ -76,7 +83,8 @@ async function run(amount, onStage) {
     return pending;
   }
   if (simpleLan && order?.replayed && validOrder(order.orderId) && order.status === 'pending') {
-    if (key === await storageKey()) await AsyncStorage.removeItem(key);
+    if (key === await storageKey() && Number(order.amount) === amount)
+      await AsyncStorage.setItem(key, JSON.stringify({ ...attempt, orderId:order.orderId }));
     return { ...pending, orderId: order.orderId };
   }
   if (!validOrder(order?.orderId) || Number(order.amount) !== amount || key !== await storageKey()) return pending;
@@ -99,8 +107,9 @@ async function run(amount, onStage) {
 }
 
 // Only explicit submission may initiate checkout. Focus and restart use reads only.
-export function walletAttempt(amount, onStage) {
-  if (active) return active;
-  active = run(amount, onStage).finally(() => { active = null; });
-  return active;
+export async function walletAttempt(amount, onStage) {
+  const key = await storageKey();
+  if (!active.has(key)) active.set(key, run(amount, onStage, key).finally(() => active.delete(key)));
+  const result = await active.get(key);
+  return key === await storageKey() ? result : pending;
 }

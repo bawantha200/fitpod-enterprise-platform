@@ -59,6 +59,7 @@ export function filterActivity(rows, { search, type, method, status, from, to })
 export function verifiedTopup(data, orderId) {
   if (!orderId || data?.orderId !== orderId || !['paid', 'pending', 'failed', 'cancelled'].includes(data.status)) return null;
   const amount = money(data.amount);
-  if (data.status === 'paid' && !(amount > 0)) return null;
+  if (data.status === 'paid' && (!(amount > 0) || data.creditConfirmed !== true ||
+      data.verification !== 'credited' || !data.transactionId)) return null;
   return { orderId, amount, status: data.status, newBalance: money(data.newBalance) };
 }

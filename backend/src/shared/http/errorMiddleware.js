@@ -1,6 +1,8 @@
 const { databaseUnavailableResponseError, isDatabaseUnavailableError } = require('../db/databaseLifecycle');
 
 const publicFailures = {
+  WALLET_INACTIVE: 'Wallet is inactive.',
+  WALLET_POLICY_UNAVAILABLE: 'Wallet policy unavailable.',
   BOOKING_NOT_READY: 'Booking setup is temporarily unavailable. Keep your selection and try again later.',
   BOOKING_PRICE_UNAVAILABLE: 'Pricing is unavailable for this time. Try another time or contact support.',
   DATABASE_UNAVAILABLE: 'Database temporarily unavailable. Please try again.',

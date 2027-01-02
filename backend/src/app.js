@@ -208,7 +208,11 @@ app.get("/api/health", async (req, res, next) => {
 });
 
 // API Routes
+const { createAdminWalletRouter } = require('./modules/payments/routes/adminWalletRoutes');
 app.use('/api/admin/monitoring', createAdminMonitoringRouter(pool));
+app.use('/api/admin/wallets', createAdminWalletRouter(pool));
+const { createAdminPaymentRouter } = require('./modules/payments/routes/adminPaymentRoutes');
+app.use('/api/admin/payments', createAdminPaymentRouter(pool));
 const adminWriterPool = process.env.NODE_ENV !== 'test' && process.env.FITPOD_ADMIN_SETUP_DATABASE_URL
   ? require('./shared/db/adminWriterPool').createAdminWriterPool()
   : null;

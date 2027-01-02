@@ -9,7 +9,6 @@ export const mockCustomers = [
     status: 'Active',
     role: 'Customer',
     bookings: 10,
-    wallet: 6400,
     history: [
       { id: 'FP-1042', date: '02 Nov', status: 'Confirmed' },
       { id: 'FP-1038', date: '30 Oct', status: 'Completed' },
@@ -25,7 +24,6 @@ export const mockCustomers = [
     status: 'Active',
     role: 'Customer',
     bookings: 7,
-    wallet: 3200,
     history: [
       { id: 'FP-1041', date: '01 Nov', status: 'Confirmed' },
       { id: 'FP-1035', date: '25 Oct', status: 'Completed' },
@@ -40,7 +38,6 @@ export const mockCustomers = [
     status: 'Active',
     role: 'Customer',
     bookings: 5,
-    wallet: 1500,
     history: [
       { id: 'FP-1040', date: '31 Oct', status: 'Confirmed' },
     ],
@@ -54,7 +51,6 @@ export const mockCustomers = [
     status: 'Active',
     role: 'Customer',
     bookings: 3,
-    wallet: 800,
     history: [
       { id: 'FP-1039', date: '29 Oct', status: 'Completed' },
     ],
@@ -68,7 +64,6 @@ export const mockCustomers = [
     status: 'Deactivated',
     role: 'Customer',
     bookings: 2,
-    wallet: 0,
     history: [
       { id: 'FP-1037', date: '26 Oct', status: 'Cancelled' },
     ],
