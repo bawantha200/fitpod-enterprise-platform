@@ -1,5 +1,5 @@
 ﻿const express = require('express');
-const requireAdminAuth = require('../middleware/requireAdminAuth');
+const { requireAdminSession } = require('../middleware/requireAdminAuth');
 const { isUuid } = require('../services/sessionVerification');
 const { ManagementError, reject } = require('../services/staffManagementPolicy');
 const { createCustomerManagement, grants, reasons } = require('../services/customerManagementService');
@@ -8,7 +8,6 @@ const { successResponse, errorResponse } = require('../../../shared/http/apiResp
 function createCustomerManagementRoutes(pool, env = process.env) {
   const router = express.Router();
   const service = createCustomerManagement(pool);
-  const readers = grants(env.FITPOD_CUSTOMER_ADMIN_READ);
   const writers = grants(env.FITPOD_CUSTOMER_ADMIN_WRITE);
   const configuredOrigin = env.ADMIN_SESSION_ORIGIN || env.FITPOD_SHARED_STAFF_ADMIN_ORIGIN;
   const origin = URL.parse(configuredOrigin || '');
@@ -22,11 +21,11 @@ function createCustomerManagementRoutes(pool, env = process.env) {
   router.use((_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
-  }, requireAdminAuth);
+  }, requireAdminSession);
   router.use((req, res, next) => {
     const actor = req.user.id.toLowerCase();
     const canManage = writers.has(actor) && req.adminPermissions.has('admin.users.manage');
-    if (!readers.has(actor) || !req.adminPermissions.has('admin.users.read') ||
+    if (!req.adminPermissions.has('admin.users.read') ||
         (req.method !== 'GET' && !canManage))
       reject(403, 'Customer management access denied.');
     if (
