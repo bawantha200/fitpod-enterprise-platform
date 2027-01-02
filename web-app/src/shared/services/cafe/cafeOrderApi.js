@@ -14,6 +14,23 @@ function unwrap(response) {
   return body.data;
 }
 
+// Reject lossy or non-numeric inputs before the general DTO mapper coerces them.
+function mapCheckoutOrder(order) {
+  const decimal = value => {
+    if (typeof value === 'number') return Number.isFinite(value) && value >= 0;
+    if (typeof value !== 'string' || !/^\d+(?:\.\d+)?$/.test(value)) return false;
+    const canonical = value.replace(/^0+(?=\d)/,'').replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
+    return String(Number(value)) === canonical;
+  };
+  if (!decimal(order?.total) || (order.subtotal !== undefined && !decimal(order.subtotal)) ||
+      (order.discount !== undefined && !decimal(order.discount)) ||
+      !Array.isArray(order.items) || order.items.some(item =>
+        !Number.isSafeInteger(item?.quantity) || !decimal(item.unitPrice))) {
+    throw new Error('Invalid checkout amounts');
+  }
+  return mapCafeOrder(order);
+}
+
 function paymentEvidence(order) {
   const status = order.paymentStatus;
   if (!['PENDING','FAILED','PAID','REFUNDED','CANCELLED','EXPIRED'].includes(status)) return {};
@@ -119,11 +136,11 @@ export function createCafeOrderApi(request) {
     payment: (id, previous, action, contactPhone) => call('/orders/' + encodeURIComponent(id) + '/payment', 'POST', {
       data: { previous, action, channel: 'web', ...(action === 'pay' && contactPhone ? { contactPhone } : {}) },
     }),
-    createCustomerOrder: async ({ items, pickupAt, note, paymentMethod, checkoutKey, promoCode }, signal) => mapCafeOrder(await call('/orders', 'POST', {
+    createCustomerOrder: async ({ items, pickupAt, note, paymentMethod, checkoutKey, promoCode }, signal) => mapCheckoutOrder(await call('/orders', 'POST', {
       data: { items, pickupAt, note, paymentMethod, ...(promoCode?.trim() ? {promoCode:promoCode.trim()} : {}), ...(checkoutKey ? { checkoutKey } : {}) }, signal,
     })),
     getCustomerOrders: (signal) => mapList('/orders/my', undefined, signal),
-    getCustomerOrder: async (orderId, signal) => mapCafeOrder(await call(`/orders/${encodeURIComponent(orderId)}`, 'GET', { signal })),
+    getCustomerOrder: async (orderId, signal) => mapCheckoutOrder(await call(`/orders/${encodeURIComponent(orderId)}`, 'GET', { signal })),
     listStaffOrders: ({ bucket = 'incoming', status, limit, offset } = {}, signal) => mapList('/staff/orders', {
       bucket, status, limit, offset,
     }, signal),

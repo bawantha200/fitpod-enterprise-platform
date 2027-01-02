@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import cafeCustomerMenuApi from '../services/cafeCustomerMenuApi';
 
 export const ALL_CATEGORIES = 'all';
+const MENU_LOAD_ERROR = 'We couldn’t load the Café menu. Please try again.';
 
 export default function useCafeMenuViewModel() {
   const [categories, setCategories] = useState([]);
@@ -30,8 +31,8 @@ export default function useCafeMenuViewModel() {
         setCategories(loadedCategories);
         setItems(loadedItems);
       })
-      .catch((error) => {
-        if (!cancelled) setLoadError(error.message || 'Could not load the menu.');
+      .catch(() => {
+        if (!cancelled) setLoadError(MENU_LOAD_ERROR);
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -49,8 +50,8 @@ export default function useCafeMenuViewModel() {
       const { categories: loadedCategories, items: loadedItems } = await cafeCustomerMenuApi.getMenu();
       setCategories(loadedCategories);
       setItems(loadedItems);
-    } catch (error) {
-      setLoadError(error.message || 'Could not load the menu.');
+    } catch {
+      setLoadError(MENU_LOAD_ERROR);
     } finally {
       setIsLoading(false);
     }

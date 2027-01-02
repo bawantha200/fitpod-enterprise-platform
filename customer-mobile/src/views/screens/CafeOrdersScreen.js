@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import Text from '../components/AppText';
 import ScreenHeader from '../components/CafeScreenHeader';
+import CafeCartAvailability from '../components/CafeCartAvailability';
 import useCafeOrdersViewModel from '../../viewmodels/useCafeOrdersViewModel';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
 import { PAYMENT_METHOD_LABELS, ORDER_STATUS_PILLS } from '../../models/cafeOrder';
@@ -64,6 +65,7 @@ const CafeOrdersScreen = ({ navigation }) => {
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.BACKGROUND }} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar barStyle="light-content" backgroundColor={COLORS.BACKGROUND} />
       <ScreenHeader title="My orders" onBack={navigation.goBack} />
+      <CafeCartAvailability orders canDiscard={!vm.isLoading && !vm.loadError} />
       <TouchableOpacity onPress={() => navigation.navigate("WalletHistory",{kind:"cafe"})}><Text className="px-5 py-3 font-bold text-[#B6FF00]">Cafe payment history</Text></TouchableOpacity>
 
       {vm.isLoading ? (

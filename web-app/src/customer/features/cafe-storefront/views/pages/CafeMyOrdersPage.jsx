@@ -11,6 +11,7 @@ import CafeCancellation from './CafeCancellation';
  */
 import { Link, useNavigate } from 'react-router-dom';
 import OrderListCard from '../components/OrderListCard';
+import CafeCheckoutRecovery from '../components/CafeCheckoutRecovery';
 import useCafeOrdersViewModel from '../../viewmodels/useCafeOrdersViewModel';
 import { CAFE_ORDER_PATHS } from '../../constants/cafeCustomerConfig';
 
@@ -22,6 +23,7 @@ export default function CafeMyOrdersPage() {
   return (
     <section className="mx-auto max-w-3xl">
       <h1 className="text-3xl font-extrabold tracking-tight">My orders</h1>
+      <CafeCheckoutRecovery orders canDiscard={!vm.isLoading && !vm.loadError} />
       <Link className="my-3 block font-bold text-[#B6FF00]" to="/wallet?activity=cafe">Cafe payment history</Link>
       <p className="mb-6 mt-2 text-sm text-[#a0a0a0]">Your FitPod Cafe orders, newest first.</p>
 

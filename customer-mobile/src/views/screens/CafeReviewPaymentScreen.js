@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import Text from '../components/AppText';
 import ScreenHeader from '../components/CafeScreenHeader';
+import CafeCartAvailability from '../components/CafeCartAvailability';
 import useCafeReviewPaymentViewModel from '../../viewmodels/useCafeReviewPaymentViewModel';
 import { COLORS, formatPrice } from '../../constants/cafeTheme';
 import CafePaymentCards from '../components/CafePaymentCards';
@@ -158,4 +159,6 @@ const CafeReviewPaymentScreen = ({ navigation, route }) => {
   );
 };
 
-export default CafeReviewPaymentScreen;
+export default function CafeReviewPaymentRoute(props) {
+  return <CafeCartAvailability navigation={props.navigation}><CafeReviewPaymentScreen {...props} /></CafeCartAvailability>;
+}

@@ -4,6 +4,15 @@ import { calculateCartTotal, countCartItems } from '../models/cafeCart';
 import { cafeCartStore } from '../store/cafeCartStore';
 import { openPayHere } from '../features/payments/payHereSdk';
 
+// Only errors issued before insertion or by a rolled-back create transaction.
+function definiteRejection(failure) {
+  if (failure?.status === 400) return ['Validation failed','Checkout details are required.',
+    'Order total exceeds the supported amount.'].includes(failure.message);
+  return failure?.status === 409 && ['Choose a future pickup time.',
+    'Promotion unavailable for this cart.',
+    'One or more menu items are unavailable. Refresh the menu and try again.'].includes(failure.message);
+}
+
 function checkoutProblem(code) {
   switch (code) {
     case 'PHONE_REQUIRED': return 'Enter a valid contact number (7–15 digits) for PayHere, then confirm again.';
@@ -17,8 +26,12 @@ function checkoutProblem(code) {
     default: return 'Payment could not be verified. Check My orders before retrying.';
   }
 }
+export const recoveryWarning = 'Your previous order may already exist. Please check My Orders before trying again.';
+export const recoverySaveWarning = 'Your previous order may already exist. We could not reliably save checkout protection. Do not retry checkout, even after restarting. Please check My Orders.';
+
 export default function useCafeReviewPaymentViewModel(params, funds) {
   const saved = cafeCartStore.draft();
+  const unresolved = saved.unresolved === true;
   const [draft] = useState(() => saved.orderId ? saved : params || saved);
   const { pickupAt, note = '' } = draft || {};
   const [paymentMethod, setPaymentMethod] = useState(draft?.paymentMethod);
@@ -26,13 +39,14 @@ export default function useCafeReviewPaymentViewModel(params, funds) {
   const [lines] = useState(() => cafeCartStore.getSnapshot());
   const [promoCode, setPromo] = useState(saved.promoCode || '');
   const setPromoCode = value => {
-    if (lines !== cafeCartStore.getSnapshot() || saved.orderId || busy.current) return;
+    if (cafeCartStore.draft().unresolved || lines !== cafeCartStore.getSnapshot() || saved.orderId || busy.current) return;
     cafeCartStore.remember({promoCode:value,checkoutKey:undefined});
     setPromo(value);
   };
   const [needsPhone, setNeedsPhone] = useState(false);
   const [contactPhone, setContactPhone] = useState('');
   const [quote, setQuote] = useState(null);
+  const quoteKey = useRef(null);
   const [error, setError] = useState('');
   const [isSubmitting, setSubmitting] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -40,9 +54,9 @@ export default function useCafeReviewPaymentViewModel(params, funds) {
   const waiting = quote?.paymentStatus === 'PENDING' && !!quote.paymentReference;
   const closed = quote?.status === 'cancelled' || quote?.paymentStatus === 'REFUNDED';
   const recovering = !quote && !!saved.orderId;
-  const locked = recovering || isSubmitting || uncertain || waiting || closed || quote?.paymentStatus === 'PAID';
+  const locked = unresolved || recovering || isSubmitting || uncertain || waiting || closed || quote?.paymentStatus === 'PAID';
   const selectMethod = method => {
-    if (busy.current || locked || !['wallet','online'].includes(method)) return;
+    if (cafeCartStore.draft().unresolved || busy.current || locked || !['wallet','online'].includes(method)) return;
     setError('');
     if (quote) {
       setChangingTo(method === paymentMethod ? null : method);
@@ -54,16 +68,19 @@ export default function useCafeReviewPaymentViewModel(params, funds) {
     setNeedsPhone(false);
     setContactPhone('');
   };
-  const walletBlocked = paymentMethod === 'wallet' && !uncertain && !waiting &&
-    quote?.paymentStatus !== 'PAID' && (funds.details?.status === 'INACTIVE' || (quote && (funds.isLoading || !Number.isFinite(funds.balance) ||
-      Math.round(funds.balance * 100) < Math.round(quote.total * 100))));
-  const canConfirm = !changingTo && !walletBlocked && !!(lines.length && pickupAt && ['wallet','online'].includes(paymentMethod) && !isSubmitting && !closed);
+  const walletBlocked = paymentMethod === 'wallet' && quote && !uncertain && !waiting &&
+    quote.paymentStatus !== 'PAID' && (funds.isLoading || !Number.isFinite(funds.balance) ||
+      Math.round(funds.balance * 100) < Math.round(quote.total * 100));
+  const canConfirm = !unresolved && !changingTo && !walletBlocked && !!(lines.length && pickupAt && ['wallet','online'].includes(paymentMethod) && !isSubmitting && !closed);
 
   const confirmOrder = async (action = 'pay') => {
+    if (cafeCartStore.availability() !== 'ready' || cafeCartStore.draft().unresolved) return null;
     if (busy.current || (action === 'cancel' ? !quote || uncertain || closed || quote.paymentStatus === 'PAID' : !canConfirm)) return null;
     busy.current = true;
     setSubmitting(true);
     setError('');
+    let submittedKey;
+    let releaseSubmission;
     try {
       if (lines !== cafeCartStore.getSnapshot()) throw new Error();
       if (!quote) {
@@ -74,14 +91,28 @@ export default function useCafeReviewPaymentViewModel(params, funds) {
         const checkoutKey = cafeCartStore.draft().checkoutKey || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2).padEnd(12, '0');
         await cafeCartStore.save({pickupAt,paymentMethod,promoCode,checkoutKey});
         if (lines !== cafeCartStore.getSnapshot()) throw new Error();
+        if (cafeCartStore.draft().unresolved) return null;
+        if (!recovering) {
+          releaseSubmission = await cafeCartStore.beginSubmission(checkoutKey);
+          if (!releaseSubmission) {
+            setError('Checkout is unavailable. Check My Orders before retrying.');
+            return null;
+          }
+          submittedKey = checkoutKey;
+        }
         const order = recovering ? await api.getCustomerOrder(saved.orderId) : await api.createCustomerOrder({
           promoCode: promoCode.trim(), checkoutKey,
           items: lines.map(({ menuItemId, quantity }) => ({ menuItemId, quantity })),
           pickupAt, paymentMethod, note,
         });
-        if (lines !== cafeCartStore.getSnapshot() || !order.id || (recovering && saved.orderId !== order.id) ||
-            !order.paymentStatus || !Number.isFinite(order.total) || order.total <= 0 || order.paymentMethod !== paymentMethod) throw new Error();
-        await cafeCartStore.save({orderId:order.id,paymentReference:order.paymentReference});
+        if (lines !== cafeCartStore.getSnapshot() || !cafeCartStore.validQuote(order,lines,paymentMethod,pickupAt) ||
+            (recovering && saved.orderId !== order.id)) throw new Error();
+        const confirmed = {orderId:order.id,paymentReference:order.paymentReference};
+        if (releaseSubmission) await releaseSubmission({...confirmed,checkoutKey,order});
+        else await cafeCartStore.save(confirmed);
+        if (lines !== cafeCartStore.getSnapshot() || cafeCartStore.draft().unresolved) return null;
+        releaseSubmission = null;
+        quoteKey.current = checkoutKey;
         setQuote(order);
         if (order.status === 'cancelled' && order.paymentStatus === 'PAID') {
           cafeCartStore.remember({orderId:undefined,checkoutKey:undefined,paymentReference:undefined});
@@ -101,6 +132,10 @@ export default function useCafeReviewPaymentViewModel(params, funds) {
         } else if (order.paymentReference) setError('Payment status: ' + order.paymentStatus);
         return null;
       }
+      const activeKey = quoteKey.current;
+      if (!activeKey || activeKey !== cafeCartStore.draft().checkoutKey) throw new Error();
+      const current = () => lines === cafeCartStore.getSnapshot() &&
+        cafeCartStore.draft().checkoutKey === activeKey && !cafeCartStore.draft().unresolved;
       let message = '';
       let gatewayStarted = false;
       if (!uncertain && (!waiting || action === 'cancel') && quote.paymentStatus !== 'PAID') {
@@ -111,22 +146,38 @@ export default function useCafeReviewPaymentViewModel(params, funds) {
             return null;
           }
         }
+        let stale = true;
         try {
-          setUncertain(true);
-          const result = await api.payment(quote.id, quote.paymentReference, action,
-            needsPhone && action === 'pay' ? contactPhone.trim() : undefined);
-          if (result.checkout) {
-            setContactPhone('');
-            setNeedsPhone(false);
-            gatewayStarted = true;
-            const outcome = await Promise.race([
-              openPayHere(result.checkout),
-              new Promise(resolve => setTimeout(resolve, 90000)),
-            ]);
-            if (outcome?.type === 'error') message = 'PayHere is unavailable. Check My orders before retrying.';
-          }
+          const allowed = await cafeCartStore.withCurrentQuote(lines,quote,async guarded => {
+            setUncertain(true);
+            let result;
+            try {
+              result = await api.payment(quote.id, quote.paymentReference, action,
+                needsPhone && action === 'pay' ? contactPhone.trim() : undefined);
+            } catch (error) {
+              await guarded(() => { stale = false; });
+              throw error;
+            }
+            await guarded(async () => {
+              stale = false;
+              if (result.checkout) {
+                setContactPhone('');
+                setNeedsPhone(false);
+                gatewayStarted = true;
+                const outcome = await Promise.race([
+                  openPayHere(result.checkout),
+                  new Promise(resolve => setTimeout(resolve, 90000)),
+                ]);
+                if (outcome?.type === 'error') message = 'PayHere is unavailable. Check My orders before retrying.';
+              }
+            });
+          });
+          if (!allowed) throw new Error('Stale checkout');
         } catch (failure) {
-          if (paymentMethod === 'wallet') void funds.loadWallet();
+          if (stale || !current()) {
+            setError('Checkout changed or is unavailable. Do not retry. Check My Orders.');
+            return null;
+          }
           if (failure?.code === 'PHONE_REQUIRED') setNeedsPhone(true);
           message = gatewayStarted ? 'PayHere could not open. Check My orders before retrying.'
             : checkoutProblem(failure?.code);
@@ -135,9 +186,10 @@ export default function useCafeReviewPaymentViewModel(params, funds) {
 
       // SDK events and browser redirects never establish settlement.
       for (let attempt = 0; attempt < 12; attempt++) {
+        if (!current()) throw new Error();
         const order = await api.getCustomerOrder(quote.id);
-        if (order.id !== quote.id || order.total !== quote.total || order.paymentMethod !== quote.paymentMethod || !order.paymentStatus) throw new Error();
-        if (lines !== cafeCartStore.getSnapshot()) throw new Error();
+        if (!current() || !cafeCartStore.validQuote(order,lines,paymentMethod,pickupAt)) throw new Error();
+        if (order.id !== quote.id || order.total !== quote.total) throw new Error();
         cafeCartStore.remember({paymentReference:order.paymentReference});
         setUncertain(false);
         setQuote(order);
@@ -189,7 +241,20 @@ export default function useCafeReviewPaymentViewModel(params, funds) {
       setError(message || 'Payment is already pending. Check My orders before paying again.');
     } catch (failure) {
       setChangingTo(null);
-      if (!quote && [400,409].includes(failure.status)) {
+      if (submittedKey && releaseSubmission) {
+        const rejected = definiteRejection(failure);
+        try {
+          await releaseSubmission(rejected ? {rejectedBeforeCreation:true} : {checkoutKey:submittedKey,unresolved:true});
+        } catch {
+          setError(recoverySaveWarning);
+          return null;
+        }
+        if (!rejected) {
+          setError(recoveryWarning);
+          return null;
+        }
+      }
+      if (!quote && [400,409].includes(failure?.status)) {
         setError('Review your promotion code, pickup time and available items.');
         return null;
       }
@@ -203,7 +268,9 @@ export default function useCafeReviewPaymentViewModel(params, funds) {
 
   return {
     lines: quote?.items || lines, itemCount: countCartItems(lines), total: quote?.total ?? calculateCartTotal(lines),
-    hasDraft: !!draft, pickupAt, paymentMethod, note, isSubmitting, error, canConfirm, confirmOrder,
+    hasDraft: !!draft, pickupAt, paymentMethod, note, isSubmitting, unresolved,
+    error: unresolved ? (cafeCartStore.recovery()?.failed ? recoverySaveWarning : recoveryWarning) : error,
+    canConfirm, confirmOrder,
     selectMethod, locked, changingTo, keepMethod: () => setChangingTo(null),
     canCancel: quote?.status !== 'cancelled' && !changingTo && !!quote && !uncertain && !closed && quote.paymentStatus !== 'PAID' && !isSubmitting,
     label: recovering ? 'Check payment status' : closed ? 'Checkout closed' : uncertain || waiting || quote?.paymentStatus === 'PAID' ? 'Check payment'

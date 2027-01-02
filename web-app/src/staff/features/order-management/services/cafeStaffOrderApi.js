@@ -1,8 +1,9 @@
+import { matchesWalkInResponse } from './walkInConfirmation.js';
 import { createCafeOrderApi } from '../../../../shared/services/cafe/cafeOrderApi.js';
 import { staffRequest } from '../../../auth/staffApi.js';
 
 /** Adapt the shared Café DTO API to the operational Staff cookie transport. */
-export function createCafeStaffOrderApi(request = staffRequest) {
+export function createCafeStaffOrderApi(request = staffRequest, staffId) {
   const sharedApi = createCafeOrderApi(async ({ path, method = 'GET', data, params, signal }) => {
     if (!path.startsWith('/staff/')) throw new Error('Unsupported operational Staff Café endpoint.');
     const staffPath = `/cafe/${path.slice('/staff/'.length)}`;
@@ -12,6 +13,10 @@ export function createCafeStaffOrderApi(request = staffRequest) {
     }
     const suffix = query.size ? `?${query.toString()}` : '';
     const result = await request(`${staffPath}${suffix}`, { method, body: data, signal });
+    if (staffPath === '/cafe/orders/walk-in' && method === 'POST' &&
+        !matchesWalkInResponse(result, data, staffId)) {
+      throw new Error('Invalid walk-in order confirmation.');
+    }
     return { data: { success: true, data: result } };
   });
 

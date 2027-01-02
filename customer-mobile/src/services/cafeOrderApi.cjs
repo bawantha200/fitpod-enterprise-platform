@@ -6,6 +6,23 @@ function errorFromResponse(error) {
   return apiError;
 }
 
+// Reject lossy or non-numeric inputs before the general DTO mapper coerces them.
+function mapCheckoutOrder(order) {
+  const decimal = value => {
+    if (typeof value === 'number') return Number.isFinite(value) && value >= 0;
+    if (typeof value !== 'string' || !/^\d+(?:\.\d+)?$/.test(value)) return false;
+    const canonical = value.replace(/^0+(?=\d)/,'').replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
+    return String(Number(value)) === canonical;
+  };
+  if (!decimal(order?.total) || (order.subtotal !== undefined && !decimal(order.subtotal)) ||
+      (order.discount !== undefined && !decimal(order.discount)) ||
+      !Array.isArray(order.items) || order.items.some(item =>
+        !Number.isSafeInteger(item?.quantity) || !decimal(item.unitPrice))) {
+    throw new Error('Invalid checkout amounts');
+  }
+  return mapCafeOrder(order);
+}
+
 function paymentEvidence(order) {
   const status = order.paymentStatus;
   if (!['PENDING','FAILED','PAID','REFUNDED','CANCELLED','EXPIRED'].includes(status)) return {};
@@ -92,11 +109,11 @@ function createCafeOrderApi(request) {
     payment: (id, previous, action, contactPhone) => call('/orders/' + encodeURIComponent(id) + '/payment', 'POST', {
       data: { previous, action, channel: 'mobile', ...(action === 'pay' && contactPhone ? { contactPhone } : {}) },
     }),
-    createCustomerOrder: async ({ items, pickupAt, note, paymentMethod, checkoutKey, promoCode }) => mapCafeOrder(await call('/orders', 'POST', {
+    createCustomerOrder: async ({ items, pickupAt, note, paymentMethod, checkoutKey, promoCode }) => mapCheckoutOrder(await call('/orders', 'POST', {
       data: { items, pickupAt, note, paymentMethod, ...(promoCode ? {promoCode} : {}), ...(checkoutKey ? { checkoutKey } : {}) },
     })),
     getCustomerOrders: () => list('/orders/my'),
-    getCustomerOrder: async (id) => mapCafeOrder(await call(`/orders/${encodeURIComponent(id)}`)),
+    getCustomerOrder: async (id) => mapCheckoutOrder(await call(`/orders/${encodeURIComponent(id)}`)),
     listStaffOrders: ({ bucket = 'incoming', status, limit, offset } = {}) => list('/staff/orders', { bucket, status, limit, offset }),
     getStaffOrder: async (id) => mapCafeOrder(await call(`/staff/orders/${encodeURIComponent(id)}`)),
     createWalkInOrder: async ({ items, customerName, customerPhone, notes }) => mapCafeOrder(await call('/staff/orders/walk-in', 'POST', {
