@@ -20,9 +20,13 @@ test('Café contact retry and mocked native PayHere handoff', async () => {
   await assert.rejects(api.payment('fixture',null,'pay'),{code:'PHONE_REQUIRED'});
   const {checkout} = await api.payment('fixture',null,'pay','0770000000');
   const source = fs.readFileSync(require.resolve('../src/features/payments/payHereSdk.js'),'utf8');
-  const open = vm.runInNewContext(source.replace('export const','const')+'\nopenPayHere',{
-    require: name => name === 'react-native' ? {NativeModules:{PayhereOfficial:true}} :
-      {default:{ startPayment(payload, completed) {
+  const open = vm.runInNewContext(source.replace(/^export (?=const |function )/gm,'')+'\nopenPayHere',{
+    process: {env:{}},
+    require: name => {
+      if (name === './payHereDiagnosticStages.cjs') return require('../src/features/payments/payHereDiagnosticStages.cjs');
+      if (name === 'react-native') return {NativeModules:{PayhereOfficial:{startPayment(){}}}};
+      assert.equal(name,'@payhere/payhere-mobilesdk-reactnative');
+      return {default:{ startPayment(payload, completed) {
         assert.equal(payload.order_id,checkout.orderId);
         assert.equal(payload.amount,'1250.00');
         assert.equal(payload.currency,'LKR');
@@ -30,7 +34,8 @@ test('Café contact retry and mocked native PayHere handoff', async () => {
         assert.equal(payload.notify_url,checkout.notifyUrl);
         assert.equal(payload.phone,checkout.phone);
         completed('synthetic');
-      }}},
+      }}};
+    },
   });
   assert.equal((await open(checkout)).type,'completed');
 });

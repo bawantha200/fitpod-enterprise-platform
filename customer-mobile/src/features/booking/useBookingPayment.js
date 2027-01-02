@@ -196,15 +196,16 @@ export default function useBookingPayment({ navigation, route }) {
             setHoldState('expired');
             setPaymentMessage('PayHere reported a successful payment after this reservation expired. The booking is not confirmed; the payment has been recorded for review.');
           }
-        } else if (status === 'FAILED') {
+        } else if (['FAILED', 'CANCELLED', 'EXPIRED'].includes(status)) {
           setPayHereOrderId(null);
+          const outcome = status.toLowerCase();
           if (remainingSecondsRef.current > 0) {
             setActiveBookingHold({ ...bookingHold, payHereOrderId: null });
             setHoldState('active');
-            setPaymentMessage('PayHere reported that payment failed. You can retry while the booking hold is valid.');
+            setPaymentMessage(`Payment ${outcome}. You can retry while the booking hold is valid.`);
           } else {
             setHoldState('expired');
-            setPaymentMessage('The payment failed and the booking hold has expired. Select another available time to continue.');
+            setPaymentMessage(`Payment ${outcome}. The booking hold has expired. Select another available time to continue.`);
           }
         }
       } catch (error) {
@@ -332,8 +333,10 @@ export default function useBookingPayment({ navigation, route }) {
       }, () => {
         if (mounted.current) setLoadingMessage('Awaiting payment confirmation…');
       });
-      if (result.status === 'failed') {
-        setPaymentMessage('Payment failed. Your booking has not been marked as paid. You can retry while the hold is valid.');
+      if (['failed', 'cancelled', 'expired'].includes(result.status)) {
+        setPayHereOrderId(null);
+        setActiveBookingHold({ ...bookingHold, payHereOrderId: null });
+        setPaymentMessage(`Payment ${result.status}. You can retry while the hold is valid.`);
         return;
       }
       if (result.status === 'pending') {

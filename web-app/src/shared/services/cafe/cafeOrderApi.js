@@ -16,20 +16,21 @@ function unwrap(response) {
 
 function paymentEvidence(order) {
   const status = order.paymentStatus;
-  if (!['PENDING','FAILED','PAID','REFUNDED','CANCELLED'].includes(status)) return {};
+  if (!['PENDING','FAILED','PAID','REFUNDED','CANCELLED','EXPIRED'].includes(status)) return {};
   const reference = /^C[FWM]-[0-9a-f]{32}$/.test(order.paymentReference) ? order.paymentReference : null;
   if (['PAID','REFUNDED'].includes(status) && (!reference || !Number.isFinite(Date.parse(order.paidAt)))) return {};
   if (status === 'REFUNDED' && !Number.isFinite(Date.parse(order.refundedAt))) return {};
   return {
-    paymentStatus: status, paymentReference: reference,
+    paymentStatus: status, paymentOutcome: ['PAID','REFUNDED'].includes(status) ? 'SUCCESS' : status, paymentReference: reference,
     paidAt: order.paidAt ?? null, refundedAt: order.refundedAt ?? null,
   };
 }
 
-export function mapCafeOrder(order) {
+export function mapCafeOrder(order, allowFulfillment = false) {
+  const fulfillment = allowFulfillment === true && order?.financialDetails === false;
   if (!order || typeof order.id !== 'string' || order.orderNumber == null
     || !['mobile', 'walk_in'].includes(order.source) || typeof order.status !== 'string'
-    || !Array.isArray(order.items) || order.total == null || order.total === '' || !Number.isFinite(Number(order.total))) {
+    || !Array.isArray(order.items) || (!fulfillment && (order.total == null || order.total === '' || !Number.isFinite(Number(order.total))))) {
     throw new CafeOrderApiError('The Café service returned an invalid order.');
   }
   return {
@@ -46,7 +47,7 @@ export function mapCafeOrder(order) {
         'REFUND_PROCESSING','REFUND_PROCESSED','REFUND_FAILED'].includes(order.cardRefundStatus)
       ? order.cardRefundStatus : null,
     legacy: order.legacy === true,
-    subtotal: Number(order.subtotal ?? order.total),
+    subtotal: fulfillment ? undefined : Number(order.subtotal ?? order.total),
     discount: Number(order.discount ?? 0),
     paymentMethod: order.paymentMethod ?? null,
     ...paymentEvidence(order),
@@ -54,13 +55,13 @@ export function mapCafeOrder(order) {
       menuItemId: item.menuItemId,
       name: item.name,
       quantity: Number(item.quantity),
-      unitPrice: Number(item.unitPrice),
+      unitPrice: fulfillment ? undefined : Number(item.unitPrice),
       categoryId: item.categoryId ?? null,
       imageUrl: item.imageUrl ?? null,
     })),
     note: order.notes ?? '',
     notes: order.notes ?? '',
-    total: Number(order.total),
+    total: fulfillment ? undefined : Number(order.total),
     promotion: order.promotion ? {
       name: order.promotion.name ?? '',
       promoCode: order.promotion.promoCode ?? null,
@@ -107,7 +108,7 @@ export function createCafeOrderApi(request) {
   const mapList = async (path, params, signal) => {
     const data = await call(path, 'GET', { params, signal });
     if (!Array.isArray(data)) throw new CafeOrderApiError('The Café service returned an invalid order list.');
-    return data.map(mapCafeOrder);
+    return data.map(order => mapCafeOrder(order, path.startsWith('/staff/')));
   };
 
   return {
@@ -126,14 +127,14 @@ export function createCafeOrderApi(request) {
     listStaffOrders: ({ bucket = 'incoming', status, limit, offset } = {}, signal) => mapList('/staff/orders', {
       bucket, status, limit, offset,
     }, signal),
-    getStaffOrder: async (orderId, signal) => mapCafeOrder(await call(`/staff/orders/${encodeURIComponent(orderId)}`, 'GET', { signal })),
+    getStaffOrder: async (orderId, signal) => mapCafeOrder(await call(`/staff/orders/${encodeURIComponent(orderId)}`, 'GET', { signal }), true),
     createWalkInOrder: async ({ items, customerName, customerPhone, notes, promoCode }, signal) => mapCafeOrder(await call('/staff/orders/walk-in', 'POST', {
       data: { items, customerName, customerPhone, notes,
         ...(typeof promoCode === 'string' && promoCode.trim() ? { promoCode: promoCode.trim() } : {}) }, signal,
     })),
     updateStaffOrderStatus: async (orderId, status, note = '', signal) => mapCafeOrder(await call(`/staff/orders/${encodeURIComponent(orderId)}/status`, 'PATCH', {
       data: { status, note }, signal,
-    })),
+    }), true),
     listAdminOrders: (filters = {}, signal) => mapList('/admin/orders', {
       status: filters.status,
       orderType: filters.orderType,

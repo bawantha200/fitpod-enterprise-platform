@@ -5,6 +5,7 @@ import { pay, snapshot } from '../services/checkout';
 
 import { startCard, checkCard } from '../services/bookingCard';
 import { contactValid } from '../models/bookingCard';
+import { paymentLabel } from '../../../../shared/models/paymentStatus.js';
 
 export default function useCheckout(id) {
   const [card, setCard] = useState(false);
@@ -35,7 +36,8 @@ export default function useCheckout(id) {
     if (result === 'pending') next = { state: 'pending' };
     setTick(performance.now());
     setData(next);
-    setNotice(result === 'failed' ? 'PayHere reported a failed or cancelled payment. Review your booking before retrying.' : '');
+    setNotice(['failed', 'cancelled', 'expired'].includes(result)
+      ? `Payment status: ${paymentLabel(result)}. Review your booking before retrying.` : '');
     setPhase('idle');
     operation.current = null;
   }, [id, navigate, path]);

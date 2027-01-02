@@ -35,6 +35,7 @@ const reservationsQueryValidators = [
   choice('status', ['PENDING', 'CONFIRMED', 'COMPLETED', 'CANCELLED', 'EXPIRED']),
   choice('bookingType', ['SOLO', 'SHARED']),
   choice('paymentStatus', ['PENDING', 'PARTIAL', 'COMPLETED', 'FAILED']),
+  choice('paymentOutcome', ['PENDING', 'SUCCESS', 'FAILED', 'CANCELLED', 'EXPIRED']),
   choice('paymentMethod', ['WALLET', 'PAYHERE']),
   choice('sort', ['createdAt', 'sessionStart', 'totalAmount']),
   choice('direction', ['asc', 'desc']),

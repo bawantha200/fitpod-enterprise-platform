@@ -169,7 +169,7 @@ test('successful direct PayHere notification completes only its booking and crea
   }
 });
 
-test('failed or cancelled direct PayHere notifications never mark a booking paid', async () => {
+test('unsuccessful and chargeback PayHere notifications use separate paths without confirming a booking', async () => {
   const originalConnect = pool.connect;
   const statements = [];
   pool.connect = async () => ({
@@ -191,7 +191,11 @@ test('failed or cancelled direct PayHere notifications never mark a booking paid
   });
 
   try {
-    for (const statusCode of ['-1', '-2', '-3']) {
+    for (const [statusCode, outcome, statement] of [
+      ['-1','cancelled','cancel_payhere_booking_payment'],
+      ['-2','failed',"SET status = 'FAILED'"],
+      ['-3','chargeback_review_required','record_payhere_payment_review'],
+    ]) {
       statements.length = 0;
       const result = await bookingPayhereRepository.processNotification({
         orderId: `BK-TEST-ORDER-${statusCode}`,
@@ -200,8 +204,8 @@ test('failed or cancelled direct PayHere notifications never mark a booking paid
         statusCode,
         paymentId: `ph-status-${statusCode}`,
       });
-      assert.deepEqual(result, { outcome: 'failed' });
-      assert.ok(statements.some(({ sql }) => sql.includes("SET status = 'FAILED'")));
+      assert.deepEqual(result, { outcome });
+      assert.ok(statements.some(({ sql }) => sql.includes(statement)));
       assert.ok(!statements.some(({ sql }) => sql.includes("SET payment_status = 'COMPLETED'")));
       assert.ok(!statements.some(({ sql }) => sql.startsWith('INSERT INTO booking_passcodes')));
     }

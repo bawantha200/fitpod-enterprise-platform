@@ -1,3 +1,4 @@
+import { paymentLabel } from '../../features/payments/paymentStatus';
 import { CafeRefundDetail } from './CafeCancellation';
 import React, { useCallback, useRef, useState } from 'react';
 import {
@@ -111,7 +112,7 @@ const WalletHistoryScreen = ({ navigation, route }) => {
 
           <View className="mx-6 mb-4 gap-3">
             {Object.entries({kind:['all','topup','booking','cafe','refund','credit','debit','card'],
-              method:['all','WALLET','PAYHERE'], status:['all','success','pending','failed','cancelled','refunded']}).map(([field, choices]) =>
+              method:['all','WALLET','PAYHERE'], status:['all','success','pending','failed','cancelled','expired','refunded']}).map(([field, choices]) =>
               <View key={field} className="flex-row flex-wrap gap-2">
                 {choices.map(choice => <TouchableOpacity key={choice} accessibilityRole="button"
                   accessibilityState={{selected:draft[field] === choice}}
@@ -192,7 +193,7 @@ const WalletHistoryScreen = ({ navigation, route }) => {
                 </View>
 
                 <Text className="ml-14 mt-2 text-[11px] text-gray-500">
-                  {item.referenceId || item.id} · {item.status}
+                  {item.referenceId || item.id} · {paymentLabel(item.status)}
                 </Text>
                 <TouchableOpacity className="ml-14 py-3" onPress={() => expand(expanded === item.id ? null : item.id)}>
                   <Text className="font-bold text-[#B6FF00]">{expanded === item.id ? 'Hide details' :

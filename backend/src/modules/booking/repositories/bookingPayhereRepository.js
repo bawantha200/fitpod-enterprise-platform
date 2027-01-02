@@ -4,6 +4,7 @@ const pool = require('../../../shared/db/bookingPools').getBookingPool();
 const { hashPasscode, encryptPasscode } = require('../access/passcodeCrypto');
 const { requireSandboxPhone } = require('../../payments/services/payhereService');
 const { lockContact } = require('./bookingContact');
+const { payhereOutcome, canApplyPayhereOutcome } = require('../../payments/services/paymentLifecycle');
 
 const createCheckoutOrder = async ({ bookingId, userId, orderId, simpleLan, web = false, phone }) => {
   const client = await pool.connect();
@@ -115,6 +116,8 @@ const getCheckoutStatus = async ({ bookingId, orderId, userId }) => {
 };
 
 const processNotification = async ({ orderId, amount, currency, statusCode, paymentId }) => {
+  const outcome = payhereOutcome(statusCode);
+  if (!outcome) return { outcome: 'invalid_outcome' };
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -152,18 +155,22 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
       await client.query('ROLLBACK');
       return { outcome: 'amount_mismatch' };
     }
-    const lateSuccessAfterFailure = payment.payment_status === 'FAILED' && Number(statusCode) === 2;
-    if (payment.payment_status !== 'PENDING' && !lateSuccessAfterFailure) {
+    if (outcome === 'CHARGEBACK') {
+      await client.query("SELECT public.record_payhere_payment_review($1,'BOOKING',$2,'CHARGEBACK')", [orderId, amount]);
       await client.query('COMMIT');
-      return { outcome: 'already_processed' };
+      return { outcome: 'chargeback_review_required' };
+    }
+    if (!canApplyPayhereOutcome(payment.payment_status, outcome)) {
+      await client.query('COMMIT');
+      return { outcome: outcome === 'PENDING' ? 'pending' : 'already_processed' };
     }
 
-    if (Number(statusCode) === 0) {
+    if (outcome === 'CANCELLED') {
+      await client.query('SELECT public.cancel_payhere_booking_payment($1)', [payment.payment_id]);
       await client.query('COMMIT');
-      return { outcome: 'pending' };
+      return { outcome: 'cancelled' };
     }
-
-    if (Number(statusCode) !== 2) {
+    if (outcome === 'FAILED') {
       await client.query(
         `UPDATE payments
             SET status = 'FAILED', gateway_transaction_id = $2
@@ -184,7 +191,7 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
       await client.query(
         `UPDATE payments
             SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
-          WHERE id = $1 AND status IN ('PENDING', 'FAILED')`,
+          WHERE id = $1 AND status IN ('PENDING', 'FAILED', 'CANCELLED')`,
         [payment.payment_id, paymentId || null]
       );
       if (payment.booking_status === 'PENDING' && payment.hold_expired) {
@@ -210,7 +217,7 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
       await client.query(
         `UPDATE payments
             SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
-          WHERE id = $1 AND status IN ('PENDING', 'FAILED')`,
+          WHERE id = $1 AND status IN ('PENDING', 'FAILED', 'CANCELLED')`,
         [payment.payment_id, paymentId || null]
       );
       await client.query(
@@ -226,7 +233,7 @@ const processNotification = async ({ orderId, amount, currency, statusCode, paym
     await client.query(
       `UPDATE payments
           SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
-        WHERE id = $1 AND status IN ('PENDING', 'FAILED')`,
+        WHERE id = $1 AND status IN ('PENDING', 'FAILED', 'CANCELLED')`,
       [payment.payment_id, paymentId || null]
     );
 

@@ -22,7 +22,7 @@ export function bookingEvidence(row, id, started) {
   if (row.status === 'EXPIRED') return { state: 'expired' };
   if (row.status === 'CANCELLED' || row.status === 'COMPLETED') return { state: 'closed' };
   if (row.status !== 'PENDING' || row.payment_status !== 'PENDING'
-    || row.payhere_order_id || ![undefined, null, 'FAILED', 'CANCELLED'].includes(row.viewer_payment_status)) {
+    || row.payhere_order_id || ![undefined, null, 'FAILED', 'CANCELLED', 'EXPIRED'].includes(row.viewer_payment_status)) {
     return { state: 'pending' };
   }
   const amount = cents(row.total_amount);

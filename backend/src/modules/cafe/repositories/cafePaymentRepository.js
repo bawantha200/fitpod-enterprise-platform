@@ -3,6 +3,12 @@
 const { randomUUID } = require('node:crypto');
 const gateway = require('../../payments');
 const requireEmail = require('../../payments/services/requireCanonicalPaymentEmail');
+const { payhereOutcome } = require('../../payments/services/paymentLifecycle');
+
+async function canonicalLifecycle(client) {
+  const { rows: [schema] } = await client.query("SELECT to_regprocedure('public.cancel_payhere_booking_payment(uuid)') IS NOT NULL AS canonical");
+  return schema.canonical;
+}
 
 function fail(message, statusCode = 409, cafeCode = 'CHECKOUT_INVALID') {
   throw Object.assign(new Error(message), { statusCode, cafeCode });
@@ -63,11 +69,12 @@ async function wallet(client, order, credit) {
 async function resolve(client, order, state, stock = [], gatewayId = null) {
   // The checked view retains its writable alias across the shared column rename.
   const paid = ['PAID','REFUNDED'].includes(state);
+  const storedStatus = paid ? 'SUCCESS' : state === 'CANCELLED' && !await canonicalLifecycle(client) ? 'FAILED' : state;
   const result = await client.query(
     `UPDATE public.cafe_checkout_payments SET status=$2, gateway_transaction_id=$3,
        paid_at=CASE WHEN $4 THEN clock_timestamp() END,
        cafe_cancelled_at=CASE WHEN $5 THEN clock_timestamp() END
-     WHERE id=$1 AND status='PENDING'`, [order.payment_id, paid ? 'SUCCESS' : 'FAILED',
+     WHERE id=$1 AND status='PENDING'`, [order.payment_id, storedStatus,
       gatewayId, paid, state==='CANCELLED']);
   if (result.rowCount !== 1) fail('Payment state changed.', 409, 'PAYMENT_CHANGED');
   if (state === 'PAID') await adjust(client, order, stock, '-');
@@ -107,7 +114,7 @@ async function cancelCustomerOrder(client, user, id, body, verified = null) {
   const order = await owned(client, id, user);
   if (order.order_type !== 'PRE_ORDER' || order.status !== 'PENDING' ||
       !['wallet', 'online'].includes(order.payment_method) ||
-      !['PENDING', 'FAILED', 'CANCELLED', 'PAID'].includes(order.payment_status) ||
+      !['PENDING', 'FAILED', 'CANCELLED', 'EXPIRED', 'PAID'].includes(order.payment_status) ||
       order.refunded_at || order.payment_status !== body.paymentStatus ||
       order.payment_reference !== body.paymentReference || order.payment_method !== body.paymentMethod ||
       !(body.total > 0) || Number(order.total_amount) !== body.total) {
@@ -213,17 +220,24 @@ async function notify(client, body) {
   if (!order || !order.matches || gateway.formatAmount(order.total_amount) !== body.payhere_amount) {
     fail('Invalid payment amount.', 400);
   }
-  if (order.state !== 'PENDING') {
-    if (body.status_code === '2' && order.state !== 'SUCCESS') fail('Manual reconciliation required.');
+  const outcome = payhereOutcome(body.status_code);
+  if (!outcome || (outcome === 'SUCCESS' && (typeof body.payment_id !== 'string' || !/^[\w-]{1,80}$/.test(body.payment_id)))) {
+    fail('Unknown payment outcome.', 400);
+  }
+  if (outcome === 'CHARGEBACK' || (outcome === 'SUCCESS' && !['PENDING','SUCCESS'].includes(order.state))) {
+    if (!await canonicalLifecycle(client)) fail('Manual reconciliation required.');
+    const review = outcome === 'CHARGEBACK' ? 'CHARGEBACK' : 'LATE_SUCCESS';
+    await client.query("SELECT public.record_payhere_payment_review($1,'CAFE_ORDER',$2,$3)",
+      [body.order_id, body.payhere_amount, review]);
     return;
   }
-  if (body.status_code === '0') return;
-  if (['-1','-2'].includes(body.status_code)) {
-    if (order.status === 'CANCELLED') await require('./cafePromotion').finish(client,order.id,false);
-    return resolve(client, order, body.status_code === '-1' ? 'CANCELLED' : 'FAILED');
+  if (order.state !== 'PENDING') {
+    return;
   }
-  if (body.status_code !== '2' || typeof body.payment_id !== 'string' || !/^[\w-]{1,80}$/.test(body.payment_id)) {
-    fail('Unknown payment outcome.', 400);
+  if (outcome === 'PENDING') return;
+  if (outcome === 'CANCELLED' || outcome === 'FAILED') {
+    if (order.status === 'CANCELLED') await require('./cafePromotion').finish(client,order.id,false);
+    return resolve(client, order, outcome);
   }
   const stock = !order.expired && order.status === 'PENDING' && await materials(client, order.id);
   if (stock) return resolve(client, order, 'PAID', stock, body.payment_id);

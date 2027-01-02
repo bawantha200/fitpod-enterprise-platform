@@ -8,6 +8,7 @@
  * button goes to the menu instead of back into the payment.
  * ------------------------------------------------------------------
  */
+import { paymentLabel } from '../../features/payments/paymentStatus';
 import React, { useCallback } from 'react';
 import useCafeOrderTrackingViewModel from '../../viewmodels/useCafeOrderTrackingViewModel';
 import { BackHandler, ScrollView, StatusBar, TouchableOpacity, View } from 'react-native';
@@ -107,7 +108,7 @@ const CafeOrderSuccessScreen = ({ navigation, route }) => {
           <ReceiptRow label="Order" value={order.orderNumber} />
           {order.items.map(item => <ReceiptRow key={item.menuItemId} label={item.quantity + ' x ' + item.name} value={formatPrice(item.unitPrice) + ' each'} />)}
           <ReceiptRow label="Subtotal" value={Number.isFinite(order.subtotal) ? formatPrice(order.subtotal) : 'Unavailable'} />
-          <ReceiptRow label="Payment status" value={order.paymentStatus} />
+          <ReceiptRow label="Payment status" value={paymentLabel(order.paymentStatus)} />
           {Number.isFinite(order.discount) && <ReceiptRow label="Discount" value={formatPrice(order.discount)} />}
           <ReceiptRow label="Payment method" value={PAYMENT_METHOD_LABELS[order.paymentMethod] || order.paymentMethod || 'Not selected'} />
           <ReceiptRow label="Payment reference" value={order.paymentReference} />

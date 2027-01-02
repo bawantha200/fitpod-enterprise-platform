@@ -42,6 +42,7 @@ function staffOrder(req, order) {
   const { id, orderNumber, source, customerName, pickupAt, notes, status, rejectionReason, createdAt, updatedAt } = order;
   return {
     id, orderNumber, source, customerName, pickupAt, notes, status, rejectionReason, createdAt, updatedAt,
+    financialDetails: false,
     items: order.items.map(({ menuItemId, name, quantity }) => ({ menuItemId, name, quantity })),
     statusHistory: order.statusHistory.map(({ status, at, note }) => ({ status, at, note })),
   };

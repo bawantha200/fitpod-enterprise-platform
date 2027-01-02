@@ -216,6 +216,7 @@ const getTopupStatus = async (req, res, next) => {
       data: {
         orderId: topup.orderId,
         status: topup.status,
+        paymentOutcome: topup.paymentOutcome,
         amount: topup.amount,
         paidAt: topup.paidAt, paymentReference: topup.paymentId,
         newBalance: topup.status === 'paid' ? balance : null,
@@ -241,7 +242,9 @@ const createPayhereNotify = (processBookingNotification) => async function payhe
       return res.status(400).send('Invalid signature');
     }
 
-    const statusCode = Number(body.status_code);
+    const { payhereOutcome } = require('../services/paymentLifecycle');
+    const outcome = payhereOutcome(body.status_code);
+    if (!outcome) return res.status(400).send('Unknown payment outcome');
     const bookingPayment = await pool.query(
       `SELECT 1 FROM payments
         WHERE merchant_order_id = $1 AND payment_type = 'BOOKING' AND payment_gateway = 'PAYHERE'`,
@@ -252,8 +255,7 @@ const createPayhereNotify = (processBookingNotification) => async function payhe
         orderId: body.order_id,
         amount: body.payhere_amount,
         currency: body.payhere_currency,
-        // Preserve the Wallet callback's no-op for unrecognized statuses.
-        statusCode: [2, -1, -2, -3].includes(statusCode) ? statusCode : 0,
+        statusCode: body.status_code,
         paymentId: body.payment_id,
       });
       if (result.outcome === 'amount_mismatch') return res.status(400).send('Amount mismatch');
@@ -276,17 +278,20 @@ const createPayhereNotify = (processBookingNotification) => async function payhe
       return res.status(400).send('Amount mismatch');
     }
 
-    if (statusCode === 2) {
+    if (outcome === 'CHARGEBACK') {
+      const bookingPool = require('../../../shared/db/bookingPools').getBookingPool();
+      await bookingPool.query("SELECT public.record_payhere_payment_review($1,'TOPUP',$2,'CHARGEBACK')", [topup.orderId, body.payhere_amount]);
+    } else if (outcome === 'SUCCESS') {
       await walletRepository.markTopupPaid({
         orderId: topup.orderId,
         paymentId: body.payment_id,
       });
-    } else if (statusCode === -1) {
+    } else if (outcome === 'CANCELLED') {
       await walletRepository.markTopupStatus({
         orderId: topup.orderId,
         status: 'cancelled',
       });
-    } else if (statusCode === -2 || statusCode === -3) {
+    } else if (outcome === 'FAILED') {
       await walletRepository.markTopupStatus({
         orderId: topup.orderId,
         status: 'failed',
