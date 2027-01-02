@@ -7,7 +7,7 @@ module.exports = {
   get createAdminPodRouter() { return require('./routes/adminPodRoutes').createAdminPodRouter; },
   get createPodBookingConfigurationRouter() { return require('./routes/podBookingConfigurationRoutes').createPodBookingConfigurationRouter; },
   get createAdminBookingPricingRouter() { return require('./routes/adminBookingPricingRoutes').createAdminBookingPricingRouter; },
-  get processVerifiedBookingNotification() { return require('./repositories/bookingPayhereRepository').processNotification; },
+  get processVerifiedBookingNotification() { return require('./services/bookingPayhereService').processSignedNotification; },
   get prepareGroupBookingRuntime() { return require('./config/groupBookingRuntime').prepareGroupBookingRuntime; },
   get preparePaidBookingCancellationRuntime() { return require('./config/paidBookingCancellationRuntime').preparePaidBookingCancellationRuntime; },
   get recoverGroupDeadlines() { return require('./repositories/groupWalletWorkflowRepository').recoverGroupDeadlines; },

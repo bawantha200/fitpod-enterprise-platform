@@ -37,7 +37,7 @@ function countElements(node, predicate) {
   return Number(predicate(node)) + countElements(node.props.children, predicate);
 }
 
-async function renderScreen(file, apiClient, route = {}) {
+async function renderScreen(file, apiClient, route = {}, passHooks) {
   let slot = 0;
   let focusSlot = 0;
   const state = [];
@@ -78,6 +78,8 @@ async function renderScreen(file, apiClient, route = {}) {
     '../components/AppText': 'AppText', '../components/BookingHeader': 'BookingHeader', '../components/GroupInvitationUI': ui,
     '../components/BookingHistoryCard': card, '../components/BookingHistoryFilters': 'Filters', '../components/BookingHistorySummary': 'Summary',
     '../components/AccessPassCard': accessPassCard,
+    '../../viewmodels/AuthSessionProvider': { useAuthSession: () => ({ status: 'authenticated', user: { id: 'viewer' } }) },
+    '../../features/booking/useDemoPass': passHooks || { useDemoPass: () => ({active:false}) },
     '../components/PaidBookingCancellation': paidCancellation,
     '../../services/api/apiClient': client, '../../services/groupBookingService': service, '../../viewmodels/useGroupInvitations': viewModel,
   }).default;
@@ -86,6 +88,7 @@ async function renderScreen(file, apiClient, route = {}) {
   function renderBookingDetailsChildren(node) {
     if (Array.isArray(node)) return node.map(renderBookingDetailsChildren);
     if (!isValidElement(node) || node.type === accessPassCard) return node;
+    if (node.type.name === 'InlinePass') return node.type(node.props).props.children[0];
     const children = typeof node.type === 'function' ? node.type(node.props) : node.props.children;
     if (node.type === paidCancellation && !node.props.preview) return null;
     return cloneElement(node, null, renderBookingDetailsChildren(children));
@@ -94,7 +97,7 @@ async function renderScreen(file, apiClient, route = {}) {
     slot = 0;
     focusSlot = 0;
     const tree = screen({ navigation, route });
-    if (file === 'BookingDetailsScreen') return renderBookingDetailsChildren(tree);
+    if (file === 'BookingDetailsScreen') return renderBookingDetailsChildren(tree.type(tree.props));
     return file === 'GroupInvitationDetailsScreen' ? tree.type(tree.props) : tree;
   }
   try {
@@ -155,8 +158,36 @@ async function assertConfirmedHistoryRendered(client, bookingId) {
   assert.deepEqual(destinations, [['BookingDetails', { bookingId }]]);
 }
 
-async function assertAccessPassRendered(client, bookingId, passcode, { status = passcode ? 'ACTIVE' : 'UNAVAILABLE' } = {}) {
-  const { tree, destinations, render } = await renderScreen('BookingDetailsScreen', client, { params: { bookingId } });
+async function assertAccessPassRendered(client, bookingId, passcode, { status = passcode ? 'ACTIVE' : 'ACCESS_DENIED' } = {}) {
+  const values = [], requests = [];
+  let slot = 0, mount, cleanup;
+  const react = {
+    useState(initial) {
+      const i = slot++;
+      if (!(i in values)) values[i] = initial;
+      return [values[i], value => { values[i] = typeof value === 'function' ? value(values[i]) : value; }];
+    },
+    useRef(initial) { return values[slot++] ??= {current:initial}; },
+    useEffect(effect) { mount ??= effect; },
+  };
+  const api = {get(path, options) {
+    const request = client.get(path, options);
+    requests.push({path, request});
+    return request;
+  }};
+  const hooks = load('features/booking/useDemoPass.js', {react,'../../services/api/apiClient':api});
+  const passHooks = {...hooks, useDemoPass(...args) { slot=0; return hooks.useDemoPass(...args); }};
+  const { render, destinations } = await renderScreen('BookingDetailsScreen', client, {params:{bookingId}}, passHooks);
+  try {
+    cleanup = mount();
+    await requests[0].request;
+    assert.deepEqual(requests.map(r=>r.path), ['/bookings/'+bookingId+'/access/status']);
+    const tree = render();
+    await checkInlineCard(tree, render, destinations, requests, bookingId, status, passcode);
+  } finally { cleanup?.(); }
+}
+
+async function checkInlineCard(tree, render, destinations, requests, bookingId, status, passcode) {
   const isPassCard = (node) => node.type?.name === 'AccessPassCard';
   const scroll = find(tree, (node) => node.type === 'ScrollView');
   const details = Children.toArray(scroll.props.children).find((node) => node.type === Fragment);
@@ -184,6 +215,8 @@ async function assertAccessPassRendered(client, bookingId, passcode, { status = 
   assert.match(cardText, /FITPOD \/ DIGITAL PASS/);
   assert.equal(card.props.passcodeVisible, false);
   card.props.onTogglePasscode();
+  assert.equal(requests[1].path, '/bookings/'+bookingId+'/access');
+  await requests[1].request;
   const revealedCard = find(render(), isPassCard);
   assert.equal(revealedCard.props.bookingId, bookingId);
   assert.equal(revealedCard.props.passcodeVisible, true);

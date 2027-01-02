@@ -55,9 +55,9 @@ export default function useCafeReviewPaymentViewModel(funds) {
     setNeedsPhone(false);
     setContactPhone('');
   };
-  const walletBlocked = paymentMethod === 'wallet' && quote && !uncertain && !waiting &&
-    quote.paymentStatus !== 'PAID' && (funds.isLoading || !Number.isFinite(funds.balance) ||
-      Math.round(funds.balance * 100) < Math.round(quote.total * 100));
+  const walletBlocked = paymentMethod === 'wallet' && !uncertain && !waiting &&
+    quote?.paymentStatus !== 'PAID' && (funds.details?.status === 'INACTIVE' || (quote && (funds.isLoading || !Number.isFinite(funds.balance) ||
+      Math.round(funds.balance * 100) < Math.round(quote.total * 100))));
   const canConfirm = !changingTo && !walletBlocked && !!(lines.length && pickupAt && ['wallet','online'].includes(paymentMethod) && !isSubmitting && !closed);
 
   const confirmOrder = async (action = 'pay') => {
@@ -121,6 +121,7 @@ export default function useCafeReviewPaymentViewModel(funds) {
             openCheckout(result.checkout, quote.id, popup);
           } else popup?.close();
         } catch (failure) {
+          if (paymentMethod === 'wallet') void funds.loadWallet();
           popup?.close();
           if (failure?.code === 'PHONE_REQUIRED') setNeedsPhone(true);
           message = gatewayStarted ? 'PayHere could not open. Check My orders before retrying.'

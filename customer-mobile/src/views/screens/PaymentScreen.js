@@ -38,7 +38,7 @@ const PaymentScreen = ({ navigation, route }) => {
   const {
     booking, paymentMethod, totalPrice, duration, hourlyRate, endTime, formattedDate,
     loading, loadingMessage, paymentMessage, cancelling, bookingHoldId, remainingSeconds, holdState,
-    holdDurationSeconds, walletBalance, balanceLoading, hasSufficientBalance,
+    holdDurationSeconds, walletInactive, walletBalance, balanceLoading, hasSufficientBalance,
     remainingBalance, canConfirmPayment, returnToBooking, cancelBooking, handleConfirmPayment,
     selectPaymentMethod, checkPaymentStatus,
   } = useBookingPayment({ navigation, route });
@@ -295,7 +295,7 @@ const PaymentScreen = ({ navigation, route }) => {
                   ? 'border-[#B6FF00] bg-[#191F0C]'
                   : 'border-[#303030] bg-[#151515]'
               }`}
-              disabled={loading || cancelling || holdState !== 'active'}
+              disabled={walletInactive || loading || cancelling || holdState !== 'active'}
               onPress={() => {
                 selectPaymentMethod('WALLET');
               }}
@@ -336,13 +336,14 @@ const PaymentScreen = ({ navigation, route }) => {
 
             </TouchableOpacity>
 
-            {paymentMethod === 'WALLET' && walletBalance != null && !hasSufficientBalance &&
+            {walletInactive && <Text className="text-amber-200">Wallet inactive. Wallet payments are unavailable. Choose card payment.</Text>}
+            {!walletInactive && paymentMethod === 'WALLET' && walletBalance != null && !hasSufficientBalance &&
               <TouchableOpacity disabled={loading || cancelling || holdState !== 'active'} onPress={funds.handleAddMoney} className="py-4">
                 <Text className="text-center font-bold text-[#B6FF00]">Top Up Wallet</Text>
               </TouchableOpacity>}
             {funds.addMoney.visible && <AddMoneyModal {...funds.addMoney}/>}
             {/* Remaining Balance */}
-            {paymentMethod === 'WALLET' && !balanceLoading && hasSufficientBalance && (
+            {!walletInactive && paymentMethod === 'WALLET' && !balanceLoading && hasSufficientBalance && (
               <View className="bg-[#151515] border border-[#303030] rounded-xl p-4 mt-3">
 
                 <Text className="text-[#999999] text-xs mb-2">

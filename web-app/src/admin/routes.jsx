@@ -9,6 +9,8 @@ import CafeDashboardPage from './features/dashboard/views/pages/CafeDashboardPag
 import ComingSoonPage from './layout/ComingSoonPage';
 import PodManagementPage from './features/pod-management/views/pages/PodManagementPage';
 import BookingManagementPage from './features/booking-management/views/pages/BookingManagementPage';
+import PaymentManagementPage from './features/payment-management/PaymentManagementPage';
+import WalletManagementPage from './features/wallet-management/WalletManagementPage';
 import UserManagementPage from './features/user-management/views/pages/UserManagementPage';
 import StaffManagementPage from './features/staff-management/views/StaffManagementPage';
 import AdministratorAccountsPage from './features/administrator-accounts/views/AdministratorAccountsPage';
@@ -44,6 +46,8 @@ export function getAdminRoutes() {
             <Route path="booking-rules" element={<BookingRulesPage />} />
             <Route path="bookings" element={<BookingManagementPage />} />
             <Route path="availability" element={<LegacyAvailabilityRedirect />} />
+            <Route path="wallets" element={<WalletManagementPage />} />
+            <Route path="payments" element={<PaymentManagementPage />} />
             <Route path="users" element={<UserManagementPage />} />
             <Route path="staff" element={<StaffManagementPage />} />
             <Route path="administrator-accounts" element={<AdministratorAccountsPage />} />

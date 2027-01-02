@@ -38,6 +38,8 @@ const payhereNotify = async (req, res, next) => {
     if (result.outcome === 'invalid_outcome') return res.status(400).send('Unknown payment outcome');
     if (result.outcome === 'unknown_order') return res.status(404).send('Unknown booking order');
     if (result.outcome === 'amount_mismatch') return res.status(400).send('Amount mismatch');
+    if (result.outcome === 'verification_unavailable') return res.status(503).send('Verification unresolved');
+    if (result.outcome === 'verification_conflict') return res.status(409).send('Verification unresolved');
     if (result.outcome === 'booking_unavailable') return res.status(409).send('Booking unavailable');
     return res.status(200).send('OK');
   } catch (error) {

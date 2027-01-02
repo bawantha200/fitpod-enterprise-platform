@@ -55,6 +55,14 @@ async function assertRetired(pool, families) {
   }
 }
 
+if(process.env.FITPOD_ADMIN_WALLET_ACCEPTANCE==='1'){
+  test('persistent Wallet acceptance', {skip:!pgBin},async t=>{
+    const data=await fixture(t);
+    await data.migrate([data.ids.admin,data.ids.second],[data.ids.system]);
+    await require('./fixtures/adminWalletAcceptance')(t,data);
+  });
+}
+
 async function fixture(t) {
   const data = await startOperationalStaffFixture(t, { management: true });
   const { pool, ids } = data;

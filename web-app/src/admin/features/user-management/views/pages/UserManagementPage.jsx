@@ -1,4 +1,7 @@
-﻿import Dialog from '../../../../../shared/components/Dialog';
+import { Link } from 'react-router-dom';
+import { useAdminSession } from '../../../../auth/adminSessionContext';
+import { canReadWallets } from '../../../wallet-management/walletApi';
+import Dialog from '../../../../../shared/components/Dialog';
 import StatusPill from '../../../../components/StatusPill';
 import useUserManagement from '../../viewmodels/useUserManagement';
 import { initial, methods, statuses, actions, date, verification } from '../../models/userManagementModel';
@@ -26,6 +29,7 @@ function Feedback({ resource, retry }) {
   return null;
 }
 function CustomerDialog({ model: m }) {
+  const { snapshot } = useAdminSession();
   const u = m.detail.data;
   const close = () => m.select(null);
   return (
@@ -63,6 +67,11 @@ function CustomerDialog({ model: m }) {
                 </div>
               ))}
             </dl>
+            {canReadWallets(snapshot?.user) && (
+              <Link className="text-adm-lime underline" to="/admin/wallets">
+                Search verified customer wallets
+              </Link>
+            )}
             {u.canManage && u.status !== 'DEACTIVATED' && (
               <div className="flex flex-wrap gap-2">
                 {[u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE', 'DEACTIVATED'].map((status) => (

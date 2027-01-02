@@ -155,14 +155,14 @@ const createBookingHold = async ({
   bookingType,
   startTime,
   validateAndPrice,
-}, executorPool = pool) => {
+}, executorPool = pool, { identityPool } = {}) => {
   const client = await executorPool.connect();
 
   let contact;
   try {
     await client.query('BEGIN');
 
-    contact = await lockContact(client, executorPool, customerId);
+    contact = await lockContact(client, executorPool, customerId, undefined, { identityPool });
     const mode = await readiness(client);
     // Lock the pod row to prevent simultaneous booking conflicts
     const pod = await client.query(
@@ -281,13 +281,23 @@ const participantHistoryAccess = "(viewer.status IN ('ACCEPTED', 'PAID') OR to_j
 
 // Booking history access and access-pass authorization are separate. Payment references are viewer-scoped.
 const findBookingById = async (bookingId, customerId, accessOnly = false) => {
-  const result = await pool.query(
+  const query = accessOnly ? require('../access/isolatedIntegration').accessQuery
+    : (db, sql, args) => db.query(sql(false), args);
+  const result = await query(pool, isolated =>
     `SELECT b.*, clock_timestamp() AS server_now,
+            ${!accessOnly ? '' : isolated ? `
+              true AS durable,
+              CASE WHEN (SELECT sum(amount) FROM payments WHERE booking_id=b.id AND payment_type='BOOKING'
+                AND status='SUCCESS' AND paid_at IS NOT NULL)=b.total_amount
+                AND payment.viewer_payment_status='SUCCESS' AND payment.payment_date=bp.created_at
+                AND payment.amount=CASE WHEN b.booking_type='SOLO' THEN b.total_amount ELSE viewer.split_amount END
+              THEN coalesce(fitpod_access.presentation(b.id),'REVIEW_REQUIRED')
+              ELSE 'ACCESS_DENIED' END AS lifecycle,`
+              : `(to_regnamespace('fitpod_access') IS NOT NULL OR
+                 coalesce(to_jsonb(p)->>'tuya_device_id','') LIKE 'mock:%') AS access_blocked,`}
             p.name AS pod_name, to_jsonb(p)->>'pod_number' AS pod_number,
             viewer.status AS participant_status, (b.customer_id = $2) AS is_organizer, viewer.split_amount AS viewer_share,
-            bp.passcode_ciphertext,
-            bp.passcode_iv,
-            bp.passcode_auth_tag,
+            ${accessOnly === true ? 'bp.passcode_ciphertext, bp.passcode_iv, bp.passcode_auth_tag,' : ''}
             bp.status AS passcode_status,
             bp.valid_from AS passcode_valid_from,
             bp.valid_until AS passcode_valid_until,
@@ -302,7 +312,7 @@ const findBookingById = async (bookingId, customerId, accessOnly = false) => {
        JOIN pods p ON p.id = b.pod_id
        LEFT JOIN booking_participants viewer ON b.booking_type = 'SHARED' AND viewer.booking_id = b.id AND viewer.customer_id = $2
        LEFT JOIN LATERAL (
-         SELECT pay.payment_gateway AS payment_method,
+         SELECT pay.amount, pay.payment_gateway AS payment_method,
                 pay.paid_at AS payment_date, pay.status AS viewer_payment_status,
                 COALESCE(pay.gateway_transaction_id::text, pay.merchant_order_id, pay.id::text) AS transaction_id
            FROM payments pay
@@ -330,7 +340,8 @@ const findBookingById = async (bookingId, customerId, accessOnly = false) => {
   const { passcode_ciphertext, passcode_iv, passcode_auth_tag, can_decrypt_passcode, ...booking } = row;
   return {
     ...booking,
-    access_passcode: accessOnly && can_decrypt_passcode && passcode_ciphertext
+    access_passcode: accessOnly === true && !row.access_blocked &&
+      (!row.durable || row.lifecycle === 'ACTIVE') && can_decrypt_passcode && passcode_ciphertext
       ? decryptPasscode({
           ciphertext: passcode_ciphertext,
           iv: passcode_iv,
@@ -495,6 +506,7 @@ const payBookingWithWallet = async ({ bookingId, userId }) => {
         WHERE id = $1`,
       [booking.id]
     );
+    await require('../access/isolatedIntegration').confirmed(client, booking.id);
     await client.query('COMMIT');
     return {
       bookingId: booking.id,

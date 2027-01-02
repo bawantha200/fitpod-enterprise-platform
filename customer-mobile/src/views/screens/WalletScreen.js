@@ -38,7 +38,7 @@ const WalletScreen = ({ navigation }) => {
     loadWallet,
     formatPrice,
     handleAddMoney,
-    details, attemptStatus,
+    details, attemptStatus, attemptOrder,
     addMoney,
   } = useWalletViewModel(navigation);
 
@@ -141,10 +141,14 @@ const WalletScreen = ({ navigation }) => {
           {attemptStatus && <TouchableOpacity onPress={loadWallet} className="mx-6 mt-4 rounded-xl bg-[#191F0C] p-4">
             <Text className="text-[#B6FF00]">Top-up: {attemptStatus}. Tap to refresh Wallet.</Text>
           </TouchableOpacity>}
+          {attemptOrder && <TouchableOpacity className="mx-6 py-3" onPress={() =>
+            navigation.navigate('WalletHistory', {kind:'topup',reference:attemptOrder})}>
+            <Text className="text-[#B6FF00]">View payment details</Text>
+          </TouchableOpacity>}
           {details?.walletId && <View className="mx-6 mt-4 rounded-2xl bg-[#171717] p-4">
             <Text className="font-bold text-white">Wallet details</Text>
             <Text selectable className="mt-2 text-gray-300">{details.walletId}</Text>
-            {details.status && <Text className="mt-2 text-gray-300">{details.status}</Text>}
+            {details.status && <Text className="mt-2 text-gray-300">{details.status}{details.status === 'INACTIVE' ? ' - New top-ups and Wallet payments are unavailable.' : ''}</Text>}
           </View>}
           <View className="mx-6 mt-4 flex-row flex-wrap gap-4">
             {['topup','booking','cafe','refund'].map(kind => <TouchableOpacity key={kind}
@@ -155,7 +159,7 @@ const WalletScreen = ({ navigation }) => {
           {/* Add Money */}
           <TouchableOpacity
             className="mx-6 mt-5 flex-row items-center justify-center rounded-2xl bg-white py-4"
-            onPress={handleAddMoney}
+            disabled={details?.status === 'INACTIVE'} onPress={handleAddMoney}
             activeOpacity={0.85}
           >
             <Text className="mr-2 text-base font-bold text-black">

@@ -151,7 +151,7 @@ const CafeCartScreen = ({ navigation }) => {
           <TouchableOpacity
             className="mt-5 h-14 rounded-xl flex-row items-center justify-center"
             style={{ backgroundColor: vm.canContinue ? COLORS.GREEN : '#555555' }}
-            disabled={!vm.canContinue}
+            disabled={!vm.canContinue || (vm.paymentMethod === 'wallet' && funds.details?.status === 'INACTIVE')}
             onPress={handleReview}
             activeOpacity={0.85}
             accessibilityRole="button"

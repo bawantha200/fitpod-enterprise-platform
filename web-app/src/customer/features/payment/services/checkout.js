@@ -22,12 +22,12 @@ export async function snapshot(id, signal) {
     const booking = await read('/bookings/' + id, signal, row => bookingEvidence(row, id, started));
     if (!booking) return { state: 'unavailable' };
     if (booking.state !== 'hold') return booking;
-    const [listing, balance] = await Promise.all([
+    const [listing, wallet] = await Promise.all([
       read('/bookings/my', signal, data => listEvidence(data?.bookings, id)),
-      read('/wallet', signal, data => data?.currency === 'LKR' ? cents(data.balance) : null)
+      read('/wallet', signal, data => data?.currency === 'LKR' ? { balance: cents(data.balance), inactive: data.status === 'INACTIVE' } : null)
         .catch(() => null),
     ]);
-    return combine(booking, listing, balance);
+    return { ...combine(booking, listing, wallet?.balance ?? null), inactive: wallet?.inactive === true };
   } catch (error) {
     return { state: [401, 403, 404].includes(error.response?.status) ? 'denied' : 'unavailable' };
   }

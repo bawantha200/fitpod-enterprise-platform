@@ -13,7 +13,10 @@ import {
 } from 'lucide-react';
 import useWalletViewModel from '../../viewmodels/useWalletViewModel';
 
+import TopupDetails from '../TopupDetails';
+
 const PAGE_SIZE = 10;
+
 const noticeStyles = {
   success: 'border-[#B6FF00]/20 bg-[#B6FF00]/[0.08] text-[#D8FFA0]',
   pending: 'border-blue-400/20 bg-blue-400/[0.08] text-blue-100',
@@ -63,8 +66,9 @@ const WalletPage = () => {
   const { mobile, name } = useOutletContext();
 
   const bookingId = params.get('bookingId');
-  const blocked = Boolean(financialUnavailable || pending || isSubmitting);
+  const blocked = Boolean(details?.status === 'INACTIVE' || financialUnavailable || pending || isSubmitting);
   const messages = <>
+    {details?.status === 'INACTIVE' && <p role="status" className="mb-4 text-amber-200">Wallet inactive. New top-ups and Wallet payments are unavailable. You can still view your history.</p>}
     {financialUnavailable && <p role="status" className="mb-4 text-sm text-amber-200">Wallet and payment operations are temporarily unavailable. Keep any pending order reference and check again later.</p>}
           {params.get("checkout") === "cafe" && <Link className="my-3 block font-bold text-[#B6FF00]" to="/cafe-order/pay">Return to Cafe checkout</Link>}
           {details?.id && <details className="mb-4 rounded-2xl border border-white/10 p-4 text-sm break-all">
@@ -83,11 +87,12 @@ const WalletPage = () => {
             {notice.type === 'success' ? <CheckCircle2 size={18} className="mt-0.5 shrink-0" /> : <Clock3 size={18} className="mt-0.5 shrink-0" />}
             <div className="min-w-0">
               <p>{notice.text}</p>
+              <TopupDetails orderId={notice.orderId || (validOrder(pending) ? pending : null)} />
               {!financialUnavailable && validOrder(pending) && <p className="mt-2 break-all text-xs">Order {pending}</p>}
               {pending && notice.type === 'info' && <div className="mt-3 flex flex-wrap gap-4 font-bold">
                 <button className="underline" onClick={checkAgain}>Check status again</button>
                 <button className="underline" onClick={loadWallet}>Refresh Wallet</button>
-                {notice.retry && <button className="underline" onClick={retryAttempt}>Retry same top-up (Rs. {notice.retry.amount})</button>}
+                {notice.retry && details?.status !== 'INACTIVE' && <button className="underline" onClick={retryAttempt}>Retry same top-up (Rs. {notice.retry.amount})</button>}
               </div>}
             </div>
           </div>}
@@ -97,6 +102,7 @@ const WalletPage = () => {
           {receipt && <section aria-label="Top-up receipt" className="mb-6 rounded-2xl border border-[#B6FF00]/20 bg-[#B6FF00]/[0.06] p-5 sm:p-6">
             <div className="flex items-center gap-3"><CheckCircle2 className="text-[#B6FF00]" /><div><h2 className="font-bold">Wallet topped up</h2><p className="text-xs text-white/50">PayHere payment confirmed</p></div></div>
             <div className="mt-5 grid gap-3 text-sm sm:grid-cols-3"><p><span className="block text-xs text-white/45">Amount added</span><strong className="mt-1 block text-[#B6FF00]">{formatPrice(receipt.amount)}</strong></p><p><span className="block text-xs text-white/45">Balance at verification</span><strong className="mt-1 block">{formatPrice(receipt.newBalance)}</strong></p><p className="min-w-0"><span className="block text-xs text-white/45">Receipt reference</span><strong className="mt-1 block truncate">{receipt.orderId}</strong></p></div>
+            <TopupDetails orderId={receipt.orderId} />
           </section>}
   </>;
   const topup = financialUnavailable ? null : <AddMoney {...{ mobile, amountText, custom, formatPrice, selectPreset, handleAmountChange,
@@ -174,6 +180,8 @@ const WalletPage = () => {
                       <dt className="text-white/60">{label}</dt><dd className="mt-1 font-semibold">{value}</dd>
                     </div>)}
                   </dl>}
+                  {expanded && (transaction.kind === 'topup' || (credit && /^W[BT]-/.test(transaction.referenceId))) &&
+                    <TopupDetails orderId={transaction.referenceId}/>}
                   {expanded && transaction.cafeOrderId && transaction.method === 'PAYHERE' && <CafeRefundDetail transaction={transaction} />}
                 </article>;
               })}</div>}
@@ -224,7 +232,7 @@ const WalletPage = () => {
           <div className="mt-6 rounded-2xl bg-[#B6FF00] p-5 text-black"><p className="text-xs font-bold tracking-widest text-black/55">ADDING TO YOUR WALLET</p><p className="mt-3 text-[clamp(1.3rem,6vw,1.875rem)] font-black">{formatPrice(Number(amountText))}</p><p className="mt-1 text-xs text-black/55">LKR · FitPod wallet</p></div>
           <div className="mt-4 rounded-2xl border border-white/10 bg-white/[0.025] p-5"><div className="flex justify-between text-sm"><span className="text-white/50">Payment method</span><strong>PayHere</strong></div><div className="my-4 h-px bg-white/10"/><div className="flex justify-between text-sm font-bold"><span>Total to pay</span><span className="text-[#B6FF00]">{formatPrice(Number(amountText))}</span></div></div>
           <p className="mt-4 text-center text-xs text-white/40">Your wallet is credited after payment is confirmed.</p>
-          <button type="button" disabled={isSubmitting} onClick={startPayHereCheckout} className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#B6FF00] px-5 py-3 text-sm font-extrabold text-black disabled:opacity-50">{isSubmitting ? <LoaderCircle size={18} className="animate-spin" /> : <CreditCard size={18} />}{isSubmitting ? 'Connecting to PayHere…' : 'Confirm payment'}</button>
+          <button type="button" disabled={blocked || isLoading} onClick={startPayHereCheckout} className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#B6FF00] px-5 py-3 text-sm font-extrabold text-black disabled:opacity-50">{isSubmitting ? <LoaderCircle size={18} className="animate-spin" /> : <CreditCard size={18} />}{isSubmitting ? 'Connecting to PayHere…' : 'Confirm payment'}</button>
           <p className="mt-3 text-center text-[11px] text-white/40">Secure checkout · Processed by PayHere</p>
         </section>
       </div>}

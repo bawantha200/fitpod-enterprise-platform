@@ -22,7 +22,8 @@ const production = require('../src/modules/booking/services/bookingConfiguration
 const policy = require('../src/modules/booking/config/bookingRulesPolicy');
 
 test('disposable loopback cluster: booking enforcement', {
-  skip: process.env.M02_LOCAL_PG !== '1', timeout: 180000
+  skip: process.env.M02_LOCAL_PG !== '1',
+  timeout: process.env.FITPOD_BOOKING_CONNECTED_TEST === '1' ? 360000 : 180000
 }, async t => {
   const bin = process.env.M02_PG_BIN || 'C:/Program Files/PostgreSQL/18/bin';
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'fitpod-m02-'));
@@ -32,9 +33,15 @@ test('disposable loopback cluster: booking enforcement', {
   const port = crypto.randomInt(49152, 64000);
   const pw = path.join(root, 'pw');
   const run = (name, args) => execFileSync(path.join(bin, name), args, {
-    windowsHide: true, stdio: 'ignore', timeout: 65000
+    windowsHide: true, stdio: 'ignore', timeout: name === 'initdb' ? 120000 : 65000
   });
   let started = false;
+  const clients = new Set();
+  const disconnects = new Map();
+  function close(client) {
+    if (!disconnects.has(client)) disconnects.set(client, client.end());
+    return disconnects.get(client);
+  }
   try {
     fs.writeFileSync(pw, password + '\n', { mode: 0o600 });
     run('initdb', ['--no-sync','-D',data,'-U',marker,'-A','scram-sha-256','--pwfile',pw,'--no-locale','-E','UTF8']);
@@ -44,6 +51,8 @@ test('disposable loopback cluster: booking enforcement', {
     started = true;
     const connect = async database => {
       const c = new Client({database,host:'127.0.0.1',port,user:marker,password,ssl:false,connectionTimeoutMillis:4000});
+      clients.add(c);
+      c.once('end', () => clients.delete(c));
       await c.connect();
       const {rows:[id]} = await c.query(`SELECT current_database() db, current_user AS actor,
         current_setting('cluster_name') marker, current_setting('data_directory') dir,
@@ -68,7 +77,7 @@ test('disposable loopback cluster: booking enforcement', {
       t.mock.method(require('../src/shared/db/bookingPools'),'getBookingPool',()=>pool);
       t.mock.method(sharedPool,'connect',async()=>{
         const identity=await connect('postgres');
-        return {query:identity.query.bind(identity),release(){void identity.end();}};
+        return {query:identity.query.bind(identity),release(){close(identity);}};
       });
       await a.query(read('tests/fixtures/bookingBaseline.v1.schema.sql'));
       await a.query(read('tests/fixtures/bookingBaseline.v1.seed.sql'));
@@ -169,6 +178,7 @@ test('disposable loopback cluster: booking enforcement', {
       assert.equal(await readiness(b),'versioned');
       await a.query('GRANT SELECT ON booking_pricing_rules TO fitpod_booking_v4');
       const service=require('../src/modules/booking/services/bookingService');
+      const repository=require('../src/modules/booking/repositories/bookingRepository');
       const date='2090-01-12';
       const podId=(await b.query('SELECT id FROM pods LIMIT 1')).rows[0].id;
       const [duration]=await service.getBookingDurations({date});
@@ -187,6 +197,23 @@ test('disposable loopback cluster: booking enforcement', {
         GRANT UPDATE(status) ON booking_participants TO fitpod_booking_v4;
         GRANT UPDATE(updated_at) ON bookings TO fitpod_booking_v4;
         GRANT INSERT ON booking_price_breakdowns TO fitpod_booking_v4`);
+      await a.query(`CREATE ROLE fitpod_shared_runtime NOLOGIN;
+        GRANT SELECT(id,email,name,deleted_at), UPDATE(id) ON users TO fitpod_shared_runtime;
+        GRANT SELECT(id,user_id) ON customer_profiles TO fitpod_shared_runtime`);
+      await assert.rejects(b.query('SELECT email FROM users'), { code: '42501' });
+      const identityPool = { async connect() {
+        const identity = await connect('postgres');
+        try {
+          await identity.query('SET SESSION AUTHORIZATION fitpod_shared_runtime');
+          const { rows: [role] } = await identity.query('SELECT current_user AS current, session_user AS session');
+          assert.deepEqual(role, { current: 'fitpod_shared_runtime', session: 'fitpod_shared_runtime' });
+          await assert.rejects(identity.query('SELECT password_hash FROM users'), { code: '42501' });
+          return { query: identity.query.bind(identity), release: () => { close(identity); } };
+        } catch (error) {
+          await identity.end();
+          throw error;
+        }
+      } };
       const c=await connect('postgres');
       try {
         await c.query('SET SESSION AUTHORIZATION fitpod_booking_v4');
@@ -196,7 +223,8 @@ test('disposable loopback cluster: booking enforcement', {
           return {query:client.query.bind(client),release(){connections.push(client);}};
         });
         const solo=()=>service.createBooking({userId:'10000000-0000-4000-8000-000000000001',podId,
-          bookingType:'SOLO',startTime:'2090-01-14T09:00:00+05:30',durationId:duration.id});
+          bookingType:'SOLO',startTime:'2090-01-14T09:00:00+05:30',durationId:duration.id},
+          { repository: { ...repository, createBookingHold: args => repository.createBookingHold(args, pool, { identityPool }) } });
         const results=await Promise.allSettled([solo(),solo()]);
         assert.equal(results.filter(r=>r.status==='fulfilled').length,1,results[0].reason?.stack);
         assert.equal(results.find(r=>r.status==='rejected').reason.statusCode,409);
@@ -270,7 +298,10 @@ test('disposable loopback cluster: booking enforcement', {
       t.after(()=>{ if(prior===undefined) delete process.env.ACCESS_PASSCODE_ENCRYPTION_KEY;
         else process.env.ACCESS_PASSCODE_ENCRYPTION_KEY=prior; });
       const {processNotification}=require('../src/modules/booking/repositories/bookingPayhereRepository');
-      const notify=()=>processNotification({orderId:'BK-fixture',amount:100,currency:'LKR',statusCode:2,paymentId:'fixture'});
+      const captureTarget = async orderId => (await b.query(
+        'SELECT id, booking_id, customer_id, amount FROM payments WHERE merchant_order_id=$1', [orderId]
+      )).rows[0];
+      const notify=async()=>processNotification({orderId:'BK-fixture',amount:100,currency:'LKR',statusCode:2,paymentId:'fixture',expected:await captureTarget('BK-fixture')});
       await a.query(`GRANT SELECT ON booking_price_breakdowns,group_booking_round_two_requests TO fitpod_booking_v4;
         GRANT UPDATE(phase,ready_at,confirmed_by) ON group_booking_workflows TO fitpod_booking_v4;
         GRANT UPDATE(accepted_at,split_amount) ON booking_participants TO fitpod_booking_v4;
@@ -300,12 +331,14 @@ test('disposable loopback cluster: booking enforcement', {
         VALUES(gen_random_uuid(),4,'PUBLISH',now(),now(),'{"paidCancellationWindowMinutes":75}',
           '10000000-0000-4000-8000-000000000001','fixture');
         ALTER TABLE ${table} ENABLE TRIGGER booking_publication_disabled`);
-      const repository=require('../src/modules/booking/repositories/bookingRepository');
+      const createSolo = args => service.createBooking(args, { repository: {
+        ...repository, createBookingHold: hold => repository.createBookingHold(hold, pool, { identityPool }),
+      } });
       const cancel=require('../src/modules/booking/services/paidBookingCancellationService');
       const runtime={mode:'WALLET_REFUND',enabled:true,schemaReady:true,executor:pool};
-      const next=await service.createBooking({userId:input.userId,podId,bookingType:'SOLO',
+      const next=await createSolo({userId:input.userId,podId,bookingType:'SOLO',
         startTime:'2090-01-18T09:00:00+05:30',durationId:duration.id});
-      const unpaid=await service.createBooking({userId:input.userId,podId,bookingType:'SOLO',
+      const unpaid=await createSolo({userId:input.userId,podId,bookingType:'SOLO',
         startTime:'2090-01-19T09:00:00+05:30',durationId:duration.id});
       assert.equal((await repository.cancelBookingHold({bookingId:unpaid.booking.id,userId:input.userId})).cancelled,true);
       await repository.payBookingWithWallet({bookingId:next.booking.id,userId:input.userId});
@@ -338,7 +371,7 @@ test('disposable loopback cluster: booking enforcement', {
           assert.ok(conn);
           return {query:conn.query.bind(conn),release(){clients.push(conn);}};
         });
-        const soloAt=day=>service.createBooking({userId:input.userId,podId,bookingType:'SOLO',
+        const soloAt=day=>createSolo({userId:input.userId,podId,bookingType:'SOLO',
           startTime:day+'T09:00:00+05:30',durationId:duration.id});
         const groupAt=day=>group.createGroupBooking({...input,startTime:day+'T09:00:00+05:30',
           requestKey:crypto.randomUUID()},{executor:pool});
@@ -358,7 +391,7 @@ test('disposable loopback cluster: booking enforcement', {
         await a.query(`INSERT INTO payments(customer_id,booking_id,payment_type,amount,payment_gateway,merchant_order_id,status)
           SELECT customer_id,id,'BOOKING',total_amount,'PAYHERE','BK-expiry','PENDING' FROM bookings WHERE id=$1`,
         [callbacks.booking.id]);
-        const confirm=()=>processNotification({orderId:'BK-expiry',amount:1500,currency:'LKR',statusCode:2,paymentId:'fixture-2'});
+        const confirm=async()=>processNotification({orderId:'BK-expiry',amount:1500,currency:'LKR',statusCode:2,paymentId:'fixture-2',expected:await captureTarget('BK-expiry')});
         const verified=await Promise.all([confirm(),repository.expireBookingHolds()]);
         assert.equal(verified[0].outcome,'paid');
         const other=await soloAt('2090-01-25');
@@ -498,7 +531,7 @@ test('disposable loopback cluster: booking enforcement', {
           const revised=await service.getCustomerOptions({date:effectiveDate});
           assert.equal(revised.options.selectionKey,selection.selectionKey);
           assert.deepEqual(revised.data.map(d=>d.id),[newDuration]);
-          await assert.rejects(service.createBooking({userId:input.userId,podId,bookingType:'SOLO',
+          await assert.rejects(createSolo({userId:input.userId,podId,bookingType:'SOLO',
             selectionKey:oldSlots.selectionKey,startTime:selection.slots[0].startTime,durationId:newDuration}),
             {statusCode:409, message:/settings changed/});
           assert.equal(selection.availabilityIntervalMinutes,30);
@@ -509,9 +542,9 @@ test('disposable loopback cluster: booking enforcement', {
           assert.deepEqual((await queryDay('2090-03-02')).slots,[]);
           assert.deepEqual((await queryDay('2090-03-03')).slots,[]);
           await assert.rejects(soloAt(effectiveDate),{statusCode:400});
-          await assert.rejects(service.createBooking({userId:input.userId,podId,bookingType:'SOLO',
+          await assert.rejects(createSolo({userId:input.userId,podId,bookingType:'SOLO',
             startTime:effectiveDate+'T09:00:00+05:30',durationId:newDuration}),{statusCode:409});
-          const selected=await service.createBooking({userId:input.userId,podId,bookingType:'SOLO',
+          const selected=await createSolo({userId:input.userId,podId,bookingType:'SOLO',
             selectionKey:selection.selectionKey,startTime:selection.slots[0].startTime,durationId:newDuration});
           assert.equal(selected.booking.occupied_until-selected.booking.end_time,600000);
           const readAfterLaunch=()=>JSON.parse(execFileSync(process.execPath,
@@ -553,6 +586,11 @@ test('disposable loopback cluster: booking enforcement', {
           assert.equal((await group.createGroupBooking(groupRequest,{executor:pool})).booking.id,pending.booking.id);
         } finally {await a.query('ALTER TABLE '+table+' ENABLE TRIGGER booking_publication_disabled');}
       } finally {await raceClient.end();}
+      if (process.env.FITPOD_BOOKING_CONNECTED_TEST === '1') {
+        await require('./fixtures/connectedBookingCustomer')(t, {
+          owner: a, pool, connect, podId,
+        });
+      }
       await a.query("CREATE OR REPLACE FUNCTION public.booking_version_required() RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false'");
       await assert.rejects(readiness(a),{code:'BOOKING_NOT_READY'});
       await assert.rejects(calendar(b,date),{code:'BOOKING_NOT_READY'});
@@ -563,8 +601,19 @@ test('disposable loopback cluster: booking enforcement', {
       await assert.rejects(production.publish(a,{},{}),/PUBLICATION_DISABLED/);
     } finally { await Promise.all([a.end(),b.end()]); }
   } finally {
-    if (started || fs.existsSync(path.join(data,'postmaster.pid'))) run('pg_ctl',['-D',data,'-m','fast','-w','stop']);
-    if (!fs.existsSync(path.join(data,'postmaster.pid'))) fs.rmSync(root,{recursive:true,force:true});
-    assert.equal(fs.existsSync(root),false);
+    try {
+      await Promise.all([...clients].map(close));
+    } finally {
+      // A failed initdb can leave a partial directory without a running server.
+      if (started || fs.existsSync(path.join(data,'postmaster.pid'))) run('pg_ctl',['-D',data,'-m','fast','-w','stop']);
+      if (!fs.existsSync(path.join(data,'postmaster.pid')) && fs.existsSync(root)) {
+        const resolved = fs.realpathSync(root);
+        assert.equal(path.dirname(resolved), fs.realpathSync(path.dirname(root)));
+        assert.equal(path.basename(resolved), path.basename(root));
+        assert.match(path.basename(resolved), /^fitpod-m02-/);
+        await fs.promises.rm(resolved, { recursive: true, force: true, maxRetries: 12, retryDelay: 300 });
+      }
+      assert.equal(fs.existsSync(root),false);
+    }
   }
 });

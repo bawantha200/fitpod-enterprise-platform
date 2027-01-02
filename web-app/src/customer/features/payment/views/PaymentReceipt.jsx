@@ -39,8 +39,9 @@ function Document({ receipt: r }) {
     ]}/>
     {r.cancelled && <section className="pr-cancelled"><h2>Booking cancelled</h2>
       {r.refund ? <dl>
-        <div><dt>Credited to FitPod Wallet</dt><dd>{price(r.refund.amount)} LKR</dd></div>
-        <div><dt>Credit date</dt><dd>{timestamp(r.refund.credited)}</dd></div>
+        <div><dt>{r.refund.card ? 'Refund to original payment method' : 'Credited to FitPod Wallet'}</dt><dd>{price(r.refund.amount)} LKR</dd></div>
+        {r.refund.card && <div><dt>Refund status</dt><dd>{r.refund.status.replaceAll('_', ' ')}</dd></div>}
+        {r.refund.credited && <div><dt>{r.refund.card ? 'Refund verified' : 'Credit date'}</dt><dd>{timestamp(r.refund.credited)}</dd></div>}
         <div><dt>Refund reference</dt><dd>{r.refund.reference}</dd></div>
       </dl> : <p>Refund information · {missing}</p>}
     </section>}

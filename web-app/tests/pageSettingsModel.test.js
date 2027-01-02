@@ -96,7 +96,7 @@ test('Footer defaults match the customer Footer and define five stable editing s
     ['home', 'Home'], ['about', 'About Us'], ['services', 'Services'], ['ourPod', 'Our Pod'],
   ]);
   assert.deepEqual(footer.sections.discover.links.map(({ id, label }) => [id, label]), [
-    ['cafe', 'Cafe'], ['contact', 'Contact Us'], ['booking', 'Book Your Pod'], ['login', 'Login'],
+    ['cafe', 'Cafe'], ['contact', 'Contact Us'], ['booking', 'Book Your Pod'], ['login', 'Sign In'],
   ]);
   assert.deepEqual(footer.sections.getInTouch.messageLines, [
     'Have questions about FitPod?', "We'd love to hear from you.",

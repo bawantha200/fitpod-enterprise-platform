@@ -136,7 +136,7 @@ test('PayHere checkout uses canonical email and rejects missing email before ins
   t.mock.method(pool, 'connect', async () => ({
     async query(sql) {
       queries.push(sql);
-      if (sql.includes('SELECT u.email FROM customer_profiles')) return { rows: [{ email }] };
+      if (sql.includes('SELECT u.email, u.name FROM customer_profiles')) return { rows: [{ email, name: 'Customer' }] };
       if (sql.includes('FROM bookings b')) return { rows: [{ id: 'booking', customer_id: 'customer',
         total_amount: '500.00', booking_status: 'PENDING', payment_status: 'PENDING', name: 'Customer' }] };
       return { rows: [] };
@@ -152,13 +152,15 @@ test('PayHere checkout uses canonical email and rejects missing email before ins
   assert.equal(queries.length, 5);
   assert.match(queries[1], /WITH runtime AS/);
   assert.match(queries[2], /FROM bookings b/);
-  assert.doesNotMatch(queries[2], /u\.email|FOR SHARE OF u/);
-  assert.match(queries[3], /SELECT u\.email FROM customer_profiles[\s\S]+FOR SHARE OF u/);
+  assert.doesNotMatch(queries[2], /JOIN users|u\.email|u\.name|FOR SHARE OF u/);
+  assert.match(queries[3], /SELECT u\.email, u\.name FROM customer_profiles[\s\S]+FOR SHARE OF u/);
   assert.equal(queries[4], 'ROLLBACK');
   assert.ok(!queries.some(sql => sql.includes('INSERT INTO payments')));
   queries.length = 0;
   email = 'customer@example.invalid';
-  assert.equal((await bookingPayhereRepository.createCheckoutOrder(order)).email, email);
+  const checkout = await bookingPayhereRepository.createCheckoutOrder(order);
+  assert.equal(checkout.email, email);
+  assert.equal(checkout.firstName, 'Customer');
   assert.ok(queries.some(sql => sql.includes('INSERT INTO payments')));
   assert.equal(queries.at(-1), 'COMMIT');
 });
@@ -189,7 +191,11 @@ test('PayHere notifications verify and process wallet credits while Sandbox chec
   assert.equal(payhere.verifyNotification(notification('web-test-secret', 'WT-TEST-ORDER')), false);
   t.mock.method(pool, 'query', async () => ({ rowCount: 0 }));
   t.mock.method(walletRepository, 'findTopupByOrderId', async orderId => ({ orderId, amount: 500, currency: 'LKR' }));
-  const markPaid = t.mock.method(walletRepository, 'markTopupPaid', async () => ({}));
+  const settlement = require('../src/modules/payments/services/walletSettlement');
+  const retrieval = t.mock.method(settlement, 'lookup', async orderId => ({
+    order_id: orderId, payment_id: 'wallet-fixture', amount: '500.00', currency: 'LKR', status: 'RECEIVED',
+  }));
+  const markPaid = t.mock.method(walletRepository, 'markTopupPaid', async () => ({ credited: true }));
   const handler = walletController.createPayhereNotify(() => { throw new Error('Unexpected booking callback'); });
   const res = {
     status(code) { this.statusCode = code; return this; },
@@ -200,7 +206,11 @@ test('PayHere notifications verify and process wallet credits while Sandbox chec
   await handler({ body: { ...notification('web-test-secret', 'WB-TEST-ORDER'), payment_id: 'wallet-fixture' } },
     res, error => { throw error; });
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(markPaid.mock.calls.map(call => call.arguments[0]), [{ orderId: 'WB-TEST-ORDER', paymentId: 'wallet-fixture' }]);
+  assert.deepEqual(retrieval.mock.calls.map(call => call.arguments), [['WB-TEST-ORDER']]);
+  assert.deepEqual(markPaid.mock.calls.map(call => call.arguments[0]), [{
+    orderId: 'WB-TEST-ORDER', paymentId: 'wallet-fixture', amount: '500.00', currency: 'LKR',
+    expected: { orderId: 'WB-TEST-ORDER', amount: 500, currency: 'LKR' },
+  }]);
 });
 
 test('configured PayHere notify URL is preferred and trailing slashes are normalized', (t) => {

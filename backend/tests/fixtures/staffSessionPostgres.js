@@ -63,6 +63,18 @@ async function startFixtureDatabase(t, { initialize = createStaffSessionFixtureS
     assert.equal(await fs.realpath(target.directory), await fs.realpath(directory));
   }
   await initialize(pool);
+  // Scoped to this verified temporary data directory. Never accept an external path.
+  pool.restartFixture = async () => {
+    assert.equal(await fs.realpath(directory),await fs.realpath(actual.directory));
+    const options = {host:'127.0.0.1',port,user:'fitpod_fixture',password,database:databaseName,
+      ssl:false, connectionTimeoutMillis:3000, options:pool.options.options};
+    await pool.end();
+    await run('pg_ctl',['-D',directory,'-m','fast','-w','-l',path.join(root,'postgres.log'),'restart']);
+    pool = new Pool(options);
+    const {rows:[row]} = await pool.query("SELECT current_setting('data_directory') AS directory");
+    assert.equal(await fs.realpath(row.directory),await fs.realpath(directory));
+    return pool;
+  };
   return pool;
 }
 

@@ -65,6 +65,7 @@ const app = await preview({
       assert.equal(req.method, 'GET');
       const path = req.url.split('?')[0];
       const group = mode === 'group';
+      const card = mode === 'cancel-card-pending' || mode === 'cancel-card-processed';
       const reference = group ? 'GB-' + id + '-11223344-aaaa-4444-9999-123456789def' : 'BK-' + id;
       const date = '2026-12-21T08:25:00Z';
       let data;
@@ -74,18 +75,22 @@ const app = await preview({
         data = {
           id, booking_type: group ? 'SHARED' : 'SOLO', is_organizer: !group, pod_name: 'Colombo Central',
           status: mode.startsWith('cancel') ? 'CANCELLED' : 'CONFIRMED', payment_status: 'COMPLETED',
-          viewer_payment_status: 'SUCCESS', payment_method: 'WALLET', transaction_id: reference,
+          viewer_payment_status: 'SUCCESS', payment_method: card ? 'PAYHERE' : 'WALLET', transaction_id: reference,
           payment_date: mode === 'missing' ? null : date, total_amount: group ? '98765.00' : '2500.00',
           viewer_share: group ? '700.50' : null, access_passcode: 'EXCLUDED_TEST_VALUE',
           participants: [{ name: 'EXCLUDED_PARTICIPANT' }],
           start_time: '2026-12-22T12:00:00Z', end_time: '2026-12-22T13:00:00Z',
           paid_refund: mode === 'cancel-refund' ? { id: 'refund-42', credited_at: date,
-            amount: '2500.00', currency: 'LKR', destination: 'FITPOD_WALLET' } : null,
+            amount: '2500.00', currency: 'LKR', destination: 'FITPOD_WALLET' } : card ? {
+            id: 'card-refund-fixture', amount: '2500.00', currency: 'LKR', destination: 'ORIGINAL_PAYMENT_METHOD',
+            status: mode === 'cancel-card-pending' ? 'REFUND_PENDING' : 'REFUND_PROCESSED',
+            refunded_at: mode === 'cancel-card-processed' ? date : null,
+          } : null,
         };
       } else if (path === '/wallet/transactions') {
         assert.equal(new URL(req.url, 'http://localhost').searchParams.get('limit'), '100');
         data = { transactions: mode === 'absent' ? [] : [{
-          id: 'ledger', type: 'debit', bookingId: id, status: 'success', createdAt: date,
+          id: card ? 'card-ledger' : 'ledger', type: card ? 'card' : 'debit', bookingId: id, status: 'success', createdAt: date,
           referenceId: mode === 'conflict' ? 'different' : reference, amount: group ? 700.50 : 2500,
           balanceAfter: 98765,
         }] };
@@ -204,12 +209,17 @@ try {
     await shot('receipt-' + width);
     if ([390, 768, 1440].includes(width)) {
       for (const [scenario, expected] of [['group','700.50'], ['cancel','Refund information'],
-        ['cancel-refund','refund-42'], ['missing','Not available'], ['denied','Receipt unavailable'],
+        ['cancel-refund','refund-42'], ['cancel-card-pending','REFUND PENDING'],
+        ['cancel-card-processed','REFUND PROCESSED'], ['missing','Not available'], ['denied','Receipt unavailable'],
         ['absent','Receipt unavailable'], ['conflict','Receipt unavailable']]) {
         mode = scenario;
         await navigate(expected);
         assert.equal(await evaluate("Boolean(document.querySelector('.pr-print'))"), expected !== 'Receipt unavailable');
         if (mode === 'cancel') assert.equal(await evaluate("document.body.innerText.includes('Credited to')"), false);
+        if (mode.startsWith('cancel-card')) {
+          assert.equal(await evaluate("document.body.innerText.includes('Credited to FitPod Wallet')"), false);
+          assert.equal(await evaluate("document.body.innerText.includes('Refund verified')"), mode === 'cancel-card-processed');
+        }
         await shot(mode + '-' + width);
         if (mode === 'group' || mode === 'cancel-refund') {
           await evaluate("document.querySelector('.pr-print').click()");

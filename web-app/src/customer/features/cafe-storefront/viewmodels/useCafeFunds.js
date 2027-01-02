@@ -7,12 +7,15 @@ export default function useCafeFunds() {
   const loadWallet = useCallback(async () => {
     const request = ++revision.current;
     setFunds({ balance: null, isLoading: true });
-    let balance = null;
+    let balance = null, details = null;
     try {
       const { data } = await getWallet();
-      if (data?.success === true) balance = walletBalance(data.data);
+      if (data?.success === true) {
+        balance = walletBalance(data.data);
+        details = { status: data.data?.status };
+      }
     } catch { /* Leave balance unavailable. Card checkout remains available. */ }
-    if (revision.current === request) setFunds({ balance, isLoading: false });
+    if (revision.current === request) setFunds({ balance, details, isLoading: false });
   }, []);
   useEffect(() => {
     const pending = revision;

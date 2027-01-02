@@ -62,8 +62,16 @@ async function adjust(client, order, stock, sign) {
 }
 
 async function wallet(client, order, credit) {
-  const result = await client.query('SELECT public.cafe_wallet_entry($1,$2) AS posted',[order.payment_id,credit]);
-  return result.rows[0].posted;
+  const lifecycle = require('../../payments/services/walletLifecycle');
+  const gated = !credit && lifecycle.enabled();
+  if (gated) await lifecycle.ready(client);
+  try {
+    const result = await client.query('SELECT public.cafe_wallet_entry($1,$2) AS posted',[order.payment_id,credit]);
+    return result.rows[0].posted;
+  } catch (error) {
+    if (gated && error.code === 'FW001') throw lifecycle.inactive();
+    throw error;
+  }
 }
 
 async function resolve(client, order, state, stock = [], gatewayId = null) {

@@ -1,9 +1,11 @@
 // backend/src/repositories/walletRepository.js  (PostgreSQL)
 const pool = require('../../../shared/db/db');
+const lifecycle = require('../services/walletLifecycle');
 const { toCents, toDecimal } = require('../../../shared/money/groupBookingMoney');
 
 // Transaction ownership stays with the booking operation.
 const recordBookingDebit = async (client, { walletId, customerId, bookingId, amount, orderId }) => {
+  if (lifecycle.enabled()) await lifecycle.lockActive(client, customerId);
   const debit = await client.query(
     `UPDATE wallets SET balance = balance - $2, updated_at = NOW()
       WHERE id = $1 AND $2::numeric > 0 AND balance >= $2 RETURNING balance`, [walletId, amount]
@@ -28,17 +30,21 @@ const recordBookingDebit = async (client, { walletId, customerId, bookingId, amo
 };
 
 const getBookingWalletEligibility = async (customerIds, thresholdCents, executor = pool) => {
+  const gated = lifecycle.enabled();
+  if (gated) await lifecycle.ready(executor);
   const result = await executor.query(
-    `SELECT customer_id FROM wallets WHERE customer_id = ANY($1::uuid[]) AND balance >= $2`,
+    `SELECT customer_id FROM wallets WHERE customer_id = ANY($1::uuid[]) AND balance >= $2${gated ? " AND status='ACTIVE'" : ''}`,
     [customerIds, toDecimal(thresholdCents)]
   );
   return new Set(result.rows.map((row) => row.customer_id));
 };
 
 const getExactBookingWalletEligibility = async (shares, executor = pool) => {
+  const gated = lifecycle.enabled();
+  if (gated) await lifecycle.ready(executor);
   const result = await executor.query(
     `SELECT w.customer_id FROM wallets w JOIN unnest($1::uuid[], $2::numeric[]) AS share(id, amount)
-        ON share.id = w.customer_id AND w.balance >= share.amount`,
+        ON share.id = w.customer_id AND w.balance >= share.amount${gated ? " AND w.status='ACTIVE'" : ''}`,
     [shares.map(({ customerId }) => customerId), shares.map(({ amountCents }) => toDecimal(amountCents))]
   );
   return new Set(result.rows.map(({ customer_id }) => customer_id));
@@ -54,8 +60,10 @@ const debitGroupBookingWallets = async (client, { bookingId, charges }) => {
   }
   const booking = await client.query('SELECT id FROM bookings WHERE id = $1 FOR UPDATE', [bookingId]);
   if (!booking.rows.length) throw settlementError('Group booking was not found.', 'GROUP_PAYMENT_CONFLICT');
+  const gated = lifecycle.enabled();
+  if (gated) await lifecycle.ready(client);
   const locked = await client.query(
-    `SELECT id, customer_id, balance FROM wallets WHERE customer_id = ANY($1::uuid[])
+    `SELECT id, customer_id, balance${gated ? ', status' : ''} FROM wallets WHERE customer_id = ANY($1::uuid[])
       ORDER BY customer_id FOR UPDATE`, [ids]
   );
   const wallets = new Map(locked.rows.map((row) => [row.customer_id, row]));
@@ -79,6 +87,7 @@ const debitGroupBookingWallets = async (client, { bookingId, charges }) => {
     if (!isReplay) throw settlementError('Conflicting group payment records.', 'GROUP_PAYMENT_CONFLICT');
     return charges.map(({ customerId }) => ({ customerId, paymentId: byCustomer.get(customerId).id }));
   }
+  if (gated && locked.rows.some(row => row.status !== 'ACTIVE')) throw lifecycle.inactive();
   if (charges.some(({ customerId, amountCents }) => !wallets.has(customerId) || toCents(wallets.get(customerId).balance) < amountCents)) {
     throw settlementError('A required wallet has insufficient funds.', 'GROUP_INSUFFICIENT_FUNDS');
   }
@@ -112,6 +121,7 @@ const STATUS_OUT = {
 
 const toTopup = (row) =>
   row && {
+    paymentRowId: row.id,
     orderId: row.merchant_order_id,
     customerId: row.customer_id,
     userId: row.user_id, // customer_profiles join eken enne
@@ -164,15 +174,17 @@ const createTopup = async ({ orderId, userId, amount, simpleLan, requestKey }) =
     return { ...toTopup(row), replayed: !inserted.rows.length };
   };
 
-  if (!simpleLan) return insert(db);
+  const gated = lifecycle.enabled();
+  if (!simpleLan && !gated) return insert(db);
 
   // A lost 201 or two devices submitting together must not launch two checkouts.
   // Customer profiles are read-only for this role, including for row locks.
   const client = await db.connect();
   try {
     await client.query('BEGIN');
-    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('wallet-topup:' || $1::text, 0))", [customerId]);
-    const pending = await findPendingTopup(customerId, client);
+    if (simpleLan) await client.query("SELECT pg_advisory_xact_lock(hashtextextended('wallet-topup:' || $1::text, 0))", [customerId]);
+    if (gated) await lifecycle.lockActive(client, customerId);
+    const pending = simpleLan && await findPendingTopup(customerId, client);
     const topup = pending ? { ...pending, replayed: true } : await insert(client);
     await client.query('COMMIT');
     return topup;
@@ -196,7 +208,7 @@ const findTopupByOrderId = async (orderId) => {
     `SELECT p.*, cp.user_id
        FROM payments p
        JOIN customer_profiles cp ON cp.id = p.customer_id
-      WHERE p.merchant_order_id = $1 AND p.payment_type = 'TOPUP'`,
+      WHERE p.merchant_order_id = $1 AND p.payment_type = 'TOPUP' AND p.payment_gateway='PAYHERE'`,
     [orderId]
   );
 
@@ -286,23 +298,73 @@ const getTransactions = async (userId, limit = 20) => {
  * Palaweni parata { credited: true }, already process wela nam { credited: false }
  * (PayHere notify eka dekak enna puluwan).
  */
-const markTopupPaid = async ({ orderId, paymentId }) => {
+async function retainCapture(receipt) {
+  const client = await require('../../../shared/db/bookingPools').getBookingPool().connect();
+  try { await lifecycle.observe(client, receipt); } finally { client.release(); }
+}
+
+async function review(expected, event) {
+  const db = require('../../../shared/db/bookingPools').getBookingPool();
+  const { rows: [schema] } = await db.query(
+    "SELECT to_regprocedure('public.record_payhere_payment_review(text,text,numeric,text)') IS NOT NULL AS ready");
+  if (!schema.ready) return 'retry';
+  const result = await db.query(
+    "SELECT public.record_payhere_payment_review($1,'TOPUP',$2,$3) AS retained",
+    [expected.orderId, expected.amount, event]);
+  return result.rows[0]?.retained === true ? 'review' : 'retry';
+}
+
+// Internal posting primitive. The settlement service supplies the pre-retrieval snapshot.
+const markTopupPaid = async ({ orderId, paymentId, amount: reportedAmount, currency, expected }) => {
   const client = await require('../../../shared/db/bookingPools').getBookingPool().connect();
 
   try {
+    const gated = lifecycle.enabled();
+    if (gated) await lifecycle.observe(client, { orderId, paymentId, amount: reportedAmount, currency });
     await client.query('BEGIN');
+    if (gated && !await lifecycle.canSettle(client, orderId, paymentId)) {
+      await client.query('ROLLBACK');
+      return { credited: false, receiptRetained: true };
+    }
 
-    // Eka request ekakata witharai PENDING -> SUCCESS karanna puluwan
+    const { rows: [locked] } = await client.query(
+      `SELECT id,customer_id,status,amount,gateway_transaction_id,paid_at
+         FROM payments WHERE merchant_order_id=$1 AND payment_type='TOPUP'
+         AND payment_gateway='PAYHERE' FOR UPDATE`, [orderId]);
+    const reject = async extra => {
+      await client.query('ROLLBACK');
+      return { credited: false, ...extra };
+    };
+    if (!locked || !paymentId || !expected || expected.orderId !== orderId ||
+        expected.paymentRowId !== locked.id || expected.customerId !== locked.customer_id ||
+        expected.amount !== Number(locked.amount) || currency !== 'LKR' ||
+        Number(reportedAmount) !== expected.amount ||
+        (locked.gateway_transaction_id != null && locked.gateway_transaction_id !== paymentId)) {
+      return await reject();
+    }
+    const { rows: entries } = await client.query(
+      `SELECT w.customer_id,t.amount,t.transaction_type FROM wallet_transactions t
+       JOIN wallets w ON w.id=t.wallet_id WHERE t.payment_id=$1`, [locked.id]);
+    if (locked.status === 'SUCCESS') {
+      return await reject({ duplicate: Boolean(locked.paid_at && locked.gateway_transaction_id === paymentId &&
+        entries.length === 1 && entries[0].customer_id === locked.customer_id &&
+        entries[0].transaction_type === 'TOPUP' && Number(entries[0].amount) === expected.amount) });
+    }
+    if (entries.length || locked.paid_at || locked.gateway_transaction_id != null) return await reject();
+    if (locked.status !== 'PENDING') {
+      return await reject({ late: ['FAILED','CANCELLED','EXPIRED'].includes(locked.status) });
+    }
+    if (expected.status !== 'pending') return await reject();
+    // The gateway ID unique constraint arbitrates simultaneous claims across orders.
     const paid = await client.query(
       `UPDATE payments
           SET status = 'SUCCESS', gateway_transaction_id = $2, paid_at = NOW()
         WHERE merchant_order_id = $1
           AND payment_type = 'TOPUP'
           AND payment_gateway = 'PAYHERE'
-          AND (status = 'PENDING' OR (status IN ('FAILED','CANCELLED')
-            AND to_regprocedure('public.cancel_payhere_booking_payment(uuid)') IS NOT NULL))
+          AND status = 'PENDING'
         RETURNING id, customer_id, amount`,
-      [orderId, paymentId || null]
+      [orderId, paymentId]
     );
 
     if (paid.rowCount === 0) {
@@ -373,6 +435,8 @@ module.exports = {
   getBalance,
   getBalanceDecimal,
   getTransactions,
+  retainCapture,
+  review,
   markTopupPaid,
   markTopupStatus,
 };

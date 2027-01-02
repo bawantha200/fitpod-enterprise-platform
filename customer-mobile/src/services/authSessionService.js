@@ -1,13 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { API_BASE_URL, LAN_DEVELOPMENT, SIMPLE_LAN, REMEMBER_KEY, TOKEN_KEY, USER_KEY } from '../config/api';
+import { API_BASE_URL, ACCESS_DEMO, LAN_DEVELOPMENT, SIMPLE_LAN, REMEMBER_KEY, TOKEN_KEY, USER_KEY } from '../config/api';
 
 // HTTP test sessions must never import or erase a token from a different profile.
-const LEGACY_TOKEN_KEYS = SIMPLE_LAN ? [] : [TOKEN_KEY, 'authToken'];
-const LEGACY_SESSION_KEYS = SIMPLE_LAN ? [USER_KEY, REMEMBER_KEY]
+const LEGACY_TOKEN_KEYS = SIMPLE_LAN || ACCESS_DEMO ? [] : [TOKEN_KEY, 'authToken'];
+const LEGACY_SESSION_KEYS = SIMPLE_LAN || ACCESS_DEMO ? [USER_KEY, REMEMBER_KEY]
   : [...LEGACY_TOKEN_KEYS, USER_KEY, 'user', 'fitpod_user', REMEMBER_KEY];
-const SESSION_STATE_KEY = SIMPLE_LAN ? 'fitpod_simple_lan_session_state' : 'fitpod_session_storage_state';
+const SESSION_STATE_KEY = ACCESS_DEMO ? 'fitpod_access_097_state'
+  : SIMPLE_LAN ? 'fitpod_simple_lan_session_state' : 'fitpod_session_storage_state';
 
 const apiRoot = API_BASE_URL.replace(/\/+$/, '').replace(/\/api$/i, '');
 const currentUserUrl = `${apiRoot}/api/auth/me`;
@@ -81,7 +82,7 @@ const removeLegacyTokenCopies = async () => {
 const readStorageState = async () => {
   const [[, state]] = await AsyncStorage.multiGet([SESSION_STATE_KEY]);
   if (storageBlocked || (state && state !== 'active')) return { token: null, canMigrate: false };
-  return { token: await readCurrentToken(), canMigrate: !SIMPLE_LAN && !state };
+  return { token: await readCurrentToken(), canMigrate: !SIMPLE_LAN && !ACCESS_DEMO && !state };
 };
 
 // Persist a non-secret marker so interrupted multi-store updates fail closed on restart.

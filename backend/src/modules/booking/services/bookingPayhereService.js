@@ -1,4 +1,5 @@
 const payhere = require('../../payments/index');
+const { payhereOutcome } = require('../../payments/services/paymentLifecycle');
 const bookingPayhereRepository = require('../repositories/bookingPayhereRepository');
 
 const createCheckout = async (
@@ -79,20 +80,87 @@ const getCheckoutStatus = async (
   };
 };
 
+const { setTimeout: wait } = require('node:timers/promises');
+const verification = require('../../payments/services/walletSettlement');
+
+async function reconcileCapture(orderId, { paymentId, amount, currency } = {}, {
+  repository = bookingPayhereRepository, lookup = verification.lookup,
+} = {}) {
+  if (typeof orderId !== 'string' || !/^[\w-]{1,255}$/.test(orderId)) return { outcome: 'unknown_order' };
+  const expected = await repository.findCaptureTarget(orderId);
+  if (!expected) return { outcome: 'unknown_order' };
+  const total = Number(expected.amount);
+  if (amount !== undefined && (!verification.amountMatches(amount, total) || currency !== 'LKR')) {
+    return { outcome: 'amount_mismatch' };
+  }
+
+  let evidence;
+  try { evidence = await lookup(orderId); } catch { return { outcome: 'verification_unavailable' }; }
+  if (!evidence) return { outcome: 'verification_unavailable' };
+  const identity = String(evidence.payment_id);
+  if (evidence.order_id !== orderId || evidence.currency !== 'LKR' ||
+      !verification.amountMatches(evidence.amount, total) ||
+      !(typeof evidence.payment_id === 'string' || Number.isSafeInteger(evidence.payment_id)) ||
+      !/^[\w-]{1,255}$/.test(identity) ||
+      (evidence.merchant_id != null && String(evidence.merchant_id) !== String(payhere.getConfig().merchantId)) ||
+      (amount !== undefined && paymentId !== identity) ||
+      evidence.status !== 'RECEIVED') {
+    return { outcome: 'verification_conflict' };
+  }
+
+  try {
+    return await repository.processNotification({
+      orderId, amount: evidence.amount, currency: 'LKR', statusCode: '2',
+      paymentId: identity, expected,
+    });
+  } catch (error) {
+    if (error.code === '23505') return { outcome: 'verification_conflict' };
+    throw error;
+  }
+}
+
+// Internal one-order recovery. Repeat the authoritative read before retrying a rolled back write.
+async function recoverCapture(orderId, dependencies) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (attempt) await wait(250 * 2 ** (attempt - 1));
+    try {
+      const result = await reconcileCapture(orderId, {}, dependencies);
+      if (result.outcome !== 'verification_unavailable') return result;
+    } catch (error) {
+      if (!['40001', '40P01'].includes(error.code)) throw error;
+    }
+  }
+  return { outcome: 'verification_unavailable' };
+}
+
 const processNotification = async (
   body,
-  { repository = bookingPayhereRepository, payhereService = payhere } = {}
+  { repository = bookingPayhereRepository, payhereService = payhere, lookup } = {}
 ) => {
   if (!payhereService.verifyNotification(body)) {
     return { outcome: 'invalid_signature' };
   }
-  return repository.processNotification({
+  return processSignedNotification({
     orderId: body.order_id,
     amount: body.payhere_amount,
     currency: body.payhere_currency,
     statusCode: body.status_code,
     paymentId: body.payment_id,
-  });
+  }, { repository, lookup });
 };
 
-module.exports = { createCheckout, getCheckoutStatus, processNotification };
+function processSignedNotification(notification, dependencies = {}) {
+  const { repository = bookingPayhereRepository } = dependencies;
+  const outcome = payhereOutcome(notification.statusCode);
+  if (!outcome) return { outcome: 'invalid_outcome' };
+  if (outcome === 'SUCCESS') {
+    if (typeof notification.amount !== 'string' || typeof notification.paymentId !== 'string' ||
+        !notification.paymentId) {
+      return { outcome: 'verification_conflict' };
+    }
+    return reconcileCapture(notification.orderId, notification, dependencies);
+  }
+  return repository.processNotification(notification);
+}
+
+module.exports = { createCheckout, getCheckoutStatus, processNotification, processSignedNotification, recoverCapture };

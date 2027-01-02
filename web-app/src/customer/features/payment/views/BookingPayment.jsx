@@ -17,6 +17,7 @@ const messages = {
   unavailable: 'We could not verify this reservation. Check your connection and try again.',
   pending: 'Payment status is unresolved. Check again before making another payment.',
   balance: 'Wallet balance unavailable. Refresh to check your funds.',
+  inactive: 'Wallet inactive. Wallet payments are unavailable. Choose PayHere card payment.',
   short: 'Insufficient Wallet balance.',
 };
 const progress = {
@@ -71,7 +72,7 @@ function Checkout({ id }) {
         {(held || loading) && <>
           <h2>Payment method</h2>
           <div className="pay-methods">
-            <button type="button" disabled={busy} aria-pressed={!vm.card} onClick={() => vm.setCard(false)}>
+            <button type="button" disabled={busy || data.inactive} aria-pressed={!vm.card} onClick={() => vm.setCard(false)}>
               <Wallet/> FitPod Wallet <small>{price(data.balance)}</small>
             </button>
             <button type="button" disabled={busy} aria-pressed={vm.card} onClick={() => vm.setCard(true)}>

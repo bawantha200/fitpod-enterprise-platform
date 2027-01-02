@@ -6,6 +6,7 @@ import { price } from '../models/checkout';
 import { filterHistory } from '../models/history';
 import usePaymentHistory from '../viewmodels/usePaymentHistory';
 import './history.css';
+import TopupDetails from '../../wallet/views/TopupDetails';
 
 const initial = { search: '', status: '', from: '', to: '' };
 const dates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone:'Asia/Colombo' });
@@ -27,9 +28,10 @@ function Entry({ item }) {
       <div><dt>Payment reference</dt><dd>{reference || 'Not available'}</dd></div>
       <div><dt>{refund ? 'Destination' : 'Payment method'}</dt>
         <dd>{refund || kind === 'Wallet booking' ? 'FitPod Wallet' : 'PayHere'}</dd></div>
-      {kind === 'Wallet top-up' && status === 'success' && <div><dt>Top-up receipt</dt><dd>Credited to FitPod Wallet</dd></div>}
+
       {booking && <div><dt>Booking ID</dt><dd>{booking}</dd></div>}
     </dl>
+    {kind === 'Wallet top-up' && <TopupDetails orderId={reference}/>}
     {booking && <div className="ph-links">
       <Link to={'/customer/bookings/' + booking}>View booking</Link>
       {status === 'success' && <Link to={'/customer/bookings/' + booking + '/receipt'}>View receipt</Link>}

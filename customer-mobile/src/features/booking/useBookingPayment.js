@@ -68,15 +68,21 @@ export default function useBookingPayment({ navigation, route }) {
   const [walletBalance, setWalletBalance] = useState(null);
   const [balanceLoading, setBalanceLoading] = useState(true);
 
+  const [walletInactive, setWalletInactive] = useState(false);
+  const balanceRevision = useRef(0);
   const loadBalance = useCallback(async () => {
+    const revision = ++balanceRevision.current;
     try {
       setBalanceLoading(true);
-      const balance = await getWalletBalance();
+      let inactive = false;
+      const balance = await getWalletBalance(value => { inactive = value; });
+      if (revision !== balanceRevision.current) return;
+      setWalletInactive(inactive);
       setWalletBalance(balance);
     } catch (error) {
-      setWalletBalance(null);
+      if (revision === balanceRevision.current) setWalletBalance(null);
     } finally {
-      setBalanceLoading(false);
+      if (revision === balanceRevision.current) setBalanceLoading(false);
     }
   }, []);
 
@@ -92,7 +98,7 @@ export default function useBookingPayment({ navigation, route }) {
 
   const canConfirmPayment =
     Number.isFinite(totalPrice) && totalPrice > 0 && holdState === 'active' && remainingSeconds > 0 && (paymentMethod === 'WALLET'
-      ? hasSufficientBalance && !balanceLoading
+      ? !walletInactive && hasSufficientBalance && !balanceLoading
       : true);
 
   const refreshHoldCountdown = useCallback(() => {
@@ -299,9 +305,17 @@ export default function useBookingPayment({ navigation, route }) {
             return;
           }
         }
-        const freshBalance = await getWalletBalance();
+        let inactive = false;
+        const freshBalance = await getWalletBalance(value => { inactive = value; });
         if (!mounted.current) return;
+        balanceRevision.current++;
+        setBalanceLoading(false);
         setWalletBalance(freshBalance);
+        setWalletInactive(inactive);
+        if (inactive) {
+          setPaymentMessage('Wallet inactive. Choose card payment.');
+          return;
+        }
         if (!Number.isFinite(freshBalance)) {
           setPaymentMessage('Wallet balance is unavailable. Please try again.');
           return;
@@ -374,6 +388,7 @@ export default function useBookingPayment({ navigation, route }) {
           // Keep the customer on Payment when the server cannot verify completion.
         }
       }
+      if (paymentMethod === 'WALLET') await loadBalance();
       if (paymentMethod === 'PAYHERE' && startedOrder) setHoldState('payment_pending');
       setPaymentMessage('Payment could not be verified. Check My Bookings before retrying.');
     } finally {
@@ -385,7 +400,7 @@ export default function useBookingPayment({ navigation, route }) {
   return {
     booking, paymentMethod, totalPrice, duration, hourlyRate, endTime, formattedDate,
     loading, loadingMessage, paymentMessage, cancelling, bookingHoldId, remainingSeconds, holdState,
-    holdDurationSeconds, walletBalance, balanceLoading, hasSufficientBalance,
+    holdDurationSeconds, walletInactive, walletBalance, balanceLoading, hasSufficientBalance,
     remainingBalance, canConfirmPayment, returnToBooking, cancelBooking, handleConfirmPayment,
     checkPaymentStatus() { void checkPendingPayHereRef.current?.(); },
     selectPaymentMethod(method) {

@@ -143,7 +143,7 @@ export default function CafeCartPage() {
           <button
             type="button"
             onClick={handleReview}
-            disabled={!vm.canContinue}
+            disabled={!vm.canContinue || (vm.paymentMethod === 'wallet' && funds.details?.status === 'INACTIVE')}
             aria-label="Review order"
             className="mt-5 flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#b6ff00] font-extrabold text-black transition hover:bg-[#c8ff3d] disabled:cursor-not-allowed disabled:bg-[#555555] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b6ff00]"
           >

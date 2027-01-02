@@ -95,7 +95,7 @@ test('Simple LAN checks the bridge before creating a top-up and reconciles an un
   assert.deepEqual(stages, ['MODULE_UNAVAILABLE', 'MODULE_UNAVAILABLE', 'INVALID_CHECKOUT', 'SDK_START', 'SDK_ERROR_UNRECOGNIZED_MESSAGE']);
   status = { status: 'paid', newBalance: null };
   assert.equal((await service.checkTopup(order.orderId)).status, 'pending');
-  status = { status: 'paid', newBalance: 240, amount: 100 };
+  status = { orderId:order.orderId,transactionId:'ledger',verification:'credited',creditConfirmed:true,status: 'paid', newBalance: 240, amount: 100 };
   assert.deepEqual(await service.checkTopup(order.orderId), { status: 'success', orderId: order.orderId, newBalance: 240, amount: 100 });
   status = { status: 'failed' };
   assert.equal((await service.checkTopup(order.orderId)).status, 'failed');
