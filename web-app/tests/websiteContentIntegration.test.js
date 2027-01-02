@@ -14,6 +14,7 @@ import process from 'node:process';
 
 let vite;
 let WebsiteContentProvider;
+let bookingContext;
 let apiFactory;
 let pages;
 let cafePage;
@@ -29,6 +30,7 @@ before(async () => {
     server: { middlewareMode: true },
   });
   ({ WebsiteContentProvider } = await vite.ssrLoadModule('/src/customer/features/website/viewmodels/WebsiteContentProvider.jsx'));
+  ({ BookingIntentContext: bookingContext } = await vite.ssrLoadModule('/src/customer/layout/bookingIntent.js'));
   ({ createWebsiteContentApi: apiFactory } = await vite.ssrLoadModule('/src/customer/features/website/services/websiteContentApi.js'));
   pages = Object.fromEntries(await Promise.all([
     'HomePage', 'AboutUsPage', 'OurPodPage', 'ServicesPage', 'FAQPage', 'ContactUsPage',
@@ -58,7 +60,7 @@ const renderPage = (Page, contents) => renderToStaticMarkup(
     React.createElement(
       WebsiteContentProvider,
       { initialContents: contents },
-      React.createElement(Page)
+      React.createElement(bookingContext.Provider, { value: { ready: true } }, React.createElement(Page))
     )
   )
 );
@@ -88,6 +90,39 @@ test('published content retries after an initial failure and preserves last-know
   const retained = await api.refreshPublishedContents();
   assert.equal(retained.home.pageId, 'home');
   assert.equal(attempts, 3);
+});
+
+test('published branding subscribers share refreshes and a pre-publication read cannot overwrite the new logo', async () => {
+  const pending = [];
+  const api = apiFactory({ get(path, config) {
+    assert.equal(path, '/website-contents');
+    assert.equal(config.headers.Authorization, false);
+    const response = Promise.withResolvers();
+    pending.push(response);
+    return response.promise;
+  } });
+  const publishedHeader = logo => {
+    const header = createInitialContentForTarget('shared-header');
+    header.sections.brand.logoReference = logo;
+    return publishedResponse({ 'shared-header': header });
+  };
+  const logos = [];
+  const unsubscribe = api.subscribeToPublishedLogo(() => logos.push(api.getPublishedLogo()));
+  assert.equal(api.getPublishedLogo(), null);
+  const original = api.getPublishedContents();
+  assert.equal(api.refreshPublishedContents(), original);
+  pending[0].resolve(publishedHeader('/images/before.svg'));
+  await original;
+
+  const stale = api.refreshPublishedContents();
+  const published = api.invalidatePublishedContents();
+  pending[2].resolve(publishedHeader('/images/after.svg'));
+  await published;
+  pending[1].resolve(publishedHeader('/images/stale.svg'));
+  await stale;
+  assert.equal(api.getPublishedLogo(), '/images/after.svg');
+  assert.deepEqual(logos, ['/images/before.svg', '/images/after.svg']);
+  unsubscribe();
 });
 
 test('only the public content field is consumed and no Admin endpoint is requested', async () => {
@@ -164,6 +199,19 @@ test('public /cafe page renders published content and keeps guest ordering prote
   assert.match(markup, /CMS_CAFE_PUBLIC/);
   assert.match(markup, /Order now/);
   assert.doesNotMatch(markup, /Cart,|Review order|Confirm order/);
+});
+
+test('public contact links only use validated published phone and email values', () => {
+  const contact = createInitialContentForTarget('contact');
+  contact.sections.contactDetails.phoneValue = '+94 (77) 123-4567';
+  contact.sections.contactDetails.emailValue = 'member+support@example.invalid';
+  const markup = renderPage(pages.ContactUsPage, { contact });
+  assert.match(markup, /href="tel:\+94771234567"/);
+  assert.match(markup, /href="mailto:member%2Bsupport@example.invalid"/);
+  contact.sections.contactDetails.phoneValue = 'javascript:alert(1)';
+  contact.sections.contactDetails.emailValue = 'https://example.invalid';
+  const invalid = renderPage(pages.ContactUsPage, { contact });
+  assert.doesNotMatch(invalid, /href="(?:tel:|mailto:|#")/);
 });
 
 test('shared Café presentation renders all 23 CMS values without guest ordering controls', () => {

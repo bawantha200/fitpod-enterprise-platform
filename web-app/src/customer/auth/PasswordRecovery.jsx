@@ -72,7 +72,7 @@ export default function PasswordRecovery({ reset = false }) {
       <h1 className="my-4 text-2xl font-bold">{reset ? 'Reset password' : 'Forgot password?'}</h1>
       {invalid ? <div><p role="alert">This link is invalid, expired or already used.</p>
         <Link to="/forgot-password" className="inline-block py-3 text-[#C6F135] underline">Request New Reset Link</Link></div>
-        : done ? <p role="status">{reset ? 'Password reset. Returning to sign in…'
+        : done ? <p role="status">{reset ? 'Password reset. Returning to the Sign In page…'
           : 'Request received. If eligible, check your inbox and spam folder. Links expire after 15 minutes.'}</p>
           : <form className="space-y-5" onSubmit={submit}>
             {reset ? <><p>Choose a unique password with at least 8 characters. This signs you out on all devices.</p>
@@ -86,7 +86,7 @@ export default function PasswordRecovery({ reset = false }) {
               {busy ? 'Please wait…' : reset ? 'Reset password' : 'Send reset link'}
             </button>
           </form>}
-      <Link to="/login" className="mt-5 inline-block py-3 text-[#C6F135] underline">Back to sign in</Link>
+      <Link to="/login" className="mt-5 inline-block py-3 text-[#C6F135] underline">Back to Sign In</Link>
     </section>
   </main>;
 }

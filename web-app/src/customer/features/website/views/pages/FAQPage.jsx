@@ -22,7 +22,7 @@ const faqData = [
   {
     question: 'How does private pod booking work?',
     answer:
-      'Simply log in to your FitPod account, select your preferred date and available one-hour session, and complete your booking. Once your booking is confirmed, you will receive the details needed to access your private workout space.',
+      'Sign in to your FitPod account, select your preferred date and available one-hour session, and complete your booking. Once your booking is confirmed, you will receive the details needed to access your private workout space.',
     category: 'Bookings & access',
   },
   {

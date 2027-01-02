@@ -141,7 +141,7 @@ const RegistrationScreen = ({ navigation }) => {
           {/* Heading */}
           <View className="mb-7">
             <Text className="text-white text-3xl font-bold mb-2">
-              Create Your Account
+              Sign Up
             </Text>
             <Text className="text-[#999999] text-sm">
               Join FitPod and start your fitness journey.
@@ -337,7 +337,7 @@ const RegistrationScreen = ({ navigation }) => {
               Already have an account?{' '}
             </Text>
             <TouchableOpacity onPress={() => navigation.navigate('Login')}>
-              <Text className="text-[#C6F135] text-sm font-bold">Log In</Text>
+              <Text className="text-[#C6F135] text-sm font-bold">Sign In</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
