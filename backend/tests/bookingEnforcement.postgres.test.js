@@ -62,6 +62,14 @@ test('disposable loopback cluster: booking enforcement', {
     const b = await connect('postgres');
     const table = 'public.booking_configuration_revisions';
     try {
+      // Contact locks use the shared runtime and a separate transaction from the restricted writer.
+      const sharedPool=require('../src/shared/db/db');
+      const pool={query:a.query.bind(a),connect:async()=>({query:b.query.bind(b),release(){}})};
+      t.mock.method(require('../src/shared/db/bookingPools'),'getBookingPool',()=>pool);
+      t.mock.method(sharedPool,'connect',async()=>{
+        const identity=await connect('postgres');
+        return {query:identity.query.bind(identity),release(){void identity.end();}};
+      });
       await a.query(read('tests/fixtures/bookingBaseline.v1.schema.sql'));
       await a.query(read('tests/fixtures/bookingBaseline.v1.seed.sql'));
       await a.query(`ALTER TABLE booking_passcodes DROP CONSTRAINT booking_passcodes_booking_id_fkey,
@@ -161,8 +169,6 @@ test('disposable loopback cluster: booking enforcement', {
       assert.equal(await readiness(b),'versioned');
       await a.query('GRANT SELECT ON booking_pricing_rules TO fitpod_booking_v4');
       const service=require('../src/modules/booking/services/bookingService');
-      const pool=require('../src/shared/db/db');
-      t.mock.method(pool,'connect',async()=>({query:b.query.bind(b),release(){}}));
       const date='2090-01-12';
       const podId=(await b.query('SELECT id FROM pods LIMIT 1')).rows[0].id;
       const [duration]=await service.getBookingDurations({date});
@@ -185,17 +191,12 @@ test('disposable loopback cluster: booking enforcement', {
       try {
         await c.query('SET SESSION AUTHORIZATION fitpod_booking_v4');
         const connections=[b,c];
-        // Model the shared customer runtime separately from the restricted writer.
-        t.mock.method(pool,'query',a.query.bind(a));
         const hook=t.mock.method(pool,'connect',async()=>{
           const client=connections.shift();
           return {query:client.query.bind(client),release(){connections.push(client);}};
         });
-        const repository = require('../src/modules/booking/repositories/bookingRepository');
-        const writer = { connect: pool.connect.bind(pool) };
         const solo=()=>service.createBooking({userId:'10000000-0000-4000-8000-000000000001',podId,
-          bookingType:'SOLO',startTime:'2090-01-14T09:00:00+05:30',durationId:duration.id},
-          { repository: { ...repository, createBookingHold: args => repository.createBookingHold(args, writer) } });
+          bookingType:'SOLO',startTime:'2090-01-14T09:00:00+05:30',durationId:duration.id});
         const results=await Promise.allSettled([solo(),solo()]);
         assert.equal(results.filter(r=>r.status==='fulfilled').length,1,results[0].reason?.stack);
         assert.equal(results.find(r=>r.status==='rejected').reason.statusCode,409);
@@ -268,8 +269,6 @@ test('disposable loopback cluster: booking enforcement', {
       process.env.ACCESS_PASSCODE_ENCRYPTION_KEY=crypto.randomUUID();
       t.after(()=>{ if(prior===undefined) delete process.env.ACCESS_PASSCODE_ENCRYPTION_KEY;
         else process.env.ACCESS_PASSCODE_ENCRYPTION_KEY=prior; });
-      const db=require('../src/shared/db/db');
-      t.mock.method(db,'connect',async()=>({query:b.query.bind(b),release(){}}));
       const {processNotification}=require('../src/modules/booking/repositories/bookingPayhereRepository');
       const notify=()=>processNotification({orderId:'BK-fixture',amount:100,currency:'LKR',statusCode:2,paymentId:'fixture'});
       await a.query(`GRANT SELECT ON booking_price_breakdowns,group_booking_round_two_requests TO fitpod_booking_v4;
