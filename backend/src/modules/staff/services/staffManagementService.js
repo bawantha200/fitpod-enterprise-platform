@@ -1,7 +1,9 @@
 const { randomBytes, randomUUID, createHash } = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const { createStaffRbacRepository } = require('../repositories/staffRbacRepository');
+const { unprivilegedStaff } = require('../repositories/staffPortalRepository');
 const { catalogue, isOperational, isSessionPermission, reject } = require('./staffManagementPolicy');
+const { isCompromised, compromisedMessage } = require('./operationalStaffPassword');
 
 const pendingPassword = '!staff-setup-pending';
 const digest = code => createHash('sha256').update(code, 'ascii').digest();
@@ -113,7 +115,7 @@ async function requireExpandedWriters(db) {
   if (!gate?.allowed) reject(503, 'Expanded Staff writes are disabled.');
 }
 
-function createStaffManagementService(pool, { shared = false } = {}) {
+function createStaffManagementService(pool, { shared = false, checkCompromised = isCompromised } = {}) {
   const staffDetail = (db, id) => readStaffDetail(db, id, shared);
   async function write(actor, work) {
     return transaction(pool, async db => {
@@ -201,22 +203,58 @@ function createStaffManagementService(pool, { shared = false } = {}) {
       await storeAudit(db,actor,id,'staff.setup_reissued',null,{ expiresAt: setup.expiresAt });
       return setup;
     }),
+    resetPassword: (actor,id,input) => {
+      if (actor.role !== 'SUPER_ADMIN') reject(403, 'Super Admin access required.');
+      return write(actor.id, async db => {
+        // Legacy ADMIN fallback is deliberately not valid for credential resets.
+        const admin = await db.query('SELECT u.id ' + staffJoin
+          + " WHERE u.id=$1 AND u.user_type='STAFF' AND u.account_status='ACTIVE' AND u.deleted_at IS NULL"
+          + " AND legacy.code='SUPER_ADMIN' AND legacy.name=legacy.code AND legacy.is_system AND legacy.is_active"
+          + " AND EXISTS (SELECT FROM public.staff_roles sr WHERE sr.staff_profile_id=p.id AND sr.role_id=legacy.id)"
+          + " AND NOT EXISTS (SELECT FROM (VALUES ('admin.security.manage'), ('admin.staff_accounts.manage')) required(code)"
+          + " WHERE NOT EXISTS (SELECT FROM public.role_permissions rp JOIN public.permissions perm ON perm.id=rp.permission_id"
+          + " WHERE rp.role_id=legacy.id AND perm.code=required.code AND perm.is_active AND NOT perm.is_operationally_assignable))"
+          + ' FOR SHARE OF u,p', [actor.id]);
+        if (!admin.rowCount || id === actor.id) reject(403, 'Protected credential reset denied.');
+        const before = await staffDetail(db,id);
+        editable(before,input.version);
+        if (before.status !== 'ACTIVE' || before.setupPending) reject(409, 'Reset requires an active Staff account with an existing password.');
+        // Use the existing pending-credential sentinel and revocation trigger.
+        // Also exclude protected roles via either role assignment model.
+        const changed = await db.query(`UPDATE public.users u
+          SET password_hash=$2,updated_at=clock_timestamp()
+          FROM public.staff_profiles p WHERE u.id=$1 AND p.user_id=u.id
+            AND u.user_type='STAFF' AND u.account_status='ACTIVE' AND u.deleted_at IS NULL
+            AND u.updated_at::text=$3 AND ${unprivilegedStaff}`,
+          [id,pendingPassword,input.version]);
+        if (changed.rowCount !== 1) reject(409, 'Staff account changed or is protected.');
+        const setup = await issueSetup(db,id);
+        await storeAudit(db,actor.id,id,'staff.password_reset_issued',null,
+          { reason: input.reason, expiresAt: setup.expiresAt });
+        return setup;
+      });
+    },
     async activate({ code,password }) {
       if (setupInProgress >= 4) reject(429, 'Too many setup requests.');
       setupInProgress++;
       try {
         const candidate = digest(code);
-        const { rowCount } = await pool.query('SELECT user_id FROM public.staff_initial_credentials WHERE token_digest=$1 AND expires_at>clock_timestamp()', [candidate]);
+        const { rowCount } = await pool.query(`SELECT c.user_id FROM public.staff_initial_credentials c
+          JOIN public.staff_profiles p ON p.user_id=c.user_id
+          WHERE c.token_digest=$1 AND c.expires_at>clock_timestamp() AND ${unprivilegedStaff}`, [candidate]);
         if (!rowCount) reject(400, 'Invalid or expired setup code.');
+        if (await checkCompromised(password)) reject(400, compromisedMessage);
         const hash = await bcrypt.hash(password, 10);
         await transaction(pool, async db => {
           if (shared) await requireExpandedWriters(db);
+          else await db.query('LOCK TABLE public.roles, public.staff_roles IN SHARE MODE');
           const { rows: [setup] } = await db.query(
             'DELETE FROM public.staff_initial_credentials WHERE token_digest=$1 AND expires_at>clock_timestamp() RETURNING user_id',[candidate]);
           if (!setup) reject(400, 'Invalid or expired setup code.');
-          const match = shared ? 'public.fitpod_staff_credential_matches(id,$3)' : 'password_hash=$3';
-          const result = await db.query("UPDATE public.users SET password_hash=$2,updated_at=clock_timestamp()"
-            + " WHERE id=$1 AND " + match + " AND user_type='STAFF' AND account_status='ACTIVE' AND deleted_at IS NULL",
+          const match = shared ? 'public.fitpod_staff_credential_matches(u.id,$3)' : 'u.password_hash=$3';
+          const result = await db.query(`UPDATE public.users u SET password_hash=$2,updated_at=clock_timestamp()
+            FROM public.staff_profiles p WHERE u.id=$1 AND p.user_id=u.id AND ${match} AND ${unprivilegedStaff}
+            AND u.user_type='STAFF' AND u.account_status='ACTIVE' AND u.deleted_at IS NULL`,
             [setup.user_id,hash,pendingPassword]);
           if (!result.rowCount) reject(400, 'Invalid or expired setup code.');
         });

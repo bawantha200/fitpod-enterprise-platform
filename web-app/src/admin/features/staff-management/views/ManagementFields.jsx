@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import Dialog from '../../../../shared/components/Dialog';
 
 export const field = 'w-full min-w-0 rounded-lg border border-adm-line bg-adm-side px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-adm-lime';
@@ -13,11 +14,13 @@ export function ResourceState({ data, error, retry, children }) {
 export function ManagementDialog({ title, onClose, children, busy }) {
   return (
     <Dialog id="staff-management-dialog" labelledBy="staff-management-dialog-title" onDismiss={onClose} dismissible={!busy}
-      className="inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto rounded-xl">
-      <div className="space-y-4 rounded-xl border border-adm-line bg-adm-card p-4 sm:p-6">
-        <header className="flex items-start justify-between gap-3">
+      className="inset-0 m-auto max-h-[calc(100dvh_-_1.5rem)] w-[min(38rem,calc(100%_-_1.5rem))] overflow-y-auto overscroll-contain rounded-2xl shadow-2xl backdrop:backdrop-blur-sm">
+      <div className="space-y-4 rounded-2xl border border-adm-line bg-adm-card p-4 sm:p-6">
+        <header className="flex items-center justify-between gap-3 border-b border-adm-line pb-4">
           <h2 id="staff-management-dialog-title" className="text-lg font-semibold">{title}</h2>
-          <button type="button" className={action} onClick={onClose} disabled={busy}>Close</button>
+          <button type="button" aria-label="Close" className={action + ' grid size-10 shrink-0 place-items-center p-0 text-adm-muted hover:text-white'} onClick={onClose} disabled={busy}>
+            <X size={19} aria-hidden="true" />
+          </button>
         </header>
         {children}
       </div>

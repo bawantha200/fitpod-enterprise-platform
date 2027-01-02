@@ -5,6 +5,7 @@ const requireAdminAuth = require('../middleware/requireAdminAuth');
 const { isUuid } = require('../services/sessionVerification');
 const { createStaffManagementService } = require('../services/staffManagementService');
 const { ManagementError, reject, bodyWith, text, profileFields, createAccountFields, roleIds, permissionCodes, setupFields } = require('../services/staffManagementPolicy');
+const { requireSuperAdminReset, resetInput } = require('../services/credentialResetPolicy');
 
 const parse = express.json({ limit: '12kb', inflate: false });
 const statuses = ['ACTIVE','SUSPENDED','DEACTIVATED'];
@@ -27,13 +28,13 @@ function errors(res, error) {
   return res.status(503).json({ message: 'Staff management is temporarily unavailable.' });
 }
 
-function createStaffManagementRoutes({ pool, origin, shared = false, authorizeWrite }) {
+function createStaffManagementRoutes({ pool, origin, shared = false, authorizeWrite, checkCompromised }) {
   const host = new URL(origin);
   if (host.origin !== origin || (shared ? (host.protocol !== 'https:' || typeof authorizeWrite !== 'function')
     : process.env.NODE_ENV === 'production' || host.hostname !== 'localhost')) {
     throw new Error('Staff management origin is not permitted.');
   }
-  const service = createStaffManagementService(pool, { shared });
+  const service = createStaffManagementService(pool, { shared, checkCompromised });
   const admin = express.Router();
   const endpoint = (work, status = 200) => async (req, res) => {
     try {
@@ -75,6 +76,10 @@ function createStaffManagementRoutes({ pool, origin, shared = false, authorizeWr
     return service.status(req.user.id,identifier(req.params.id),{ ...body,version: version(body) });
   }));
   admin.post('/staff/:id/setup', requireAdminPermission('admin.staff_accounts.manage'), endpoint(req => service.reissue(req.user.id,identifier(req.params.id))));
+  admin.post('/staff/:id/password-reset',
+    requireAdminPermission('admin.staff_accounts.manage'), requireSuperAdminReset,
+    rateLimit({ windowMs: 60_000, limit: 8, handler: (_req,res) => errors(res,new ManagementError(429,'Too many credential reset requests.')) }),
+    parse, endpoint(req => service.resetPassword(req.user,identifier(req.params.id),resetInput(req.body))));
   admin.get('/permissions', requireAdminPermission('admin.roles.read'), endpoint(() => service.permissions()));
   admin.get('/roles', requireAdminPermission('admin.roles.read'), endpoint(() => service.roles()));
   admin.get('/roles/:id', requireAdminPermission('admin.roles.read'), endpoint(req => service.role(identifier(req.params.id))));

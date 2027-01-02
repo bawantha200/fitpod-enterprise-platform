@@ -22,7 +22,7 @@ test('isolated protected management, role changes, real Staff setup and last Adm
   app.locals.staffAuthorization = createStaffAuthorizationConfig(pool,{ STAFF_JWT_SIGNING_KEY: randomBytes(32).toString('base64url') });
   const next = (_req,_res,forward) => forward();
   app.use('/api',createStaffAuthRouter(next,next));
-  const management = createStaffManagementRoutes({ pool, origin });
+  const management = createStaffManagementRoutes({ pool, origin, checkCompromised: async () => false });
   app.use('/api/admin',management.admin);
   app.use('/api/staff',createOperationalStaffRouter({ pool,origin,setup: management.setup }));
 

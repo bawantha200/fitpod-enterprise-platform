@@ -162,6 +162,10 @@ test('Admin customer management on disposable PostgreSQL', { skip: !pgBin }, asy
   };
   app.use('/api/admin/users', createCustomerManagementRoutes(runtime, env));
   app.use('/readonly', createCustomerManagementRoutes(runtime, { ...env, FITPOD_CUSTOMER_ADMIN_WRITE: '' }));
+  let adminDelivery;
+  const sendRecovery = async (address, token) => { adminDelivery = { address, token }; };
+  app.use('/reset-enabled', createCustomerManagementRoutes(runtime, env, { sendRecovery }));
+  app.use('/reset-readonly', createCustomerManagementRoutes(runtime, { ...env, FITPOD_CUSTOMER_ADMIN_WRITE: '' }, { sendRecovery }));
   app.get('/customer', require('../src/modules/customer-identity/middleware/customerAuth'), (_req, res) =>
     res.json({}),
   );
@@ -181,14 +185,14 @@ test('Admin customer management on disposable PostgreSQL', { skip: !pgBin }, asy
   }
   const token = sign();
   const root = '/api/admin/users';
-  function request(path, { body, bearer = token, base = root, from = origin } = {}) {
+  function request(path, { body, bearer = token, base = root, from = origin, method = body ? 'PATCH' : 'GET' } = {}) {
     return new Promise((resolve, reject) => {
       const req = http.request(
         {
           hostname: '127.0.0.1',
           port: server.address().port,
           path: base + path,
-          method: body ? 'PATCH' : 'GET',
+          method,
           headers: {
             host: 'admin.test',
             origin: from,
@@ -313,4 +317,57 @@ test('Admin customer management on disposable PostgreSQL', { skip: !pgBin }, asy
   assert.deepEqual(statusAfterRollback, statusBeforeRollback);
   await sql(await migration(''));
   assert.deepEqual(await get(id + '/audit-logs'), logs);
+
+  // Qualify the new scoped API against the restricted runtime. The earlier
+  // Customer Management assertions stay independent of this new scenario.
+  const resetMigration = suffix => readFile(__dirname + '/../database/proposals/20270101_super_admin_customer_password_reset' + suffix + '.sql', 'utf8');
+  const { rows: [subject] } = await sql(`INSERT INTO public.users(name,email,password_hash,user_type,account_status,
+      customer_password_confirmed,email_verification_status)
+      SELECT 'Reset fixture','reset@staff-fixture.invalid',password_hash,'CUSTOMER','ACTIVE',true,'verified'
+      FROM public.users WHERE id=$1 RETURNING id,email`,[ids.customer]);
+  await sql('INSERT INTO public.customer_profiles(user_id) VALUES ($1)',[subject.id]);
+  const resetPath = '/' + subject.id;
+  const base = '/reset-enabled';
+  const before = (await request(resetPath,{base})).json.data;
+  assert.equal(before.canResetPassword,false);
+  await sql(await resetMigration(''));
+  await assert.rejects(runtime.query('SELECT * FROM public.customer_password_resets'),{code:'42501'});
+  await assert.rejects(runtime.query('DELETE FROM public.customer_password_resets WHERE false'),{code:'42501'});
+  await assert.rejects(runtime.query('SELECT * FROM public.fitpod_customer_recovery_issue($1,$2,$3,$4,$5,$6)',
+    [subject.email,subject.id,ids.reader,before.version,'Credential recovery','a'.repeat(64)]),{code:'42501'});
+  const available = (await request(resetPath,{base})).json.data;
+  assert.equal(available.canResetPassword,true);
+  const input = {version:available.version,reason:'Credential recovery'};
+  const resetRequest = (body=input,options={}) => request(resetPath+'/password-reset',{base,body,method:'POST',...options});
+  assert.equal((await resetRequest(input,{base:'/reset-readonly'})).status,403);
+  assert.equal((await resetRequest(input,{bearer:null})).status,401);
+  assert.equal((await resetRequest(input,{bearer:sign(ids.reader)})).status,403);
+  assert.equal((await resetRequest(input,{from:'https://other.invalid'})).status,403);
+  assert.equal((await resetRequest({...input,email:'elsewhere@staff-fixture.invalid'})).status,400);
+  assert.equal((await resetRequest({...input,version:'stale'})).status,409);
+  const oldCustomer = (await login({email:subject.email,password,customerOnly:true})).token;
+  const response = await resetRequest();
+  assert.equal(response.status,200);
+  assert.deepEqual(response.json.data,{status:'ACCEPTED'});
+  assert.equal(adminDelivery.address,subject.email);
+  assert.ok(!JSON.stringify(response.json).includes(adminDelivery.token));
+  assert.equal(await access(oldCustomer),200);
+  assert.equal((await resetRequest()).status,429);
+  const resetLogs = (await request(resetPath+'/audit-logs',{base})).json.data;
+  assert.equal(resetLogs[0].action,'customer.password_reset_requested');
+  assert.equal(resetLogs[0].actor_id,ids.admin);
+  assert.ok(!JSON.stringify(resetLogs).includes(adminDelivery.token));
+  const { createScopedRecovery } = require('../src/modules/customer-identity/services/scopedPasswordRecovery');
+  const scoped = createScopedRecovery(runtime,sendRecovery);
+  const chosen = randomBytes(16).toString('base64url');
+  const payload = { token:adminDelivery.token,password:chosen,confirmPassword:chosen };
+  assert.deepEqual((await Promise.all([scoped.reset(payload),scoped.reset(payload)])).sort(),[false,true]);
+  assert.equal(await access(oldCustomer),401);
+  assert.ok((await login({email:subject.email,password:chosen,customerOnly:true})).token);
+  assert.equal(await scoped.reset(payload),false);
+  await sql(await resetMigration('.rollback'));
+  assert.equal((await request(resetPath,{base})).json.data.canResetPassword,false);
+  assert.deepEqual((await request(resetPath+'/audit-logs',{base})).json.data,resetLogs);
+  await sql(await resetMigration(''));
+  assert.equal((await request(resetPath,{base})).json.data.canResetPassword,true);
 });

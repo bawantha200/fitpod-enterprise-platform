@@ -1,5 +1,6 @@
 const { validateEmail } = require('../../../shared/validation/commonValidators');
 const { isUuid } = require('./sessionVerification');
+const { passwordIssue } = require('./operationalStaffPassword');
 const proposal = require('../../../../database/catalogues/staff-rbac.phase-02.proposed.json');
 
 class ManagementError extends Error {
@@ -92,10 +93,8 @@ function setupFields(body) {
   bodyWith(body, ['code','password','confirmation']);
   if (typeof body.code !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(body.code)) reject(400, 'Invalid or expired setup code.');
   const password = body.password;
-  if (typeof password !== 'string' || [...password.trim()].length < 15 || Buffer.byteLength(password) > 72
-    || /^(.+?)\1+$/su.test(password) || /[\p{Cc}\p{Cf}]/u.test(password) || password !== body.confirmation) {
-    reject(400, 'Use matching passwords with at least 15 characters and at most 72 UTF-8 bytes.');
-  }
+  const issue = passwordIssue(password, body.confirmation);
+  if (issue) reject(400, issue);
   return { code: body.code, password };
 }
 

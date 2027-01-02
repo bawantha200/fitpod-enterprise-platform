@@ -665,3 +665,15 @@ above. The Phase 04.6.3 transaction order and raw SHA-256 values were:
 
 The one-time retirement SQL and its separate approval are recorded above.
 The proposal directory attributes preserve the reviewed SQL bytes on checkout.
+
+### Production writer gate
+
+The Administrator writer now accepts the approved production branch only when
+the deployment explicitly sets `FITPOD_ADMIN_SETUP_PRODUCTION_ENABLED=true`.
+The default is `false`, so a production URL alone cannot enable lifecycle or
+approval writes. The writer still requires the direct
+`fitpod_admin_setup_runtime` URL, verified TLS, channel binding, the matching
+`fitpod_db` branch and the restricted routine ACL check. Qualification remains
+the default local target. Production enablement requires the read-only
+preflight, a fresh recovery point, the ordered migrations and separate release
+approval described below.
