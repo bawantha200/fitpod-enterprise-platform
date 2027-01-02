@@ -97,17 +97,23 @@ if (localDevelopment) {
 const pauseLocalJobs = localDevelopment && (process.env.FITPOD_LOCAL_PAUSE_JOBS === 'true'
   || (localStaff && process.env.FITPOD_LOCAL_PAUSE_JOBS !== 'false'));
 let qualification = false;
+let releaseQualification = false;
 
 try {
-  const { validateRuntimeTargets, TARGETS } = require('./config/sharedDatabaseTarget');
+  const { validateRuntimeTargets, isQualificationTarget, TARGETS } = require('./config/sharedDatabaseTarget');
   const target = validateRuntimeTargets(process.env, { local: localDevelopment });
-  if (target === TARGETS.qualification) {
+  if (isQualificationTarget(target)) {
     if (simpleLan) throw new Error('Qualification requires HTTPS for LAN devices.');
     qualification = true;
     process.env.FITPOD_PASSWORD_RECOVERY = 'false';
     // Only the verified Simple LAN tunnel can supply a qualification callback.
     delete process.env.PUBLIC_BASE_URL;
     delete process.env.PAYHERE_NOTIFY_URL;
+  }
+  if (target === TARGETS.releaseQualification) {
+    if (lan) throw new Error('Release qualification requires loopback or USB.');
+    releaseQualification = true;
+    require('./config/releaseQualification').protectReleaseQualification(target);
   }
 } catch (error) {
   if (require.main !== module) throw error;
@@ -182,19 +188,27 @@ async function startServer(port = PORT, host) {
 
   let mobileApp = app;
   let webServer;
+  if (releaseQualification) {
+    const networkSafeApp = express();
+    networkSafeApp.post(/^\/api\/(wallet|bookings|cafe)\/payhere\/notify\/?$/i, (_req, res) =>
+      res.status(503).json({ success: false, message: 'External PayHere callbacks are disabled in release qualification.' }));
+    networkSafeApp.use(app);
+    mobileApp = networkSafeApp;
+  }
+  const webApp = mobileApp;
   const sandbox = simpleLan ? require('../scripts/simple-lan-payhere.cjs').createSimpleLanPayhere() : null;
   if (simpleLan || localMobileTls) {
     const { createCustomerApi } = require('./config/localCustomerApi');
-    mobileApp = createCustomerApi(app, {
+    mobileApp = createCustomerApi(webApp, {
       lan: localMobileHost !== '127.0.0.1', simpleLan, simpleSubnet,
       getPayhereNotifyUrl: sandbox?.getNotifyUrl, isPayhereReady: sandbox?.isReady,
     });
   } else if (localTls) {
     mobileApp = express();
     mobileApp.use(/^\/api\/(?:admin|staff|cafe\/(?:admin|auth))(?=\/|$)/i, (_req, res) => res.sendStatus(404));
-    mobileApp.use(app);
+    mobileApp.use(webApp);
   }
-  if (localTls) webServer = createHttpsServer(localTls, app);
+  if (localTls) webServer = createHttpsServer(localTls, webApp);
   const server = localMobileTls ? createHttpsServer(localMobileTls, mobileApp) : createHttpServer(mobileApp);
   try {
     if (webServer) await listen(webServer, localApiPort, '127.0.0.1');

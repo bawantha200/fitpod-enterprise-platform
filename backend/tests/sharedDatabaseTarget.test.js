@@ -12,10 +12,12 @@ const url = (role, host) => `postgres://${role}:password@${host}/fitpod_db?sslmo
 
 function settings(name) {
   const target = TARGETS[name];
-  const env = { NODE_ENV: 'development', FITPOD_LOCAL_ADMIN: 'true', FITPOD_SHARED_DATABASE_TARGET: name,
+  const env = { NODE_ENV: 'development', FITPOD_LOCAL_ADMIN: 'true',
+    FITPOD_SHARED_DATABASE_TARGET: name === 'releaseQualification' ? 'release-qualification' : name,
     DATABASE_NEON_BRANCH_ID: target.branch, FITPOD_BOOKING_PUBLICATION_BRANCH: target.branch };
   for (const [key, role] of Object.entries(runtimeRoles)) env[key] = url(role, target.host);
   env.FITPOD_SHARED_STAFF_DATABASE_URL = url('fitpod_staff_app', target.host);
+  if (name === 'releaseQualification') env.FITPOD_CAFE_DATABASE_URL = url('fitpod_cafe_runtime', target.host);
   return env;
 }
 
@@ -91,6 +93,39 @@ test('production requires the restricted shared login even without booking setti
       && !error.message.includes('password@') && !error.message.includes(env.DATABASE_URL));
 });
 
+test('release qualification uses only the five pinned direct runtime connections in local development', () => {
+  const env = settings('releaseQualification');
+  assert.equal(validateRuntimeTargets(env, { local: true }), TARGETS.releaseQualification);
+  assert.throws(() => validateRuntimeTargets(env));
+  assert.throws(() => validateRuntimeTargets({ ...env, NODE_ENV: 'production' }, { local: true }));
+  assert.throws(() => validateRuntimeTargets({ ...env, FITPOD_CAFE_DATABASE_URL: url('fitpod_cafe_runtime', TARGETS.production.host) }, { local: true }));
+  assert.throws(() => validateRuntimeTargets({ ...env, FITPOD_SHARED_STAFF_DATABASE_URL: '' }, { local: true }));
+  assert.throws(() => validateRuntimeTargets({ ...env, FITPOD_BOOKING_PUBLICATION_BRANCH: TARGETS.production.branch }, { local: true }));
+});
+
+test('release qualification blocks outbound services before connecting', () => {
+  const { spawnSync } = require('node:child_process');
+  const config = require.resolve('../src/config/releaseQualification');
+  const result = spawnSync(process.execPath, ['-e', `
+    const assert = require('node:assert/strict');
+    const { connect } = require('node:net');
+    const target = { host: 'pinned.example.test' };
+    require(process.argv[1]).protectReleaseQualification(target);
+    for (const options of [
+      { host: 'provider.example.test', port: 443 },
+      { host: '127.0.0.1', port: 5432 },
+      { host: target.host, port: 443 },
+      { path: 'qualification-socket' },
+    ]) {
+      assert.throws(() => connect(options), { code: 'FITPOD_QUALIFICATION_EGRESS_BLOCKED' });
+    }
+    assert.equal(process.env.PAYHERE_SANDBOX_CHECKOUT_PAUSED, 'true');
+    assert.equal(process.env.FITPOD_PASSWORD_RECOVERY, 'false');
+    assert.equal(process.env.CHATBOT_ALLOW_CUSTOMER_LIVE_INFERENCE, 'false');
+  `, config], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('disposable target admits only loopback test fixtures without shared credentials', () => {
   const env = { FITPOD_SHARED_DATABASE_TARGET: 'disposable', NODE_ENV: 'test',
     DATABASE_URL: 'postgres://fixture:fixture@127.0.0.1:1234/postgres' };
@@ -104,7 +139,7 @@ test('publication stays closed until the selected target is verified and closes 
   const policy = require('../src/modules/booking/config/bookingRulesPolicy');
   const original = process.env;
   t.after(() => { process.env = original; policy.setPublicationVerified(null); });
-  for (const name of ['production', 'qualification']) {
+  for (const name of ['production', 'qualification', 'releaseQualification']) {
     process.env = settings(name);
     policy.setPublicationVerified(null);
     assert.equal(policy.publicationEnabled, false);

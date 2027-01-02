@@ -62,7 +62,7 @@ async function startIntake({ settle, probe } = {}) {
   }
   if (!probe) requireSandboxCallback(getConfig());
   const target = validateRuntimeTargets(env, { local: env.NODE_ENV === 'development' });
-  if (!target.branch || (target === TARGETS.qualification && !settle)) {
+  if (!target.branch || target === TARGETS.releaseQualification || (target === TARGETS.qualification && !settle)) {
     throw new Error('Protected sandbox settlement requires a verified shared target.');
   }
   if (settle) {

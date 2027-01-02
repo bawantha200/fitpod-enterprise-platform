@@ -5,7 +5,7 @@ const { join } = require('node:path');
 const { config } = require('dotenv');
 const { readLocalDevelopmentProfile } = require('../../scripts/read-local-development-profile.cjs');
 const { discoverLan } = require('../../scripts/lan-development.cjs');
-const { validateRuntimeTargets, TARGETS } = require('../src/config/sharedDatabaseTarget');
+const { isQualificationTarget, validateRuntimeTargets } = require('../src/config/sharedDatabaseTarget');
 
 const root = join(__dirname, '..');
 config({ path: join(root, '.env'), quiet: true });
@@ -26,11 +26,11 @@ try {
   if (!env.FITPOD_SHARED_DATABASE_TARGET) throw new Error('Set FITPOD_SHARED_DATABASE_TARGET explicitly in backend/.env.');
   if (env.FITPOD_LOCAL_SHARED_ACCEPTANCE === 'true') throw new Error('Remove FITPOD_LOCAL_SHARED_ACCEPTANCE and supply the restricted runtime URLs in backend/.env.');
   const target = validateRuntimeTargets(env, { local: true, requireRestricted: true });
-  if (target === TARGETS.qualification && !env.FITPOD_SHARED_STAFF_DATABASE_URL) {
+  if (isQualificationTarget(target) && !env.FITPOD_SHARED_STAFF_DATABASE_URL) {
     throw new Error('FITPOD_SHARED_STAFF_DATABASE_URL (fitpod_staff_app) is required for qualification.');
   }
 
-  if (profile.simpleLan && target === TARGETS.qualification) {
+  if (profile.simpleLan && isQualificationTarget(target)) {
     throw new Error('Qualification contains copied data. Use Secure LAN or USB for mobile development.');
   }
   const serverArgs = [];
