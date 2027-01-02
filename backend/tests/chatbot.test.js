@@ -969,7 +969,7 @@ test('branding migration adds bounded defaulted settings columns without modifyi
   assert.doesNotMatch(migration, /\b(?:DROP|TRUNCATE|DELETE|UPDATE|INSERT)\b/i);
 });
 
-test('external AI authorization migration is additive and defaults all existing knowledge to unauthorized', () => {
+test('external AI authorization migration keeps knowledge data and requires explicit public approval', () => {
   const migration = fs.readFileSync(path.join(__dirname, '../database/migrations/20261226_add_chatbot_external_ai_authorization.sql'), 'utf8');
   assert.match(migration, /^BEGIN;/);
   assert.match(migration.trim(), /COMMIT;$/);
