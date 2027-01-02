@@ -10,7 +10,7 @@ The Staff Portal opens `/staff/inventory` with live Neon records. Authorized sta
 | Raw Materials | Search or filter ingredients and inspect stock, minimums, units, suppliers, unit costs, recipe use and movements. |
 | Recipes | Review ingredients per serving, linked café items and missing or inactive ingredients. |
 | Purchases | Save multi-item receipts with date, supplier and optional invoice. Search history, inspect line costs and track 30-day spending. |
-| Stock & Movements | Review quantities, deliveries, wastage, usage and completed café orders with the relevant permissions. |
+| Stock & Movements | Review quantities, deliveries, wastage, usage and paid Cafe orders with the relevant permissions. |
 | Wastage | Record material, quantity, reason and optional note. Review the recorder, time, cost and loss by reason. |
 | Stock Alerts | Review active ingredients at or below minimum. Raw Materials and Purchases also display a restock notice until stock exceeds the threshold. |
 | Inventory Reports | Review stock summary, purchases, wastage, movements, ingredient consumption and low stock. |
@@ -21,11 +21,11 @@ Purchases and wastage each commit stock and history together. Purchases use the 
 
 `POST /api/staff/inventory/entries/wastage` subtracts the discarded quantity and records the unit cost at the time of disposal. The server rejects inactive materials, insufficient stock and duplicate submissions. Reasons include expired, spoiled, spilled, preparation error, damaged and other.
 
-The shared inventory save handler currently supports purchases and wastage only. Material maintenance, recipe editing and manual usage in these forms require the prototype below. Manual stock adjustments and alert acknowledgements have no live save path here.
+The live handler also supports categories, units, materials, updateMaterial, setActive, restock, recipes, updateRecipe and usage. Apply the approved M05 runtime migration first. Use Record usage only for manual consumption. Paid Cafe orders consume stock at settlement. Recipe edits preserve the menu name, price and availability.
 
 ### Reporting and downloads
 
-Reports require `operations.inventory_reports.read`. Printing and downloads additionally require `operations.inventory_reports.export`. The role grant script is in `backend/database/20261227_inventory_report_export.proposed.sql`.
+Reports require `operations.inventory_reports.read`. Printing and downloads additionally require `operations.inventory_reports.export`. The server checks both permissions again before export. The M05 forward registration adds no role grants. See backend/docs/m05-remediation.md for review requirements.
 
 PDF, Excel and CSV use the selected report. The ZIP includes a PDF and workbook for each of the six reports, including empty reports. Material filters apply across reports. The date range applies to activity while stock summary and low stock use current levels. Filtered purchase totals include only matching receipt lines.
 

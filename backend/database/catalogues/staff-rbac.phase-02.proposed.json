@@ -80,7 +80,8 @@
       "name": "Raw Materials",
       "path": "/staff/inventory/materials",
       "all": [
-        "inventory.materials.read"
+        "inventory.materials.read",
+        "inventory.stock.read"
       ],
       "implementation": "in_memory_demo"
     },
@@ -344,6 +345,7 @@
       "is_operationally_assignable": true,
       "routes": [
         "/staff/inventory/overview",
+        "/staff/inventory/materials",
         "/staff/inventory/stock"
       ],
       "ui_action": "View stock balances and overview totals",
@@ -366,12 +368,12 @@
         "/staff/inventory/stock"
       ],
       "ui_action": "Record an authorized, attributable stock adjustment",
-      "backend_operation": "POST /api/staff/inventory/stock/adjustments",
+      "backend_operation": "POST /api/staff/inventory/entries/adjustStock",
       "depends_on": [
         "inventory.stock.read",
         "inventory.movements.read"
       ],
-      "implementation": "planned_api",
+      "implementation": "implemented",
       "grant_policy": "controlled",
       "default_roles": []
     },
@@ -791,7 +793,7 @@
       "depends_on": [
         "operations.inventory_reports.read"
       ],
-      "implementation": "planned_api",
+      "implementation": "implemented",
       "grant_policy": "standard",
       "default_roles": []
     },

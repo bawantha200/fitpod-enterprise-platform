@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { staffRequest } from '../../../auth/staffApi';
 import { Button } from '../views/components/ui';
 import { useStaffSession } from '../../../auth/staffSessionContext';
@@ -28,12 +28,22 @@ function SampleInventory({ page, session, children }) {
 }
 
 export function SampleRecords({ sample, session, children, page, setSample }) {
-  const { actions, can } = staffEdits(session, page, setSample);
+  const [freshAccess, setFreshAccess] = useState(null);
+  const current = freshAccess && freshAccess.id === session.id ? freshAccess : session;
+  const { actions, can } = staffEdits(current, page, setSample);
+  const refreshAdjustmentAccess = useCallback(async signal => {
+    const access = await staffRequest('/auth/me', {signal});
+    if (access.id !== session.id) throw new Error('Staff session changed');
+    if (!signal.aborted) setFreshAccess(access);
+  }, [session.id]);
   const value = {
     ...emptyInventory(), ...sample, available: true, actions,
+    authorizeExport: () => staffRequest('/inventory/reports/export'),
     allowCafeOrders: session.permissions.includes('cafe.orders.read'),
+    allowAdjustment: can('stock.adjust'),
+    refreshAdjustmentAccess,
     allowMetadata: can('materials.create'),
-    allowExport: sample.allowExport === true && session.permissions.includes('operations.inventory_reports.read'),
+    allowExport: sample.allowExport === true && session.permissions.includes('operations.inventory_reports.export') && session.permissions.includes('operations.inventory_reports.read'),
     alerts: sample.materials.filter(m => m.active && stockState(m) !== 'ok').map(material => ({
       id: material.id, kind: 'stock', state: stockState(material), material, acknowledged: false,
     })),

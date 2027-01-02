@@ -4,6 +4,7 @@ export function staffEdits(session, page, setSample) {
   const has = code => session.permissions.includes('inventory.' + code);
   const materialPage = page === 'materials' && has('materials.read') && has('stock.read');
   const writes = {
+    'stock.adjust': page === 'stock' && has('stock.read') && has('movements.read'),
     'materials.update': materialPage,
     'purchases.record': (materialPage || (page === 'purchases' && has('materials.read') && has('stock.read'))) && has('purchases.read'),
     'materials.create': ['materials', 'recipes'].includes(page) && has('materials.read') && has('stock.read'),
@@ -24,7 +25,8 @@ export function staffEdits(session, page, setSample) {
     return id;
   }
   const actions = {
-    canRenameRecipe:true,
+    canRenameRecipe:false,
+    adjustStock: form => save('stock.adjust','adjustStock',form),
     addCategory: name => save('materials.create','categories',{name}),
     addUnit: name => save('materials.create','units',{name}),
     recordUsage: (id, servings, ingredients, requestId) =>

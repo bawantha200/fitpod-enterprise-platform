@@ -62,7 +62,7 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
     const token = tokenFromRequest(req);
     if (authenticated && !token) return error(res, 401);
     try {
-      const result = await work(req, token);
+      const result = await work(req, token, res);
       if (res.locals.cafeOrdersUnavailable && Array.isArray(result.data?.permissions)) {
         result.data.permissions = result.data.permissions.filter(code => !code.startsWith('cafe.orders.'));
       }
@@ -178,9 +178,24 @@ function createOperationalStaffRouter({ pool, origin, setup, shared = false, caf
   // projection and never falls back to m05_demo.
   const inventoryReader = readInventory || readSamples;
   if (inventoryReader) {
-    router.get('/inventory/samples/:page', handle(async (req, token) => {
+    router.get('/inventory/reports/export', handle(async (_req, token) => {
       const access = await service.identity(token);
       if (access.status !== 200) return access;
+      const { permissions } = access.data;
+      if (!['read','export'].every(key => permissions.includes('operations.inventory_reports.' + key))) {
+        return { status: 403 };
+      }
+      return { status: 200, data: { allowExport: true } };
+    }));
+    router.get('/inventory/samples/:page', handle(async (req, token, res) => {
+      const access = await service.identity(token);
+      if (access.status !== 200) return access;
+      if (req.params.page === 'cafe-orders') {
+        if (res.locals.cafeOrdersUnavailable) return {status:503};
+        const offset = req.query.offset ?? '0';
+        if (typeof offset !== 'string' || !/^\d{1,9}$/.test(offset)) return {status:400};
+        return inventoryReader(req.params.page, access.data.permissions, Number(offset));
+      }
       return inventoryReader(req.params.page, access.data.permissions);
     }));
   }
